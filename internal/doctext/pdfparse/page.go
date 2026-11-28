@@ -6,9 +6,11 @@ package pdfparse
 
 import (
 	"bytes"
+	"container/heap"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -315,10 +317,135 @@ type bfrange struct {
 	dst Value
 }
 
+// maxCmapEntries is the most bfchar and bfrange entries, counted together across all of its
+// blocks, that one CMap may declare; readCmap drops a CMap past it. A conforming CMap holds at
+// most 100 entries per block, and a font's ToUnicode CMap at most one per glyph.
+const maxCmapEntries = 1 << 17
+
+// maxCmapCodespaceRanges is the most codespace ranges one CMap may declare; readCmap drops a CMap
+// past it. Decode scans the ranges of a width for every character, so this bounds that scan; a
+// conforming CMap declares a handful.
+const maxCmapCodespaceRanges = 256
+
 type cmap struct {
 	space   [4][]byteRange // codespace range
 	bfrange []bfrange
 	bfchar  []bfchar
+
+	// chars and ranges index bfchar and bfrange for Decode, built once by buildIndex. Where
+	// entries overlap, the first in append order wins, as it did in the linear scan they replace.
+	chars  map[string]string
+	ranges [4]rangeIndex // by code width - 1
+}
+
+// buildIndex builds the lookup index Decode reads from m.bfchar and m.bfrange.
+func (m *cmap) buildIndex() {
+	m.chars = make(map[string]string, len(m.bfchar))
+	for _, entry := range m.bfchar {
+		if _, isTaken := m.chars[entry.orig]; !isTaken {
+			m.chars[entry.orig] = entry.repl
+		}
+	}
+	for width := 1; width <= len(m.ranges); width++ {
+		m.ranges[width-1] = newRangeIndex(m.bfrange, width)
+	}
+}
+
+// noRange is the rangeIndex verdict for a code no bfrange covers.
+const noRange = -1
+
+// A rangeIndex finds, for a code of one width, the first bfrange in append order that covers it,
+// in O(log n). Its bounds split the codes into slots — each bound itself, and the open gap below
+// each bound — and every code in one slot is covered by the same ranges, so each slot stores its
+// winner. Bounds compare as strings, as the linear scan compared them, so a range whose hi is
+// not as wide as its lo still covers what it covered there.
+type rangeIndex struct {
+	bounds     []string // the distinct lo and hi of the width's ranges, sorted
+	atBound    []int    // the winning range index at bounds[k], or noRange
+	belowBound []int    // the winning range index strictly between bounds[k-1] and bounds[k], or noRange
+}
+
+// newRangeIndex indexes the ranges whose lo is width bytes wide; a range whose hi sorts below its
+// lo covers nothing and is left out.
+func newRangeIndex(ranges []bfrange, width int) rangeIndex {
+	var members []int
+	for i, candidate := range ranges {
+		if len(candidate.lo) == width && candidate.lo <= candidate.hi {
+			members = append(members, i)
+		}
+	}
+	if len(members) == 0 {
+		return rangeIndex{}
+	}
+
+	bounds := make([]string, 0, 2*len(members))
+	for _, i := range members {
+		bounds = append(bounds, ranges[i].lo, ranges[i].hi)
+	}
+	slices.Sort(bounds)
+	bounds = slices.Compact(bounds)
+
+	byLo := slices.Clone(members)
+	slices.SortFunc(byLo, func(a, b int) int { return strings.Compare(ranges[a].lo, ranges[b].lo) })
+	byHi := members
+	slices.SortFunc(byHi, func(a, b int) int { return strings.Compare(ranges[a].hi, ranges[b].hi) })
+
+	// Sweep the bounds in order, holding the ranges that cover the current slot in a min-heap of
+	// their append-order index; a range that has ended is removed lazily, when it reaches the top.
+	index := rangeIndex{
+		bounds:     bounds,
+		atBound:    make([]int, len(bounds)),
+		belowBound: make([]int, len(bounds)),
+	}
+	active := &rangeHeap{}
+	hasEnded := make(map[int]bool, len(members))
+	winner := func() int {
+		for active.Len() > 0 && hasEnded[(*active)[0]] {
+			heap.Pop(active)
+		}
+		if active.Len() == 0 {
+			return noRange
+		}
+		return (*active)[0]
+	}
+	nextLo, nextHi := 0, 0
+	for k, bound := range bounds {
+		index.belowBound[k] = winner()
+		for ; nextLo < len(byLo) && ranges[byLo[nextLo]].lo == bound; nextLo++ {
+			heap.Push(active, byLo[nextLo])
+		}
+		index.atBound[k] = winner()
+		for ; nextHi < len(byHi) && ranges[byHi[nextHi]].hi == bound; nextHi++ {
+			hasEnded[byHi[nextHi]] = true
+		}
+	}
+	return index
+}
+
+// find returns the index of the first bfrange in append order that covers code, or noRange.
+func (index *rangeIndex) find(code string) int {
+	k := sort.SearchStrings(index.bounds, code)
+	if k == len(index.bounds) {
+		return noRange
+	}
+	if index.bounds[k] == code {
+		return index.atBound[k]
+	}
+	return index.belowBound[k]
+}
+
+// rangeHeap is a container/heap min-heap of bfrange indexes.
+type rangeHeap []int
+
+func (h rangeHeap) Len() int           { return len(h) }
+func (h rangeHeap) Less(i, j int) bool { return h[i] < h[j] }
+func (h rangeHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *rangeHeap) Push(x any)        { *h = append(*h, x.(int)) }
+func (h *rangeHeap) Pop() any {
+	old := *h
+	last := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return last
 }
 
 func (m *cmap) Decode(raw string) (text string) {
@@ -330,43 +457,40 @@ Parse:
 				if space.low <= raw[:n] && raw[:n] <= space.high { // see if value is in range
 					text := raw[:n]
 					raw = raw[n:]
-					for _, bfchar := range m.bfchar { // check for matching bfchar
-						if len(bfchar.orig) == n && bfchar.orig == text {
-							r = append(r, []rune(utf16Decode(bfchar.repl))...)
+					if repl, isMapped := m.chars[text]; isMapped { // check for matching bfchar
+						r = append(r, []rune(utf16Decode(repl))...)
+						continue Parse
+					}
+					if i := m.ranges[n-1].find(text); i != noRange { // check for matching bfrange
+						bfrange := m.bfrange[i]
+						if bfrange.dst.Kind() == String {
+							s := bfrange.dst.RawString()
+							if bfrange.lo != text { // value isn't at the beginning of the range so scale result
+								b := []byte(s)
+								b[len(b)-1] += text[len(text)-1] - bfrange.lo[len(bfrange.lo)-1] // increment last byte by difference
+								s = string(b)
+							}
+							r = append(r, []rune(utf16Decode(s))...)
 							continue Parse
 						}
-					}
-					for _, bfrange := range m.bfrange { // check for matching bfrange
-						if len(bfrange.lo) == n && bfrange.lo <= text && text <= bfrange.hi {
-							if bfrange.dst.Kind() == String {
-								s := bfrange.dst.RawString()
-								if bfrange.lo != text { // value isn't at the beginning of the range so scale result
-									b := []byte(s)
-									b[len(b)-1] += text[len(text)-1] - bfrange.lo[len(bfrange.lo)-1] // increment last byte by difference
-									s = string(b)
-								}
+						if bfrange.dst.Kind() == Array {
+							n := text[len(text)-1] - bfrange.lo[len(bfrange.lo)-1]
+							v := bfrange.dst.Index(int(n))
+							if v.Kind() == String {
+								s := v.RawString()
 								r = append(r, []rune(utf16Decode(s))...)
 								continue Parse
 							}
-							if bfrange.dst.Kind() == Array {
-								n := text[len(text)-1] - bfrange.lo[len(bfrange.lo)-1]
-								v := bfrange.dst.Index(int(n))
-								if v.Kind() == String {
-									s := v.RawString()
-									r = append(r, []rune(utf16Decode(s))...)
-									continue Parse
-								}
-								if DebugOn {
-									fmt.Printf("array %v\n", bfrange.dst)
-								}
-							} else {
-								if DebugOn {
-									fmt.Printf("unknown dst %v\n", bfrange.dst)
-								}
+							if DebugOn {
+								fmt.Printf("array %v\n", bfrange.dst)
 							}
-							r = append(r, noRune)
-							continue Parse
+						} else {
+							if DebugOn {
+								fmt.Printf("unknown dst %v\n", bfrange.dst)
+							}
 						}
+						r = append(r, noRune)
+						continue Parse
 					}
 					r = append(r, noRune)
 					continue Parse
@@ -385,6 +509,7 @@ Parse:
 func readCmap(toUnicode Value) *cmap {
 	n := -1
 	var m cmap
+	codespaceRanges := 0
 	ok := true
 	Interpret(toUnicode, func(stk *Stack, op string) {
 		if !ok {
@@ -418,6 +543,11 @@ func readCmap(toUnicode Value) *cmap {
 					ok = false
 					return
 				}
+				if codespaceRanges == maxCmapCodespaceRanges {
+					ok = false
+					return
+				}
+				codespaceRanges++
 				m.space[len(lo)-1] = append(m.space[len(lo)-1], byteRange{lo, hi})
 			}
 			n = -1
@@ -431,6 +561,10 @@ func readCmap(toUnicode Value) *cmap {
 			// A count past the pairs on the stack is clamped to them, so an overstated
 			// count costs nothing per declared entry and the real pairs still decode.
 			entries := min(n, stk.Len()/2)
+			if len(m.bfchar)+len(m.bfrange)+entries > maxCmapEntries {
+				ok = false
+				return
+			}
 			for range entries {
 				repl, orig := stk.Pop().RawString(), stk.Pop().RawString()
 				m.bfchar = append(m.bfchar, bfchar{orig, repl})
@@ -445,6 +579,10 @@ func readCmap(toUnicode Value) *cmap {
 			}
 			// Clamped as at endbfchar, to the triples on the stack.
 			entries := min(n, stk.Len()/3)
+			if len(m.bfchar)+len(m.bfrange)+entries > maxCmapEntries {
+				ok = false
+				return
+			}
 			for range entries {
 				dst, srcHi, srcLo := stk.Pop(), stk.Pop().RawString(), stk.Pop().RawString()
 				m.bfrange = append(m.bfrange, bfrange{srcLo, srcHi, dst})
@@ -464,6 +602,7 @@ func readCmap(toUnicode Value) *cmap {
 	if !ok {
 		return nil
 	}
+	m.buildIndex()
 	return &m
 }
 

@@ -98,7 +98,11 @@ fontWithToUnicode, identityCMap, TestExtractPDF_EndsAtTheEndOfATruncatedStream, 
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestExtractPDF_RefusesACMapCountPastItsStack|CMap|TestExtractPDF_EndsAtTheEndOfATruncatedStream' ./internal/doctext/`
 **Commit:** `fix(pdfparse): bound a CMap's entry count by the operands on its stack`
 
-## 4. Index CMap lookups and cap a CMap's entries
+## 4. Index CMap lookups and cap a CMap's entries — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): TestCmapDecode_CostIndependentOfEntryCount decodes a 16 KiB input, not the Tests line's 1 MiB, per the item's own guard (bite input sized so the pre-item linear scan runs ~10x the 2 s testtime.Budget under -race on this Pi: measured ~5 ms/char under -race, ~1 ms/char without — 1 MiB would run the linear scan for ~20 min, past the go test timeout); the indexed Decode of 1 MiB through the same CMap measured ~130 ms under -race.
+NOTES (2026-11-28): bfrange overlaps are resolved at build time into slots between the sorted distinct lo/hi bounds (each bound and each open gap below it stores its winner, found by a sweep with a min-heap of append-order indexes), so lookup is one sort.SearchStrings with no fallback scan; the codespace-cap case of TestReadCmap_DropsACMapPastTheEntryCap necessarily declares 256/257 codespace ranges (in blocks of ≤ 100), the one fixture that is not single-range.
+NOTES (2026-11-28): bite-checked — with the bfchar index made last-wins and the range heap made max-first, TestCmapDecode_MatchesTheLinearScan fails against its oracle.
 
 **What:** Recast at the regression check (2026-11-27). First half of `pdf-cmap-decode-quadratic` (item 5 is the cancellation half). Depends on item 3.
 **Regression guard.** Codespace ranges get their own cap, maxCmapCodespaceRanges = 256 per CMap (a conforming CMap declares a handful); past it the CMap is dropped (ok=false), so cmap.Decode's per-character codespace scan is bounded by 256, not by maxCmapEntries; maxCmapEntries (1<<17) bounds bfchar + bfrange only. The index build is one pass plus one sort; its re-run on every Tf (Font.Encoder's value receiver) is item 9's fix, which stays in item 9.

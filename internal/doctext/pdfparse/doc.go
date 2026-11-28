@@ -60,4 +60,13 @@
 //     still decodes the block's real entries, as before; a negative count, or an end operator
 //     with no begin before it, drops the CMap (readCmap returns nil, so the font decodes through
 //     nopEncoder) where it panicked and failed the page. The count is reset after each block.
+//   - CMap lookup index (page.go): cmap.Decode looks a character up in an index readCmap builds
+//     once the CMap is read — bfchar as a map keyed by the code's bytes, bfrange per code width as
+//     sorted bounds, each slot between them holding its winning range, found by binary search —
+//     where it scanned every bfchar and then every bfrange for each character, so a page's cost
+//     grew with the CMap's entry count. Where entries overlap or repeat, the first in append order
+//     still wins, as in the scan, and bounds still compare as strings. readCmap drops a CMap
+//     (returns nil, so the font decodes through nopEncoder) that declares more than
+//     maxCmapEntries bfchar and bfrange entries together, or more than maxCmapCodespaceRanges
+//     codespace ranges, which bounds the codespace scan Decode still makes for each character.
 package pdfparse
