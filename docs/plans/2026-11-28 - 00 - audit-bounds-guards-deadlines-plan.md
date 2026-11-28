@@ -263,7 +263,10 @@ NOTES (2026-11-28): the cancelled-add note keeps the error's own text (`context 
 **Commit:** `fix(tools): bound git tool calls by a slow-box backstop and report a stale index lock`
 **Closes:** git-tool-fixed-deadline
 
-## 12. Retransmit the mDNS query
+## 12. Retransmit the mDNS query — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the retransmit offsets are one `retransmits []time.Duration` field on `resolver` (nil or empty means no retransmit) rather than two scalar fields; the timer runs on a goroutine that `stop` joins before the socket closes.
+NOTES (2026-11-28): `startResponder` keeps its signature and delegates to a new `startCountingResponder(t, drop, reply)` carrying the drop-the-first-N mode and the query counter, so the existing callers are untouched; `TestLookupTimesOutWithoutMatchingAnswer`'s timeout is now `testtime.Budget(time.Second)` (it must also leave room for the two retransmits), and two small tests were added beyond the plan's list: `TestDefaultResolverRetransmitsInsideThreeSeconds` (pins 3 s / 250 ms / 750 ms) and the cancel test now runs with the default retransmits pending.
 
 **What:**
 **Goal:** a `.local` lookup sends its query at 0, 250 ms and 750 ms within a 3 s window (cut short by ctx) and returns the first matching answer, so a responder that answers only the second or third query is found.

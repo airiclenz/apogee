@@ -2421,8 +2421,9 @@ server charges per million tokens ([below](#pricing--price-and-currency)),
 **A `.local` endpoint works in every build.** An `endpoint` may name a host by its
 mDNS `.local` name — `http://Apollo-II.local:1111` — and the release binaries reach it
 as a source build does. apogee asks the system resolver first; only when that fails for a
-name ending in `.local` does it send one mDNS query of its own to the local network
-(IPv4, waiting at most a second) and connect to the address the server announces. Every
+name ending in `.local` does it send an mDNS query of its own to the local network
+(IPv4, sent again after 250 ms and 750 ms while no answer has come, waiting at most
+three seconds) and connect to the address the server announces. Every
 other name, and every `.local` name the system resolves, is looked up exactly as before.
 When neither answers, the session says it is the **name** that failed rather than
 reporting a bare lookup error:

@@ -1,8 +1,9 @@
-// Package mdns resolves an mDNS `.local` host name to its addresses with one multicast query,
-// for the release builds whose pure-Go resolver (CGO_ENABLED=0) cannot reach the system's mDNS
-// responder. It is a one-shot legacy unicast lookup (RFC 6762 §5.1, §6.7): the query leaves an
-// ephemeral UDP port for the IPv4 group 224.0.0.251:5353 and the responder answers that port
-// directly. No service discovery, no cache, no IPv6 multicast.
+// Package mdns resolves an mDNS `.local` host name to its addresses with a multicast query, sent
+// up to three times, for the release builds whose pure-Go resolver (CGO_ENABLED=0) cannot reach
+// the system's mDNS responder. It is a one-shot legacy unicast lookup (RFC 6762 §5.1, §6.7): the
+// query leaves an ephemeral UDP port for the IPv4 group 224.0.0.251:5353 and the responder answers
+// that port directly; the same query is sent again from that port while no answer has come, as
+// RFC 6762 §5.2 recommends. No service discovery, no cache, no IPv6 multicast.
 //
 // Lookup is the whole surface; building the query and reading the replies stay inside.
 package mdns
@@ -20,9 +21,16 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-// lookupTimeout caps one Lookup when the caller's context allows longer: a responder on the LAN
-// answers within milliseconds, so a second of silence means nothing will.
-const lookupTimeout = time.Second
+// lookupTimeout caps one Lookup when the caller's context allows longer. It is a backstop, not a
+// budget: a responder on the LAN answers within milliseconds, but a power-saving Wi-Fi link or a
+// loaded responder can lose or sit on the first query, so the window holds every retransmit with
+// room for its answer, and three seconds of silence after three queries means nothing will.
+const lookupTimeout = 3 * time.Second
+
+// defaultRetransmits are the offsets from the first query at which Lookup sends it again: a
+// query lost on the way, or a reply lost on the way back, gets two more chances inside the
+// window.
+var defaultRetransmits = []time.Duration{250 * time.Millisecond, 750 * time.Millisecond}
 
 // maxPacketSize is the largest reply read; RFC 6762 §17 bounds an mDNS packet at 9000 bytes.
 const maxPacketSize = 9000
@@ -34,28 +42,35 @@ const classMask = 0x7fff
 // errNoAnswer reports that no responder announced an address for the host before the deadline.
 var errNoAnswer = errors.New("mdns: no responder answered")
 
-// resolver holds the knobs a test aims elsewhere: where the query goes and how long it waits.
+// resolver holds the knobs a test aims elsewhere: where the query goes, how long it waits, and
+// the offsets from the first send at which the query is sent again. No offsets means no
+// retransmit: the query is sent once.
 type resolver struct {
-	dest    netip.AddrPort
-	timeout time.Duration
+	dest        netip.AddrPort
+	timeout     time.Duration
+	retransmits []time.Duration
 }
 
-// defaultResolver is the one Lookup uses: the IPv4 mDNS group and the one-second cap.
+// defaultResolver is the one Lookup uses: the IPv4 mDNS group, the three-second cap, and the
+// query sent again at 250 ms and 750 ms.
 var defaultResolver = resolver{
-	dest:    netip.MustParseAddrPort("224.0.0.251:5353"),
-	timeout: lookupTimeout,
+	dest:        netip.MustParseAddrPort("224.0.0.251:5353"),
+	timeout:     lookupTimeout,
+	retransmits: defaultRetransmits,
 }
 
 // Lookup returns the A and AAAA addresses an mDNS responder on the local network announces for
-// host (for example "Apollo-II.local", a trailing dot allowed). It waits until the earlier of
-// ctx's deadline and one second, and returns a non-nil error when no responder answered in
-// time, when ctx ends first, or when host is not a valid DNS name.
+// host (for example "Apollo-II.local", a trailing dot allowed). It sends the query at 0, 250 ms
+// and 750 ms and waits until the earlier of ctx's deadline and three seconds, returning the first
+// answer for host; it returns a non-nil error when no responder answered in time, when ctx ends
+// first, or when host is not a valid DNS name.
 func Lookup(ctx context.Context, host string) ([]netip.Addr, error) {
 	return defaultResolver.lookup(ctx, host)
 }
 
-// lookup sends one query for host's A and AAAA records to r.dest and returns the addresses of
-// the first reply that answers for host.
+// lookup sends a query for host's A and AAAA records to r.dest, again at each of r.retransmits'
+// offsets while no answer has come, and returns the addresses of the first reply that answers for
+// host.
 func (r resolver) lookup(ctx context.Context, host string) (addrs []netip.Addr, err error) {
 	fqdn, err := fullyQualified(host)
 	if err != nil {
@@ -88,9 +103,13 @@ func (r resolver) lookup(ctx context.Context, host string) (addrs []netip.Addr, 
 	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
 	defer stop()
 
+	sentAt := time.Now()
 	if _, err := conn.WriteToUDPAddrPort(query, r.dest); err != nil {
 		return nil, r.waitError(ctx, host, fmt.Errorf("mdns: send query for %q: %w", host, err))
 	}
+	// Registered after the close above, so it runs first: no retransmit outlives the socket.
+	stopRetransmits := r.retransmit(conn, query, sentAt)
+	defer stopRetransmits()
 
 	buf := make([]byte, maxPacketSize)
 	for {
@@ -101,6 +120,36 @@ func (r resolver) lookup(ctx context.Context, host string) (addrs []netip.Addr, 
 		if addrs = parseReply(buf[:n], fqdn); len(addrs) > 0 {
 			return addrs, nil
 		}
+	}
+}
+
+// retransmit sends query to r.dest again at each of r.retransmits' offsets from sentAt, on a
+// goroutine of its own, until the offsets run out or the returned stop is called. stop returns
+// only once that goroutine has ended, so the socket can close after it with no send in flight.
+// A retransmit that fails to send is ignored: the first query already left, and the read loop's
+// deadline still ends the lookup.
+func (r resolver) retransmit(conn *net.UDPConn, query []byte, sentAt time.Time) (stop func()) {
+	if len(r.retransmits) == 0 {
+		return func() {}
+	}
+	done := make(chan struct{})
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for _, offset := range r.retransmits {
+			timer := time.NewTimer(time.Until(sentAt.Add(offset)))
+			select {
+			case <-done:
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			_, _ = conn.WriteToUDPAddrPort(query, r.dest)
+		}
+	}()
+	return func() {
+		close(done)
+		<-ended
 	}
 }
 

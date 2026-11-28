@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,17 +34,30 @@ type replyFunc func(query []byte) ([][]byte, error)
 // closes when the test ends.
 func startResponder(t *testing.T, reply replyFunc) netip.AddrPort {
 	t.Helper()
+	dest, _ := startCountingResponder(t, 0, reply)
+	return dest
+}
+
+// startCountingResponder is startResponder that ignores the first drop queries it receives,
+// answering every later one with reply's packets, and counts every query it receives, dropped
+// or answered, in the counter it returns.
+func startCountingResponder(t *testing.T, drop int, reply replyFunc) (netip.AddrPort, *atomic.Int64) {
+	t.Helper()
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
+	queries := new(atomic.Int64)
 	go func() {
 		buf := make([]byte, maxPacketSize)
 		for {
 			n, from, err := conn.ReadFromUDPAddrPort(buf)
 			if err != nil {
 				return
+			}
+			if queries.Add(1) <= int64(drop) {
+				continue
 			}
 			packets, err := reply(slices.Clone(buf[:n]))
 			if err != nil {
@@ -57,8 +71,12 @@ func startResponder(t *testing.T, reply replyFunc) netip.AddrPort {
 			}
 		}
 	}()
-	return conn.LocalAddr().(*net.UDPAddr).AddrPort()
+	return conn.LocalAddr().(*net.UDPAddr).AddrPort(), queries
 }
+
+// testRetransmits are retransmit offsets short enough that a test spends little time on them;
+// their spacing is the claim, so they never scale.
+var testRetransmits = []time.Duration{testtime.Fixed(20 * time.Millisecond), testtime.Fixed(60 * time.Millisecond)}
 
 // answering replies with one response carrying records in its answer section.
 func answering(records ...record) replyFunc {
@@ -200,10 +218,45 @@ func TestLookupAsksForAAndAAAA(t *testing.T) {
 	}
 }
 
+func TestDefaultResolverRetransmitsInsideThreeSeconds(t *testing.T) {
+	t.Parallel()
+	if defaultResolver.timeout != 3*time.Second {
+		t.Fatalf("timeout = %v, want 3s", defaultResolver.timeout)
+	}
+	want := []time.Duration{250 * time.Millisecond, 750 * time.Millisecond}
+	if !slices.Equal(defaultResolver.retransmits, want) {
+		t.Fatalf("retransmits = %v, want %v", defaultResolver.retransmits, want)
+	}
+}
+
+func TestLookupAnswersOnARetransmit(t *testing.T) {
+	t.Parallel()
+	v4 := netip.MustParseAddr("192.168.1.42")
+	for _, drop := range []int{1, 2} {
+		t.Run(fmt.Sprintf("first %d dropped", drop), func(t *testing.T) {
+			t.Parallel()
+			dest, queries := startCountingResponder(t, drop, answering(record{"apollo-ii.local.", v4}))
+			r := resolver{dest: dest, timeout: testtime.Budget(5 * time.Second), retransmits: testRetransmits}
+			got, err := r.lookup(t.Context(), "apollo-ii.local")
+			if err != nil {
+				t.Fatalf("lookup: %v", err)
+			}
+			if !slices.Equal(got, []netip.Addr{v4}) {
+				t.Fatalf("addresses = %v, want [%v]", got, v4)
+			}
+			if n := queries.Load(); n <= int64(drop) {
+				t.Fatalf("responder saw %d queries, want more than the %d it dropped", n, drop)
+			}
+		})
+	}
+}
+
 func TestLookupTimesOutWithoutMatchingAnswer(t *testing.T) {
 	t.Parallel()
-	dest := startResponder(t, answering(record{"gemini.local.", netip.MustParseAddr("10.0.0.9")}))
-	r := resolver{dest: dest, timeout: 200 * time.Millisecond}
+	dest, queries := startCountingResponder(t, 0, answering(record{"gemini.local.", netip.MustParseAddr("10.0.0.9")}))
+	// The timeout is meant to expire, but it is also the room the two retransmits need to leave
+	// before the lookup gives up, so it scales with the box.
+	r := resolver{dest: dest, timeout: testtime.Budget(time.Second), retransmits: testRetransmits}
 	got, err := r.lookup(t.Context(), "apollo-ii.local")
 	if !errors.Is(err, errNoAnswer) {
 		t.Fatalf("err = %v, want errNoAnswer", err)
@@ -211,12 +264,32 @@ func TestLookupTimesOutWithoutMatchingAnswer(t *testing.T) {
 	if got != nil {
 		t.Fatalf("addresses = %v, want none", got)
 	}
+	// The sends all left before lookup returned; the responder may still be reading them.
+	testtime.Eventually(t, testtime.Budget(5*time.Second), func() bool { return queries.Load() == 3 },
+		"the responder to count the query and its two retransmits")
+}
+
+func TestLookupWithoutRetransmitsSendsOneQuery(t *testing.T) {
+	t.Parallel()
+	dest, queries := startCountingResponder(t, 0, func([]byte) ([][]byte, error) { return nil, nil })
+	// Long enough that the default offsets, were they used, would both have fired.
+	r := resolver{dest: dest, timeout: testtime.Fixed(time.Second)}
+	if _, err := r.lookup(t.Context(), "apollo-ii.local"); !errors.Is(err, errNoAnswer) {
+		t.Fatalf("err = %v, want errNoAnswer", err)
+	}
+	testtime.Eventually(t, testtime.Budget(5*time.Second), func() bool { return queries.Load() >= 1 },
+		"the responder to count the query")
+	// Every send left before lookup returned, so a second query would be on loopback by now.
+	time.Sleep(testtime.Fixed(100 * time.Millisecond))
+	if n := queries.Load(); n != 1 {
+		t.Fatalf("responder saw %d queries, want 1", n)
+	}
 }
 
 func TestLookupReturnsPromptlyWhenContextCancelled(t *testing.T) {
 	t.Parallel()
 	silent := startResponder(t, func([]byte) ([][]byte, error) { return nil, nil })
-	r := resolver{dest: silent, timeout: time.Minute}
+	r := resolver{dest: silent, timeout: time.Minute, retransmits: defaultRetransmits}
 	ctx, cancel := context.WithCancel(t.Context())
 	time.AfterFunc(testtime.Fixed(50*time.Millisecond), cancel)
 	start := time.Now()

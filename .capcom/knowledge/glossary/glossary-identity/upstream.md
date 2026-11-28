@@ -7,8 +7,9 @@ The LLM server that runs the model — Ollama, llama.cpp, LM Studio, vLLM, or an
 speaking one of the two **Wires** (below) apogee has a codec for: the OpenAI chat-completions surface
 (the default) or the Anthropic Messages API. Apogee reaches the Upstream directly through
 its `internal/provider/` package; there is no intervening proxy. An `endpoint` host ending in `.local` that
-the system resolver cannot find is resolved by apogee itself — one in-process IPv4 mDNS query
-(`internal/mdns`), tried only after the system lookup fails — so a release build, which has no cgo
+the system resolver cannot find is resolved by apogee itself — an in-process IPv4 mDNS query
+(`internal/mdns`), sent up to three times inside a three-second window and tried only after the
+system lookup fails — so a release build, which has no cgo
 and so no route to the OS's mDNS responder, still reaches a server named by its mDNS name
 (ADR 0091). A session is not married to one: the
 Heartbeat's Rebind half moves it to another configured server
