@@ -44,4 +44,13 @@
 //     stdout before it panics on a key that is not a name. The print ran whatever DebugOn said
 //     and wrote the document's own bytes, escape sequences included, to the terminal; the panic
 //     still carries the key in its message, so a dictionary with a non-name key fails as before.
+//   - Stack bound (ps.go, page.go): Stack.Push panics with ErrStackOverflow once the stack holds
+//     MaxStack operands, so every push of an Interpret call counts — its own and an operator
+//     callback's, such as readCmap's pushes at findresource, begincmap and defineresource. A CMap
+//     keeps 2 (bfchar) or 3 (bfrange) operands per entry on the stack until the block's end
+//     operator, so one bf block of more than MaxStack/2 bfchar or MaxStack/3 bfrange entries fails
+//     its page; a conforming block holds at most 100. The three recovers in page.go return
+//     ErrStackOverflow as the page's error (pageError) rather than re-panicking it as they do
+//     ErrTooDeep, so a stack past the bound fails only the page whose content stream or font CMap
+//     it is.
 package pdfparse

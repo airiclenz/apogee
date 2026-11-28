@@ -58,7 +58,10 @@ internal/doctext/pdfparse/doc.go — "# Local patches"; internal/doctext/pdfpars
 - `! grep -n 'fmt.Printf("DEBUG' internal/doctext/pdfparse/lex.go`
 **Commit:** `fix(pdfparse): drop the debug print that wrote document bytes to stdout`
 
-## 2. Cap the content-stream interpreter stack
+## 2. Cap the content-stream interpreter stack — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the cap is checked in Stack.Push (per the plan's regression guard) rather than before Interpret's own pushes, as the assumed approach first described; Push panics with ErrStackOverflow, whose text names the cap (65536).
+NOTES (2026-11-28): GetPlainText's recover used to stringify every panic (errors.New(fmt.Sprint(r))), so ErrStackOverflow would not have survived as itself; a new pageError helper returns ErrStackOverflow unchanged and keeps the old text for anything else, applied to all three page recovers (GetPlainText, GetTextByColumn, GetTextByRow) so the doc.go entry holds for each.
 
 **What:** fix for `pdf-interpreter-stack-uncapped`.
 **Regression guard.** The cap lives in `Stack.Push` (ps.go), not only before Interpret's own pushes, so every push is counted — including `readCmap`'s callback pushes at `findresource`, `begincmap` and `defineresource` (page.go), which a CMap of repeated `begincmap` would otherwise grow without bound. A CMap holds 2 (bfchar) or 3 (bfrange) operands per entry on the stack until its `end` operator, so one bf block past `MaxStack/2` bfchar (`MaxStack/3` bfrange) entries fails its page: this Goal and the doc.go "Stack bound" entry state that (a conforming block holds at most 100 entries; item 4's whole-CMap cap is a separate rule).

@@ -9,7 +9,17 @@ import (
 	"io"
 )
 
-// A Stack represents a stack of values.
+// MaxStack is the most operands one Interpret call holds on its stack at once. A content stream
+// or CMap is a flat run of operands and operators, so a stream that never reaches an operator —
+// or whose operators push without popping — would otherwise grow the stack with every token,
+// holding the whole decoded stream as Values. A conforming page or CMap holds a few dozen.
+const MaxStack = 1 << 16
+
+// ErrStackOverflow is the panic value a push past MaxStack raises. It is the failure of the one
+// stream being interpreted, so a page method's recover returns it as that page's error.
+var ErrStackOverflow = fmt.Errorf("pdfparse: a content stream holds more than %d operands on its stack", MaxStack)
+
+// A Stack represents a stack of values. It never holds more than MaxStack of them.
 type Stack struct {
 	stack []Value
 }
@@ -18,7 +28,12 @@ func (stk *Stack) Len() int {
 	return len(stk.stack)
 }
 
+// Push pushes v, or panics with ErrStackOverflow when the stack already holds MaxStack values.
+// The bound sits here rather than in Interpret so the pushes of an operator callback count too.
 func (stk *Stack) Push(v Value) {
+	if len(stk.stack) >= MaxStack {
+		panic(ErrStackOverflow)
+	}
 	stk.stack = append(stk.stack, v)
 }
 

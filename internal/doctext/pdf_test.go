@@ -985,6 +985,40 @@ func TestExtractPDF_ReadsADeflatedPage(t *testing.T) {
 	}
 }
 
+// TestExtractPDF_FailsOnlyThePageWhoseStackOverflows pins where the interpreter's stack bound
+// lands: a content stream of more operands than pdf.MaxStack and no operator fails its own page,
+// which keeps the failed marker, and the walk goes on to read the next page.
+func TestExtractPDF_FailsOnlyThePageWhoseStackOverflows(t *testing.T) {
+	t.Parallel()
+
+	const secondPageText = "Second page survives"
+	data := hostilePDF(t,
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [4 0 R 5 0 R] /Count 2 >>",
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]"+
+			" /Resources << /Font << /F1 3 0 R >> >> /Contents 6 0 R >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]"+
+			" /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>",
+		deflatedStream(t, strings.Repeat("1 ", pdf.MaxStack+10)),
+		contentStream(secondPageText))
+
+	text, pages, failMessage := ExtractPDF(context.Background(), data, 0)
+
+	if failMessage != "" {
+		t.Fatalf("ExtractPDF failed the document: %s", failMessage)
+	}
+	if pages != 2 {
+		t.Errorf("pages = %d, want 2", pages)
+	}
+	if !strings.Contains(text, fmt.Sprintf(pdfPageFailedFormat, 1)) {
+		t.Errorf("text = %q, want page 1's failed marker", text)
+	}
+	if !strings.Contains(text, secondPageText) {
+		t.Errorf("text = %q, want page 2's own words", text)
+	}
+}
+
 // TestExtractPDF_LeavesUndecodedStreamsUncharged pins the charge rule's other half: a typed
 // stream the text path never decodes — an image XObject, an attached file — inflates past the
 // whole budget and costs the document nothing, because the parser never inflates it either.

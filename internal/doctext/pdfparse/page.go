@@ -524,15 +524,27 @@ func rethrowTooDeep(recovered any) {
 	}
 }
 
+// pageError turns what a page method's recover caught into the page's error. ErrStackOverflow
+// comes back as itself, so a caller can tell the stack bound from any other failure of the page;
+// anything else keeps the text it always had.
+func pageError(recovered any) error {
+	if err, ok := recovered.(error); ok && errors.Is(err, ErrStackOverflow) {
+		return err
+	}
+	return errors.New(fmt.Sprint(recovered))
+}
+
 // GetPlainText returns the page's all text without format.
 // fonts can be passed in (to improve parsing performance) or left nil
 // A page that nests past MaxDepth is not an error of this page: it panics with ErrTooDeep.
+// A page whose content stream, or a ToUnicode CMap of one of its fonts, pushes past MaxStack
+// operands is: it returns ErrStackOverflow.
 func (p Page) GetPlainText(fonts map[string]*Font) (result string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			rethrowTooDeep(r)
 			result = ""
-			err = errors.New(fmt.Sprint(r))
+			err = pageError(r)
 		}
 	}()
 
@@ -635,7 +647,7 @@ func (p Page) GetTextByColumn() (Columns, error) {
 		if r := recover(); r != nil {
 			rethrowTooDeep(r)
 			result = Columns{}
-			err = errors.New(fmt.Sprint(r))
+			err = pageError(r)
 		}
 	}()
 
@@ -706,7 +718,7 @@ func (p Page) GetTextByRow() (Rows, error) {
 		if r := recover(); r != nil {
 			rethrowTooDeep(r)
 			result = Rows{}
-			err = errors.New(fmt.Sprint(r))
+			err = pageError(r)
 		}
 	}()
 
