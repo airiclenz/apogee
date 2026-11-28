@@ -76,4 +76,12 @@
 //     beneath it, so a short deflated stream of many text operators over a large CMap ran to its
 //     end whatever its caller wanted. Reader.GetPlainText takes a ctx too and passes it to each
 //     page; GetTextByColumn and GetTextByRow, which apogee does not call, take none.
+//   - Xref subsection bound (read.go): readXrefTableData refuses a classic table's subsection,
+//     and readXrefStreamData a stream's /Index pair, whose start or count is negative or whose
+//     start plus count passes a bound — the document's size in bytes for a table, the newest
+//     stream's /Size for every stream in the Prev chain, since that /Size sized the table and a
+//     Prev stream's own is often absent — before the entry loop, compared without adding so the
+//     sum cannot wrap. Each grew the table to whatever a subsection named, so `xref 2000000 1` in
+//     a few hundred bytes grew it to two million entries, and a stream /Index past /Size read
+//     rows (from nothing, under /W [0 0 0]) until it indexed past the table and panicked.
 package pdfparse

@@ -139,7 +139,11 @@ internal/doctext/pdfparse/depth_test.go — TestPage_FailsTheDocumentPastMaxDept
 - `go build ./... && go vet ./internal/doctext/...`
 **Commit:** `fix(pdfparse): poll cancellation on every content-stream operator`
 
-## 6. Refuse an xref subsection that reaches past the document
+## 6. Refuse an xref subsection that reaches past the document — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the Tests line's `xref\n9223372036854775807 1` table is pinned by TestXrefSubsectionFits_ComparesWithoutAdding (the bound's arithmetic, including the MaxInt64 start and count and MinInt64) instead of through NewReader: bite-checked, an unbounded parse of that fixture grows the table toward MaxInt64 and the test process was killed (SIGTERM after ~10 s), so it would fail the box rather than the ceiling. NewReader instead parses the safe wrapping fixture `xref\n1 9223372036854775807` (1+MaxInt64 wraps negative; unbounded it fails on the missing second entry, not by growing), asserted to be refused by the subsection bound itself.
+NOTES (2026-11-28): readXrefStreamData takes a separate bound beside size — size still sets a stream's default /Index, the newest stream's /Size bounds every stream in the Prev chain. Added boundary cases beyond the Tests line: a table subsection ending exactly at the document's size reads, one object past it is refused.
+NOTES (2026-11-28): bite-checked against the pre-item read.go — the 2,000,000 table fixture opens and allocates ~393 MB TotalAlloc, the wrapping-count and one-past fixtures are not refused by the bound, and the /W [0 0 0] /Index [0 2000000] stream panics (index out of range: upstream's stream path grows the table's capacity but not its length); with the Prev chain bounded by psize, the Prev-without-/Size case fails.
 
 **What:** in-parser half of `pdf-xref-start-unbounded` (item 7 is the preflight half).
 **Regression guard.** Item 6's table bound is exactly exceedsBound's rule in pdf.go (refuse only when the declared count is strictly greater than the document's byte length), so a fixture item 7 refuses in the preflight never reaches item 6's parser error first and vice versa.

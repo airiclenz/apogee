@@ -247,7 +247,7 @@ func readXrefStream(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 	}
 	table := make([]xref, size)
 
-	table, err := readXrefStreamData(r, strm, table, size)
+	table, err := readXrefStreamData(r, strm, table, size, size)
 	if err != nil {
 		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: %v", err)
 	}
@@ -279,7 +279,7 @@ func readXrefStream(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 		if psize > size {
 			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref prev stream larger than last stream")
 		}
-		if table, err = readXrefStreamData(r, prev.data.(stream), table, psize); err != nil {
+		if table, err = readXrefStreamData(r, prev.data.(stream), table, psize, size); err != nil {
 			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: reading xref prev stream: %v", err)
 		}
 	}
@@ -287,7 +287,11 @@ func readXrefStream(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 	return table, strmptr, strm.hdr, nil
 }
 
-func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xref, error) {
+// readXrefStreamData reads strm's rows into table. size is the stream's own /Size, which sets the
+// default /Index; bound is the newest stream's /Size, which table was allocated with, and every
+// /Index subsection must lie within it — a Prev stream's own /Size, absent as often as not, bounds
+// nothing.
+func readXrefStreamData(r *Reader, strm stream, table []xref, size, bound int64) ([]xref, error) {
 	index, _ := strm.hdr["Index"].(array)
 	if index == nil {
 		index = array{int64(0), size}
@@ -326,6 +330,9 @@ func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xre
 			return nil, fmt.Errorf("malformed Index pair %v %v %T %T", objfmt(index[0]), objfmt(index[1]), index[0], index[1])
 		}
 		index = index[2:]
+		if !xrefSubsectionFits(start, n, bound) {
+			return nil, fmt.Errorf("xref stream Index pair %d %d reaches past /Size %d", start, n, bound)
+		}
 		for i := 0; i < int(n); i++ {
 			_, err := io.ReadFull(data, buf)
 			if err != nil {
@@ -372,7 +379,7 @@ func decodeInt(b []byte) int {
 func readXrefTable(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 	var table []xref
 
-	table, err := readXrefTableData(b, table)
+	table, err := readXrefTableData(b, table, r.end)
 	if err != nil {
 		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: %v", err)
 	}
@@ -392,7 +399,7 @@ func readXrefTable(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 		if tok != keyword("xref") {
 			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref Prev does not point to xref")
 		}
-		table, err = readXrefTableData(b, table)
+		table, err = readXrefTableData(b, table, r.end)
 		if err != nil {
 			return nil, objptr{}, nil, fmt.Errorf("malformed PDF: %v", err)
 		}
@@ -416,7 +423,9 @@ func readXrefTable(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 	return table, objptr{}, trailer, nil
 }
 
-func readXrefTableData(b *buffer, table []xref) ([]xref, error) {
+// readXrefTableData reads a classic table's subsections into table. Every subsection must lie
+// within bound, the document's size in bytes: no document holds more objects than it has bytes.
+func readXrefTableData(b *buffer, table []xref, bound int64) ([]xref, error) {
 	for {
 		tok := b.readToken()
 		if tok == keyword("trailer") {
@@ -426,6 +435,9 @@ func readXrefTableData(b *buffer, table []xref) ([]xref, error) {
 		n, ok2 := b.readToken().(int64)
 		if !ok1 || !ok2 {
 			return nil, fmt.Errorf("malformed xref table")
+		}
+		if !xrefSubsectionFits(start, n, bound) {
+			return nil, fmt.Errorf("xref subsection %d %d reaches past the document's %d bytes", start, n, bound)
 		}
 		for i := 0; i < int(n); i++ {
 			off, ok1 := b.readToken().(int64)
@@ -447,6 +459,13 @@ func readXrefTableData(b *buffer, table []xref) ([]xref, error) {
 		}
 	}
 	return table, nil
+}
+
+// xrefSubsectionFits reports whether a subsection of n entries from object start lies within
+// bound: neither is negative and start+n is at most bound. It compares without adding, so a start
+// near the int64 limit cannot wrap start+n negative and slip past.
+func xrefSubsectionFits(start, n, bound int64) bool {
+	return start >= 0 && n >= 0 && start <= bound && n <= bound-start
 }
 
 func findLastLine(buf []byte, s string) int {
