@@ -226,7 +226,13 @@ NOTES (2026-11-28): consequential edit — internal/undo/journal.go: made necess
 **Commit:** `fix(agent): bound the Exchange-close undo capture by the store backstop and the user`
 **Closes:** undo-capture-fixed-deadline
 
-## 10. Size the tree snapshot for a slow box and say when it is skipped
+## 10. Size the tree snapshot for a slow box and say when it is skipped — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the shared expiry record is a new `sharedHandles.treeExpiries` field in internal/agent/agent.go (the plan's Approach names "the Agent's shared handles" and its Read first names agent.go sharedHandles, but Files omitted agent.go); seeded in construct.go seedTopLevel, copied whole by delegates and the background host.
+NOTES (2026-11-28): an expiry is a status run with no complete answer while the call's ctx is live: the backstop ctx's own deadline, context.DeadlineExceeded, or gitexec.ErrIncomplete (the funnel's same-value timeout, which is how a TimedOut result surfaces; it also covers a wedged drain and an incomplete command-config check, as adr-0056-amend-1103 already classes those as "no answer"). Overrun, cancel and git errors stay silent.
+NOTES (2026-11-28): the limit is three expiries per session in total (treeSnapshotExpiryLimit), not three in a row; once latched, dispatch skips the probe and both snapshots.
+NOTES (2026-11-28): consequential edit — internal/agent/background.go: made necessary by the new shared handle (backgroundHost doc comment enumerates the shared handles)
+NOTES (2026-11-28): consequential edit — internal/agent/hostcopy_test.go: made necessary by the new shared handle (sharedHandles class description enumerates them)
 
 **What:**
 **Goal:** a tree snapshot is bounded by a 30 s backstop; a snapshot that expires is announced to the user once per session (across sub-agents), and three expiries latch the check off for the session; the model-facing mutation warning is unchanged when the snapshot completes.

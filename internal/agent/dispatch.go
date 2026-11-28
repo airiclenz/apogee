@@ -1764,12 +1764,16 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 	// Tracked-file mutation floor (treesnapshot.go — structural, every mode including
 	// Bypass, ADR 0006 class): snapshot the git tree around a subprocess run so the
 	// result can name the workspace files the command changed. Best-effort by contract:
-	// a non-repo workspace, a git error or a timeout skips the check for this call
-	// silently, and the floor never turns a clean result into an error.
+	// a non-repo workspace or a git error skips the check for this call silently, an
+	// expired snapshot skips it and is said once per session (noteTreeSnapshotExpiry), the
+	// session's treeSnapshotExpiryLimit-th expiry turns the check off for the session, and
+	// the floor never turns a clean result into an error.
 	var preTree treeSnapshot
 	watchTree := false
-	if domain.IsSubprocessTool(tool) {
-		preTree, watchTree = a.tree.beforeCall(floorCtx)
+	if domain.IsSubprocessTool(tool) && !a.treeExpiries.off() {
+		var expired bool
+		preTree, watchTree, expired = a.tree.beforeCall(floorCtx)
+		a.noteTreeSnapshotExpiry(turn, expired)
 	}
 
 	res, err := a.runTool(ctx, tool, call)
@@ -1793,7 +1797,9 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 		if watchTree {
 			// The error result carries the warning too: a command that failed may
 			// still have written before it failed — the incident's exact shape.
-			appendTreeMutationWarning(&errResult, a.tree.mutationWarning(floorCtx, preTree))
+			warning, expired := a.tree.mutationWarning(floorCtx, preTree)
+			a.noteTreeSnapshotExpiry(turn, expired)
+			appendTreeMutationWarning(&errResult, warning)
 		}
 		return errResult, dispatchDone, nil
 	}
@@ -1805,9 +1811,23 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 	// call, an MCP or host tool and finish come back unchanged.
 	res = tools.NoteIgnoredArguments(tool, call, res)
 	if watchTree {
-		appendTreeMutationWarning(&res, a.tree.mutationWarning(floorCtx, preTree))
+		warning, expired := a.tree.mutationWarning(floorCtx, preTree)
+		a.noteTreeSnapshotExpiry(turn, expired)
+		appendTreeMutationWarning(&res, warning)
 	}
 	return res, dispatchDone, nil
+}
+
+// noteTreeSnapshotExpiry counts one tracked-file mutation snapshot whose backstop fired toward the
+// session tree's record (treeSnapshotExpiries) and, for the session's first, tells the user the
+// check was skipped: a domain.ErrorEvent from "workspace-check" — the undo report's shape, which
+// never fails the Exchange or changes a Driver's exit status. The model's tool result is not
+// touched: it reads exactly what a skipped check always gave it. expired=false does nothing.
+func (a *Agent) noteTreeSnapshotExpiry(turn int, expired bool) {
+	if !expired || !a.treeExpiries.note() {
+		return
+	}
+	a.cfg.Events.Emit(domain.ErrorEvent{EventBase: a.base(turn), Source: "workspace-check", Err: treeSnapshotSkipText()})
 }
 
 // runTool routes the call to the injected ExternalEffects boundary for an external-effect

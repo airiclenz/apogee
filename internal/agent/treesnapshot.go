@@ -35,14 +35,17 @@ import (
 // rewritten (its " M" line is the same before and after) and a new file inside an untracked
 // directory (plain --porcelain collapses the directory to one unchanged "?? dir/" line).
 //
-// Robustness contract (binding): each snapshot's git run carries treeSnapshotTimeout (2 s) and
-// executes in the workspace root; on ANY git error or timeout the check is skipped silently for
-// that call. The work-tree probe ahead of the first snapshots has its own treeProbeTimeout (30 s)
+// Robustness contract (binding): each snapshot's git run carries treeSnapshotBackstop (30 s) and
+// executes in the workspace root; on ANY git error or expiry the check is skipped for that call.
+// A git error skips silently. An expiry — the status run's own backstop fired, the call's ctx still
+// live — is said once per session, across every Agent of the tree (a domain.ErrorEvent from
+// "workspace-check", which never fails the call), and after treeSnapshotExpiryLimit expiries the
+// check is off for the session (treeSnapshotExpiries; ADR 0056 amendment 2026-11-28). The work-tree probe ahead of the first snapshots has its own treeProbeTimeout (30 s)
 // and is retried after a failure that is no answer, a bounded number of times (active; ADR 0056
 // amendment 2026-11-03). The floor must never break a tool call, nor slow its success path
-// beyond that probe and the two snapshots, each bounded by treeSnapshotTimeout: a status listing past
+// beyond that probe and the two snapshots, each bounded by treeSnapshotBackstop: a status listing past
 // subprocess.MaxSubprocessOutputBytes skips the check, and the content hashing holds a per-file
-// cap and a whole-snapshot byte budget inside that same timeout, falling back past them to the
+// cap and a whole-snapshot byte budget inside that same backstop, falling back past them to the
 // file's Lstat identity (type, size, modification time) rather than reading on. Only regular
 // files are read, through security.SafeOpen (non-blocking open, no escape from the repository);
 // a symlink's identity is its target string, so a link to /dev/zero is never opened. Since
@@ -50,10 +53,18 @@ import (
 // the git tools spawn through) rather than a bare exec, so its own git is fenced, hardened,
 // environment-scrubbed and torn down exactly as a git TOOL's git is.
 
-// treeSnapshotTimeout bounds each git invocation the floor makes, and each whole snapshot —
-// its status run plus its content hashing — so a wedged or enormous repository can never stall
-// a tool call behind its own bookkeeping.
-const treeSnapshotTimeout = 2 * time.Second
+// treeSnapshotBackstop bounds each snapshot's git status run, and each whole snapshot — its status
+// run plus its content hashing — so a wedged or enormous repository can never stall a tool call
+// behind its own bookkeeping without end. It is a backstop, not a budget: a cold or loaded
+// single-board box running status over a large tree may take seconds and must still get its
+// warning, so the ceiling only reaps a git that is not answering. A package var so a test can
+// shorten it; production never writes it.
+var treeSnapshotBackstop = 30 * time.Second
+
+// treeSnapshotExpiryLimit is how many snapshots of one session may expire before the check is off
+// for the rest of the session, so a git that never answers stops costing every subprocess call two
+// backstops — the snapshot's counterpart of treeProbeTransientLimit.
+const treeSnapshotExpiryLimit = 3
 
 // treeProbeTimeout bounds one run of the work-tree probe — its rev-parse plus the funnel's
 // command-config check ahead of it. It is the floor's one budget sized for a cold or loaded box
@@ -89,6 +100,56 @@ const treeIdentityDirectory = "dir"
 // errTreeStatusTooLarge is the capped status sink's refusal past its limit: the listing is
 // incomplete, so the snapshot cannot be trusted and the check is skipped.
 var errTreeStatusTooLarge = errors.New("apogee: tree snapshot: status listing exceeds the output cap")
+
+// errTreeStatusExpired is the status run's report that its own backstop fired — git gave no
+// complete answer while the call's ctx was still live — which is the one failure the floor counts
+// as an expiry (treeSnapshotExpiries) rather than skipping silently.
+var errTreeStatusExpired = errors.New("apogee: tree snapshot: git status did not answer within the backstop")
+
+// treeSnapshotExpiries is one session tree's record of snapshots that expired: how many, and
+// whether the skip has been said. Every Agent of the tree holds the same instance (sharedHandles),
+// because each builds its own treeSnapshotter — a delegate's expiries must count toward, and be
+// said once with, its parent's. It lives outside the snapshotter so a snapshotter rebuilt over
+// another git host keeps the session's count. Nil-safe: a nil record never latches and never says
+// anything.
+type treeSnapshotExpiries struct {
+	mu        sync.Mutex
+	count     int  // snapshots of the session that expired
+	announced bool // whether the skip has been said to the user
+}
+
+// off reports whether treeSnapshotExpiryLimit snapshots have expired, which turns the check off
+// for the rest of the session.
+func (e *treeSnapshotExpiries) off() bool {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.count >= treeSnapshotExpiryLimit
+}
+
+// note counts one expired snapshot and reports whether this is the session's first, which is the
+// one the skip is said for.
+func (e *treeSnapshotExpiries) note() (announce bool) {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.count++
+	if e.announced {
+		return false
+	}
+	e.announced = true
+	return true
+}
+
+// treeSnapshotSkipText is the user-facing sentence for a session's first expired snapshot.
+func treeSnapshotSkipText() string {
+	return fmt.Sprintf("workspace-change check skipped: git status did not answer in %d s",
+		int(treeSnapshotBackstop.Round(time.Second)/time.Second))
+}
 
 // treeSnapshotter owns the floor's state for one Agent: the workspace root and the probed
 // answer to "is this root a git work tree?". The probe runs on the first subprocess call rather
@@ -222,60 +283,69 @@ func (t *treeSnapshotter) noteUnansweredProbe() {
 }
 
 // beforeCall takes the pre-call snapshot. ok=false means the floor is off for this call —
-// not a repo, or git failed, timed out or overran the output cap — and the caller must skip
-// the post-call half too: without a trustworthy "before" there is nothing to diff.
-func (t *treeSnapshotter) beforeCall(ctx context.Context) (snapshot treeSnapshot, ok bool) {
+// not a repo, or git failed, expired or overran the output cap — and the caller must skip
+// the post-call half too: without a trustworthy "before" there is nothing to diff. expired
+// reports that the snapshot's backstop fired, for the caller to count (treeSnapshotExpiries).
+func (t *treeSnapshotter) beforeCall(ctx context.Context) (snapshot treeSnapshot, ok, expired bool) {
 	if !t.active(ctx) {
-		return nil, false
+		return nil, false, false
 	}
 	return t.snapshot(ctx)
 }
 
 // mutationWarning takes the post-call snapshot and renders the warning line, or ""
-// when no listed path changed — or when the post-call snapshot failed, the silent-skip
-// half of the robustness contract.
-func (t *treeSnapshotter) mutationWarning(ctx context.Context, before treeSnapshot) string {
-	after, ok := t.snapshot(ctx)
+// when no listed path changed — or when the post-call snapshot failed, the skip half of the
+// robustness contract. expired reports that the snapshot's backstop fired, as beforeCall's does.
+func (t *treeSnapshotter) mutationWarning(ctx context.Context, before treeSnapshot) (warning string, expired bool) {
+	after, ok, expired := t.snapshot(ctx)
 	if !ok {
-		return ""
+		return "", expired
 	}
 	paths := treeSnapshotDiffPaths(before, after)
 	if len(paths) == 0 {
-		return ""
+		return "", false
 	}
-	return renderMutationWarning(paths)
+	return renderMutationWarning(paths), false
 }
 
 // snapshot lists the dirty and untracked paths and identifies each, the whole of it inside one
-// treeSnapshotTimeout. ok=false is any git failure or an overrun listing.
-func (t *treeSnapshotter) snapshot(ctx context.Context) (treeSnapshot, bool) {
-	deadline := time.Now().Add(treeSnapshotTimeout)
+// treeSnapshotBackstop. ok=false is any git failure or an overrun listing; expired says the
+// failure was the status run's own backstop (errTreeStatusExpired), never a cancel, an overrun or
+// a git error.
+func (t *treeSnapshotter) snapshot(ctx context.Context) (snap treeSnapshot, ok, expired bool) {
+	deadline := time.Now().Add(treeSnapshotBackstop)
 	listing, err := t.statusListing(ctx)
 	if err != nil {
-		return nil, false
+		return nil, false, errors.Is(err, errTreeStatusExpired)
 	}
 	budget := &treeHashBudget{ctx: ctx, deadline: deadline, remaining: treeHashBudgetBytes}
-	snap := make(treeSnapshot)
+	snap = make(treeSnapshot)
 	for _, entry := range parsePorcelainZ(listing) {
 		stat, digest := t.identifyPath(entry.path, budget)
 		snap[entry.path] = pathIdentity{status: entry.status, stat: stat, digest: digest}
 	}
-	return snap, true
+	return snap, true, false
 }
 
 // statusListing runs the NUL-separated status listing with every untracked file named
 // individually (-uall), streamed into a sink that refuses output past
 // subprocess.MaxSubprocessOutputBytes: a truncated listing would silently drop paths, so an
-// overrun is one more failure that skips the check.
+// overrun is one more failure that skips the check. A run that gave no complete answer while the
+// call's ctx is live — the backstop's ctx deadline, or the funnel's own timeout under the same
+// value (gitexec.ErrIncomplete) — is errTreeStatusExpired; a cancelled call is the call's own
+// error, never an expiry.
 func (t *treeSnapshotter) statusListing(ctx context.Context) (string, error) {
-	runCtx, cancel := context.WithTimeout(ctx, treeSnapshotTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, treeSnapshotBackstop)
 	defer cancel()
 	sink := &cappedSink{limit: subprocess.MaxSubprocessOutputBytes}
-	err := t.host.RunTo(runCtx, t.root, nil, treeSnapshotTimeout, sink, "status", "--porcelain", "-uall", "-z")
+	err := t.host.RunTo(runCtx, t.root, nil, treeSnapshotBackstop, sink, "status", "--porcelain", "-uall", "-z")
 	if sink.overran {
 		return "", errTreeStatusTooLarge
 	}
 	if err != nil {
+		if ctx.Err() == nil && (runCtx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, gitexec.ErrIncomplete)) {
+			return "", fmt.Errorf("%w: %w", errTreeStatusExpired, err)
+		}
 		return "", err
 	}
 	return sink.buf.String(), nil
@@ -336,7 +406,7 @@ func (t *treeSnapshotter) hashRegularFile(full string, size int64, budget *treeH
 // snapshot's deadline. Both only ever shrink, so a spent budget stays spent for the snapshot.
 type treeHashBudget struct {
 	ctx       context.Context // the call's ctx; a cancelled Turn stops the hashing too
-	deadline  time.Time       // the snapshot's treeSnapshotTimeout bound
+	deadline  time.Time       // the snapshot's treeSnapshotBackstop bound
 	remaining int64           // file bytes still allowed to be hashed
 }
 

@@ -580,6 +580,13 @@ type sharedHandles struct {
 	// empty, which is why it never reads that one. nil admits every folder.
 	workflowLive func(id string) bool
 
+	// treeExpiries is the session tree's record of tracked-file mutation snapshots that expired
+	// (treeSnapshotExpiries, treesnapshot.go): the root builds it (seedTopLevel) and every delegate
+	// and background host shares the root's, so the skip is said once per session and the limit
+	// counts the whole tree's expiries, while each Agent keeps a snapshotter of its own. nil never
+	// latches and says nothing.
+	treeExpiries *treeSnapshotExpiries
+
 	// cancelFoldBound is the longest the fold of each running child a cancel of this Agent's Turn
 	// stops may take (foldStoppedChild); 0 reads as defaultCancelFoldBound. A child inherits it at
 	// spawn, so one value bounds the whole tree's cancel folds.

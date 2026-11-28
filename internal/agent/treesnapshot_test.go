@@ -983,17 +983,181 @@ func TestTreeSnapshot_CancelledProbeIsRetried(t *testing.T) {
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, ok := a.tree.beforeCall(cancelled); ok {
+	if _, ok, _ := a.tree.beforeCall(cancelled); ok {
 		t.Fatal("beforeCall on a cancelled ctx reported the floor on")
 	}
 	if len(log.all()) == 0 {
 		t.Fatal("the cancelled call launched no git; the row must reach the launcher to pin its error")
 	}
-	before, ok := a.tree.beforeCall(context.Background())
+	before, ok, _ := a.tree.beforeCall(context.Background())
 	if !ok {
 		t.Fatal("beforeCall after a cancelled probe reported the floor off, want the probe retried")
 	}
-	if warning := a.tree.mutationWarning(context.Background(), before); !strings.Contains(warning, "new.txt") {
+	if warning, _ := a.tree.mutationWarning(context.Background(), before); !strings.Contains(warning, "new.txt") {
 		t.Errorf("warning = %q, want the retried floor to name new.txt", warning)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// An expired snapshot is said once per session and latches off (ADR 0056 amendment 2026-11-28)
+// ---------------------------------------------------------------------------
+
+// treeStatusCommand is the floor's snapshot listing as gitCommand renders it.
+const treeStatusCommand = "status --porcelain -uall -z"
+
+// timedOutStatus is a status run cut short by its own timeout, as the funnel reports one.
+var timedOutStatus = subprocess.SubprocessResult{TimedOut: true, ExitCode: -1}
+
+// expiryFloorAgent builds a workspace Agent at root whose engine git is host and whose events land
+// in the returned sink.
+func expiryFloorAgent(t *testing.T, root string, host gitexec.Host) (*Agent, *recordingSink) {
+	t.Helper()
+	sink := &recordingSink{}
+	cfg := baseConfig(sink)
+	cfg.WorkspaceDir = root
+	a, err := newAgent(cfg, echoResponder(t, "unused"))
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	withEngineGit(host)(a)
+	return a, sink
+}
+
+// workspaceCheckTexts returns the text of every ErrorEvent{Source: "workspace-check"} sink holds.
+func workspaceCheckTexts(sink *recordingSink) []string {
+	var texts []string
+	for _, event := range sink.events {
+		if e, ok := event.(domain.ErrorEvent); ok && e.Source == "workspace-check" {
+			texts = append(texts, e.Err)
+		}
+	}
+	return texts
+}
+
+// expiryCount reads the session tree's expired-snapshot count.
+func expiryCount(a *Agent) int {
+	a.treeExpiries.mu.Lock()
+	defer a.treeExpiries.mu.Unlock()
+	return a.treeExpiries.count
+}
+
+// TestTreeSnapshot_ExpiredSnapshotIsSaidOncePerSession pins the slow-box backstop's notice: a status
+// run whose own deadline fired skips the check and is said to the user once — however many
+// expiries follow, and whichever Agent of the tree hits them (a delegate builds a snapshotter of
+// its own but shares the session's record). The model's result is untouched, and a snapshot that
+// completes afterwards still names the files the command changed.
+func TestTreeSnapshot_ExpiredSnapshotIsSaidOncePerSession(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	status := newFileStatus()
+	var mu sync.Mutex
+	var statusRuns int
+	host, _ := scriptedGit(filepath.Join(t.TempDir(), "git"), func(command string) subprocess.SubprocessResult {
+		switch command {
+		case treeProbeCommand:
+			return subprocess.SubprocessResult{Stdout: "true\n" + root + "\n"}
+		case treeStatusCommand:
+			mu.Lock()
+			statusRuns++
+			expire := statusRuns <= 2
+			mu.Unlock()
+			if expire {
+				return timedOutStatus
+			}
+			return status()
+		}
+		return subprocess.SubprocessResult{}
+	})
+	parent, sink := expiryFloorAgent(t, root, host)
+	child, err := parent.newChildAgent("call_sub", "the delegated task", "")
+	if err != nil {
+		t.Fatalf("newChildAgent: %v", err)
+	}
+	withEngineGit(host)(child)
+	fake := mutatingSubprocessTool{subprocess: true, result: domain.ToolResult{Content: "ok"}}
+
+	if first := executeFake(t, parent, fake); first.IsError || first.Content != "ok" {
+		t.Fatalf("parent call = %+v, want the bare result: an expired snapshot never breaks a call", first)
+	}
+	if second := executeFake(t, child, fake); second.IsError || second.Content != "ok" {
+		t.Fatalf("delegate call = %+v, want the bare result", second)
+	}
+	if got := expiryCount(parent); got != 2 {
+		t.Errorf("expiries = %d, want 2 (the parent's and the delegate's)", got)
+	}
+	want := "workspace-change check skipped: git status did not answer in 30 s"
+	if texts := workspaceCheckTexts(sink); !slices.Equal(texts, []string{want}) {
+		t.Errorf("workspace-check events = %q, want exactly [%q] for two expiries across the tree", texts, want)
+	}
+	if third := executeFake(t, parent, fake); !warnsAboutNewFile(third) {
+		t.Errorf("call after the expiries = %q, want a completed snapshot to warn about new.txt", third.Content)
+	}
+	if texts := workspaceCheckTexts(sink); len(texts) != 1 {
+		t.Errorf("workspace-check events = %q, want a completed snapshot to say nothing", texts)
+	}
+}
+
+// TestTreeSnapshot_ThreeExpiriesLatchOff pins the expiry bound: after treeSnapshotExpiryLimit
+// expired snapshots the check is off for the session, so a git that never answers stops costing
+// every later subprocess call a backstop — and the session still heard about it only once.
+func TestTreeSnapshot_ThreeExpiriesLatchOff(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	host, log := scriptedGit(filepath.Join(t.TempDir(), "git"), func(command string) subprocess.SubprocessResult {
+		switch command {
+		case treeProbeCommand:
+			return subprocess.SubprocessResult{Stdout: "true\n" + root + "\n"}
+		case treeStatusCommand:
+			return timedOutStatus
+		}
+		return subprocess.SubprocessResult{}
+	})
+	a, sink := expiryFloorAgent(t, root, host)
+	fake := mutatingSubprocessTool{subprocess: true, result: domain.ToolResult{Content: "ok"}}
+
+	for call := 1; call <= treeSnapshotExpiryLimit+2; call++ {
+		if result := executeFake(t, a, fake); result.IsError || result.Content != "ok" {
+			t.Fatalf("call %d = %+v, want the bare result", call, result)
+		}
+	}
+	if got := countCommand(log, treeStatusCommand); got != treeSnapshotExpiryLimit {
+		t.Errorf("status ran %d times, want %d and none once the check is off", got, treeSnapshotExpiryLimit)
+	}
+	if texts := workspaceCheckTexts(sink); len(texts) != 1 {
+		t.Errorf("workspace-check events = %q, want exactly one for the session", texts)
+	}
+}
+
+// TestTreeSnapshot_CancelledSnapshotIsNoExpiry pins what an expiry is not: a status run cut short
+// because the call's own ctx was cancelled says nothing about git's speed, so it counts no expiry
+// and the user is told nothing.
+func TestTreeSnapshot_CancelledSnapshotIsNoExpiry(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	host, log := scriptedGit(filepath.Join(t.TempDir(), "git"), func(command string) subprocess.SubprocessResult {
+		switch command {
+		case treeProbeCommand:
+			return subprocess.SubprocessResult{Stdout: "true\n" + root + "\n"}
+		case treeStatusCommand:
+			cancel()
+			return timedOutStatus
+		}
+		return subprocess.SubprocessResult{}
+	})
+	a, sink := expiryFloorAgent(t, root, host)
+	fake := mutatingSubprocessTool{subprocess: true, result: domain.ToolResult{Content: "ok"}}
+
+	_, _ = a.executeTool(ctx, 0, fake, domain.ToolCall{ID: "call-1", Tool: fake.Name()}, nil)
+
+	if countCommand(log, treeStatusCommand) == 0 {
+		t.Fatal("the floor ran no status listing; the row must reach the snapshot to pin the cancel")
+	}
+	if got := expiryCount(a); got != 0 {
+		t.Errorf("expiries = %d, want a cancelled call to count none", got)
+	}
+	if texts := workspaceCheckTexts(sink); len(texts) != 0 {
+		t.Errorf("workspace-check events = %q, want none for a cancelled call", texts)
 	}
 }

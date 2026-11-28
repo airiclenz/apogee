@@ -36,7 +36,7 @@ import (
 // human decision instead of waving the staged bytes through unexamined. That supersedes ADR 0080
 // decision 6, whose silent skip on ANY git failure made a security control that did not run
 // indistinguishable from one that ran clean, and narrows ADR 0056 decision 4, whose silent skip
-// still governs the tree-mutation snapshot (treeSnapshotTimeout) but no longer this pre-check
+// still governs the tree-mutation snapshot (treeSnapshotBackstop) but no longer this pre-check
 // (both ADRs carry the 2026-09-23 amendment). The pre-check still never
 // FAILS a commit the tool would have made — the worst it does is ask.
 //

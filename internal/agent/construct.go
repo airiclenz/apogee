@@ -249,6 +249,7 @@ func (a *Agent) seedTopLevel(cfg domain.Config) {
 	a.runIDs = newRunIDMinter(randomRunIDPrefix())         // the run-id minter every delegation in this tree draws from, prefix drawn once for this root
 	a.workflowLive = a.background.isLive                   // the tree's workflow liveness is this root's background set
 	a.now = time.Now                                       // the request-render clock for the system prompt's {{datetime}}
+	a.treeExpiries = &treeSnapshotExpiries{}               // the session's expired-snapshot record, shared by the whole tree (treesnapshot.go)
 	// The tree's Allow rules, seeded HERE and never by a delegate: a child's Config is a copy of the
 	// parent's construction seed, and storing it again would put back rules a SetAllowRules had
 	// since replaced.
@@ -358,7 +359,7 @@ func (d *delegation) seed(a *Agent) {
 	a.effortDialect = d.effortDialect
 	a.guards = d.guards
 	a.liveMode = d.parentLiveMode
-	a.sharedHandles = d.handles // whole: the parent's dial seam (so a grandchild's routed dial crosses the one the host injected), its clock and bounds, its context files and the tree's latch, journal, consoles, run-id minter and workflow liveness
+	a.sharedHandles = d.handles // whole: the parent's dial seam (so a grandchild's routed dial crosses the one the host injected), its clock and bounds, its context files and the tree's latch, journal, consoles, run-id minter, workflow liveness and expired-snapshot record
 	// The child's other structural bound on runaway context: it folds under budget pressure at
 	// quiescent TURN boundaries, not only at Exchange boundaries (shouldAutoCompact's S2 guard). A
 	// delegation is ONE Exchange from its first Turn to its report, so the boundary the main loop's

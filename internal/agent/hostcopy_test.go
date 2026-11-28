@@ -49,7 +49,7 @@ var backgroundHostFields = map[string]hostField{
 	"depth":         {hostCopied, "the host stands where the session does, so its children nest from there"},
 
 	// Shared by reference: the tree's handles.
-	"sharedHandles": {hostShared, "the tree's shared handles copied whole, as a delegate takes its parent's: the latch, journal, consoles, run-id minter and workflow liveness by reference, the dial seam, clock, bounds and context files as they stand"},
+	"sharedHandles": {hostShared, "the tree's shared handles copied whole, as a delegate takes its parent's: the latch, journal, consoles, run-id minter, workflow liveness and expired-snapshot record by reference, the dial seam, clock, bounds and context files as they stand"},
 	"seating":       {hostShared, "the session seat inherited whole: the holder by reference, so a rehome reaches the workflow's children and a /server switch leaves them behind (adr-0105-amend-1102b), with its resolver, owning nothing"},
 	"guards":        {hostShared, "the session's guardrails; their breaker state is one"},
 	"liveMode":      {hostShared, "a tighten-only view of the session's live mode, as a delegate holds its parent's"},
