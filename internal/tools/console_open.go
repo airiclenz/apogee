@@ -60,8 +60,9 @@ const consoleTermVar = "TERM=dumb"
 // A `tools.enabled:` entry or a profile roster axis lifts it.
 //
 // Like terminal, the program runs in the operator's own environment minus apogee's credentials
-// and with its PATH scoped out of the workspace (subprocessEnvScopedPath), and its working
-// directory is path-scoped to root. Unlike terminal there is NO fail-fast preamble: `set -e` ends
+// and with its PATH scoped out of the workspace (subprocessEnvScopedPath), a line an Allow rule
+// answered (domain.RuleAnswered) also runs without CDPATH, BASH_ENV, ENV and exported bash
+// functions (scrubRuleAnsweredEnv), and its working directory is path-scoped to root. Unlike terminal there is NO fail-fast preamble: `set -e` ends
 // a script at its first failure, and a shell that exits the moment a typed command fails is not a
 // console. The live kill-on-denial watch still applies to a confined Console, which is what stops
 // a fenced program that was denied instead of leaving it running blind (ADR 0056 §2).
@@ -164,6 +165,14 @@ func (t *ConsoleOpen) Execute(ctx context.Context, call domain.ToolCall) (domain
 		return domain.ToolResult{}, err
 	}
 
+	env := t.host.subprocessEnvScopedPath(t.root, t.secretEnv.Names(), consoleTermVar)
+	if domain.RuleAnswered(ctx) {
+		// No human saw this line: an Allow rule cleared it by its words alone, so nothing the
+		// Console's shell inherits may redirect a `cd` or run code ahead of it, exactly as for
+		// terminal (scrubRuleAnsweredEnv).
+		env = scrubRuleAnsweredEnv(env)
+	}
+
 	// The opener is the host's own (t.host.openConsole — the Console registry's Open in
 	// production, a capturing fake in a test that reads the exact argv, environment and
 	// confinement this tool builds — the door execHost.run already is for the one-shot tools).
@@ -179,7 +188,7 @@ func (t *ConsoleOpen) Execute(ctx context.Context, call domain.ToolCall) (domain
 		// cmd.exe does not read the escapes an argv join adds. "" on POSIX.
 		CommandLine: rawCommandLine,
 		Dir:         dir,
-		Env:         t.host.subprocessEnvScopedPath(t.root, t.secretEnv.Names(), consoleTermVar),
+		Env:         env,
 		Confined:    confined,
 		Prepare:     prepare,
 	})

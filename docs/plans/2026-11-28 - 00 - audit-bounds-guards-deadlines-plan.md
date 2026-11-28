@@ -109,7 +109,11 @@ NOTES (2026-11-28): adr-0026-amend-1128 is named on adr-0026's Status line and a
 **Commit:** `fix(tools): cap write_file's pre-read and undo pre-image at the edit-tool limit`
 **Closes:** write-file-read-uncapped
 
-## 4. Scrub a rule-answered console_open's environment
+## 4. Scrub a rule-answered console_open's environment — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): consequential edit — internal/tools/exec_common.go: made necessary by console_open applying scrubRuleAnsweredEnv (its doc comment named Terminal.Execute as the only caller)
+NOTES (2026-11-28): consequential edit — docs/design/confinement-execution-contract.md: made necessary by console_open reading domain.RuleAnswered (the ruleAnsweredCtxKey row named tools.Terminal.Execute as the only consumer)
+NOTES (2026-11-28): the ConsoleOpen type doc comment in console_open.go now names the rule-answered scrub beside the credential and PATH subtractions; both new tests were confirmed to fail with the scrub removed
 
 **What:**
 **Goal:** every tool that declares an `ArgRoleShellCommand` argument starts its process without `CDPATH`, `BASH_ENV`, `ENV` and `BASH_FUNC_*` when `domain.RuleAnswered(ctx)`, and keeps them otherwise; one test enumerates those tools from the builtin registry.

@@ -112,7 +112,8 @@ var ruleAnsweredEnvVars = []string{"CDPATH", "BASH_ENV", "ENV"}
 const bashFuncEnvPrefix = "BASH_FUNC_"
 
 // scrubRuleAnsweredEnv returns env without the entries that would run, or steer, code the Allow
-// rule matcher never saw (ruleAnsweredEnvVars, bashFuncEnvPrefix). Terminal.Execute applies it
+// rule matcher never saw (ruleAnsweredEnvVars, bashFuncEnvPrefix). Every tool that runs a shell
+// command line (domain.ArgRoleShellCommand: Terminal.Execute, ConsoleOpen.Execute) applies it
 // only to a call an Allow rule answered (domain.RuleAnswered): the matcher reads the line alone,
 // so what the line inherits must not change what it does, while a human who approved a line did
 // so in their own environment and keeps it whole (ADR 0096 §3).

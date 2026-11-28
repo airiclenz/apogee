@@ -171,6 +171,67 @@ func TestConsoleOpen_ScrubsCredentialsAndAsksForADumbTerminal(t *testing.T) {
 	}
 }
 
+// TestConsoleOpen_RuleAnsweredLineDropsEnvVectors pins the scrub a Console an Allow rule answered
+// starts under, as TestTerminal_RuleAnsweredLineDropsEnvVectors does for terminal: CDPATH,
+// BASH_ENV, ENV and an exported bash function are absent from the spec the opener receives when
+// the call's context carries domain.WithRuleAnswered, and all four are inherited when it does not.
+// The fake opener launches nothing, so the assertion reads the captured spec, never a shell's env.
+func TestConsoleOpen_RuleAnsweredLineDropsEnvVectors(t *testing.T) {
+	// Not parallel: t.Setenv.
+	vectors := map[string]string{
+		"CDPATH":            "/elsewhere",
+		"BASH_ENV":          "/elsewhere/rc",
+		"ENV":               "/elsewhere/rc",
+		"BASH_FUNC_probe%%": "() { echo planted; }",
+	}
+	for name, value := range vectors {
+		t.Setenv(name, value)
+	}
+
+	cases := []struct {
+		name           string
+		isRuleAnswered bool
+		wantPresent    bool
+	}{
+		{name: "rule answered", isRuleAnswered: true, wantPresent: false},
+		{name: "human approved", isRuleAnswered: false, wantPresent: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var captured console.OpenSpec
+			h := defaultExecHost()
+			h.openConsole = func(_ *console.Registry, spec console.OpenSpec) (*console.Console, error) {
+				captured = spec
+				return nil, errors.New("not launched")
+			}
+			ctx, _ := consoleTestCtx(t)
+			if tc.isRuleAnswered {
+				ctx = domain.WithRuleAnswered(ctx)
+			}
+
+			if _, err := newConsoleOpen(t.TempDir(), nil, h).Execute(ctx, consoleOpenCall("c1", "cd sub", 10)); err != nil {
+				t.Fatalf("Execute err = %v, want nil", err)
+			}
+			if len(captured.Argv) == 0 {
+				t.Fatal("the opener was not reached")
+			}
+
+			for name, value := range vectors {
+				got, present := envValue(captured.Env, name)
+				if present != tc.wantPresent {
+					t.Errorf("%s present = %v (value %q), want %v", name, present, got, tc.wantPresent)
+				}
+				if present && got != value {
+					t.Errorf("%s = %q, want the inherited %q", name, got, value)
+				}
+			}
+			if !slices.Contains(captured.Env, consoleTermVar) {
+				t.Errorf("child environment does not carry %q beside the scrub", consoleTermVar)
+			}
+		})
+	}
+}
+
 // TestConsoleOpen_HandsTheRawCommandLineToTheOpener pins that the opener receives the platform's
 // verbatim command line for the model's line — the string a Windows launch hands to cmd.exe
 // unjoined — and the empty one where the platform's argv joining is faithful. The Windows rules
