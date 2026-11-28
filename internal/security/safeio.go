@@ -39,8 +39,9 @@ import (
 // ever materialised even if the file grows mid-call. SafeReadFile remains UNBOUNDED by
 // contract (its callers — the undo journal's capture, read-back and readCurrent — must cover
 // a file however large it is); SafeReadFileCapped is its bounded alternative, the same read
-// under maxSafeReadBytes for a tool that hands the bytes to a model, and any other bound
-// is the caller's own through SafeOpen. A bound decided from a SEPARATE stat call is no defence
+// under maxSafeReadBytes for a tool that hands the bytes to a model — and for write_file's
+// undo capture, the one journal read that is capped, since a whole-file overwrite needs no
+// copy of what it replaces — and any other bound is the caller's own through SafeOpen. A bound decided from a SEPARATE stat call is no defence
 // against an adversary who can rename inside the workspace: the stat-first pattern this
 // package used to offer had exactly that window — an in-root name flipped between the
 // two calls was stat'd as one file and read as another, measured (2026-07-25, Linux
@@ -289,7 +290,10 @@ var ErrTooLarge = errors.New("file too large")
 // and enforced again by the read itself (cap+1 through an io.LimitReader), so a file that grows
 // past the bound mid-call is refused too and no more than cap+1 bytes are ever held. It serves
 // the tool-facing reads that hand the bytes to a model — edit, find-and-replace, diagnostics —
-// never the undo journal's, which must cover a large file whole.
+// and write_file's diff pre-read and undo pre-image, the one journal capture taken under the
+// bound (an over-bound original is overwritten without a journalled copy). Every other undo
+// journal read — the edit tools' and delete/move/copy's capture, the read-back, readCurrent —
+// stays on SafeReadFile, which must cover a large file whole.
 func SafeReadFileCapped(root, input string) ([]byte, error) {
 	return readRegularFile(root, input, maxSafeReadBytes)
 }

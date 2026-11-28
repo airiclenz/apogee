@@ -693,7 +693,9 @@ session against a different tree and apogee loads none of it and says so.
 [`undo-snapshots: false`](configuration.md#keeping-the-session-store-bounded--sessions),
 or on a host with no `git` on its PATH, apogee keeps the record of its own file tools'
 writes that it has always kept — this process's alone, held in memory — and `/undo` still
-works on those. When there is nothing to take back it names the reason in the same breath,
+works on those. One write is left out of that record: when `write_file` overwrites a file over
+64 MiB, it keeps no copy of the old content and its result says so, so only the store's image
+can put that file back. When there is nothing to take back it names the reason in the same breath,
 so the narrower answer never reads as a broken one. If an image cannot be taken — a wedged or very
 slow git — apogee warns once for that exchange and tries again at the next, rather than retrying
 before every write.

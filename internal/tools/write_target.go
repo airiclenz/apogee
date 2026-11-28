@@ -115,7 +115,10 @@ func (t writeTarget) pin() (pinInput, pinRoot string, absent bool) {
 // has come to mean something else is refused and nothing lands.
 //
 // It is UNBOUNDED, because the undo journal reads through it (capturePreImage, commitReadBack) and
-// must cover a file however large; a read whose bytes go on to a model uses readCapped.
+// must cover a file however large for the edit tools and the byte-moving verbs (delete_file,
+// move_file, copy_file); a read whose bytes go on to a model uses readCapped. write_file is the one
+// exception: its funnel (writeCapped) takes its pre-image through readCapped instead, because a
+// whole-file overwrite never needed the old bytes to do its work.
 func (t writeTarget) read() ([]byte, error) {
 	pinInput, pinRoot, absent := t.pin()
 	if absent {
@@ -128,7 +131,9 @@ func (t writeTarget) read() ([]byte, error) {
 // the bound is refused with an error wrapping security.ErrTooLarge instead of being read whole.
 // It serves the read-modify-write tools — edit_existing_file and the find-and-replace pair —
 // whose bytes are patched in memory and quoted back to the model, so a planted multi-gigabyte
-// file is refused out loud rather than read into memory.
+// file is refused out loud rather than read into memory. It also serves write_file, whose diff
+// pre-read and undo pre-image (writeCapped) read through it: there an over-bound file is not a
+// refusal but a write that diffs as one inserted region and journals no pre-image.
 func (t writeTarget) readCapped() ([]byte, error) {
 	pinInput, pinRoot, absent := t.pin()
 	if absent {
@@ -226,7 +231,8 @@ func (t writeTarget) note() string {
 // content verbs — write_file and the three edit tools, which hold the bytes they land — and
 // journaled is its sibling for the verbs that move or remove whole files, none of which hold in
 // memory the bytes they land. Because every writer reaches the filesystem through one of the two,
-// that is two capture sites rather than seven.
+// that is two capture sites rather than seven. writeCapped is write's spelling for write_file
+// alone, not a third site: both are landWith, which differs only in how the pre-image is read.
 
 // write lands data on this target with perm through the shared TOCTOU-safe guard: the workspace
 // fence — or the approved escape's permitted target — is enforced AT WRITE TIME (os.Root-pinned), so
@@ -243,11 +249,32 @@ func (t writeTarget) note() string {
 // workspace root alone bounds the write exactly as it always did, and otherwise the ONE resolved
 // path the operator was shown and approved — which the Fence re-resolves the argument against
 // (Governs) before anything lands.
+//
+// Its pre-image is read UNBOUNDED (read), so the journal covers a file however large; the edit
+// tools that land through it have already refused an over-bound file through readCapped.
 func (t writeTarget) write(data []byte, perm os.FileMode) error {
+	return t.landWith(t.read, data, perm)
+}
+
+// writeCapped is write with the pre-image read through readCapped: write_file's funnel, and only
+// write_file's. A whole-file overwrite never needed the old bytes to do its work, so a file over
+// security.SafeReadFileCapped's bound is not read into memory just to be journaled: the capture
+// fails with ErrTooLarge, which capturePreImage treats as any unreadable pre-image (ADR 0051 §4,
+// adr-0051-amend-1128) — the write still lands and the journal records nothing for it. Saying so
+// is the caller's: write_file derives the note from its own capped pre-read.
+func (t writeTarget) writeCapped(data []byte, perm os.FileMode) error {
+	return t.landWith(t.readCapped, data, perm)
+}
+
+// landWith is the one body of write and writeCapped: refuse a virtual-mount target, capture the
+// pre-image through readPre, land data through the scope's Fence, and commit the record only once
+// the write succeeded. Sharing it keeps the content funnel ONE capture site
+// (TestUndoCaptureHasExactlyTwoCallers) whichever read the pre-image takes.
+func (t writeTarget) landWith(readPre func() ([]byte, error), data []byte, perm os.FileMode) error {
 	if err := t.refuseVirtual(); err != nil {
 		return err
 	}
-	pre := t.capturePreImage()
+	pre := t.capturePreImage(readPre)
 	if err := t.scope.fence.WriteFile(t.input, data, perm); err != nil {
 		return err
 	}
@@ -328,7 +355,7 @@ func journaledTargets(
 
 	captured := make([]*preImage, len(paths))
 	for i, path := range paths {
-		captured[i] = path.target.capturePreImage()
+		captured[i] = path.target.capturePreImage(path.target.read)
 	}
 
 	landed, err := body(fence)
@@ -389,20 +416,21 @@ type preImage struct {
 }
 
 // capturePreImage reads the current bytes of the file a mutation of this target is about to
-// change, through the same fence THAT mutation writes through (read, which follows an approved
-// escape to its permitted target and nowhere else).
+// change through readPre — one of this value's own fenced reads, so through the same fence THAT
+// mutation writes through (read or readCapped, which follow an approved escape to its permitted
+// target and nowhere else). Every capture is unbounded (read) except write_file's (writeCapped).
 //
 // It answers nil — journal nothing — in two cases: no journal is recording, or the current bytes
-// could not be read for any reason OTHER than the file being absent. The second is the
-// load-bearing refusal: a pre-image
+// could not be read for any reason OTHER than the file being absent, a capped read's ErrTooLarge
+// included. The second is the load-bearing refusal: a pre-image
 // that is a guess would make a later undo destroy content rather than restore it, so an
 // unreadable target is left out of the journal entirely and the write proceeds unchanged.
-func (t writeTarget) capturePreImage() *preImage {
+func (t writeTarget) capturePreImage(readPre func() ([]byte, error)) *preImage {
 	if t.scope.journal == nil {
 		return nil
 	}
 	path, fence := t.journalTarget()
-	data, err := t.read()
+	data, err := readPre()
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

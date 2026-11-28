@@ -93,7 +93,7 @@ NOTES (2026-11-28): adr-0026-amend-1128 is named on adr-0026's Status line and a
 **Commit:** `fix(agent): refuse a context file over 10 MiB instead of reading it whole`
 **Closes:** context-files-read-unbounded
 
-## 3. Cap write_file's reads of the existing file
+## 3. Cap write_file's reads of the existing file — ✅ DONE (2026-11-28)
 
 **What:** Recast at the regression check (2026-11-28).
 **Goal:** overwriting a file larger than 64 MiB with `write_file` reads at most the cap of it, still writes, journals no pre-image, and its result says so; files under the cap diff and journal as before.

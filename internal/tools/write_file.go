@@ -3,9 +3,11 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/security"
 )
 
 // WriteFileToolName is the published name of the write_file tool. It is exported for the one
@@ -13,6 +15,11 @@ import (
 // wrap-up, which keeps exactly this tool on the menu for a delegation's `output_path`
 // (SubAgentArgs.OutputPath).
 const WriteFileToolName = "write_file"
+
+// overCapJournalNote is the tail write_file's result carries when the file it overwrote was over
+// security.SafeReadFileCapped's bound under a recording journal: the capped capture kept no copy
+// (writeTarget.writeCapped), and the sentence stays true whether or not workspace snapshots run.
+const overCapJournalNote = "; the previous content is over 64 MiB, so the write journal kept no copy of it — /undo can restore it only from the workspace snapshot"
 
 var writeFileSpec = toolSpec{
 	name:        WriteFileToolName,
@@ -79,6 +86,11 @@ func (t *WriteFile) workspaceWriteTarget(call domain.ToolCall) (writeTarget, boo
 // original the pre-read could not reach, records the whole content as one inserted region
 // (okInsertedRegion); content identical to what is already there records no region and the result
 // carries no summary at all. The prose sentence the model reads is the same either way.
+//
+// The existing file is read at most up to security.SafeReadFileCapped's 64 MiB bound, for the diff
+// and for the undo pre-image alike (writeTarget.writeCapped): an original over it still gets
+// overwritten, diffs as one inserted region, journals nothing, and — when a journal is recording —
+// the sentence says /undo has no copy of it (overCapJournalNote).
 func (t *WriteFile) Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.ToolResult{}, err
@@ -114,8 +126,14 @@ func (t *WriteFile) Execute(ctx context.Context, call domain.ToolCall) (domain.T
 	// content the request already stated. A read that fails for ANY reason degrades to an EMPTY
 	// before side — the ordinary create, where nothing is there yet, and the rare unreadable
 	// original alike: a tool that read nothing at all until today must not start refusing writes
-	// on a read error.
-	original, readErr := target.read()
+	// on a read error. The read is capped: an original over the bound is not read into memory for
+	// a diff it would only feed, and its ErrTooLarge is what tells this call the capped capture
+	// below kept no pre-image.
+	original, readErr := target.readCapped()
+	journalNote := ""
+	if errors.Is(readErr, security.ErrTooLarge) && target.scope.journal != nil {
+		journalNote = overCapJournalNote
+	}
 
 	// Where this write REALLY lands, read before the write rather than after it, so the
 	// sentence below says the same thing the approval pane said about the same call — after
@@ -128,11 +146,11 @@ func (t *WriteFile) Execute(ctx context.Context, call domain.ToolCall) (domain.T
 	// symlink — including a concurrent swap by a confined subprocess — is refused
 	// rather than followed (security review H1). Parent directories are created within
 	// the same fence.
-	if err := target.write([]byte(args.Content), 0o644); err != nil {
+	if err := target.writeCapped([]byte(args.Content), 0o644); err != nil {
 		return errorResult(call.ID, err.Error()), nil
 	}
 
-	content := fmt.Sprintf("wrote %d bytes to %s%s", len(args.Content), args.Path, resolved) +
+	content := fmt.Sprintf("wrote %d bytes to %s%s%s", len(args.Content), args.Path, resolved, journalNote) +
 		syntaxTrailer(args.Path, args.Content)
 	if readErr != nil {
 		return okInsertedRegion(call.ID, content, args.Content), nil
