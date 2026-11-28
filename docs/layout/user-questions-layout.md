@@ -198,13 +198,18 @@ never be answered for the wrong one:
 
 Like every pane's title it is cut to the pane's width, never wrapped (`layout.md`), so at a narrow
 width it ends in `…` — the note above the pane carries the name whole, and the body below still
-shows every field whole.
+shows every field, and an Allow rule's whole rule, in full.
 
 **The body.** Between the title and the rows, a server or reaction pane shows what Adoption pins
 (ADR 0104 §2–§4), **verbatim** — the values exactly as the file spells them, so the human rules on
-the bytes that will run, not a summary of them. An Allow rule's pane has no body: its title already
-is the whole of what it pins, and it is unchanged from before this section. The body is read in
-parts, one blank line apart, each part a run of labelled fields:
+the bytes that will run, not a summary of them. An Allow rule's pane has a body of one line, the
+rule itself: `rule: go test` — the pane's own label at column zero and the rule's text behind it,
+flattened onto its line and word-wrapped to the pane's inner width, every continuation hung two
+spaces in, so a rule too long for the cut title is still read whole before it is adopted (ADR 0104
+amendment of 2026-11-28). It draws no re-ask reason, no pinned files and no `not pinned:` line: the
+rule is the whole of what it pins. `apogee project adopt` prints an Allow rule's title whole and no
+body. A server's or reaction's body is read in parts, one blank line apart, each part a run of
+labelled fields:
 
 - **The re-ask reason**, first, and only for an entry that was adopted before and whose pin has
   moved since: one sentence naming each field and then each pinned file that changed —
@@ -252,7 +257,7 @@ parts, one blank line apart, each part a run of labelled fields:
   it is drawn faint, the styling laid on after the wrap, and it is the body's last line, so a window
   too short for the whole body keeps it under the marker. Every server and reaction pane draws it —
   an `endpoint:` server and a `gate:`-only reaction, which spawn nothing, included — and an Allow
-  rule's pane, which has no body, does not. `apogee project adopt` prints it plain, as the body's
+  rule's pane, whose body is its rule alone, does not. `apogee project adopt` prints it plain, as the body's
   last line.
 
 **How a value is spelled.** A field with one scalar value reads on one line, `label: value`. A list

@@ -16,7 +16,8 @@ import (
 // that will run rather than on a summary of them. The body is read in parts one blank line apart —
 // the re-ask reason, what the entry runs or where it connects, what it carries (a server), each
 // action (a reaction), and the pinned files — each part a run of labelled fields — closed by a faint
-// line saying what the pin leaves out (adoptionUnpinned).
+// line saying what the pin leaves out (adoptionUnpinned). An Allow rule's pane has one line there:
+// the whole rule behind its `rule: ` label (allowRuleLine), which its cut title may not hold.
 //
 // The pane's own words start at column zero and no line that starts with the file's text ever
 // does: a scalar follows its label on the label's line, and every list element, map line and
@@ -65,23 +66,40 @@ type bodyLine struct {
 	hang int
 }
 
-// adoptionBody is the open pane's body at its width: the head entry's parts (proposalBodyLines),
-// wrapped to the pane's inner width. An Allow rule's pane, and a pane with nothing queued, has none.
+// adoptionBody is the open pane's body at its width: the head entry's parts (proposalBodyLines), or
+// an Allow rule's whole rule (allowRuleLine), wrapped to the pane's inner width. A pane with nothing
+// queued has none.
 func (m Model) adoptionBody() string {
-	if len(m.picker.adoption) == 0 || !isStructured(m.picker.adoption[0]) {
+	if len(m.picker.adoption) == 0 {
 		return ""
 	}
+	head := m.picker.adoption[0]
 	inner := popupInnerWidth(m.th, m.slotWidth())
+	if !isStructured(head) {
+		return strings.Join(wrapBodyLine(m.th, allowRuleLine(head), inner), "\n")
+	}
 	var wrapped []string
-	for _, line := range proposalBodyLines(m.picker.adoption[0], argumentValueMaxLines) {
+	for _, line := range proposalBodyLines(head, argumentValueMaxLines) {
 		wrapped = append(wrapped, wrapBodyLine(m.th, line, inner)...)
 	}
 	return strings.Join(wrapped, "\n")
 }
 
+// adoptionRuleLabel leads an Allow rule's body: the pane's own word at column zero, so the rule's
+// text — a repository file's — starts on its line and every continuation of it hangs in.
+const adoptionRuleLabel = "rule: "
+
+// allowRuleLine is an Allow rule's body: the whole rule behind its label, flattened onto one line
+// and hung adoptionHang in where it wraps. The title is cut to the pane's width; this line never is,
+// so a rule too long for the title is still read whole before it is adopted.
+func allowRuleLine(p domain.Proposal) bodyLine {
+	return bodyLine{lead: adoptionRuleLabel, text: flatText(p.Text), hang: adoptionHang}
+}
+
 // adoptionBodyFaintTail is how many of the body's closing lines the pane paints faint: the unpinned
 // disclosure as it wraps at the pane's width (popupSpec.bodyFaintTail). The body itself stays plain
-// text, because the popup's wrap measures it without reading escapes. A pane with no body has none.
+// text, because the popup's wrap measures it without reading escapes. An Allow rule's body, which
+// pins its rule whole and draws no disclosure, and a pane with nothing queued have none.
 func (m Model) adoptionBodyFaintTail() int {
 	if len(m.picker.adoption) == 0 || !isStructured(m.picker.adoption[0]) {
 		return 0
@@ -93,7 +111,8 @@ func (m Model) adoptionBodyFaintTail() int {
 // adopt`): the pane's title, and its body in the pane's parts and spellings, one line apiece —
 // neither wrapped, since a terminal wraps its own lines, nor bounded, since the terminal is where
 // the body is printed whole (docs/layout/user-questions-layout.md §Adoption pane). Every line that
-// carries the file's text is escape-stripped. An Allow rule's question has no body.
+// carries the file's text is escape-stripped. An Allow rule's question has no body: a terminal
+// prints its title whole, and the title is the whole rule.
 func AdoptionQuestion(p domain.Proposal) (title string, body []string) {
 	title = adoptionQuestionTitle(p)
 	if !isStructured(p) {

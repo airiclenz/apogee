@@ -145,7 +145,10 @@ NOTES (2026-11-28): added two tests beyond the listed rows: `TestRmOperandScanNe
 **Commit:** `fix(security): refuse a protected rm -rf target in any operand position`
 **Closes:** rm-rf-later-operand
 
-## 6. Show a project Allow rule whole in the Adoption pane body
+## 6. Show a project Allow rule whole in the Adoption pane body — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the recast `TestAdoptionPaneBodyIsOnlyAStructuredEntrys` keeps its name (no rename without the item's say-so); its comment now reads as "the re-ask reason and the unpinned disclosure are only a structured entry's", which the name still fits.
+NOTES (2026-11-28): the extended `TestAdoptionPaneNeverStartsTheFilesTextAtColumnZero` forges a wrapping Allow rule spelled with `pinned files:` and a line break, and holds every continuation of `adoptionBody()` to the two-cell hang plus its painted run in the pane.
 
 **What:**
 **Goal:** an Allow rule's Adoption pane carries the full rule text, word-wrapped to the pane's inner width, as its body; the layout spec says so.

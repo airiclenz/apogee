@@ -19,8 +19,8 @@ import (
 // reaction (domain.Proposal) — and this pane is where each is asked about: at start-up, and again
 // at the first idle moment after a config file changed mid-session, so an entry never arrives in the
 // middle of a turn it would have answered for. A server's or reaction's pane shows what Adoption
-// pins, verbatim, between its title and its rows (adoptionbody.go); an Allow rule's title is the
-// whole of what it pins.
+// pins, verbatim, between its title and its rows (adoptionbody.go); an Allow rule's pane shows the
+// whole rule there, wrapped, since its title is cut to the pane's width.
 //
 // It is the start-up offers' posture (keymigration.go) in every respect but the question and its
 // opening row: the shared picker over three fixed rows, raised unasked under a notice saying why, one

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -331,8 +332,8 @@ func TestAdoptionPaneKeepsTheUnpinnedLineFaintWhenElided(t *testing.T) {
 	}
 }
 
-// A first proposal carries no reason, and an Allow rule's pane has no body at all: its title is the
-// whole of what it pins.
+// A first proposal carries no reason, and what a pin leaves out is only a structured entry's to
+// say: an Allow rule's body is its rule alone, behind its label, between the title and the answers.
 func TestAdoptionPaneBodyIsOnlyAStructuredEntrys(t *testing.T) {
 	t.Parallel()
 
@@ -342,14 +343,15 @@ func TestAdoptionPaneBodyIsOnlyAStructuredEntrys(t *testing.T) {
 	if strings.Contains(server, adoptionChangedTail) {
 		t.Errorf("a first proposal names a change:\n%s", server)
 	}
-	if body := m.adoptionBody(); body != "" {
-		t.Errorf("an Allow rule's body = %q, want none", body)
+	if body, want := m.adoptionBody(), "rule: go test"; body != want {
+		t.Errorf("an Allow rule's body = %q, want %q", body, want)
 	}
 	if strings.Contains(rule, adoptionUnpinned) || m.adoptionBodyFaintTail() != 0 {
 		t.Errorf("an Allow rule's pane says what a pin leaves out; it pins its rule whole:\n%s", rule)
 	}
 	assertPaneRuns(t, rule, []string{
 		"allow `go test` without asking in this project?",
+		"rule: go test",
 		"",
 		"  adopt    — it runs without asking here, until the entry changes",
 	})
@@ -385,7 +387,8 @@ func TestAdoptionPaneBoundsAPaddedValue(t *testing.T) {
 }
 
 // No line the file wrote starts at column zero: a value spelled like one of the pane's labels, its
-// line breaks included, hangs under its own label, so it reads as the value it is.
+// line breaks included, hangs under its own label, so it reads as the value it is — and an Allow
+// rule spelled like one reads behind the pane's `rule: ` label, every wrapped line of it hung in.
 func TestAdoptionPaneNeverStartsTheFilesTextAtColumnZero(t *testing.T) {
 	t.Parallel()
 	forged := docsServer
@@ -401,6 +404,57 @@ func TestAdoptionPaneNeverStartsTheFilesTextAtColumnZero(t *testing.T) {
 		"  pinned files:",
 		"  - nothing.js",
 	})
+
+	forgedRule := domain.AllowRule{Kind: domain.AllowRuleTerminal, Layer: domain.AllowRuleProject,
+		Text: "go test\npinned files: " + strings.Repeat("nothing.js ", 12) + "\nadopt"}.Proposal()
+
+	m, frame := adoptionFrame(t, 80, 60, forgedRule)
+
+	lines := strings.Split(m.adoptionBody(), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("the forged rule did not wrap, so no continuation is held to its hang:\n%s", frame)
+	}
+	if !strings.HasPrefix(lines[0], adoptionRuleLabel) {
+		t.Errorf("the rule's first line %q does not open on the pane's label", lines[0])
+	}
+	for _, line := range lines[1:] {
+		if !strings.HasPrefix(line, strings.Repeat(" ", adoptionHang)) {
+			t.Errorf("the rule's continuation %q starts at column zero", line)
+		}
+	}
+	assertPaneRuns(t, frame, lines)
+}
+
+// An Allow rule too long for the pane's cut title is read whole in its body: at sixty columns every
+// word of a 200-character rule's tail is painted inside the pane below its title row, not merely in
+// the frame, whose notice above the pane already prints the rule whole.
+func TestAdoptionPaneShowsALongAllowRuleWhole(t *testing.T) {
+	t.Parallel()
+	var words []string
+	text := "go test -run"
+	for i := 0; len(text) < 200; i++ {
+		word := fmt.Sprintf("seg%02d", i)
+		words = append(words, word)
+		text += " " + word
+	}
+	long := domain.AllowRule{Kind: domain.AllowRuleTerminal, Text: text, Layer: domain.AllowRuleProject}.Proposal()
+
+	_, frame := adoptionFrame(t, 60, 40, long)
+
+	interiors := paneInteriors(frame)
+	title := slices.IndexFunc(interiors, func(row string) bool { return strings.HasPrefix(row, "allow `go test") })
+	if title < 0 {
+		t.Fatalf("the pane's title is not painted:\n%s", frame)
+	}
+	if strings.Contains(interiors[title], words[len(words)-1]) {
+		t.Fatalf("the title holds the whole rule at sixty columns, so the body is not what shows it:\n%s", frame)
+	}
+	below := strings.Fields(strings.Join(interiors[title+1:], " "))
+	for _, word := range words {
+		if !slices.Contains(below, word) {
+			t.Errorf("the rule's word %q is not painted in the pane below its title:\n%s", word, frame)
+		}
+	}
 }
 
 // On a window too short for the whole body the three answers are the floor: every one stays on the
