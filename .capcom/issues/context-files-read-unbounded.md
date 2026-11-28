@@ -1,11 +1,13 @@
 ---
 title: Context files (AGENTS.md, CLAUDE.md) are read unbounded
-status: open
+status: done
 type: task
 priority: 2
 labels: [security]
 plan: 2026-11-28 - 00 - audit-bounds-guards-deadlines-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T21:21:05Z
+reason: "Resolved by plan 2026-11-28 - 00 - audit-bounds-guards-deadlines-plan (item 2), archived at d36633d8e: context file over 10 MiB or a FIFO is refused with the unreadable notice, never blocks."
 ---
 
 `internal/agent/contextfiles.go:100-107`: `readContextFile` does `io.ReadAll` with no size bound

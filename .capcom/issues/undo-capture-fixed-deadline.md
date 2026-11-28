@@ -1,11 +1,13 @@
 ---
 title: The Exchange-close undo capture has a fixed 2-minute deadline
-status: open
+status: done
 type: task
 priority: 4
 labels: [slow-box]
 plan: 2026-11-28 - 00 - audit-bounds-guards-deadlines-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T21:21:06Z
+reason: "Resolved by plan 2026-11-28 - 00 - audit-bounds-guards-deadlines-plan (item 9), archived at d36633d8e: in-Step undo capture ends only by the store backstop or Step cancel; a failed capture is reported to the user with its cause."
 ---
 
 `internal/agent/agent.go:1664`: the undo capture at Exchange close has a fixed 2-minute cap; on

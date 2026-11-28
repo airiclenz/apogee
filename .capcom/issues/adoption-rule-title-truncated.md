@@ -1,11 +1,13 @@
 ---
 title: The Adoption pane can hide the dangerous tail of a project Allow rule
-status: open
+status: done
 type: task
 priority: 3
 labels: [security, tui]
 plan: 2026-11-28 - 00 - audit-bounds-guards-deadlines-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T21:21:05Z
+reason: "Resolved by plan 2026-11-28 - 00 - audit-bounds-guards-deadlines-plan (item 7), archived at d36633d8e: full Allow rule wraps in the Adoption pane body and adopt answers are withheld while any of it is elided; driven test pins it."
 ---
 
 `internal/tui/adoption.go:158-162,192-197` (rendered via `popup.go:533-536, 1730-1752,

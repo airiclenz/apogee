@@ -1,11 +1,13 @@
 ---
 title: The rm -rf hard refusal judges only the first operand
-status: open
+status: done
 type: task
 priority: 3
 labels: [security]
 plan: 2026-11-28 - 00 - audit-bounds-guards-deadlines-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T21:21:05Z
+reason: "Resolved by plan 2026-11-28 - 00 - audit-bounds-guards-deadlines-plan (item 5), archived at d36633d8e: rm -rf rules judge every operand of the same rm command; table test covers first, middle, last and following-command cases."
 ---
 
 `internal/security/rules.go:122`: the `rm-rf-root-home-system` and `rm-fr-root-home-system`

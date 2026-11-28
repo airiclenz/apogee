@@ -1,11 +1,13 @@
 ---
 title: The mDNS lookup gives up after one second with no retransmit
-status: open
+status: done
 type: task
 priority: 4
 labels: [slow-box]
 plan: 2026-11-28 - 00 - audit-bounds-guards-deadlines-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T21:21:06Z
+reason: "Resolved by plan 2026-11-28 - 00 - audit-bounds-guards-deadlines-plan (item 12), archived at d36633d8e: mDNS lookup retransmits at 0, 250 and 750 ms within a 3 s window; scripted-responder test pins a second/third-query answer."
 ---
 
 `internal/mdns/mdns.go:25`: `lookupTimeout = time.Second` caps a single multicast query and reports
