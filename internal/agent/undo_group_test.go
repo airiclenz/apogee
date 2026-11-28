@@ -16,10 +16,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/gitexec"
 	"github.com/airiclenz/apogee/internal/snapshot"
+	"github.com/airiclenz/apogee/internal/testtime"
 	"github.com/airiclenz/apogee/internal/tools"
 	"github.com/airiclenz/apogee/internal/undo"
 )
@@ -237,7 +239,7 @@ func TestSnapshotsCoverAWriteTheFunnelNeverSaw(t *testing.T) {
 	a.turns.openExchange()
 	a.journal.BeginGroup()
 	executeFake(t, a, writeThrough(root, "by-the-subprocess.txt", "written outside the funnel\n"))
-	a.turns.closeExchange()
+	a.turns.closeExchange(context.Background())
 
 	step, ok := a.UndoPreview()
 	if !ok {
@@ -269,7 +271,7 @@ func TestReadOnlyCallTakesNoPreImage(t *testing.T) {
 	if !ran {
 		t.Fatal("the read-only tool did not run")
 	}
-	a.turns.closeExchange()
+	a.turns.closeExchange(context.Background())
 
 	if step, ok := a.UndoPreview(); ok {
 		t.Errorf("a read-only Exchange left an undo step: %+v", step.Changes)
@@ -292,17 +294,17 @@ func TestExchangeEndClosesTheGroupOnEveryRowThatEndsOne(t *testing.T) {
 		},
 		{
 			name:       "the delegate step cap ends it",
-			end:        func(a *Agent) { a.turns.end(&turnRun{}, endStepCapped) },
+			end:        func(a *Agent) { a.turns.end(context.Background(), &turnRun{}, endStepCapped) },
 			wantClosed: true,
 		},
 		{
 			name:       "a faulted Turn ends it",
-			end:        func(a *Agent) { a.turns.end(&turnRun{}, endAbandoned) },
+			end:        func(a *Agent) { a.turns.end(context.Background(), &turnRun{}, endAbandoned) },
 			wantClosed: true,
 		},
 		{
 			name:       "a cancelled Turn leaves it open for the re-attempt",
-			end:        func(a *Agent) { a.turns.end(&turnRun{}, endCancelled) },
+			end:        func(a *Agent) { a.turns.end(context.Background(), &turnRun{}, endCancelled) },
 			wantClosed: false,
 		},
 	}
@@ -350,7 +352,7 @@ func TestChildExchangeEndLeavesTheParentGroupOpen(t *testing.T) {
 	child.SetJournal(a.journal, a.UndoNote())
 	child.turns.openExchange()
 	executeFake(t, child, writeThrough(root, "child.txt", "c\n"))
-	child.turns.closeExchange()
+	child.turns.closeExchange(context.Background())
 
 	if step, _ := a.UndoPreview(); len(step.Changes) != 0 {
 		t.Fatalf("the child's Exchange end closed the parent's group: %+v", step.Changes)
@@ -358,7 +360,7 @@ func TestChildExchangeEndLeavesTheParentGroupOpen(t *testing.T) {
 
 	// …and the parent's own later write joins the same step when the parent's Exchange ends.
 	executeFake(t, a, writeThrough(root, "after.txt", "a\n"))
-	a.turns.closeExchange()
+	a.turns.closeExchange(context.Background())
 
 	step, ok := a.UndoPreview()
 	if !ok {
@@ -403,9 +405,14 @@ func TestACaptureFailureIsReportedAndNeverFailsTheExchange(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		ok   int
+		// wantText, when set, is the ErrorEvent's whole text for the workspace root: the closing
+		// image's coverage sentence with the failed step and its cause kept.
+		wantText func(root string) string
 	}{
 		{name: "the pre image fails", ok: 0},
-		{name: "the closing image fails", ok: 1},
+		{name: "the closing image fails", ok: 1, wantText: func(root string) string {
+			return undoCoverageLead + "capture the post-image of " + root + ": git is wedged"
+		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
@@ -430,12 +437,15 @@ func TestACaptureFailureIsReportedAndNeverFailsTheExchange(t *testing.T) {
 			if result.IsError {
 				t.Errorf("the tool result was faulted by apogee's own bookkeeping: %+v", result)
 			}
-			a.turns.closeExchange()
+			a.turns.closeExchange(context.Background())
 
 			var reported bool
 			for _, event := range sink.events {
 				if e, ok := event.(domain.ErrorEvent); ok && e.Source == "undo" {
 					reported = true
+					if tt.wantText != nil && e.Err != tt.wantText(root) {
+						t.Errorf("undo ErrorEvent = %q, want %q", e.Err, tt.wantText(root))
+					}
 				}
 			}
 			if !reported {
@@ -443,6 +453,214 @@ func TestACaptureFailureIsReportedAndNeverFailsTheExchange(t *testing.T) {
 			}
 		})
 	}
+}
+
+// undoErrorTexts returns the text of every ErrorEvent{Source: "undo"} the sink recorded, in order.
+func undoErrorTexts(sink *recordingSink) []string {
+	var texts []string
+	for _, event := range sink.events {
+		if e, ok := event.(domain.ErrorEvent); ok && e.Source == "undo" {
+			texts = append(texts, e.Err)
+		}
+	}
+	return texts
+}
+
+// TestUndoCloseSaveFailureKeepsTheJournalText: a close whose snapshot completed but whose index
+// could not be written lost no coverage — the step stands in memory — so it keeps the journal's
+// own `undo: save the journal index …` text and never the coverage sentence.
+func TestUndoCloseSaveFailureKeepsTheJournalText(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve the temp root: %v", err)
+	}
+	// An index path that is a non-empty directory: the rename over it fails.
+	index := filepath.Join(t.TempDir(), "journal.json")
+	if err := os.MkdirAll(filepath.Join(index, "occupied"), 0o755); err != nil {
+		t.Fatalf("seed the blocked index path: %v", err)
+	}
+	sink := &recordingSink{}
+	cfg := baseConfig(sink)
+	cfg.WorkspaceDir = root
+	a, err := newAgent(cfg, echoResponder(t, "unused"))
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	a.SetJournal(undo.New(
+		undo.WithSnapshotter(&failingSnapshotter{ok: 2}),
+		undo.WithWorkspace(root),
+		undo.WithIndexPath(index),
+	), "")
+
+	a.turns.openExchange()
+	a.journal.BeginGroup()
+	executeFake(t, a, writeThrough(root, "written.txt", "one write\n"))
+	a.turns.closeExchange(context.Background())
+
+	texts := undoErrorTexts(sink)
+	if len(texts) != 1 {
+		t.Fatalf("undo ErrorEvents = %q, want exactly one for the failed save", texts)
+	}
+	if !strings.HasPrefix(texts[0], "undo: save the journal index ") || strings.Contains(texts[0], undoCoverageLead) {
+		t.Errorf("undo ErrorEvent = %q, want the journal's own save text with no coverage sentence", texts[0])
+	}
+}
+
+// holdingSnapshotter is an image source whose closing capture — the second Capture, after
+// MarkPre's — records the deadline on the ctx it runs under and, when hold is set, parks until
+// hold is closed or that ctx ends: a slow box's capture, still running when a fence would have
+// cut it off. Its diff names one path, so a close that lands materialises a step and moves the
+// journal's generation.
+type holdingSnapshotter struct {
+	hold    chan struct{} // nil: the closing capture never parks
+	entered chan struct{} // closed when the closing capture starts
+
+	captures    int
+	deadline    time.Time
+	hasDeadline bool
+}
+
+func newHoldingSnapshotter(hold chan struct{}) *holdingSnapshotter {
+	return &holdingSnapshotter{hold: hold, entered: make(chan struct{})}
+}
+
+func (h *holdingSnapshotter) Capture(ctx context.Context) (string, error) {
+	h.captures++
+	if h.captures == 1 {
+		return strings.Repeat("a", 40), nil
+	}
+	h.deadline, h.hasDeadline = ctx.Deadline()
+	close(h.entered)
+	if h.hold != nil {
+		select {
+		case <-h.hold:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	return strings.Repeat("b", 40), nil
+}
+
+func (h *holdingSnapshotter) Diff(context.Context, string, string) ([]string, error) {
+	return []string{"written.txt"}, nil
+}
+
+func (h *holdingSnapshotter) ListBlobs(context.Context, string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
+func (h *holdingSnapshotter) Content(string, string) ([]byte, bool, error) { return nil, false, nil }
+
+// holdingAgent returns an Agent whose journal captures through snap, with an Exchange open and
+// one write-capable call already made, so the next Exchange end takes the closing image.
+func holdingAgent(t *testing.T, snap *holdingSnapshotter) (*Agent, *recordingSink, string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve the temp root: %v", err)
+	}
+	sink := &recordingSink{}
+	cfg := baseConfig(sink)
+	cfg.WorkspaceDir = root
+	a, err := newAgent(cfg, echoResponder(t, "unused"))
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	a.SetJournal(undo.New(undo.WithSnapshotter(snap), undo.WithWorkspace(root)), "")
+
+	a.turns.openExchange()
+	a.journal.BeginGroup()
+	executeFake(t, a, writeThrough(root, "written.txt", "one write\n"))
+	return a, sink, root
+}
+
+// awaitSignal fails the test unless ch is closed within a slow-box budget.
+func awaitSignal(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(testtime.Budget(30 * time.Second)):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+// TestUndoCloseRunsUnderTheStepContextInStepAndTheFenceOnTheHost: an Exchange that ends inside
+// Step (here a final reply) takes its closing image under the live Step ctx — no deadline but the
+// store's own, so a slow box's capture finishes and is journaled, and the human's cancel ends it
+// with the coverage sentence. A host close, run after the cancel on the UI loop, keeps the
+// bounded background ctx at undoCloseTimeout.
+func TestUndoCloseRunsUnderTheStepContextInStepAndTheFenceOnTheHost(t *testing.T) {
+	t.Run("an in-Step close has no deadline and lands once the capture finishes", func(t *testing.T) {
+		hold := make(chan struct{})
+		snap := newHoldingSnapshotter(hold)
+		a, sink, _ := holdingAgent(t, snap)
+		generation := a.journal.Generation()
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			a.turns.end(context.Background(), &turnRun{}, endExchangeDone)
+		}()
+		awaitSignal(t, snap.entered, "the closing capture to start")
+		if snap.hasDeadline {
+			t.Errorf("the in-Step closing capture ran under a deadline (%v), want none but the store's own",
+				time.Until(snap.deadline))
+		}
+		select {
+		case <-done:
+			t.Fatal("the close returned while its capture was still running")
+		default:
+		}
+		close(hold)
+		awaitSignal(t, done, "the close to land once the capture finished")
+
+		if got := a.journal.Generation(); got != generation+1 {
+			t.Errorf("journal generation = %d, want %d: the released capture was not journaled", got, generation+1)
+		}
+		if texts := undoErrorTexts(sink); len(texts) != 0 {
+			t.Errorf("undo ErrorEvents = %q, want none for a capture that finished", texts)
+		}
+	})
+
+	t.Run("a Step cancel during the capture reports the coverage sentence", func(t *testing.T) {
+		snap := newHoldingSnapshotter(make(chan struct{}))
+		a, sink, root := holdingAgent(t, snap)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			a.turns.end(ctx, &turnRun{}, endExchangeDone)
+		}()
+		awaitSignal(t, snap.entered, "the closing capture to start")
+		cancel()
+		awaitSignal(t, done, "the close to end once the Step was cancelled")
+
+		want := undoCoverageLead + "capture the post-image of " + root + ": " + context.Canceled.Error()
+		if texts := undoErrorTexts(sink); len(texts) != 1 || texts[0] != want {
+			t.Errorf("undo ErrorEvents = %q, want exactly [%q]", texts, want)
+		}
+	})
+
+	t.Run("a host close keeps the bounded fence", func(t *testing.T) {
+		snap := newHoldingSnapshotter(nil)
+		a, sink, _ := holdingAgent(t, snap)
+
+		before := time.Now()
+		a.SettleExchange()
+		after := time.Now()
+
+		if !snap.hasDeadline {
+			t.Fatal("the host's closing capture ran with no deadline, want the undoCloseTimeout fence")
+		}
+		if snap.deadline.Before(before.Add(undoCloseTimeout)) || snap.deadline.After(after.Add(undoCloseTimeout)) {
+			t.Errorf("host close deadline = %v, want undoCloseTimeout (%v) from the close", snap.deadline, undoCloseTimeout)
+		}
+		if texts := undoErrorTexts(sink); len(texts) != 0 {
+			t.Errorf("undo ErrorEvents = %q, want none for a capture that finished", texts)
+		}
+	})
 }
 
 // TestAFailedCaptureIsReportedOncePerExchange: a pre image that fails is not re-run before every
@@ -467,7 +685,7 @@ func TestAFailedCaptureIsReportedOncePerExchange(t *testing.T) {
 	a.journal.BeginGroup()
 	executeFake(t, a, writeThrough(root, "first.txt", "one write\n"))
 	executeFake(t, a, writeThrough(root, "second.txt", "another write\n"))
-	a.turns.closeExchange()
+	a.turns.closeExchange(context.Background())
 
 	if snap.took != 1 {
 		t.Errorf("captures = %d, want 1: the failed pre image was retried within the Exchange", snap.took)
@@ -554,7 +772,7 @@ func TestConfinedRunTakesItsPreImageOutsideTheBox(t *testing.T) {
 		confineChildren: true,
 		box:             domain.ConfinementBox{WorkspaceRoot: root},
 	})
-	a.turns.closeExchange()
+	a.turns.closeExchange(context.Background())
 
 	if outcome != dispatchDone {
 		t.Fatalf("outcome = %v, want dispatchDone", outcome)

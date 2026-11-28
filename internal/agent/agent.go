@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -1308,7 +1309,7 @@ func (a *Agent) finishAtStepCap(ctx context.Context, last domain.StepResult) dom
 		res.StepCapped = true
 		return res
 	case a.turns.inExchange:
-		return a.turns.end(&turnRun{turn: last.TurnIndex, start: time.Now().Add(-last.Elapsed)}, endStepCapped)
+		return a.turns.end(ctx, &turnRun{turn: last.TurnIndex, start: time.Now().Add(-last.Elapsed)}, endStepCapped)
 	default:
 		res.Faulted = false
 		res.StepCapped = true
@@ -1453,7 +1454,11 @@ const foldBoundExceededFormat = "the summary call exceeded its %s bound"
 // are valid only at a quiescent boundary: no worker may be driving the Agent when either is
 // called (the host calls them only after the worker has returned its cancellation), preserving
 // the single-goroutine contract.
-func (a *Agent) AbortExchange() { a.turns.abort() }
+func (a *Agent) AbortExchange() {
+	ctx, cancel := hostCloseContext()
+	defer cancel()
+	a.turns.abort(ctx)
+}
 
 // SettleExchange closes an interrupted Exchange keeping the Turns that finished before the stop
 // (turnLifecycle.settle). The cancelled Turn itself is already settled or dropped (end()'s
@@ -1469,7 +1474,11 @@ func (a *Agent) AbortExchange() { a.turns.abort() }
 // which is then kept with the note on it, so the model reads what the stopped run did. dropped reports which: true when the Exchange was scrapped,
 // false when its Turns were kept. It is a no-op returning false when no Exchange is open, and
 // like AbortExchange it is valid only at a quiescent boundary.
-func (a *Agent) SettleExchange() (dropped bool) { return a.turns.settle() }
+func (a *Agent) SettleExchange() (dropped bool) {
+	ctx, cancel := hostCloseContext()
+	defer cancel()
+	return a.turns.settle(ctx)
+}
 
 // exchangeBoundary returns the conversation index the open Exchange began at — the rollback
 // target AbortExchange drops from and the boundary the snapshot round-trips. It is the ONE
@@ -1657,11 +1666,27 @@ func (a *Agent) SetScratchDir(dir string) {
 	a.scratchMu.Unlock()
 }
 
-// undoCloseTimeout bounds the capture an Exchange's close takes. It is the ceiling on the WHOLE
-// close — one capture, one diff and two tree listings — and it is generous on purpose: the
-// alternative to waiting is a workspace whose undo step silently has no post image. The store
-// bounds each git call it makes on its own, so this is the outer fence rather than the only one.
+// undoCloseTimeout bounds the capture a HOST close of an Exchange takes (AbortExchange,
+// SettleExchange) — the one fence left on the closing capture. Those closes run on the host's
+// own loop after a cancel (the TUI's Update goroutine), where the Step ctx is already dead and a
+// longer wait would freeze the UI, so they run under this bounded background ctx. It is the
+// ceiling on the WHOLE close — one capture, one diff and two tree listings — and generous on
+// purpose: the alternative to waiting is a workspace whose undo step has no post image. The
+// in-Step closes (a final reply, a faulted Turn, a step-capped delegation) carry no such fence:
+// they run under the live Step ctx, bounded by the store's own per-call backstop and ended by
+// the human's cancel (closeUndoGroup).
 const undoCloseTimeout = 2 * time.Minute
+
+// hostCloseContext is the bounded background ctx a host close runs its closing capture under
+// (undoCloseTimeout).
+func hostCloseContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), undoCloseTimeout)
+}
+
+// undoCoverageLead opens the ErrorEvent a closing capture that did not complete is reported
+// with (undo.ErrSnapshotIncomplete); the failed step and its cause follow it.
+const undoCoverageLead = "undo: this Exchange's workspace snapshot did not complete — " +
+	"/undo covers only the edits apogee's file tools made: "
 
 // SetJournal installs the undo journal this Agent records into, together with the NOTE that says
 // why it is the journal it is ("git not found", "workspace mismatch", "" when snapshots are in
@@ -1793,25 +1818,46 @@ func (a *Agent) RedoRevert(generation uint64) (undo.Report, error) {
 // and its Exchange ends inside the parent's, so closing there would cut one instruction's writes
 // into two undo steps.
 //
-// The context is a BOUNDED background one rather than the Step's: an Exchange abandoned after a
-// cancel closes with its own ctx already dead, and the image has to be taken anyway or the step
-// the human is about to be offered has no post half. A capture that fails is reported as an
-// ErrorEvent from "undo" and NEVER fails the Exchange — the group falls back to what the write
-// funnel recorded, which is the coverage ADR 0051 shipped.
-func (a *Agent) closeUndoGroup() {
+// ctx is the one closeExchange was handed. On the in-Step rows it is the live Step ctx, with no
+// outer fence: a slow box's capture runs as long as the snapshot store's own backstop allows
+// (internal/snapshot's workTreeBackstop), and the human's cancel ends it. The host's closes,
+// run after a cancel has already ended the Step ctx, hand a bounded background one instead
+// (hostCloseContext), because the image has to be taken anyway or the step the human is about
+// to be offered has no post half. A capture that fails is reported as an ErrorEvent from "undo"
+// and NEVER fails the Exchange — the group falls back to what the write funnel recorded, which
+// is the coverage ADR 0051 shipped (undoCloseText words it).
+func (a *Agent) closeUndoGroup(ctx context.Context) {
 	if a.journal == nil || a.isDelegate() {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), undoCloseTimeout)
-	defer cancel()
-
 	if err := a.journal.Close(ctx); err != nil {
 		a.cfg.Events.Emit(domain.ErrorEvent{
 			EventBase: a.base(a.turns.index),
 			Source:    "undo",
-			Err:       err.Error(),
+			Err:       undoCloseText(err),
 		})
 	}
+}
+
+// undoCloseText words a failed journal Close for its ErrorEvent. A snapshot that did not complete
+// (undo.SnapshotError) says what the human loses — /undo reaches only the funnel's edits — and
+// keeps the failed step and its cause; any other failure, a save of the journal index among them,
+// keeps the journal's own text. Close joins a snapshot failure and a save failure when both
+// happen, so each joined part is worded on its own line.
+func undoCloseText(err error) string {
+	parts := []error{err}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		parts = joined.Unwrap()
+	}
+	lines := make([]string, len(parts))
+	for i, part := range parts {
+		lines[i] = part.Error()
+		var snap *undo.SnapshotError
+		if errors.As(part, &snap) {
+			lines[i] = undoCoverageLead + snap.Err.Error()
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // SetReactions installs one live Generation — the Floor enable set, Bypass, the sync lane and the

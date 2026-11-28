@@ -204,7 +204,13 @@ NOTES (2026-11-28): no unit test drives `Bridge.NotifyRuntime` on its own (bridg
 **Commit:** `fix(apogee): retry a timed-out toolchain probe under a slow-box backstop`
 **Closes:** toolchain-probe-fixed-deadline
 
-## 9. Let the Exchange-close undo capture finish or be cancelled
+## 9. Let the Exchange-close undo capture finish or be cancelled — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): re-derived from "awaitWalk wraps wait failures in the undo sentinel". awaitWalk is shared with MarkPre (and its pre-image report stays unchanged), so the wait failure is wrapped at Journal.Close's call site, not inside awaitWalk.
+NOTES (2026-11-28): the sentinel is `undo.ErrSnapshotIncomplete`, plus an exported `*undo.SnapshotError` (Error() keeps today's `undo: <step>: <cause>` text, Is() matches the sentinel). The agent words the coverage sentence from SnapshotError.Err, so the cause reads without a second `undo:` prefix. Close's two ListBlobs reads count as snapshot failures too, alongside capture, diff and wait.
+NOTES (2026-11-28): closeUndoGroup words the event through a new `undoCloseText`. When Close joins a snapshot failure with a save failure, each part gets its own line: the snapshot part carries the coverage sentence, the save part keeps its own text. Host closes take their bounded ctx from a new `hostCloseContext` helper in AbortExchange and SettleExchange.
+NOTES (2026-11-28): the sentinel and save-failure undo tests landed in internal/undo/snapshot_test.go (TestClose_SnapshotThatDidNotComplete_…, TestClose_SaveFailureAfterACompleteSnapshot_…), and the wait case was added as an assertion in TestClose_ContextEndsWhileARevertWalks_ReturnsTheContextError. The new agent tests are TestUndoCloseSaveFailureKeepsTheJournalText and TestUndoCloseRunsUnderTheStepContextInStepAndTheFenceOnTheHost. Their fake snapshotter proves "journaled" from the journal's generation advancing, not from a real git store.
+NOTES (2026-11-28): consequential edit — internal/undo/journal.go: made necessary by Close no longer always running under a deadline (awaitWalk's doc comment said "[Journal.Close] runs under one").
 
 **What:** Recast at the regression check (2026-11-28).
 **Goal:** an in-Step Exchange close (final reply, fault, step cap) has no deadline but the snapshot store's own and ends when the Step ctx is cancelled; a host close (`SettleExchange`, `AbortExchange`) keeps the 2-minute `undoCloseTimeout` fence; a capture, diff or wait failure is `domain.ErrorEvent{Source:"undo"}` reading `undo: this Exchange's workspace snapshot did not complete — /undo covers only the edits apogee's file tools made: <cause>`, and a journal save error keeps today's text.

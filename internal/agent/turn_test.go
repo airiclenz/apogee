@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func TestTurnEnd_Table(t *testing.T) {
 		conv.Defer("pending-correction")
 		l := &turnLifecycle{conv: conv, index: 5, inExchange: true}
 
-		res := l.end(&turnRun{turn: 5, start: past}, endTurnDone)
+		res := l.end(context.Background(), &turnRun{turn: 5, start: past}, endTurnDone)
 
 		if res.Status != domain.StatusTurnComplete {
 			t.Errorf("Status = %q, want %q", res.Status, domain.StatusTurnComplete)
@@ -55,7 +56,7 @@ func TestTurnEnd_Table(t *testing.T) {
 		conv.Defer("pending-correction")
 		l := &turnLifecycle{conv: conv, index: 5, inExchange: true}
 
-		res := l.end(&turnRun{turn: 5, start: past}, endExchangeDone)
+		res := l.end(context.Background(), &turnRun{turn: 5, start: past}, endExchangeDone)
 
 		if res.Status != domain.StatusExchangeComplete {
 			t.Errorf("Status = %q, want %q", res.Status, domain.StatusExchangeComplete)
@@ -80,7 +81,7 @@ func TestTurnEnd_Table(t *testing.T) {
 		conv.Defer("pending-correction")
 		l := &turnLifecycle{conv: conv, index: 5, inExchange: true}
 
-		res := l.end(&turnRun{turn: 5, start: past}, endStepCapped)
+		res := l.end(context.Background(), &turnRun{turn: 5, start: past}, endStepCapped)
 
 		if res.Status != domain.StatusExchangeComplete {
 			t.Errorf("Status = %q, want %q", res.Status, domain.StatusExchangeComplete)
@@ -114,7 +115,7 @@ func TestTurnEnd_Table(t *testing.T) {
 		conv.Defer("drained-2")
 		l := &turnLifecycle{conv: conv, index: 5, inExchange: true}
 
-		res := l.end(&turnRun{turn: 5, start: past}, endAbandoned)
+		res := l.end(context.Background(), &turnRun{turn: 5, start: past}, endAbandoned)
 
 		if res.Status != domain.StatusExchangeComplete {
 			t.Errorf("Status = %q, want %q", res.Status, domain.StatusExchangeComplete)
@@ -149,7 +150,7 @@ func TestTurnEnd_Table(t *testing.T) {
 		l := &turnLifecycle{conv: conv, index: 5, inExchange: true}
 		t0 := &turnRun{turn: 7, start: past, rollback: rollback, deferred: []string{"drained-correction"}, deferredFloor: deferredFloor}
 
-		res := l.end(t0, endCancelled)
+		res := l.end(context.Background(), t0, endCancelled)
 
 		if res.Status != domain.StatusCancelled {
 			t.Errorf("Status = %q, want %q", res.Status, domain.StatusCancelled)
@@ -198,7 +199,7 @@ func TestTurnEnd_Table(t *testing.T) {
 		l := &turnLifecycle{conv: conv, index: 5, inExchange: true, observer: obs}
 		t0 := &turnRun{turn: 5, start: past, rollback: rollback, deferred: []string{"drained-correction"}, deferredFloor: deferredFloor}
 
-		res := l.end(t0, endSettled)
+		res := l.end(context.Background(), t0, endSettled)
 
 		if res.Status != domain.StatusCancelled || res.Faulted || res.StepCapped {
 			t.Errorf("result = %+v, want StatusCancelled, not faulted, not capped", res)
@@ -305,9 +306,9 @@ func TestOpenExchange(t *testing.T) {
 // counts each moment and does nothing else, standing where the Agent stands in construct.go.
 type countingObserver struct{ closed, rolledBack, aborted int }
 
-func (o *countingObserver) exchangeClosed()  { o.closed++ }
-func (o *countingObserver) turnRolledBack()  { o.rolledBack++ }
-func (o *countingObserver) exchangeAborted() { o.aborted++ }
+func (o *countingObserver) exchangeClosed(context.Context) { o.closed++ }
+func (o *countingObserver) turnRolledBack()                { o.rolledBack++ }
+func (o *countingObserver) exchangeAborted()               { o.aborted++ }
 
 // The lifecycle owns three moments that reach past it and tells its observer about each exactly
 // once: an Exchange END (closeExchange — every row that ends an Exchange, none that leaves one
@@ -325,7 +326,7 @@ func TestTurnLifecycleNotifiesItsObserver(t *testing.T) {
 		obs := &countingObserver{}
 		l := &turnLifecycle{conv: conv, index: 5, inExchange: true, observer: obs}
 
-		l.end(&turnRun{turn: 5, start: past}, endExchangeDone)
+		l.end(context.Background(), &turnRun{turn: 5, start: past}, endExchangeDone)
 
 		if obs.closed != 1 {
 			t.Errorf("exchangeClosed fired %d times, want 1 (once per Exchange END)", obs.closed)
@@ -344,7 +345,7 @@ func TestTurnLifecycleNotifiesItsObserver(t *testing.T) {
 		obs := &countingObserver{}
 		l := &turnLifecycle{conv: conv, index: 5, inExchange: true, observer: obs}
 
-		l.end(&turnRun{turn: 5, start: past, rollback: rollback}, endCancelled)
+		l.end(context.Background(), &turnRun{turn: 5, start: past, rollback: rollback}, endCancelled)
 
 		if obs.rolledBack != 1 {
 			t.Errorf("turnRolledBack fired %d times, want 1 (once per Turn ROLLBACK)", obs.rolledBack)
@@ -364,8 +365,8 @@ func TestTurnLifecycleNotifiesItsObserver(t *testing.T) {
 		obs := &countingObserver{}
 		l := &turnLifecycle{conv: conv, inExchange: true, exchangeStart: 0, observer: obs}
 
-		l.abort()
-		l.abort() // no Exchange open any more: a no-op, no second notification
+		l.abort(context.Background())
+		l.abort(context.Background()) // no Exchange open any more: a no-op, no second notification
 
 		if obs.aborted != 1 || obs.closed != 1 || obs.rolledBack != 0 {
 			t.Errorf("abort notified aborted=%d closed=%d rolledBack=%d, want 1/1/0", obs.aborted, obs.closed, obs.rolledBack)
@@ -380,7 +381,7 @@ func TestTurnLifecycleNotifiesItsObserver(t *testing.T) {
 		obs := &countingObserver{}
 		l := &turnLifecycle{conv: conv, inExchange: true, exchangeStart: 0, observer: obs}
 
-		if dropped := l.settle(); dropped {
+		if dropped := l.settle(context.Background()); dropped {
 			t.Fatal("settle dropped an Exchange that holds a finished Turn")
 		}
 		if obs.aborted != 0 || obs.closed != 1 {
@@ -394,7 +395,7 @@ func TestTurnLifecycleNotifiesItsObserver(t *testing.T) {
 		obs := &countingObserver{}
 		l := &turnLifecycle{conv: conv, inExchange: true, exchangeStart: 0, observer: obs}
 
-		if dropped := l.settle(); !dropped {
+		if dropped := l.settle(context.Background()); !dropped {
 			t.Fatal("settle kept an Exchange that holds no finished Turn")
 		}
 		if obs.aborted != 1 || obs.closed != 1 {
@@ -409,10 +410,10 @@ func TestTurnLifecycleNotifiesItsObserver(t *testing.T) {
 		conv.Append(domain.Message{Role: domain.RoleAssistant, Content: "a"})
 		l := &turnLifecycle{conv: conv, index: 5, inExchange: true}
 
-		l.end(&turnRun{turn: 5, start: past, rollback: rollback}, endCancelled) // must not panic
-		l.end(&turnRun{turn: 5, start: past}, endExchangeDone)                  // must not panic
+		l.end(context.Background(), &turnRun{turn: 5, start: past, rollback: rollback}, endCancelled) // must not panic
+		l.end(context.Background(), &turnRun{turn: 5, start: past}, endExchangeDone)                  // must not panic
 		l.inExchange = true
-		l.abort() // must not panic
+		l.abort(context.Background()) // must not panic
 
 		if l.inExchange {
 			t.Error("inExchange still set after the closing rows with no observer")

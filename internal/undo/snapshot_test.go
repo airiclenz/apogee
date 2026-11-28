@@ -411,6 +411,68 @@ func TestClose_GroupWhoseCaptureFailed_IsKeptAsAFunnelOnlyStep(t *testing.T) {
 	assertContent(t, path, "before")
 }
 
+// TestClose_SnapshotThatDidNotComplete_MatchesErrSnapshotIncomplete: every step of the closing
+// snapshot that can fail — the post-image capture, the diff, a read of either image — returns an
+// error that matches ErrSnapshotIncomplete and keeps its cause, so the engine can say the wider
+// coverage is lost without losing why.
+func TestClose_SnapshotThatDidNotComplete_MatchesErrSnapshotIncomplete(t *testing.T) {
+	cause := errors.New("git is wedged")
+	for _, tt := range []struct {
+		name string
+		fail func(f *fakeSnapshotter)
+	}{
+		{name: "the post-image capture", fail: func(f *fakeSnapshotter) { f.fail = cause }},
+		{name: "the diff", fail: func(f *fakeSnapshotter) { f.failDiff = cause }},
+		{name: "a read of the images", fail: func(f *fakeSnapshotter) { f.failBlobs = cause }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			journal, snap, root := snapshotJournal(t)
+			journal.BeginGroup()
+			if err := journal.MarkPre(context.Background()); err != nil {
+				t.Fatalf("MarkPre: %v", err)
+			}
+			subprocessWrite(t, root, "one.txt", "first")
+			snap.mu.Lock()
+			tt.fail(snap)
+			snap.mu.Unlock()
+
+			err := journal.Close(context.Background())
+			if !errors.Is(err, ErrSnapshotIncomplete) {
+				t.Errorf("Close returned %v, want it to match ErrSnapshotIncomplete", err)
+			}
+			if !errors.Is(err, cause) {
+				t.Errorf("Close returned %v, want the cause %v kept", err, cause)
+			}
+		})
+	}
+}
+
+// TestClose_SaveFailureAfterACompleteSnapshot_DoesNotMatchErrSnapshotIncomplete: a close that
+// imaged the exchange whole and only failed to write its index lost no coverage, so its error
+// must not read as an incomplete snapshot.
+func TestClose_SaveFailureAfterACompleteSnapshot_DoesNotMatchErrSnapshotIncomplete(t *testing.T) {
+	root := t.TempDir()
+	snap := newFakeSnapshotter(root)
+	path := filepath.Join(t.TempDir(), "journal.json")
+	if err := os.MkdirAll(filepath.Join(path, "occupied"), 0o755); err != nil {
+		t.Fatalf("seed the blocked index path: %v", err)
+	}
+	journal := New(WithSnapshotter(snap), WithWorkspace(root), WithIndexPath(path))
+	journal.BeginGroup()
+	if err := journal.MarkPre(context.Background()); err != nil {
+		t.Fatalf("MarkPre: %v", err)
+	}
+	subprocessWrite(t, root, "one.txt", "first")
+
+	err := journal.Close(context.Background())
+	if err == nil {
+		t.Fatal("Close reported no error where the index could not be written")
+	}
+	if errors.Is(err, ErrSnapshotIncomplete) {
+		t.Errorf("Close returned %v, which matches ErrSnapshotIncomplete for a save failure", err)
+	}
+}
+
 // captureCount reads the fake's capture counter under its lock.
 func (f *fakeSnapshotter) captureCount() int {
 	f.mu.Lock()
@@ -897,8 +959,12 @@ func TestClose_ContextEndsWhileARevertWalks_ReturnsTheContextError(t *testing.T)
 	go func() { closed <- journal.Close(ctx) }()
 	cancel()
 
-	if err := waitOn(t, closed, "Close to give up once its context ended"); !errors.Is(err, context.Canceled) {
+	err := waitOn(t, closed, "Close to give up once its context ended")
+	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Close returned %v, want context.Canceled", err)
+	}
+	if !errors.Is(err, ErrSnapshotIncomplete) {
+		t.Errorf("Close returned %v, want it to match ErrSnapshotIncomplete: the exchange has no closing image", err)
 	}
 
 	gate.unblock()

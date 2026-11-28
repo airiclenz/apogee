@@ -198,9 +198,10 @@ func buildAgent(cfg domain.Config, seating seatBinding, d *delegation) (*Agent, 
 // the workflow finish notes delivered into it are forgotten — the messages carrying them stand, so
 // they are never delivered again (an abort put them back first, exchangeAborted) — and so are the
 // session-start and compaction advise runs its user messages carried
-// (sessionBriefing.exchangeClosed).
-func (a *Agent) exchangeClosed() {
-	a.closeUndoGroup()
+// (sessionBriefing.exchangeClosed). ctx is the one the closing capture runs under
+// (turnLifecycle.closeExchange says which).
+func (a *Agent) exchangeClosed(ctx context.Context) {
+	a.closeUndoGroup(ctx)
 	a.background.forgetDelivered()
 	a.briefing.exchangeClosed()
 }

@@ -151,7 +151,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 		// current length, so the opening stays for the host's settle to keep or scrap.
 		if ctx.Err() != nil {
 			t.rollback, t.deferredFloor = a.conv.Len(), a.conv.DeferredLen()
-			return a.turns.end(t, endCancelled), nil
+			return a.turns.end(ctx, t, endCancelled), nil
 		}
 	}
 
@@ -159,7 +159,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 	// (truncation, generative compaction). An error degrades the Turn with no Upstream call.
 	beforeRewrite := a.conv.Len()
 	if _, err := a.fire(ctx, domain.MomentHistoryRewrite, &a.conv); err != nil {
-		return a.turns.end(t, endAbandoned), nil
+		return a.turns.end(ctx, t, endAbandoned), nil
 	}
 	// Repair the cached Exchange boundary after a mid-Exchange history rewrite shrank the
 	// conversation (S2): reanchorAfterShrink shifts exchangeStart down by the drop delta and owns the
@@ -198,7 +198,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 		case foldCancelled:
 			// A cancel mid-summary: refold re-queued the corrections and left t at its pre-request
 			// boundary, so the cancel exit's truncate-then-restore leaves them queued exactly once.
-			return a.turns.end(t, endCancelled), nil
+			return a.turns.end(ctx, t, endCancelled), nil
 		case foldFolded:
 			// Folded — t is re-derived against the folded history and the Turn's one fold is spent.
 			// With no window known, a fold that still left the transcript over the ceiling latches
@@ -214,7 +214,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 		// The request was never sent, so degrade the Turn with no assistant message. The drained
 		// corrections need no re-queue here: the abandoned Exchange clears the whole deferred queue
 		// regardless (end → closeExchange → F6), so re-queuing them would be dead motion.
-		return a.turns.end(t, endAbandoned), nil
+		return a.turns.end(ctx, t, endAbandoned), nil
 	}
 
 	// The respond phase re-sends the SAME Turn after ONE overflow fold: an overflow is the single
@@ -232,7 +232,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 			break
 		}
 		if outcome == turnCancelled {
-			return a.turns.end(t, endCancelled), nil
+			return a.turns.end(ctx, t, endCancelled), nil
 		}
 		if outcome == turnSwitched {
 			// The seat's Upstream moved to a fallback (ADR 0105), by this Agent or by another on the
@@ -241,7 +241,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 			// corrections re-queued, the fallback's binding applied, the request rebuilt against it —
 			// and resent with a fresh re-stream budget, since the budget spent was the primary's.
 			if end, done := a.rearmAfterRehome(ctx, t); done {
-				return a.turns.end(t, end), nil
+				return a.turns.end(ctx, t, end), nil
 			}
 			continue
 		}
@@ -256,7 +256,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 			if outcome == turnOverflowed {
 				a.emitLoopFault(turn, a.overflowGiveUpErr(overflowMsg))
 			}
-			return a.turns.end(t, endAbandoned), nil
+			return a.turns.end(ctx, t, endAbandoned), nil
 		}
 
 		// The Turn's one recovery: fold the history and re-derive, then route on the outcome.
@@ -267,7 +267,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 			// delegates to its caller). A cancelled fold leaves the conversation untouched, so
 			// t.rollback still points at this Turn's pre-request boundary, and the cancel exit's
 			// truncate-then-restore leaves the corrections refold re-queued exactly once.
-			return a.turns.end(t, endCancelled), nil
+			return a.turns.end(ctx, t, endCancelled), nil
 		case foldDeclined:
 			// Nothing was folded — recovery is opted out (`auto-compact: false`), there was nothing
 			// left past the protected prefix to shed, or the summary call itself faulted (the fold
@@ -275,7 +275,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 			// identically. Give up exactly as above; the corrections went back on the queue inside
 			// refold, and the abandoned Exchange clears them (F6).
 			a.emitLoopFault(turn, a.overflowGiveUpErr(overflowMsg))
-			return a.turns.end(t, endAbandoned), nil
+			return a.turns.end(ctx, t, endAbandoned), nil
 		case foldFolded:
 			// The fold rewrote the conversation and refold re-derived every stale local (rollback,
 			// req, deferred, deferredFloor) against the folded history, latching t.foldSpent.
@@ -283,7 +283,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 			// one and keeps its pre-request failure semantics: no assistant message, Turn degraded (the
 			// abandoned Exchange clears the deferred queue — F6).
 			if err := a.firePreRequest(ctx, t); err != nil {
-				return a.turns.end(t, endAbandoned), nil
+				return a.turns.end(ctx, t, endAbandoned), nil
 			}
 		}
 	}
@@ -302,7 +302,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 		a.cfg.Events.Emit(domain.ErrorEvent{EventBase: a.base(turn), Source: "processing", Err: malformedTwice})
 		if strings.TrimSpace(resp.Text()) == "" {
 			a.turns.noteFault(malformedTwice)
-			return a.turns.end(t, endAbandoned), nil
+			return a.turns.end(ctx, t, endAbandoned), nil
 		}
 		calls = nil
 	}
@@ -333,7 +333,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 			a.conv.Append(assistantMessage(resp, nil))
 			a.cfg.Events.Emit(domain.MessageEvent{EventBase: a.base(turn), Text: text})
 		}
-		return a.turns.end(t, endExchangeDone), nil
+		return a.turns.end(ctx, t, endExchangeDone), nil
 	}
 
 	// The model requested tools: commit the assistant tool-call message, then dispatch
@@ -341,23 +341,23 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 	// and a result for every call it issued stay, a delegation's included (ADR 0088 D1, D2).
 	a.conv.Append(assistantMessage(resp, calls))
 	if a.dispatchTools(ctx, turn, calls) == dispatchSettled {
-		return a.turns.end(t, endSettled), nil
+		return a.turns.end(ctx, t, endSettled), nil
 	}
 	if a.workflowFinished() {
 		// A workflow item's child whose finish call was accepted (workflowspawn.go) has handed
 		// back its receipt, and the receipt is the whole of what the item owes: the Exchange ends
 		// here, on the dispatched round, and no further request is made. A refused finish leaves
 		// no receipt, so the child reads the refusal on its next Turn and keeps running.
-		return a.turns.end(t, endExchangeDone), nil
+		return a.turns.end(ctx, t, endExchangeDone), nil
 	}
 	if a.turns.wrappingUp() {
 		// The wrap-up's one kept write has been dispatched — run against the output path, refused
 		// with a result naming it anywhere else (resolve's wrap-up row) — and the Turn still ENDS
 		// THE EXCHANGE: the latch buys one request, never a fifth working Turn, and the reply's text
 		// stays committed on the assistant message above as the child's closing report.
-		return a.turns.end(t, endExchangeDone), nil
+		return a.turns.end(ctx, t, endExchangeDone), nil
 	}
-	return a.turns.end(t, endTurnDone), nil
+	return a.turns.end(ctx, t, endTurnDone), nil
 }
 
 // armRequest (re)derives the Turn's request-scoped working values from the current conversation:

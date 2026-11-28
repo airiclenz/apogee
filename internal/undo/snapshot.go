@@ -41,6 +41,34 @@ type Snapshotter interface {
 	Content(tree, path string) ([]byte, bool, error)
 }
 
+// ErrSnapshotIncomplete marks a [Journal.Close] that ended without the exchange's closing
+// image: the post-image capture, the diff of the two images, a read of either image, or the
+// wait for a running revert or redo to land failed — a wait or a capture the caller's ctx ended
+// included. The group it leaves is funnel-only, so `/undo` still reaches every path the write
+// funnel journalled and nothing past them. Match it with errors.Is. A failure to save the index
+// does not match it: that close imaged the exchange whole and only its record failed.
+var ErrSnapshotIncomplete = errors.New("undo: the exchange's workspace snapshot did not complete")
+
+// SnapshotError is the error [Journal.Close] returns for a failure [ErrSnapshotIncomplete]
+// names. Err is the step that failed with its cause ("capture the post-image of <root>: …"),
+// so a caller that words the coverage loss its own way keeps the cause; Error reads as the
+// package's own errors do.
+type SnapshotError struct {
+	Err error
+}
+
+func (e *SnapshotError) Error() string { return "undo: " + e.Err.Error() }
+
+func (e *SnapshotError) Unwrap() error { return e.Err }
+
+// Is matches [ErrSnapshotIncomplete], which every SnapshotError is an instance of.
+func (e *SnapshotError) Is(target error) bool { return target == ErrSnapshotIncomplete }
+
+// incomplete wraps one failed step of the closing snapshot as a [SnapshotError].
+func incomplete(format string, args ...any) error {
+	return &SnapshotError{Err: fmt.Errorf(format, args...)}
+}
+
 // WithSnapshotter gives the journal the image source its groups take their pre and post
 // trees through, which is what extends `/undo` past the write funnel to everything that
 // changed the workspace — subprocesses, MCP servers, git checkouts (ADR 0074).
@@ -130,7 +158,8 @@ func (j *Journal) MarkPre(ctx context.Context) error {
 //
 // A funnel-only group — no snapshotter, or a [Journal.MarkPre] that failed — is kept exactly
 // as ADR 0051 kept it, with its funnel entries and nothing else. A failure of the closing
-// capture or of either read is returned and leaves the group in that same state.
+// capture, of the diff or of either read is returned as a [SnapshotError]
+// ([ErrSnapshotIncomplete]) and leaves the group in that same state.
 //
 // This is where a group becomes durable: a journal given an index path ([WithIndexPath]) writes
 // journal.json here, and a save that fails is returned without disturbing the closed group.
@@ -145,7 +174,8 @@ func (j *Journal) MarkPre(ctx context.Context) error {
 // Called while a revert or a redo walks, it waits for that walk to land first — a post-image
 // captured mid-walk would record a half-walked tree as the group's post state and clear the
 // redo stack the walk is about to fill. When ctx ends before the walk lands it returns
-// ctx.Err() having closed and saved nothing: the walk's own landing saves the journal.
+// ctx.Err(), wrapped in a [SnapshotError], having closed and saved nothing: the walk's own
+// landing saves the journal.
 //
 // An exchange that opened no group closes none. While a boundary is still outstanding — a
 // [Journal.BeginGroup], a walk or a [Load] marked one and no [Journal.MarkPre] or
@@ -161,7 +191,7 @@ func (j *Journal) Close(ctx context.Context) error {
 	defer j.mu.Unlock()
 
 	if err := j.awaitWalk(ctx); err != nil {
-		return err
+		return incomplete("wait for the running undo or redo to land: %w", err)
 	}
 	if j.pending {
 		return j.persist()
@@ -186,12 +216,12 @@ func (j *Journal) closeGroup(ctx context.Context) error {
 	post, err := j.snap.Capture(ctx)
 	if err != nil {
 		j.dropIfEmpty(current)
-		return fmt.Errorf("undo: capture the post-image of %s: %w", j.workspace, err)
+		return incomplete("capture the post-image of %s: %w", j.workspace, err)
 	}
 	diff, err := j.snap.Diff(ctx, current.pre, post)
 	if err != nil {
 		j.dropIfEmpty(current)
-		return fmt.Errorf("undo: diff the exchange's images: %w", err)
+		return incomplete("diff the exchange's images: %w", err)
 	}
 	if len(diff) == 0 && len(current.entries) == 0 {
 		j.dropIfEmpty(current)
@@ -200,11 +230,11 @@ func (j *Journal) closeGroup(ctx context.Context) error {
 
 	preBlobs, err := j.snap.ListBlobs(ctx, current.pre)
 	if err != nil {
-		return fmt.Errorf("undo: read the pre-image: %w", err)
+		return incomplete("read the pre-image: %w", err)
 	}
 	postBlobs, err := j.snap.ListBlobs(ctx, post)
 	if err != nil {
-		return fmt.Errorf("undo: read the post-image: %w", err)
+		return incomplete("read the post-image: %w", err)
 	}
 
 	current.post, current.preBlobs, current.postBlobs, current.touched = post, preBlobs, postBlobs, diff

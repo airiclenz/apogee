@@ -439,8 +439,8 @@ func (j *Journal) takeWalk(g *group, ordinal int) walk {
 // holding it again on return, so the caller acts on the journal the walk left behind. It
 // returns ctx.Err() — with the lock held and nothing changed — when ctx ends first. It loops
 // because a second step may take the journal between the landing and the re-lock. A channel,
-// not a sync.Cond, so a caller bounded by a deadline ([Journal.Close] runs under one) can
-// stop waiting. Callers hold the lock.
+// not a sync.Cond, so a caller whose ctx can end ([Journal.Close] runs under the Step's cancel
+// or a host close's deadline) can stop waiting. Callers hold the lock.
 func (j *Journal) awaitWalk(ctx context.Context) error {
 	for j.walkDone != nil {
 		done := j.walkDone

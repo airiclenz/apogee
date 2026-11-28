@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -136,8 +137,10 @@ type turnLifecycle struct {
 	// closing capture hangs off the first (Agent.closeUndoGroup, agent.go), the context-fill
 	// ladder's re-arm (Agent.rearmFillNotice, fillnotice.go) and the retained delegations'
 	// Turn-start restore off the second, the retained delegations'
-	// Exchange-start restore off the third (retainedDelegates, children.go) — and no fire site
-	// carries a context or an Agent to hand one. nil is inert, never an error — a bare lifecycle in a unit test has
+	// Exchange-start restore off the third (retainedDelegates, children.go). An Exchange END
+	// carries the context its closing capture runs under — the live Step ctx on the in-Step rows,
+	// the host's bounded one on its two closes (closeExchange) — and the other two moments carry
+	// none: nothing hung off them waits on anything. nil is inert, never an error — a bare lifecycle in a unit test has
 	// no Agent behind it, and an engine that records nothing simply hangs nothing here.
 	observer exchangeObserver
 }
@@ -163,7 +166,7 @@ type turnLifecycle struct {
 // with the rollback, so what those Turns changed outside the conversation is put back too. A
 // settle that keeps the finished Turns fires only exchangeClosed: what they changed stands.
 type exchangeObserver interface {
-	exchangeClosed()
+	exchangeClosed(ctx context.Context)
 	turnRolledBack()
 	exchangeAborted()
 }
@@ -235,8 +238,10 @@ const (
 // end exits the Turn t on the row how names — the single table that replaced the three exit
 // helpers (completeTurn / abandonTurn / cancelTurn). Each dimension is expressed once: whether
 // the Exchange closes, whether the Turn counter advances, and whether the Turn FAULTED. It
-// returns the boundary StepResult (ADR 0007).
-func (l *turnLifecycle) end(t *turnRun, how turnEnd) domain.StepResult {
+// returns the boundary StepResult (ADR 0007). ctx is the Step's own: a row that closes the
+// Exchange hands it to closeExchange, so the closing capture is ended by the Step's cancel and
+// bounded by nothing else.
+func (l *turnLifecycle) end(ctx context.Context, t *turnRun, how turnEnd) domain.StepResult {
 	var status domain.StepStatus
 	var faulted bool
 	var stepCapped bool
@@ -248,7 +253,7 @@ func (l *turnLifecycle) end(t *turnRun, how turnEnd) domain.StepResult {
 		if how == endExchangeDone {
 			// In practice the deferred queue is already empty here — a no-tool final answer ends
 			// the Exchange and F2 never re-defers there — so closeExchange's clear is the F6 backstop.
-			l.closeExchange()
+			l.closeExchange(ctx)
 			status = domain.StatusExchangeComplete
 		} else {
 			status = domain.StatusTurnComplete
@@ -260,7 +265,7 @@ func (l *turnLifecycle) end(t *turnRun, how turnEnd) domain.StepResult {
 		// so resume does not re-run the failed Turn.
 		// A deferral is a decision about the SAME flow's next request — closeExchange expires it
 		// with the faulted Exchange (F6), so any correction drained this Turn dies here.
-		l.closeExchange()
+		l.closeExchange(ctx)
 		l.setIndex(l.index + 1)
 		// The Exchange closed with NOTHING to show for it, yet the status it closes on is the
 		// same StatusExchangeComplete a real final answer returns (a closed Exchange is a closed
@@ -319,7 +324,7 @@ func (l *turnLifecycle) end(t *turnRun, how turnEnd) domain.StepResult {
 		// deferred queue dies with it) and report the same StatusExchangeComplete a real final
 		// answer does. NOT Faulted: nothing failed — the work up to the cap stands and the parent
 		// receives it — so StepCapped is the flag that tells a capped Exchange from a finished one.
-		l.closeExchange()
+		l.closeExchange(ctx)
 		status = domain.StatusExchangeComplete
 		stepCapped = true
 	case endSettled:
@@ -359,7 +364,12 @@ func (l *turnLifecycle) end(t *turnRun, how turnEnd) domain.StepResult {
 // truncates-then-restores the deferred queue instead (F6(b)). Being the one owner is what
 // lets the undo journal hang its closing capture here through the observer: four Exchange ends, one
 // capture point, and the row that does not end an Exchange does not take an image either.
-func (l *turnLifecycle) closeExchange() {
+//
+// ctx is what that capture runs under, handed on to the observer. The in-Step rows pass the live
+// Step ctx, so the capture has no deadline but the snapshot store's own and ends when the human
+// cancels; the host's two closes pass a bounded background one (Agent.AbortExchange), because
+// they run after the cancel, when the Step ctx is already dead.
+func (l *turnLifecycle) closeExchange(ctx context.Context) {
 	l.inExchange = false
 	l.recipeOpening = false
 	l.conv.ClearDeferred()
@@ -369,7 +379,7 @@ func (l *turnLifecycle) closeExchange() {
 	// sees a closed Exchange, and it is the last word here for the same reason — whatever it does,
 	// the Exchange is already over.
 	if l.observer != nil {
-		l.observer.exchangeClosed()
+		l.observer.exchangeClosed(ctx)
 	}
 }
 
@@ -474,8 +484,8 @@ func (l *turnLifecycle) carryRecipeResult() {
 // a fold: the next result at or above a rung must be told again, not left silent until the rung
 // above. closeExchange runs after the rollback so it expires any deferred Response Action with
 // the Exchange (F6) — a mid-fan-out abort must not leave a stale remaining-items directive queued
-// for the next Exchange's request.
-func (l *turnLifecycle) abort() {
+// for the next Exchange's request. ctx bounds the closing capture (closeExchange).
+func (l *turnLifecycle) abort(ctx context.Context) {
 	if !l.inExchange {
 		return
 	}
@@ -485,7 +495,7 @@ func (l *turnLifecycle) abort() {
 	if l.observer != nil {
 		l.observer.exchangeAborted()
 	}
-	l.closeExchange()
+	l.closeExchange(ctx)
 	l.pendingInput = nil
 }
 
@@ -518,8 +528,9 @@ var cancelledNoteLine = mustPrompt("cancelled-note.txt")
 // that is kept and carries the note, whatever Turn of the launch's first the cancel reached, and
 // the next request reads the user's line and what the run did. The fill ladder is NOT re-armed: the
 // kept results are still the ones the model has seen, so the climb they measured stands.
-// dropped reports which way it went: true means abort ran. No-op when no Exchange is open.
-func (l *turnLifecycle) settle() (dropped bool) {
+// dropped reports which way it went: true means abort ran. No-op when no Exchange is open. ctx
+// bounds the closing capture (closeExchange).
+func (l *turnLifecycle) settle(ctx context.Context) (dropped bool) {
 	if !l.inExchange {
 		return false
 	}
@@ -528,11 +539,11 @@ func (l *turnLifecycle) settle() (dropped bool) {
 		last = l.exchangeStart
 	}
 	if last < 0 {
-		l.abort()
+		l.abort(ctx)
 		return true
 	}
 	l.conv.NoteMessage(last, cancelledNoteTopic, cancelledNoteLine)
-	l.closeExchange()
+	l.closeExchange(ctx)
 	l.pendingInput = nil
 	return false
 }
