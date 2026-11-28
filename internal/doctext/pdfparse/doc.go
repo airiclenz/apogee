@@ -69,4 +69,11 @@
 //     (returns nil, so the font decodes through nopEncoder) that declares more than
 //     maxCmapEntries bfchar and bfrange entries together, or more than maxCmapCodespaceRanges
 //     codespace ranges, which bounds the codespace scan Decode still makes for each character.
+//   - Cancellable page text (page.go): Page.GetPlainText takes a context.Context, and its
+//     Interpret callback checks ctx.Err() before every content-stream operator, panicking with it
+//     (wrapped in pageCancelled) once it is cancelled; the page's recover returns the context's
+//     own error as the page's error. A page saw its caller's cancellation only through the reads
+//     beneath it, so a short deflated stream of many text operators over a large CMap ran to its
+//     end whatever its caller wanted. Reader.GetPlainText takes a ctx too and passes it to each
+//     page; GetTextByColumn and GetTextByRow, which apogee does not call, take none.
 package pdfparse

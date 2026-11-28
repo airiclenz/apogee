@@ -205,8 +205,9 @@ func IsPDF(data []byte) bool {
 //
 // # The bounds
 //
-// ctx cancels the walk: it is checked before every page and on every read the parser makes, so a
-// cancelled Turn stops a document mid-walk instead of after it. maxTextBytes caps the text this
+// ctx cancels the walk: it is checked before every page, on every read the parser makes and on
+// every content-stream operator, so a cancelled Turn stops a document mid-walk — and a page
+// mid-way through its operators — instead of after it. maxTextBytes caps the text this
 // returns — <= 0 is unbounded — and stops the walk after the page that crosses it, so a caller
 // that will clamp the result to a budget does not pay to extract what it is about to drop.
 // Three bounds the caller does not set apply always: pdfMaxPages caps the walk, pdfPhantomRun
@@ -267,7 +268,7 @@ func walkPages(reader *pdf.Reader, source *budgetedReaderAt, declared, maxTextBy
 		if cause := pageContentNesting(source.ctx, page); cause != "" {
 			return "", 0, fmt.Sprintf(pdfUnreadableFormat, cause)
 		}
-		pageText, pageErr := page.GetPlainText(nil)
+		pageText, pageErr := page.GetPlainText(source.ctx, nil)
 		acc.record(number, pageText, pageErr)
 		switch {
 		case acc.phantom >= pdfPhantomRun:

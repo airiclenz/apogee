@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -685,6 +686,86 @@ func TestExtractPDF_HonoursACancelledContext(t *testing.T) {
 	}
 	if text != "" || pages != 0 {
 		t.Errorf("failure returned text %q and pages %d, want both empty", text, pages)
+	}
+}
+
+// countingContext is a context whose Err counts its calls and reports the context cancelled from
+// its cancelAt-th call on. It lets a test cancel an extraction at a point counted in polls rather
+// than in time, so where the cancellation lands is the same on any machine.
+type countingContext struct {
+	context.Context
+	cancelAt int64
+	calls    atomic.Int64
+}
+
+func (c *countingContext) Err() error {
+	if c.calls.Add(1) >= c.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+const (
+	// cancelPageShows is how many Tj operators the one page of cancelInsideAPagePDF shows.
+	cancelPageShows = 20000
+	// cancelPageCMapBlocks is how many 100-entry bfchar blocks its ToUnicode CMap holds.
+	cancelPageCMapBlocks = 100
+)
+
+// cancelInsideAPagePDF is a one-page document whose deflated content stream shows
+// cancelPageShows strings through a font with a large two-byte ToUnicode CMap: a page whose cost
+// is all operators and decoding, with few reads of the document behind it.
+func cancelInsideAPagePDF(t *testing.T) []byte {
+	t.Helper()
+
+	var cmap strings.Builder
+	cmap.WriteString("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n" +
+		"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n")
+	for block := range cancelPageCMapBlocks {
+		cmap.WriteString("100 beginbfchar\n")
+		for entry := range 100 {
+			code := block*100 + entry
+			fmt.Fprintf(&cmap, "<%04X> <%04X>\n", code, 0x4E00+code)
+		}
+		cmap.WriteString("endbfchar\n")
+	}
+	cmap.WriteString("endcmap\n")
+
+	var content strings.Builder
+	content.WriteString("BT\n/F1 24 Tf\n72 720 Td\n")
+	for show := range cancelPageShows {
+		fmt.Fprintf(&content, "<%04X%04X> Tj\n", show%10000, (show*7)%10000)
+	}
+	content.WriteString("ET")
+
+	return nestingPDF(t, fontWithToUnicode, deflatedStream(t, content.String()),
+		deflatedStream(t, cmap.String()))
+}
+
+// TestExtractPDF_CancelInsideAPageEndsPromptly pins that cancellation reaches inside a page: the
+// page's content-stream interpreter polls the context on every operator, so a cancelled Turn
+// stops a page of many operators within one of them. The context cancels itself on a counted
+// poll that lies above every poll the extraction makes on its own — before the page, and on each
+// read — and below the page's operator count, so only the per-operator poll can reach it: without
+// it the page runs to its end and the extraction returns its text.
+func TestExtractPDF_CancelInsideAPageEndsPromptly(t *testing.T) {
+	t.Parallel()
+
+	data := cancelInsideAPagePDF(t)
+	ctx := &countingContext{Context: context.Background(), cancelAt: cancelPageShows / 2}
+
+	text, pages, failMessage := ExtractPDF(ctx, data, 0)
+
+	if !strings.Contains(failMessage, pdfCancelledCause) {
+		t.Fatalf("failMessage = %q (text %d bytes, pages %d), want the cancelled cause:"+
+			" the page ran past its cancellation", failMessage, len(text), pages)
+	}
+	if text != "" || pages != 0 {
+		t.Errorf("failure returned text of %d bytes and pages %d, want both empty", len(text), pages)
+	}
+	if polls := ctx.calls.Load(); polls > cancelPageShows/2+16 {
+		t.Errorf("the extraction polled its context %d times, want it to stop within a few polls"+
+			" of the %dth", polls, cancelPageShows/2)
 	}
 }
 
@@ -1526,7 +1607,7 @@ func TestExtractPDF_EncryptedFixtureOpensWithTheEmptyPassword(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the parser refused the fixture: %v", err)
 			}
-			text, err := reader.Page(1).GetPlainText(nil)
+			text, err := reader.Page(1).GetPlainText(context.Background(), nil)
 			if err != nil {
 				t.Fatalf("read page 1: %v", err)
 			}

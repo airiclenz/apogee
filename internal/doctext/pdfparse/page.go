@@ -7,6 +7,7 @@ package pdfparse
 import (
 	"bytes"
 	"container/heap"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -62,8 +63,9 @@ func (r *Reader) NumPage() int {
 	return int(r.Trailer().Key("Root").Key("Pages").Key("Count").Int64())
 }
 
-// GetPlainText returns all the text in the PDF file
-func (r *Reader) GetPlainText() (reader io.Reader, err error) {
+// GetPlainText returns all the text in the PDF file. ctx cancels it as it cancels
+// Page.GetPlainText, and a cancelled page's error is returned as any page error is.
+func (r *Reader) GetPlainText(ctx context.Context) (reader io.Reader, err error) {
 	pages := r.NumPage()
 	var buf bytes.Buffer
 	fonts := make(map[string]*Font)
@@ -75,7 +77,7 @@ func (r *Reader) GetPlainText() (reader io.Reader, err error) {
 				fonts[name] = &f
 			}
 		}
-		text, err := p.GetPlainText(fonts)
+		text, err := p.GetPlainText(ctx, fonts)
 		if err != nil {
 			return &bytes.Buffer{}, err
 		}
@@ -682,16 +684,29 @@ func pageError(recovered any) error {
 	return errors.New(fmt.Sprint(recovered))
 }
 
+// pageCancelled is the panic value with which a page method's operator callback abandons the
+// content stream once its context is cancelled, so the recover can return the context's own
+// error rather than a page error worded from it.
+type pageCancelled struct {
+	err error
+}
+
 // GetPlainText returns the page's all text without format.
 // fonts can be passed in (to improve parsing performance) or left nil
+// ctx is checked before every content-stream operator: once it is cancelled the page stops
+// there and returns ctx.Err(), so a page of many operators ends within one of them.
 // A page that nests past MaxDepth is not an error of this page: it panics with ErrTooDeep.
 // A page whose content stream, or a ToUnicode CMap of one of its fonts, pushes past MaxStack
 // operands is: it returns ErrStackOverflow.
-func (p Page) GetPlainText(fonts map[string]*Font) (result string, err error) {
+func (p Page) GetPlainText(ctx context.Context, fonts map[string]*Font) (result string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			rethrowTooDeep(r)
 			result = ""
+			if cancelled, ok := r.(pageCancelled); ok {
+				err = cancelled.err
+				return
+			}
 			err = pageError(r)
 		}
 	}()
@@ -725,6 +740,9 @@ func (p Page) GetPlainText(fonts map[string]*Font) (result string, err error) {
 	}
 
 	Interpret(strm, func(stk *Stack, op string) {
+		if err := ctx.Err(); err != nil {
+			panic(pageCancelled{err: err})
+		}
 		n := stk.Len()
 		args := make([]Value, n)
 		for i := n - 1; i >= 0; i-- {

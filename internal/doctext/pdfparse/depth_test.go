@@ -2,6 +2,7 @@ package pdfparse
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -169,8 +170,8 @@ func TestPage_FailsTheDocumentPastMaxDepthAndReadsTheNextPage(t *testing.T) {
 		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
 	)
 
-	recovered := panicOf(func() { _, _ = reader.Page(1).GetPlainText(nil) })
-	text, err := reader.Page(2).GetPlainText(nil)
+	recovered := panicOf(func() { _, _ = reader.Page(1).GetPlainText(context.Background(), nil) })
+	text, err := reader.Page(2).GetPlainText(context.Background(), nil)
 
 	if !isTooDeep(recovered) {
 		t.Fatalf("page 1 panicked with %v, want ErrTooDeep", recovered)

@@ -120,7 +120,10 @@ internal/doctext/pdfparse/doc.go — "# Local patches"; internal/doctext/pdf_tes
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestCmapDecode|TestReadCmap' ./internal/doctext/pdfparse/`
 **Commit:** `fix(pdfparse): index CMap lookups and cap a CMap's entries`
 
-## 5. Let cancellation interrupt text extraction inside a page
+## 5. Let cancellation interrupt text extraction inside a page — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the cancelled page returns ctx.Err() itself — the callback panics with an unexported pageCancelled wrapper that the GetPlainText recover unwraps — rather than going through pageError, which would have re-worded it as a plain errors.New; GetTextByColumn and GetTextByRow (no apogee caller) keep their signatures.
+NOTES (2026-11-28): bite-checked — TestExtractPDF_CancelInsideAPageEndsPromptly measures ~84 non-operator Err() polls for its fixture against 20004 operator polls and cancels on the 10000th; with the per-operator poll removed it fails (failMessage "", 120010 bytes of text, pages 1). The test also asserts the extraction stops within 16 polls of the cancelling one.
 
 **What:** second half of `pdf-cmap-decode-quadratic`. Depends on item 4.
 **Regression guard.** The signature change updates every caller: `internal/doctext/pdfparse/depth_test.go` (`TestPage_FailsTheDocumentPastMaxDepthAndReadsTheNextPage`, both `GetPlainText(nil)` calls) and `pdf_test.go` (`TestExtractPDF_EncryptedFixtureOpensWithTheEmptyPassword`) take the new ctx argument. The bite check uses no started signal (ExtractPDF emits none) and no clock: a test context whose `Err()` counts its calls and cancels itself on the Kth, K above every `Err()` call the extraction makes without per-operator polling (`budgetedReaderAt.ReadAt` polls on each read, pdf.go) — pre-item the page returns text with `failMessage` ""; post-item it ends with `pdfCancelledCause`. (A plainly cancelled one-page run reports `pdfCancelledCause` today from `walkPages`' post-loop `source.failure()`, so it cannot bite.)
