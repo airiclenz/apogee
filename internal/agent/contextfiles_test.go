@@ -218,6 +218,47 @@ func TestLoadContextFilesRefusesEscapingSymlink(t *testing.T) {
 	}
 }
 
+// TestLoadContextFilesRefusesOversizeFile pins the memory-safety bound (adr-0026-amend-1128): a
+// context file past maxRefFileBytes is refused WHOLE — kept as an unreadable entry whose error
+// names its size, never truncated into the cache — while the other files in the list still load
+// verbatim. A sparse file (Truncate, no bytes written) exercises the cap without a 10 MiB write.
+func TestLoadContextFilesRefusesOversizeFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeWorkspaceFile(t, dir, "CONVENTIONS.md", "conventions")
+	f, err := os.Create(filepath.Join(dir, "AGENTS.md"))
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := f.Truncate(maxRefFileBytes + 1); err != nil { // sparse: logical size past the cap
+		t.Fatalf("truncate: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	got := loadContextFiles(dir, []string{"AGENTS.md", "CONVENTIONS.md"})
+
+	if len(got) != 2 {
+		t.Fatalf("loadContextFiles returned %d entries, want 2 (the refusal and the sibling): %+v", len(got), got)
+	}
+	big := got[0]
+	if big.name != "AGENTS.md" || big.err == nil {
+		t.Fatalf("first entry = %+v, want AGENTS.md as an unreadable entry", big)
+	}
+	wantSize := strconv.Itoa(maxRefFileBytes + 1)
+	if msg := big.err.Error(); !strings.Contains(msg, "file too large") || !strings.Contains(msg, wantSize) {
+		t.Errorf("refusal = %q, want a 'file too large' error naming the size %s", msg, wantSize)
+	}
+	if big.content != "" || big.size != 0 {
+		t.Errorf("refused entry carries %d bytes of content; an oversize file must not be cached, even in part", big.size)
+	}
+	if got[1].name != "CONVENTIONS.md" || got[1].content != "conventions" || got[1].err != nil {
+		t.Errorf("sibling entry = %+v, want CONVENTIONS.md loaded verbatim (the refusal is targeted)", got[1])
+	}
+}
+
 // TestLoadContextFilesInertWithoutWorkspace: an embedder with no workspace has no root to
 // resolve a relative name against, so the loader stays inert rather than reaching for the
 // process working directory.

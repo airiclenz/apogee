@@ -28,7 +28,9 @@ host names each loaded file and warns when the standing content exceeds the
 Budget's **advisory ceiling** (`StandingAdvisory`, a fixed 15% of the
 working room) — which, since the Budget began reserving what the standing parts *measure*, is no
 longer the room actually reserved for them: the ceiling is a warning line, not an allocation, and
-nothing is ever capped or truncated. See
+nothing is ever truncated. The one size refusal is a memory-safety bound, not a context cap: a
+file over 10 MiB (the `@file` ceiling) is refused whole and reported as unreadable
+(`adr-0026-amend-1128`). See
 ADR 0026.
 _Avoid_: "project prompt", "workspace prompt" (the System prompt is the user's, these are the
 project's — the terms must stay separable), "AGENTS.md support" (that is the default name, not the

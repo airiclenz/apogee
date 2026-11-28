@@ -74,7 +74,11 @@ NOTES (2026-11-28): added beyond the plan's Tests: an oversized-readFile-answer 
 **Commit:** `fix(config): refuse a non-regular or oversized Project config before reading it`
 **Closes:** project-config-read-unbounded
 
-## 2. Cap the context-file read at 10 MiB
+## 2. Cap the context-file read at 10 MiB — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the shared bounded read is a new package-level helper `readWorkspaceFileBounded` in internal/agent/loop.go (next to readFileRef, which now keeps only its no-workspace check and delegates); `maxRefFileBytes` keeps its name, its doc comment now names both callers.
+NOTES (2026-11-28): consequential edit — .capcom/knowledge/glossary/glossary-context/context-files.md: made necessary by the 10 MiB refusal (the Note said "nothing is ever capped or truncated"; it now names the memory-safety refusal and adr-0026-amend-1128).
+NOTES (2026-11-28): adr-0026-amend-1128 is named on adr-0026's Status line and added to its reading-order sentence, per the plan's standing requirement.
 
 **What:**
 **Goal:** a context file over 10 MiB is not loaded and yields a `domain.ContextFileNote` with a `file too large` error, rendered by `notice.ContextFileNotices` as `context: <name> unreadable — …`; a FIFO at a context-file name never blocks loading; files under the cap load exactly as before.

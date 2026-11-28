@@ -1610,9 +1610,11 @@ func (a *Agent) transcriptTokens() int {
 	return a.budget().EstimateTokens(domain.PromptChars(a.conv.Messages(), nil))
 }
 
-// maxRefFileBytes caps a single @file reference, mirroring the read_file tool's ceiling
-// (tools.maxFileReadBytes). It is a sanity bound, not a context budget — token-aware
-// trimming is the deferred context-builder's job (TDD §8 #8).
+// maxRefFileBytes caps a single @file reference and a single workspace context file (both read
+// through readWorkspaceFileBounded), mirroring the read_file tool's ceiling
+// (tools.maxFileReadBytes). It is a memory-safety bound, not a context budget — token-aware
+// trimming is the deferred context-builder's job (TDD §8 #8), and a context file's share of the
+// window stays an advisory warning below it (ADR 0026 §8, adr-0026-amend-1128).
 const maxRefFileBytes = 10 * 1024 * 1024
 
 // fileRefMaxTokens is the ABSOLUTE cap on one reference block — an @file's content or an attached
@@ -1892,13 +1894,8 @@ func (a *Agent) refIgnored(turn int, ref, reason string) {
 }
 
 // readFileRef resolves one workspace-relative reference to its bounded content. An empty
-// WorkspaceDir means no file tools are wired, so references cannot be honoured. The size
-// check and the read share ONE pinned handle (security.SafeOpen): the cap is decided from
-// an fstat of the very descriptor the content is then read through, and the read itself is
-// hard-bounded to the cap, so an oversized @ref is refused without being pulled into
-// memory and a name flipped mid-call cannot swap a small stat for a large read — a file
-// grown past the cap mid-read is refused too, with a fresh fstat of the same fd (see the
-// SCOPE note in security/safeio.go).
+// WorkspaceDir means no file tools are wired, so references cannot be honoured; everything
+// else is readWorkspaceFileBounded's.
 //
 // It returns the BYTES, not a string: the caller sniffs them for a document format, and a PDF
 // round-tripped through a Go string before that sniff would be re-encoded, not read.
@@ -1906,7 +1903,21 @@ func (a *Agent) readFileRef(ref string) ([]byte, error) {
 	if a.cfg.WorkspaceDir == "" {
 		return nil, errors.New("no workspace is configured for file references")
 	}
-	f, err := security.SafeOpen(a.cfg.WorkspaceDir, ref)
+	return readWorkspaceFileBounded(a.cfg.WorkspaceDir, ref)
+}
+
+// readWorkspaceFileBounded reads one workspace-relative name whole through the workspace fence,
+// refusing a file larger than maxRefFileBytes with a "file too large" error. It is the one
+// bounded read behind both an @file reference (readFileRef) and a workspace context file
+// (readContextFile). The size check and the read share ONE pinned handle (security.SafeOpen,
+// which also refuses a FIFO or a device without blocking on it): the cap is decided from an
+// fstat of the very descriptor the content is then read through, and the read itself is
+// hard-bounded to the cap, so an oversized file is refused without being pulled into memory and
+// a name flipped mid-call cannot swap a small stat for a large read — a file grown past the cap
+// mid-read is refused too, with a fresh fstat of the same fd (see the SCOPE note in
+// security/safeio.go).
+func readWorkspaceFileBounded(workspaceDir, name string) ([]byte, error) {
+	f, err := security.SafeOpen(workspaceDir, name)
 	if err != nil {
 		return nil, err
 	}
@@ -1924,7 +1935,7 @@ func (a *Agent) readFileRef(ref string) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(data)) > maxRefFileBytes {
-		// The ref grew past the cap between the fstat and the read; re-fstat the same fd
+		// The file grew past the cap between the fstat and the read; re-fstat the same fd
 		// for the size the refusal reports, falling back to the bytes actually drained.
 		size := int64(len(data))
 		if fresh, statErr := f.Stat(); statErr == nil {

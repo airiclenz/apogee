@@ -3330,7 +3330,10 @@ cannot pass its own prose off as apogee's. The files are read when a session sta
 and re-read on `/clear`, `/new`, or a resume, never
 mid-conversation, so editing `AGENTS.md` while apogee runs takes effect on your
 next `/new`; apogee names each file it loaded, with its size, and warns you (never
-truncates) when the standing content outgrows its share of the context window.
+truncates) when the standing content outgrows its share of the context window. The one
+size apogee refuses is a file over 10 MiB — the same ceiling as an `@file` reference — which
+is not read at all and is reported as unreadable (`file too large`) instead of being
+loaded in part.
 
 ## Showing a finished document
 

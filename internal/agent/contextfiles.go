@@ -14,7 +14,6 @@ package agent
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"strings"
 
@@ -94,17 +93,14 @@ func loadContextFiles(workspaceDir string, names []string) []contextFile {
 // root instead of following it (ADR 0026's fence), returning ErrPathEscape for the loader to book
 // as present-but-unreadable.
 //
-// The read itself is deliberately unbounded — context files are the user's own conventions, and
-// oversize is reported by ContextFilesReport against the Budget's advisory ceiling rather than
-// truncated here.
+// The read is bounded at maxRefFileBytes (10 MiB) by readWorkspaceFileBounded, the same read an
+// @file reference goes through, and a FIFO or device at the name is refused without blocking.
+// That bound is a memory-safety refusal, not a context cap (adr-0026-amend-1128): a file over it
+// is refused whole with a "file too large" error the loader books as present-but-unreadable,
+// never truncated, and below it oversize stays what ContextFilesReport reports against the
+// Budget's advisory ceiling.
 func readContextFile(workspaceDir, name string) ([]byte, error) {
-	f, err := security.SafeOpen(workspaceDir, name)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-
-	return io.ReadAll(f)
+	return readWorkspaceFileBounded(workspaceDir, name)
 }
 
 // validateContextFileNames rejects a name the loader must never be handed: an empty one, one that
