@@ -88,4 +88,15 @@
 //     indirect object a Value was resolved from, and Value.StreamOffset a stream's body offset,
 //     so a caller can tell one stream of a document from another: doctext checks a content
 //     stream's nesting once per document however many pages share it. Upstream exposes neither.
+//   - Page list (page.go, read.go): Reader.Page finds its page in a list of the page tree's /Page
+//     leaves the Reader keeps, built by one walk of /Kids in document order that each call
+//     extends only as far as the page it asks for and the next resumes, where every call
+//     descended from the root again, so reading a flat tree's N pages resolved about N²/2 kids.
+//     No kid past the page asked for is resolved, as before. A page is now numbered by its place
+//     among the leaves rather than by the /Count of the /Pages nodes before it, so a node whose
+//     /Count lies no longer shifts the pages after it, and a leaf past the root's /Count is still
+//     found if a caller asks for it. A /Kids array that names its own ancestor is still
+//     followed until the Reader's source stops it. Font.Encoder and Font.getEncoder take pointer
+//     receivers, so a Font's encoder — a parsed ToUnicode CMap — is built once per Font where a
+//     value receiver dropped it and every Tf parsed the CMap again.
 package pdfparse

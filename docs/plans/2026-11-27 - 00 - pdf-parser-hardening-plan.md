@@ -198,7 +198,14 @@ internal/doctext/pdfparse/lex.go — buffer.readDict, stream; internal/doctext/p
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestPageContentNesting|Nesting' ./internal/doctext/`
 **Commit:** `fix(doctext): check a shared content stream's nesting once per document`
 
-## 9. Walk the page tree once and name the budget refusal truthfully
+## 9. Walk the page tree once and name the budget refusal truthfully — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): re-derived from "the Reader builds the page list with one /Kids walk on first use": per the plan's regression guard, the list is built lazily (pageList.extend walks only up to page n and resumes), so no kid past the page asked for is resolved.
+NOTES (2026-11-28): consequential edit — internal/doctext/pdfparse/read.go: made necessary by the page list, which is kept on Reader (new `pages pageList` field); gofmt realigned the neighbouring `depth` field's comment.
+NOTES (2026-11-28): pages are now numbered by their place among the /Page leaves, not by the /Count of the /Pages nodes before them. A lying intermediate /Count no longer shifts the pages after it, and a leaf past the root's /Count can be returned. This is recorded in the doc.go "Page list" entry. Valid documents are unaffected.
+NOTES (2026-11-28): the reads seam is unexported `extractPDF(source *budgetedReaderAt, data, maxTextBytes)`, which ExtractPDF wraps. Tests read `source.reads` and `source.exhausted`. TestExtractPDF_BoundsAReferenceCycle also checks that pdfBudgetCause quotes pdfMaxReads, so the two cannot drift.
+NOTES (2026-11-28): bite checks were run by hand and the code then restored. With the old Page/Encoder, reads(400)=86067 against 2.5×reads(160)=36367, and the 1000-page test hit the budget. An eager full walk failed the stale-kid test with "loading {2004 0}: found {1 0}".
+NOTES (2026-11-28): a /Kids self-cycle now grows the walk's path one frame per turn until the read budget stops it. That is at most about one frame per read, so pdfMaxReads bounds its memory (tens of MB at worst). The old descent held no stack.
 
 **What:** fix for `pdf-read-budget-refusal`. Depends on item 5 (both change `GetPlainText`'s file).
 **Regression guard.** Build the page list lazily: extend the `/Kids` walk only until it holds page n, resuming where it stopped, so `Page(n)` never resolves a kid past page n — an eager walk would fail a document whose walk stops early (`maxFileReadBytes`, page cap, phantom run) on a stale-offset kid past the stop, and exhaust the budget on a >~200k-leaf tree that today returns 2000 pages. The linear-reads test compares two sizes that both stay under `pdfMaxReads` before the item (reads(400) ≤ 2.5 × reads(160), ~5.5× today) and asserts neither run exhausted the budget — reads(1000) stops at the budget today, so it cannot bite.

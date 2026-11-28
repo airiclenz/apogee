@@ -87,7 +87,8 @@ type Reader struct {
 	trailerptr objptr
 	key        []byte
 	useAES     bool
-	depth      int // object loads resolve is chained through; bounded by MaxDepth
+	depth      int      // object loads resolve is chained through; bounded by MaxDepth
+	pages      pageList // the page tree walked as far as Page has needed it
 }
 
 type xref struct {

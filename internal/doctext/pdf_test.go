@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -884,8 +885,10 @@ func TestExtractPDF_BoundsAReferenceCycle(t *testing.T) {
 
 	text, pages, failMessage := ExtractPDF(context.Background(), data, 0)
 
-	if !strings.Contains(failMessage, "does not terminate") {
-		t.Fatalf("failMessage = %q, want the budget's own cause", failMessage)
+	const wantCause = "extraction budget exhausted: the document needs more than 200000 reads" +
+		" — it is very large or its object graph does not terminate"
+	if want := fmt.Sprintf(pdfUnreadableFormat, wantCause); failMessage != want {
+		t.Fatalf("failMessage = %q, want the budget's own cause %q", failMessage, want)
 	}
 	if !strings.Contains(failMessage, "ask the user for a text version") {
 		t.Errorf("failMessage = %q, want it to name the way out", failMessage)
@@ -893,6 +896,129 @@ func TestExtractPDF_BoundsAReferenceCycle(t *testing.T) {
 	if text != "" || pages != 0 {
 		t.Errorf("failure returned text %q and pages %d, want both empty", text, pages)
 	}
+	// The cause spells pdfMaxReads out because a constant cannot format it; this holds the two
+	// together, so raising the budget cannot leave the sentence quoting the old one.
+	if !strings.Contains(pdfBudgetCause, fmt.Sprintf(" %d reads", pdfMaxReads)) {
+		t.Errorf("pdfBudgetCause = %q does not quote pdfMaxReads (%d)", pdfBudgetCause, pdfMaxReads)
+	}
+}
+
+// numberedPageTexts returns count page texts, each naming its own page, so a test can tell
+// every page's text apart in the output.
+func numberedPageTexts(count int) []string {
+	texts := make([]string, count)
+	for index := range texts {
+		texts[index] = fmt.Sprintf("page%04d", index+1)
+	}
+	return texts
+}
+
+// TestExtractPDF_ExtractsAThousandPageFlatTree pins pdf-read-budget-refusal: a valid document of
+// a thousand pages behind one flat /Kids array is read whole. The parser used to descend from the
+// root again for every page, so a flat tree cost about N²/2 reads and a manual of a few hundred
+// pages ran out of the read budget and was refused as a document that does not terminate.
+func TestExtractPDF_ExtractsAThousandPageFlatTree(t *testing.T) {
+	t.Parallel()
+
+	const count = 1000
+	data := textPagesPDF(t, numberedPageTexts(count)...)
+
+	text, pages, failMessage := ExtractPDF(context.Background(), data, 0)
+
+	if failMessage != "" {
+		t.Fatalf("ExtractPDF failed: %s", failMessage)
+	}
+	if pages != count {
+		t.Errorf("pages = %d, want %d", pages, count)
+	}
+	for number := 1; number <= count; number++ {
+		marker, pageText := fmt.Sprintf("[Page %d]", number), fmt.Sprintf("page%04d", number)
+		if !strings.Contains(text, marker) || !strings.Contains(text, pageText) {
+			t.Fatalf("text is missing page %d (%q, %q); tail: %q", number, marker, pageText, text[max(0, len(text)-80):])
+		}
+	}
+}
+
+// TestExtractPDF_ReadsGrowLinearlyWithPages pins the cost model the read budget is sized by: the
+// reads a flat-tree document charges grow linearly with its pages. Two and a half times the pages
+// may cost at most two and a half times the reads — a fixed cost per document only lowers the
+// ratio — where a walk that re-descends the tree per page costs about six times as many. Both
+// sizes stay inside pdfMaxReads either way, so the ratio, not the budget, is what this measures.
+func TestExtractPDF_ReadsGrowLinearlyWithPages(t *testing.T) {
+	t.Parallel()
+
+	reads := func(count int) int {
+		t.Helper()
+		data := textPagesPDF(t, numberedPageTexts(count)...)
+		source := &budgetedReaderAt{ctx: context.Background(), source: bytes.NewReader(data)}
+		_, pages, failMessage := extractPDF(source, data, 0)
+		if failMessage != "" || source.exhausted {
+			t.Fatalf("%d pages: extraction failed (exhausted %v): %s", count, source.exhausted, failMessage)
+		}
+		if pages != count {
+			t.Fatalf("%d pages: extracted %d", count, pages)
+		}
+		return source.reads
+	}
+
+	small, large := reads(160), reads(400)
+
+	if large*2 > small*5 {
+		t.Errorf("reads(400) = %d, more than 2.5 × reads(160) = %d: reads grow faster than pages", large, small)
+	}
+}
+
+// TestExtractPDF_PageWalkNeverResolvesPastThePageRead pins that the page list is built lazily: a
+// walk the page cap stops after page 2000 never resolves page 2001's kid, so that kid's broken
+// cross-reference entry — it points at another object — cannot fail the pages before it. A walk
+// that listed every kid up front would resolve it and lose the whole document.
+func TestExtractPDF_PageWalkNeverResolvesPastThePageRead(t *testing.T) {
+	t.Parallel()
+
+	const count = pdfMaxPages + 1
+	// textPagesPDF numbers its page objects from 4, so the last page is object 3+count.
+	data := withStaleXrefEntry(t, textPagesPDF(t, numberedPageTexts(count)...), 3+count)
+
+	text, pages, failMessage := ExtractPDF(context.Background(), data, 0)
+
+	if failMessage != "" {
+		t.Fatalf("ExtractPDF failed: %s", failMessage)
+	}
+	if pages != pdfMaxPages {
+		t.Errorf("pages = %d, want the page cap of %d", pages, pdfMaxPages)
+	}
+	if want := fmt.Sprintf("[Pages %d–%d not extracted: %s]", count, count, pdfStopPageCap); !strings.HasSuffix(text, want) {
+		t.Errorf("text does not end with %q; tail: %q", want, text[max(0, len(text)-80):])
+	}
+}
+
+// withStaleXrefEntry returns a hostilePDF document whose cross-reference entry for object points
+// at object 1's offset instead of its own — a stale offset, as an incrementally updated file
+// whose table was not rewritten carries. Resolving that object fails the parse.
+func withStaleXrefEntry(t *testing.T, data []byte, object int) []byte {
+	t.Helper()
+
+	const entryLen = len("0000000000 00000 n \n")
+
+	marker := bytes.LastIndex(data, []byte("startxref\n"))
+	if marker < 0 {
+		t.Fatal("document has no startxref")
+	}
+	rest := data[marker+len("startxref\n"):]
+	xref, err := strconv.Atoi(string(rest[:bytes.IndexByte(rest, '\n')]))
+	if err != nil {
+		t.Fatalf("startxref offset: %v", err)
+	}
+	// The table is "xref\n0 N\n" and then one fixed-width entry per object, object 0 first.
+	header := xref + len("xref\n")
+	entries := header + bytes.IndexByte(data[header:], '\n') + 1
+	entry := entries + object*entryLen
+	if entry+entryLen > len(data) {
+		t.Fatalf("object %d has no cross-reference entry", object)
+	}
+	stale := bytes.Clone(data)
+	copy(stale[entry:], fmt.Sprintf("%010d", len("%PDF-1.4\n")))
+	return stale
 }
 
 // TestExtractPDF_HonoursACancelledContext pins the caller's own bound: a cancelled Turn stops a

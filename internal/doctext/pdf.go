@@ -74,10 +74,12 @@ const (
 	// pdfBudgetCause and pdfCancelledCause are the two causes pdfUnreadableFormat quotes when the
 	// bounds AROUND the parser, rather than the parser itself, ended the walk. Both are worded as
 	// document-level failures because that is what they are for the model: nothing usable came out,
-	// and asking for a text version is still the way forward. The budget's sentence names the
-	// object graph rather than the budget, because "does not terminate" is the fact the reader can
-	// act on and "200 000 reads" is not.
-	pdfBudgetCause    = "extraction budget exhausted: the document's object graph does not terminate"
+	// and asking for a text version is still the way forward. The budget's sentence names both
+	// things it can mean, because the budget cannot tell them apart: a page tree that cycles never
+	// stops asking for reads, and a document large enough to need more than pdfMaxReads asks for
+	// that many and stops. Its number is pdfMaxReads, spelled out because a constant cannot format
+	// it; TestExtractPDF_BoundsAReferenceCycle holds the two together.
+	pdfBudgetCause    = "extraction budget exhausted: the document needs more than 200000 reads — it is very large or its object graph does not terminate"
 	pdfCancelledCause = "cancelled"
 
 	// pdfAbsurdSizeFormat words the refusal of a cross-reference table the file cannot possibly
@@ -136,8 +138,10 @@ const (
 	// keeps no value cache (read.go:55), so every reference it resolves is a fresh read — which is
 	// what makes a bound on READS a bound on the object graph it walks, including a /Kids entry
 	// pointing at its own node, which no page-level bound can catch because it never returns a
-	// page at all. Two hundred thousand reads is a hundred per page at the page cap: generous for a
-	// real document, finite for a cyclic one.
+	// page at all. A real document's reads grow linearly with its pages — the parser walks the
+	// page tree once, extending its page list as the walk asks for pages (pdfparse's page-list
+	// patch), and builds each font's encoder once per page — so two hundred thousand reads is a
+	// hundred per page at the page cap: generous for a real document, finite for a cyclic one.
 	pdfMaxReads = 200_000
 
 	// pdfMaxInflatedBytes bounds how far the streams the text path decodes may inflate, summed
@@ -220,7 +224,13 @@ func IsPDF(data []byte) bool {
 // "[Pages N+1–M not extracted: <reason>]" block and pages is N — the last page actually
 // extracted — so the model reads both what it has and what it does not.
 func ExtractPDF(ctx context.Context, data []byte, maxTextBytes int) (text string, pages int, failMessage string) {
-	source := &budgetedReaderAt{ctx: ctx, source: bytes.NewReader(data)}
+	return extractPDF(&budgetedReaderAt{ctx: ctx, source: bytes.NewReader(data)}, data, maxTextBytes)
+}
+
+// extractPDF is ExtractPDF over a budgeted source the caller made from data, so a test can read
+// how many reads the extraction charged (source.reads) once it returns.
+func extractPDF(source *budgetedReaderAt, data []byte, maxTextBytes int) (text string, pages int, failMessage string) {
+	ctx := source.ctx
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			text, pages, failMessage = "", 0, source.failureFor(recovered)

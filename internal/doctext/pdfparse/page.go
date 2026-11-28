@@ -25,37 +25,65 @@ type Page struct {
 // Page returns the page for the given page number.
 // Page numbers are indexed starting at 1, not 0.
 // If the page is not found, Page returns a Page with p.V.IsNull().
+//
+// The pages are the page tree's /Page leaves in document order, found by one walk of its /Kids
+// that the Reader keeps (pageList): each call extends the walk only as far as page num and the
+// next resumes where it stopped, so reading a document's pages in order costs one pass over the
+// tree, and no kid past page num is resolved. A page past the tree's last leaf is the null Page,
+// whatever the tree's /Count claims.
 func (r *Reader) Page(num int) Page {
-	num-- // now 0-indexed
-	page := r.Trailer().Key("Root").Key("Pages")
-Search:
-	for page.Key("Type").Name() == "Pages" {
-		count := int(page.Key("Count").Int64())
-		if count < num {
-			return Page{}
-		}
-		kids := page.Key("Kids")
-		for i := 0; i < kids.Len(); i++ {
-			kid := kids.Index(i)
-			if kid.Key("Type").Name() == "Pages" {
-				c := int(kid.Key("Count").Int64())
-				if num < c {
-					page = kid
-					continue Search
-				}
-				num -= c
-				continue
-			}
-			if kid.Key("Type").Name() == "Page" {
-				if num == 0 {
-					return Page{kid}
-				}
-				num--
-			}
-		}
-		break
+	if num < 1 {
+		return Page{}
 	}
-	return Page{}
+	r.pages.extend(r, num)
+	if num > len(r.pages.found) {
+		return Page{}
+	}
+	return Page{r.pages.found[num-1]}
+}
+
+// pageList is the Reader's page tree walked as far as any Page call has needed it. path holds
+// the /Kids arrays of the /Pages nodes the walk is inside, root first, each with the index of the
+// next kid to resolve; the walk has ended when path is empty after it started. A /Kids array
+// that names one of its own ancestors is followed like any other, a frame per turn: each turn
+// resolves the node again, so the Reader's source bounds the walk as it bounds any other.
+type pageList struct {
+	started bool
+	found   []Value
+	path    []pageListFrame
+}
+
+// pageListFrame is one /Pages node on pageList's path: its /Kids array and the next kid to read.
+type pageListFrame struct {
+	kids Value
+	next int
+}
+
+// extend walks the page tree until the list holds want pages or the tree runs out. A kid that is
+// neither a /Pages node nor a /Page leaf is skipped.
+func (l *pageList) extend(r *Reader, want int) {
+	if !l.started {
+		l.started = true
+		root := r.Trailer().Key("Root").Key("Pages")
+		if root.Key("Type").Name() == "Pages" {
+			l.path = append(l.path, pageListFrame{kids: root.Key("Kids")})
+		}
+	}
+	for len(l.found) < want && len(l.path) > 0 {
+		top := &l.path[len(l.path)-1]
+		if top.next >= top.kids.Len() {
+			l.path = l.path[:len(l.path)-1]
+			continue
+		}
+		kid := top.kids.Index(top.next)
+		top.next++
+		switch kid.Key("Type").Name() {
+		case "Pages":
+			l.path = append(l.path, pageListFrame{kids: kid.Key("Kids")})
+		case "Page":
+			l.found = append(l.found, kid)
+		}
+	}
 }
 
 // NumPage returns the number of pages in the PDF file.
@@ -196,14 +224,14 @@ func (f Font) Width(code int) float64 {
 }
 
 // Encoder returns the encoding between font code point sequences and UTF-8.
-func (f Font) Encoder() TextEncoding {
+func (f *Font) Encoder() TextEncoding {
 	if f.enc == nil { // caching the Encoder so we don't have to continually parse charmap
 		f.enc = f.getEncoder()
 	}
 	return f.enc
 }
 
-func (f Font) getEncoder() TextEncoding {
+func (f *Font) getEncoder() TextEncoding {
 	enc := f.V.Key("Encoding")
 	switch enc.Kind() {
 	case Name:
