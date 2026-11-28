@@ -75,6 +75,16 @@ const (
 	// OPENING quote is matched: deleteTargetAnchor's branches end wherever the path ends, and
 	// requiring a matching close would buy nothing a footgun-guard needs.
 	quoteOpen = `["']?`
+	// rmEarlierOperands is the run of operands an `rm` may name before the one that matches, so a
+	// protected target refuses in any operand position (`rm -rf build /etc`, `rm -rf a b ~`). An
+	// operand is a word of quoted strings and plain characters, a quoted string being one operand
+	// whatever it holds (`rm -rf "my dir" /etc`). The run stops at anything that ends the `rm`
+	// command or leaves its operands — `;`, `|`, `&`, a `#` comment, a `<` or `>` redirect, a
+	// `{` or `}` (`find … -exec rm -rf {} \;`) — and at a stray quote, so the `rm -rf build`
+	// quoted inside a grep, sed or git argument never reaches the path after it. A line break and
+	// an argument boundary stop it too: the two rules read the segmented view (Rule.SegmentedView),
+	// which spells both as ` ; `.
+	rmEarlierOperands = `(?:(?:"[^"]*"|'[^']*'|[^\s;|&#<>{}"'])+\s+)*?`
 	// rmAbsoluteReason and rmAbsoluteHint are the two mirror rules' shared model-facing
 	// text: the Reason names the precision boundary the pattern actually draws (absolute
 	// versus relative), the Hint the two sanctioned ways past it.
@@ -114,6 +124,8 @@ func DefaultDangerousRules() []Rule {
 		// path — and the Hint names the way out, because a refusal worded around roots and
 		// homes sent small models re-issuing the same absolute workspace path up to eight
 		// times in a row (session-mining review, 2026-09-14).
+		// Every operand of the same `rm` is judged, not the first alone (rmEarlierOperands):
+		// `rm -rf build /etc` deletes /etc all the same (code audit, 2026-11-27).
 		{
 			ID:     "rm-rf-root-home-system",
 			Tier:   TierHardRefuse,
@@ -121,7 +133,8 @@ func DefaultDangerousRules() []Rule {
 			Hint:   rmAbsoluteHint,
 			Pattern: `\brm\s+(?:` + rmFlag + `\s+)*(?:-[a-z]*r[a-z]*f[a-z]*|` +
 				rmRecursive + `\s+(?:` + rmFlag + `\s+)*` + rmForce + `)\s+(?:` +
-				rmFlag + `\s+)*` + rmEndOfOptions + quoteOpen + deleteTargetAnchor,
+				rmFlag + `\s+)*` + rmEndOfOptions + rmEarlierOperands + quoteOpen + deleteTargetAnchor,
+			SegmentedView: true,
 		},
 		// `rm -fr` flag-order variant of the above (force then recurse) — and its split
 		// spellings, `rm -f -r` and `rm --force --recursive`.
@@ -132,7 +145,8 @@ func DefaultDangerousRules() []Rule {
 			Hint:   rmAbsoluteHint,
 			Pattern: `\brm\s+(?:` + rmFlag + `\s+)*(?:-[a-z]*f[a-z]*r[a-z]*|` +
 				rmForce + `\s+(?:` + rmFlag + `\s+)*` + rmRecursive + `)\s+(?:` +
-				rmFlag + `\s+)*` + rmEndOfOptions + quoteOpen + deleteTargetAnchor,
+				rmFlag + `\s+)*` + rmEndOfOptions + rmEarlierOperands + quoteOpen + deleteTargetAnchor,
+			SegmentedView: true,
 		},
 		// Classic shell fork bomb `:(){ :|:& };:` (whitespace-normalized).
 		{
@@ -518,6 +532,7 @@ func RulesFromDomain(rules []domain.DangerousRule) []Rule {
 			Hint:           r.Hint,
 			WritesOnly:     r.WritesOnly,
 			ShellWriteView: r.ShellWriteView,
+			SegmentedView:  r.SegmentedView,
 		}
 	}
 	return out
@@ -547,6 +562,7 @@ func DomainRules(rules []Rule) []domain.DangerousRule {
 			Hint:           r.Hint,
 			WritesOnly:     r.WritesOnly,
 			ShellWriteView: r.ShellWriteView,
+			SegmentedView:  r.SegmentedView,
 		}
 	}
 	return out

@@ -92,6 +92,16 @@ type Rule struct {
 	// A tool without that declaration — python_exec, every MCP tool — is judged on its full text
 	// whatever the rule says. Meaningless without WritesOnly.
 	ShellWriteView bool
+	// SegmentedView puts a rule on the segmented view of the call in place of the full text: the
+	// same leaves, minus the same declared payloads and prompts, but with ` ; ` written wherever a
+	// command boundary the full text folds away stood — at a line break (segmentLines) and between
+	// two top-level argument values (segmentedText). A pattern that scans forward over a command's
+	// operands therefore stops at the next line and never reads another argument as one of them.
+	// Only the two recursive-delete rules set it (rm-rf-root-home-system, rm-fr-root-home-system),
+	// whose operand scan (rmEarlierOperands) needs both stops; every other rule, and every rule
+	// from a config file, sees the full text. It is engine-internal: domain.DangerousRule carries it
+	// for the shipped rules' round trip, and the config projection never sets it.
+	SegmentedView bool
 	// ProjectConfigView puts a WritesOnly rule on the project-config write view in place of the
 	// write-shaped one: a declared shell command line is read for what it can write, move or
 	// delete as projectConfigTargetsOf reads it — git commands and a cp's sources are reads
@@ -154,7 +164,8 @@ func DefaultDangerousActionGuard() *DangerousActionGuard {
 // tool's declared read-source values (see the Rule field's doc); one that also carries
 // ShellWriteView judges a tool's declared shell command line (domain.ArgRoleShellCommand) by
 // what it writes rather than by every word it names, and one that carries ProjectConfigView judges
-// the project-config write view instead (projectConfigViewOf). It never errors and never executes
+// the project-config write view instead (projectConfigViewOf). A rule that carries SegmentedView
+// judges the segmented view of the full text (segmentedText). It never errors and never executes
 // anything — pure inspection.
 //
 // exemptPaths are paths whose spellings NO rule may see: maskExempt removes them from both
@@ -205,6 +216,10 @@ func (g *DangerousActionGuard) Inspect(call domain.ToolCall, tool domain.Tool, e
 	var projectConfigWrites string
 	projectConfigBuilt := false
 
+	// The segmented view of the full text, built only when a rule on it is reached.
+	var segmented string
+	segmentedBuilt := false
+
 	for _, r := range g.rules {
 		if r.WritesOnly {
 			if readOnly {
@@ -226,7 +241,15 @@ func (g *DangerousActionGuard) Inspect(call domain.ToolCall, tool domain.Tool, e
 			}
 			continue
 		}
-		if r.re.MatchString(full) {
+		view := full
+		if r.SegmentedView {
+			if !segmentedBuilt {
+				segmented = maskExempt(normalize(segmentedText(call, hidden)), exemptPaths)
+				segmentedBuilt = true
+			}
+			view = segmented
+		}
+		if r.re.MatchString(view) {
 			return Decision{Tier: r.Tier, RuleID: r.ID, Reason: r.Reason, Hint: r.Hint}
 		}
 	}
@@ -241,7 +264,7 @@ func (g *DangerousActionGuard) Rules() []Rule {
 		out[i] = Rule{
 			ID: r.ID, Pattern: r.Pattern, Tier: r.Tier, Reason: r.Reason, Hint: r.Hint,
 			WritesOnly: r.WritesOnly, ShellWriteView: r.ShellWriteView,
-			ProjectConfigView: r.ProjectConfigView,
+			SegmentedView: r.SegmentedView, ProjectConfigView: r.ProjectConfigView,
 		}
 	}
 	return out
@@ -349,6 +372,108 @@ func shellWriteText(call domain.ToolCall, shellKeys, dropKeys []string,
 		b.WriteString(targetsOf(line))
 	}
 	return b.String(), true
+}
+
+// segmentSeparator is what the segmented view (Rule.SegmentedView) writes at a command boundary
+// the full text folds into a space: a `;`, which every operand scan already stops at.
+const segmentSeparator = " ; "
+
+// segmentedText is inspectableText's twin for the segmented view (Rule.SegmentedView): the tool
+// name and the same string leaves, minus the values under dropKeys, with each leaf's line breaks
+// read by segmentLines and segmentSeparator written between two top-level argument values — the
+// leaves of one value stay joined by a space. Arguments that are not a JSON object are one value;
+// unparseable arguments are the raw bytes, their line breaks read the same way.
+func segmentedText(call domain.ToolCall, dropKeys []string) string {
+	var b strings.Builder
+	b.WriteString(call.Tool)
+	b.WriteByte(' ')
+
+	var decoded any
+	if err := json.Unmarshal(call.Arguments, &decoded); err != nil {
+		b.WriteString(segmentLines(string(call.Arguments)))
+		return b.String()
+	}
+	obj, isObject := decoded.(map[string]any)
+	if !isObject {
+		writeSegmentedLeaves(decoded, &b)
+		return b.String()
+	}
+	skip := spellingSet(dropKeys)
+	first := true
+	for k, value := range obj {
+		if skip[keySpelling(k)] {
+			continue
+		}
+		if !first {
+			b.WriteString(segmentSeparator)
+		}
+		first = false
+		writeSegmentedLeaves(value, &b)
+	}
+	return b.String()
+}
+
+// writeSegmentedLeaves appends every string leaf of v, at any depth, each read by segmentLines and
+// joined to the next by one space.
+func writeSegmentedLeaves(v any, b *strings.Builder) {
+	switch t := v.(type) {
+	case string:
+		b.WriteString(segmentLines(t))
+		b.WriteByte(' ')
+	case []any:
+		for _, e := range t {
+			writeSegmentedLeaves(e, b)
+		}
+	case map[string]any:
+		for _, e := range t {
+			writeSegmentedLeaves(e, b)
+		}
+	}
+}
+
+// segmentLines spells each line break of s as segmentSeparator — a new line is a new command —
+// except where the shell reads on: after a backslash continuation the break and its backslash
+// become one space (before normalize folds `\` to `/`, which would leave a `/` operand behind),
+// and after a line ending in `|`, `&`, `;`, `{` or `(` the command is still open and the break
+// is one space. A `\r\n` is one break.
+func segmentLines(s string) string {
+	if !strings.Contains(s, "\n") {
+		return s
+	}
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	var b strings.Builder
+	for i, line := range lines {
+		if i == len(lines)-1 {
+			b.WriteString(line)
+			break
+		}
+		switch {
+		case endsInContinuation(line):
+			b.WriteString(line[:len(line)-1])
+			b.WriteByte(' ')
+		case leavesCommandOpen(line):
+			b.WriteString(line)
+			b.WriteByte(' ')
+		default:
+			b.WriteString(line)
+			b.WriteString(segmentSeparator)
+		}
+	}
+	return b.String()
+}
+
+// endsInContinuation reports whether line ends in an unescaped backslash — an odd run of them —
+// which joins the next line to it.
+func endsInContinuation(line string) bool {
+	run := len(line) - len(strings.TrimRight(line, `\`))
+	return run%2 == 1
+}
+
+// leavesCommandOpen reports whether line, trailing blanks aside, ends in a `|`, `&`, `;`, `{` or
+// `(` — a pipe, list or group the shell carries on to the next line.
+func leavesCommandOpen(line string) bool {
+	trimmed := strings.TrimRight(line, " \t")
+	return trimmed != "" && strings.IndexByte("|&;{(", trimmed[len(trimmed)-1]) >= 0
 }
 
 // gitCommitToolName is the built-in git_commit tool's name (internal/tools' GitCommitToolName,

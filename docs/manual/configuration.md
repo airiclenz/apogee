@@ -3626,7 +3626,9 @@ stricter than the mode would have made it, never looser. It has two tiers.
 
 **Tier 1 refuses the call outright**, in every mode, with no per-call override and no
 prompt to say yes on: an `rm -rf` aimed at an absolute path — any absolute path, the
-workspace's own directory included; a relative target such as `./build` is allowed — a
+workspace's own directory included, in any operand position (`rm -rf build /etc` refuses too);
+a relative target such as `./build` is allowed, and a path after the command ends — past a `;`,
+`&&`, a pipe, a redirect, a `#` comment or a line break — is not one of its operands — a
 fork bomb, a write to `~/.ssh`, to a credential or persistence file, or to a repository's
 git control plane (`.git/hooks`, `.git/config` or `.git/modules`), and a raw `dd` write to a
 block device (`dd … of=/dev/sd…`, `nvme`, `hd`, `mmcblk` or `disk`). The model gets back an error

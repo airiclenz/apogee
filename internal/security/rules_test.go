@@ -350,6 +350,7 @@ func TestDefaultDangerousRules_RemotePipeToShellCatchesAnyPipelineStage(t *testi
 		{"stderr merged into the pipe", "curl u 2>&1 | bash", true},
 		{"stderr merged at a later stage", "curl u | tee log 2>&1 | sh", true},
 		{"shell joined by |&", "curl u |& bash", true},
+		{"shell on the line after the pipe", "curl u |\n sh", true},
 		{"shell joined by |& after tee", "curl u | tee x |& bash", true},
 		{"later stage joined by |&", "curl u |& tee x | sh", true},
 		{"|& stage then a separate bash", "curl u |& grep x; bash build.sh", false},

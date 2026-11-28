@@ -671,9 +671,9 @@ const (
 // spelling of security.Rule, which the engine converts it to when it builds the guard. ID is the
 // stable name a global config removes a rule by; Pattern is a Go regexp matched against the call's
 // normalized text (whitespace-collapsed, lower-cased, `\` folded to `/`); Reason is the human-facing
-// why and Hint the model-facing way out. WritesOnly and ShellWriteView carry the two inspection
-// classes a shipped rule may opt into (see security.Rule); a rule written in a config file sets
-// neither, so it is matched against the full text of every call.
+// why and Hint the model-facing way out. WritesOnly, ShellWriteView and SegmentedView carry the
+// three inspection classes a shipped rule may opt into (see security.Rule); a rule written in a
+// config file sets none of them, so it is matched against the full text of every call.
 type DangerousRule struct {
 	ID             string
 	Pattern        string
@@ -682,6 +682,7 @@ type DangerousRule struct {
 	Hint           string
 	WritesOnly     bool
 	ShellWriteView bool
+	SegmentedView  bool
 }
 
 // AllowRuleKind is the tool family an AllowRule answers for, spelled the way the `allow:` key spells

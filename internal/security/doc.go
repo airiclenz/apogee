@@ -64,7 +64,10 @@
 //     refusal (ProjectConfigRule — `write-project-config`, ADR 0096 §5), which the engine builds
 //     from the Project root beside the configured set, reads the project-config write view
 //     instead (Rule.ProjectConfigView): git commands, git_commit's staged files and a cp's
-//     sources are reads there. Tools that declare nothing stay fully inspected.
+//     sources are reads there. Tools that declare nothing stay fully inspected. The two
+//     recursive-delete rules alone read the segmented view (Rule.SegmentedView): the full text
+//     with a ` ; ` at each line break and between two arguments, so their scan over an `rm`'s
+//     operands stops where the command does.
 //   - The circuit-breaker (CircuitBreaker): halts a runaway loop of back-to-back identical
 //     failing calls, surfacing an ErrorEvent rather than spinning.
 //   - The audit decision (AuditDecision): how a call was gated. The executor emits it on

@@ -127,7 +127,11 @@ NOTES (2026-11-28): the ConsoleOpen type doc comment in console_open.go now name
 **Commit:** `fix(tools): scrub the shell-startup env of a rule-answered console_open`
 **Closes:** console-open-env-unscrubbed
 
-## 5. Judge every operand of an rm -rf
+## 5. Judge every operand of an rm -rf — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the flag is named `SegmentedView` (security.Rule and domain.DangerousRule, carried by RulesFromDomain/DomainRules/Rules like ShellWriteView; the config projection never sets it); the gap const is `rmEarlierOperands`; the view is built lazily once per Inspect by `segmentedText`/`segmentLines`; a backslash continuation counts only for an odd run of trailing backslashes.
+NOTES (2026-11-28): consequential edit — internal/security/doc.go: made necessary by the new segmented view the two rm rules read (the package doc enumerates the guard's views).
+NOTES (2026-11-28): added two tests beyond the listed rows: `TestRmOperandScanNeverCrossesAnArgument` (the 50-run two-argument terminal call) and `TestSegmentedViewIsTheRecursiveDeleteRulesAlone` (exactly the two rm rules carry the flag); plus Tier1 rows for an rm on a later script line and inside a `{` group opened on the line before.
 
 **What:** Recast at the regression check (2026-11-28).
 **Goal:** `rm-rf-root-home-system` and `rm-fr-root-home-system` hard-refuse a protected target in any operand position of the same `rm` command (`rm -rf build /etc`, `rm -rf ./out /`, `rm -rf a b ~`), and never fire on `find . -exec rm -rf {} \;`, `rm -rf build > /dev/null`, `rm -rf build 2>/dev/null`, `rm -rf ./out # /`, `rm -rf build && ls /etc`, a line break followed by an absolute path, or a `terminal` call whose other argument is an absolute path.

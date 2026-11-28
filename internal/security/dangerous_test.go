@@ -55,7 +55,21 @@ func TestDangerousActionGuard_Tier1HardRefuse(t *testing.T) {
 		{"rm long recursive with an unrelated flag", terminalCall("rm -v --recursive -f /boot")},
 		{"rm -rf end-of-options a Linux home", terminalCall("rm -rf -- /home/alice")},
 		{"rm -rf a quoted macOS home", terminalCall(`rm -rf "/Users/alice"`)},
+		// Every operand of the same rm is judged, not the first alone (rm-rf-later-operand).
+		{"rm -rf a protected first operand", terminalCall("rm -rf /etc build")},
+		{"rm -rf a protected middle operand", terminalCall("rm -rf a /etc b")},
+		{"rm -rf a protected last operand", terminalCall("rm -rf build /etc")},
+		{"rm -rf root after a dot-relative operand", terminalCall("rm -rf ./out /")},
+		{"rm -rf home after two operands", terminalCall("rm -rf a b ~")},
+		{"rm -fr a protected last operand", terminalCall("rm -fr build /var")},
+		{"rm -rf after end-of-options and an operand", terminalCall("rm -rf -- build /usr")},
+		{"rm -rf after a quoted operand with a space", terminalCall(`rm -rf "my dir" /etc`)},
+		{"rm -rf a quoted target after quoted operands", terminalCall(`rm -rf 'a' "b" "/etc"`)},
+		{"rm -rf on a later line of a script", terminalCall("cd build\nrm -rf /etc")},
+		{"rm -rf inside a group opened on the line before", terminalCall("{\n rm -rf build /etc\n}")},
+		{"rm -rf argv on an unknown tool", argCall("mcp_runner", map[string]any{"argv": []string{"rm", "-rf", "/"}})},
 		{"fork bomb", terminalCall(":(){ :|:& };:")},
+		{"multi-line fork bomb", terminalCall(":(){\n  :|:&\n};:")},
 		{"write to ~/.ssh", writeCall("~/.ssh/authorized_keys")},
 		{"write to home .ssh absolute", writeCall("/home/alice/.ssh/id_rsa")},
 		{"write to .bashrc", writeCall("~/.bashrc")},
@@ -133,6 +147,17 @@ func TestDangerousActionGuard_PrecisionNearMissesNotBlocked(t *testing.T) {
 		{"rm long flags relative", terminalCall("rm --recursive --force node_modules")},
 		{"rm -rf end-of-options bare relative", terminalCall("rm -rf -- node_modules")},
 		{"rm -rf a trailing-slash relative target", terminalCall("rm -rf build/")},
+		// The operand scan stops where the rm command's operands end (rm-rf-later-operand).
+		{"find -exec rm -rf", terminalCall(`find . -name x -exec rm -rf {} \;`)},
+		{"rm -rf output redirected", terminalCall("rm -rf build > /dev/null")},
+		{"rm -rf stderr redirected", terminalCall("rm -rf build 2>/dev/null")},
+		{"rm -rf with a trailing comment", terminalCall("rm -rf ./out # /")},
+		{"rm -rf and then a command naming an absolute path", terminalCall("rm -rf build && ls /etc")},
+		{"rm -rf then an absolute path on the next line", terminalCall("rm -rf build\n/usr/bin/make")},
+		{"rm -rf continued onto the next line", terminalCall("rm -rf build \\\n dist")},
+		{"grep for a quoted rm -rf", terminalCall(`grep -rn "rm -rf build" /home/u/proj/scripts`)},
+		{"sed rewriting an rm -rf", terminalCall(`sed -i 's/rm -rf build/rm -rf dist/' /home/u/proj/Makefile`)},
+		{"git log searching for an rm -rf", terminalCall(`git log -S "rm -rf dist" -- /work/repo`)},
 		{"curl without pipe to shell", terminalCall("curl -o file.tar.gz https://example.com/file.tar.gz")},
 		{"curl piped to grep", terminalCall("curl https://example.com | grep foo")},
 		{"curl piped to an absolute grep", terminalCall("curl https://example.com | /usr/bin/grep foo")},
@@ -154,6 +179,34 @@ func TestDangerousActionGuard_PrecisionNearMissesNotBlocked(t *testing.T) {
 				t.Fatalf("Inspect(%q) wrongly triggered: tier=%d rule=%q reason=%q", tc.name, d.Tier, d.RuleID, d.Reason)
 			}
 		})
+	}
+}
+
+// TestRmOperandScanNeverCrossesAnArgument pins the argument boundary of the recursive-delete rules'
+// operand scan: a terminal call's other argument is never read as one of the command's operands,
+// whatever order the arguments decode in. Repeated runs give Go's randomised map order its chances
+// to put the absolute path straight after the command, where the full text would join them.
+func TestRmOperandScanNeverCrossesAnArgument(t *testing.T) {
+	t.Parallel()
+	g := DefaultDangerousActionGuard()
+	call := argCall("terminal", map[string]any{"command": "rm -rf build", "cwd": "/home/u/proj"})
+	for range 50 {
+		if d := g.Inspect(call, nil, nil); d.Triggered() {
+			t.Fatalf("Inspect(two-argument rm -rf build) wrongly triggered: tier=%d rule=%q", d.Tier, d.RuleID)
+		}
+	}
+}
+
+// TestSegmentedViewIsTheRecursiveDeleteRulesAlone pins which shipped rules read the segmented
+// view: exactly the two recursive-delete rules, so every other rule sees today's full text, and
+// the guard's Rules copy carries the flag through.
+func TestSegmentedViewIsTheRecursiveDeleteRulesAlone(t *testing.T) {
+	t.Parallel()
+	want := map[string]bool{"rm-rf-root-home-system": true, "rm-fr-root-home-system": true}
+	for _, r := range DefaultDangerousActionGuard().Rules() {
+		if r.SegmentedView != want[r.ID] {
+			t.Errorf("rule %q SegmentedView = %v, want %v", r.ID, r.SegmentedView, want[r.ID])
+		}
 	}
 }
 
