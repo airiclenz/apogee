@@ -54,7 +54,12 @@
 - The /settings adopt path for a proposed Allow rule (`internal/tui/settingsapply.go`).
 - `commitSecretsTimeout` (`internal/agent/secretsguard.go`, 30 s): the commit-secrets pre-check is not a git tool call.
 
-## 1. Bound the Project config read
+## 1. Bound the Project config read — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the stat check reuses readProjectLayer's existing first `os.Stat(path)` (symlinks/junctions followed, so the same target as the resolved path) rather than a second stat of the resolved path; it still runs only after projectRealPath and sameConfigFile, so a link to an oversized global file stays silent.
+NOTES (2026-11-28): the bounded read is a measuring probe (`projectFileFits`) before the injected `readFile`, not a replacement for it — `readFile` stays the read the layer's bytes come from because `cmd/apogee` TestProjectRuleAdoptReadsTheLayeredConfigTwice counts its calls on the project path; `readFile`'s answer is also held to the 1 MiB bound (covered by TestReadProjectLayerRefusesAnOversizedRead).
+NOTES (2026-11-28): the probe reads whole 32 KiB chunks until EOF or past 1 MiB instead of `io.LimitReader(f, maxProjectConfigBytes+1)`: the limit reader's final 1-byte read gets EINVAL from /proc/self/pagemap (8-byte reads only), which produced a raw `invalid argument` notice instead of `larger than 1 MiB`; the read stays bounded at 1 MiB + one chunk.
+NOTES (2026-11-28): added beyond the plan's Tests: an oversized-readFile-answer case and a file exactly at 1 MiB that still layers silently.
 
 **What:**
 **Goal:** `readProjectLayer` never opens a non-regular Project config target and never reads one larger than 1 MiB; either skips the layer with exactly one `projectSkippedNotice`, and every currently silent case except a non-regular target stays silent.

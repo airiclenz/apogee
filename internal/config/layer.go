@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -45,6 +46,17 @@ const (
 // projectSkippedNotice is the one line a project file that cannot be layered costs: its path, why,
 // and that the session runs on the global config alone.
 const projectSkippedNotice = "apogee: project config %s: %s; the project layer is skipped"
+
+// maxProjectConfigBytes is the most a Project config may hold. The file is the repository's, so
+// what a clone checks out — a sparse multi-gigabyte file, a link into procfs — must not make the
+// session read it whole; a file of settings is a few kilobytes.
+const maxProjectConfigBytes = 1 << 20
+
+// The reasons a project file that is the wrong kind of file costs, through projectSkippedNotice.
+const (
+	projectNotRegularReason = "not a regular file"
+	projectTooLargeReason   = "larger than 1 MiB"
+)
 
 // projectDangerousRemoveNotice is the line a project file's `dangerous-rules: {remove: …}` costs: a
 // project may only add dangerous-action rules, never take a shipped one away (ADR 0096 §6).
@@ -356,19 +368,21 @@ func projectFilePath(projectRoot string) string {
 // whether there is one to merge. No file, the global file itself reached through another name, and
 // a file that states nothing are no layer, silently; every other way the file can fail is one
 // notice naming its path — a stat error other than not-exist (an unreadable `.apogee/`, a
-// component that is not a folder) and a file that exists but cannot be resolved among them. The
-// path resolves through projectRealPath, the resolver the Project config writer uses, so a file
-// under a Windows NTFS junction is read like one under a symbolic link. Unknown keys are announced against the project path, and the global-only
-// keys it states are named in one notice and dropped before the checks, so a key the layer ignores
-// cannot also cost it the keys it honours. Its `mcp-servers:` and `reactions:` entries are taken
-// out of that check and judged one by one once it passes (repoMCPServers, repoReactionConfigs), so
-// a refused entry costs only itself.
+// component that is not a folder), a file that exists but cannot be resolved, and a target that is
+// not a regular file or holds more than 1 MiB among them (readProjectBytes). The path resolves
+// through projectRealPath, the resolver the Project config writer uses, so a file under a Windows
+// NTFS junction is read like one under a symbolic link. Unknown keys are announced against the
+// project path, and the global-only keys it states are named in one notice and dropped before the
+// checks, so a key the layer ignores cannot also cost it the keys it honours. Its `mcp-servers:`
+// and `reactions:` entries are taken out of that check and judged one by one once it passes
+// (repoMCPServers, repoReactionConfigs), so a refused entry costs only itself.
 func readProjectLayer(path, globalPath string, readFile func(string) ([]byte, error),
 	notify func(string)) (projectLayer, bool) {
 	if path == "" {
 		return projectLayer{}, false
 	}
-	if _, err := os.Stat(path); err != nil {
+	info, err := os.Stat(path)
+	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			notify(fmt.Sprintf(projectSkippedNotice, path, err))
 		}
@@ -382,12 +396,8 @@ func readProjectLayer(path, globalPath string, readFile func(string) ([]byte, er
 	case sameConfigFile(resolved, globalPath):
 		return projectLayer{}, false
 	}
-	data, err := readFile(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return projectLayer{}, false
-	case err != nil:
-		notify(fmt.Sprintf(projectSkippedNotice, path, err))
+	data, ok := readProjectBytes(path, info, readFile, notify)
+	if !ok {
 		return projectLayer{}, false
 	}
 	for _, unknown := range unknownKeys(data) {
@@ -424,6 +434,76 @@ func readProjectLayer(path, globalPath string, readFile func(string) ([]byte, er
 		reactions: repoReactionConfigs(walk.reactions, path, notify)}
 	return layer, len(layer.entries) > 0 || len(layer.dangerousAdd) > 0 || len(layer.allow) > 0 ||
 		len(layer.servers) > 0 || len(layer.reactions) > 0
+}
+
+// readProjectBytes answers the bytes of the project file at path, whose stat — symbolic links and
+// junctions followed — is info, read through readFile, and whether there are any to layer. It
+// opens nothing that is not a regular file (a FIFO would block the read, a device never ends) and
+// reads nothing that holds more than maxProjectConfigBytes, each refused with one notice. The size
+// is held three times: by the stat, by a bounded read of the file itself (projectFileFits), since
+// a file can stat regular at size 0 and yet yield without end (procfs), and on what readFile
+// answers. readFile stays the one read the layer's bytes come from, the seam a caller observes;
+// the bounded read before it only measures. A file gone before it is read is no layer, silently.
+func readProjectBytes(path string, info fs.FileInfo, readFile func(string) ([]byte, error),
+	notify func(string)) ([]byte, bool) {
+	refuse := func(reason string) ([]byte, bool) {
+		notify(fmt.Sprintf(projectSkippedNotice, path, reason))
+		return nil, false
+	}
+	switch {
+	case !info.Mode().IsRegular():
+		return refuse(projectNotRegularReason)
+	case info.Size() > maxProjectConfigBytes:
+		return refuse(projectTooLargeReason)
+	}
+	fits, err := projectFileFits(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, false
+	case err != nil:
+		return refuse(err.Error())
+	case !fits:
+		return refuse(projectTooLargeReason)
+	}
+	data, err := readFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, false
+	case err != nil:
+		return refuse(err.Error())
+	case len(data) > maxProjectConfigBytes:
+		return refuse(projectTooLargeReason)
+	}
+	return data, true
+}
+
+// projectFitsChunk is the size of the reads projectFileFits measures a file with. The reads are
+// whole chunks, never a stray byte past the bound, because some files refuse a read that is not a
+// multiple of their record size (procfs's pagemap answers EINVAL to anything but 8-byte reads).
+const projectFitsChunk = 32 << 10
+
+// projectFileFits reports whether the file at path ends within maxProjectConfigBytes, reading at
+// most one chunk past the bound to find out and keeping none of it.
+func projectFileFits(path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+
+	chunk := make([]byte, projectFitsChunk)
+	var total int64
+	for total <= maxProjectConfigBytes {
+		n, err := f.Read(chunk)
+		total += int64(n)
+		switch {
+		case errors.Is(err, io.EOF):
+			return total <= maxProjectConfigBytes, nil
+		case err != nil:
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 // sameConfigFile reports whether the resolved project file is the global config file — a Project

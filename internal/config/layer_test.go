@@ -875,3 +875,63 @@ func TestSameConfigFileComparesFileIdentity(t *testing.T) {
 		t.Errorf("sameConfigFile(%q, \"\") = true; want no global path to match nothing", projectPath)
 	}
 }
+
+// readProjectLayerThrough runs readProjectLayer over the Project config of projectRoot through
+// readFile, answering every notice the read produced.
+func readProjectLayerThrough(t *testing.T, globalPath, projectRoot string,
+	readFile func(string) ([]byte, error)) []string {
+	t.Helper()
+
+	var notices []string
+	if _, ok := readProjectLayer(projectFilePath(projectRoot), globalPath, readFile,
+		func(n string) { notices = append(notices, n) }); ok {
+		t.Error("readProjectLayer took a layer from a file it should refuse")
+	}
+	return notices
+}
+
+// A project file whose stat says it holds more than 1 MiB is refused before anything reads it: a
+// sparse file costs no read and one notice.
+func TestReadProjectLayerRefusesAnOversizedFileUnread(t *testing.T) {
+	t.Parallel()
+	globalPath, projectRoot := layerFixture(t, "workflow-retries: 2\n", "workflow-retries: 9\n")
+	if err := os.Truncate(projectFilePath(projectRoot), maxProjectConfigBytes+1); err != nil {
+		t.Fatalf("grow the project file: %v", err)
+	}
+	readFile := func(path string) ([]byte, error) {
+		t.Errorf("readFile(%s) called for a file over the bound", path)
+		return os.ReadFile(path)
+	}
+
+	notices := readProjectLayerThrough(t, globalPath, projectRoot, readFile)
+
+	assertOneSkippedNotice(t, notices, projectFilePath(projectRoot), projectTooLargeReason)
+}
+
+// What readFile answers is held to the same bound as the file it read: a read that yields more
+// than 1 MiB of a small file is refused with one notice.
+func TestReadProjectLayerRefusesAnOversizedRead(t *testing.T) {
+	t.Parallel()
+	globalPath, projectRoot := layerFixture(t, "workflow-retries: 2\n", "workflow-retries: 9\n")
+	readFile := func(string) ([]byte, error) {
+		return make([]byte, maxProjectConfigBytes+1), nil
+	}
+
+	notices := readProjectLayerThrough(t, globalPath, projectRoot, readFile)
+
+	assertOneSkippedNotice(t, notices, projectFilePath(projectRoot), projectTooLargeReason)
+}
+
+// A project file of exactly 1 MiB is within the bound: it is read and layered.
+func TestReadProjectLayerReadsAFileAtTheBound(t *testing.T) {
+	t.Parallel()
+	const project = "workflow-retries: 9\n"
+	globalPath, projectRoot := layerFixture(t, "workflow-retries: 2\n",
+		project+"#"+strings.Repeat(" ", maxProjectConfigBytes-len(project)-2)+"\n")
+
+	ok, notices := readProjectLayerNotices(t, globalPath, projectRoot)
+
+	if !ok || len(notices) != 0 {
+		t.Errorf("layer = %v, notices = %q; want the 1 MiB file layered in silence", ok, notices)
+	}
+}
