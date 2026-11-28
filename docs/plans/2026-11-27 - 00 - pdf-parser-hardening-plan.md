@@ -158,7 +158,11 @@ internal/doctext/pdf_test.go — TestExtractPDF_RefusesAnAbsurdSizeInAnXrefStrea
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Xref' ./internal/doctext/pdfparse/`
 **Commit:** `fix(pdfparse): refuse an xref subsection past the document's bound`
 
-## 7. Preflight xref subsection headers and /Index beside /Size
+## 7. Preflight xref subsection headers and /Index beside /Size — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): refuseAbsurdObjectCount now delegates to a new absurdObjectCount(data, bound), which returns the quoted digit string, so TestAbsurdObjectCount_RefusesOnlyPastTheBound can pin the edges directly: a subsection or /Index pair ending exactly at the bound passes and one past it is refused; the tail of `startxref`, a `/xref` name, `xrefs` and a non-XRef /Index are not read as declarations. This test is extra to the Tests line.
+NOTES (2026-11-28): the `xref` keyword match is slightly stricter than "the byte before it is not regular". It also skips a `/xref` name (slash before) and `xrefs` (a regular byte after), because the lexer reads neither as the keyword. Only tables outside stream bodies are scanned. A table that a forged startxref or /Prev offset places inside a stream body is left to item 6's in-parser subsection bound; the doc comment says so.
+NOTES (2026-11-28): bite-checked by mutating pdf.go (a temporary edit, restored byte-identical, and later through `go test -overlay`). With the subsection and /Index scans removed, all 9 refusal subtests fail: item 6's parser error or the lexer's "invalid integer" reaches the model instead of the exact pdfAbsurdSizeFormat message. With a fixed 20-byte entry skip, the "later subsection after 19-byte entry lines" case fails. Without the token check, the two-revision incremental document is refused, and so are the startxref-tail and /xref-name unit cases.
 
 **What:** preflight half of `pdf-xref-start-unbounded`. Depends on item 6.
 **Regression guard.** Item 7's preflight uses exceedsBound itself (the same strict "objects > len(data)" bound item 6 mirrors), and its tests assert the preflight's exact pdfAbsurdSizeFormat failMessage.

@@ -588,6 +588,232 @@ func TestExtractPDF_RefusesAnAbsurdSizeInAnXrefStreamAllocation(t *testing.T) {
 	}
 }
 
+// absurdSizeRefusal is the exact failMessage refuseAbsurdObjectCount returns for a document of
+// data that declares the object count quoted.
+func absurdSizeRefusal(quoted string, data []byte) string {
+	return fmt.Sprintf(pdfUnreadableFormat, fmt.Sprintf(pdfAbsurdSizeFormat, quoted, len(data)))
+}
+
+// assertRefusedWithin extracts data and fails unless the result is exactly the want refusal and
+// the extraction allocated no more than ceiling bytes. The allocation is measured across the
+// call, so its caller must be serial — no t.Parallel() — or a sibling's allocations land in it.
+func assertRefusedWithin(t *testing.T, data []byte, want string, ceiling uint64) {
+	t.Helper()
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	text, pages, failMessage := ExtractPDF(context.Background(), data, 0)
+	runtime.ReadMemStats(&after)
+
+	if failMessage != want {
+		t.Errorf("failMessage = %q, want %q", failMessage, want)
+	}
+	if text != "" || pages != 0 {
+		t.Errorf("failure returned text %q and pages %d, want both empty", text, pages)
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > ceiling {
+		t.Errorf("refusing the document allocated %d bytes, want under %d: the xref table was grown first",
+			allocated, ceiling)
+	}
+}
+
+// TestExtractPDF_RefusesAnAbsurdXrefSubsection MEASURES that an xref-table subsection header is
+// read beside /Size: the parser grows its table to a subsection's start+count before it reads an
+// entry, so a header in a few-hundred-byte file can size the agent's memory as a /Size can. Each
+// fixture rewrites only the minimal fixture's table — its /Size stays 6 — and the refusal quotes
+// where the subsection ends. Two million objects is far beyond the file yet small enough that an
+// unrefused table grows to ~64 MB and still fits, so the ceiling bites rather than the box.
+//
+// Serial: the allocation is measured, so no t.Parallel().
+func TestExtractPDF_RefusesAnAbsurdXrefSubsection(t *testing.T) {
+	const allocCeiling = 8 << 20
+
+	readable := readPDFFixture(t, "minimal.pdf")
+	cases := []struct {
+		name     string
+		rewrites [][2]string
+		quoted   string
+	}{
+		{"a subsection starting past the file",
+			[][2]string{{"xref\n0 6\n", "xref\n2000000 1\n"}}, "2000001"},
+		{"a later subsection counting past the file",
+			[][2]string{{"trailer\n", "6 2000000\ntrailer\n"}}, "2000006"},
+		{"a start at the int64 limit",
+			[][2]string{{"xref\n0 6\n", "xref\n9223372036854775807 1\n"}}, "9223372036854775808"},
+		{"a start too long for int64",
+			[][2]string{{"xref\n0 6\n", "xref\n99999999999999999999 1\n"}}, "99999999999999999999"},
+		// The walk crosses the entries as tokens: a fixed 20-byte skip lands mid-line after
+		// 19-byte lines and never reaches the second header.
+		{"a later subsection after 19-byte entry lines",
+			[][2]string{{" n \n", " n\n"}, {"trailer\n", "6 2000000\ntrailer\n"}}, "2000006"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := readable
+			for _, rewrite := range tc.rewrites {
+				rewritten := bytes.ReplaceAll(data, []byte(rewrite[0]), []byte(rewrite[1]))
+				if bytes.Equal(rewritten, data) {
+					t.Fatalf("the fixture no longer spells %q; the test rewrites nothing", rewrite[0])
+				}
+				data = rewritten
+			}
+
+			assertRefusedWithin(t, data, absurdSizeRefusal(tc.quoted, data), allocCeiling)
+		})
+	}
+}
+
+// xrefIndexPDF assembles xrefStreamPDF's document with a cross-reference stream whose /W and
+// /Index are the ones given and whose /Size, 4, is possible — so only the /Index pairs can be
+// refused. A /W of [1 2 1] carries xrefStreamPDF's single row; any other width carries none.
+func xrefIndexPDF(t *testing.T, widths, index string) []byte {
+	t.Helper()
+
+	row := ""
+	if widths == "[1 2 1]" {
+		row = "\x00\x00\x00\x00"
+	}
+	var document bytes.Buffer
+	document.WriteString("%PDF-1.5\n")
+	document.WriteString("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+	document.WriteString("2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n")
+	xref := document.Len()
+	fmt.Fprintf(&document, "3 0 obj\n<< /Type /XRef /Size 4 /W %s /Index %s /Root 1 0 R /Length %d >>"+
+		"\nstream\n%s\nendstream\nendobj\n", widths, index, len(row), row)
+	fmt.Fprintf(&document, "startxref\n%d\n%%%%EOF\n", xref)
+	return document.Bytes()
+}
+
+// TestExtractPDF_RefusesAnAbsurdXrefIndex MEASURES the stream half of the subsection guard: an
+// xref stream's /Index pairs grow the table exactly as table headers do, and with /W [0 0 0] the
+// growth reads no row at all. The refusal quotes where the pair ends.
+//
+// Serial: the allocation is measured, so no t.Parallel().
+func TestExtractPDF_RefusesAnAbsurdXrefIndex(t *testing.T) {
+	const allocCeiling = 8 << 20
+
+	cases := []struct {
+		name, widths, index, quoted string
+	}{
+		{"an index counting past the file", "[1 2 1]", "[0 2000000]", "2000000"},
+		{"an index with zero-width rows", "[0 0 0]", "[0 2000000]", "2000000"},
+		{"a second pair starting at the int64 limit", "[1 2 1]", "[0 1 9223372036854775807 1]", "9223372036854775808"},
+		{"a start too long for int64", "[1 2 1]", "[99999999999999999999 1]", "99999999999999999999"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := xrefIndexPDF(t, tc.widths, tc.index)
+
+			assertRefusedWithin(t, data, absurdSizeRefusal(tc.quoted, data), allocCeiling)
+		})
+	}
+}
+
+// TestAbsurdObjectCount_RefusesOnlyPastTheBound pins the subsection and /Index reads at their
+// edges: a declaration ending exactly at the bound is possible, one object more is not, and only
+// what the lexer reads as an `xref` table or a /Type /XRef /Index is a declaration at all.
+func TestAbsurdObjectCount_RefusesOnlyPastTheBound(t *testing.T) {
+	t.Parallel()
+
+	xrefStream := func(dictionary string) string {
+		return "1 0 obj\n<< " + dictionary + " /Length 0 >>\nstream\n\nendstream\nendobj\n"
+	}
+	cases := []struct {
+		name  string
+		data  string
+		bound int64
+		want  string
+	}{
+		{"a subsection ending at the bound", "xref\n4 6\n", 10, ""},
+		{"a subsection one past the bound", "xref\n4 6\n", 9, "10"},
+		{"the tail of startxref", "startxref\n100 200\n", 50, ""},
+		{"a name spelled xref", "/xref 100 200\n", 50, ""},
+		{"a longer keyword", "xrefs\n100 200\n", 50, ""},
+		{"an index ending at the bound", xrefStream("/Type /XRef /Size 1 /Index [4 6]"), 10, ""},
+		{"an index one past the bound", xrefStream("/Type /XRef /Size 1 /Index [4 6]"), 9, "10"},
+		{"an index outside an xref stream", xrefStream("/Type /Foo /Index [100 200]"), 50, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := absurdObjectCount([]byte(tc.data), tc.bound); got != tc.want {
+				t.Errorf("absurdObjectCount(%q, %d) = %q, want %q", tc.data, tc.bound, got, tc.want)
+			}
+		})
+	}
+}
+
+// incrementalPDF builds a two-revision document the way an incremental update writes one: the
+// whole first revision, `startxref … %%EOF` included, then the update's objects, its own table
+// and a trailer whose /Prev names the first table. The update adds object 1000 — a page content
+// stream — and redefines page 4 to show it, so text from the update proves both tables were read.
+//
+// The update's first object is 1000, written straight after the first %%EOF, and the first
+// revision's content stream pads the file so that its table sits more than 1000 bytes in but
+// fewer than 1000 from the end: read as a subsection header, the tail of the first `startxref`
+// — its offset, then 1000 — would reach past the file and refuse a valid document.
+func incrementalPDF(t *testing.T) []byte {
+	t.Helper()
+
+	first := onePagePDF(t, contentStream(strings.Repeat("x", 2000)))
+	firstTable := bytes.LastIndex(first, []byte("\nxref\n")) + 1
+
+	document := bytes.NewBuffer(append([]byte(nil), first...))
+	update := document.Len()
+	fmt.Fprintf(document, "1000 0 obj\n%s\nendobj\n", contentStream("Second revision"))
+	page := document.Len()
+	document.WriteString("4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]" +
+		" /Resources << /Font << /F1 3 0 R >> >> /Contents 1000 0 R >>\nendobj\n")
+	table := document.Len()
+	fmt.Fprintf(document, "xref\n0 1\n0000000000 65535 f \n4 1\n%010d 00000 n \n1000 1\n%010d 00000 n \n",
+		page, update)
+	fmt.Fprintf(document, "trailer\n<< /Size 1001 /Root 1 0 R /Prev %d >>\nstartxref\n%d\n%%%%EOF\n",
+		firstTable, table)
+
+	data := document.Bytes()
+	if firstTable+1000 <= len(data) || len(data) < 1001 {
+		t.Fatalf("fixture is %d bytes with its first table at %d; want the startxref tail to reach past the file",
+			len(data), firstTable)
+	}
+	return data
+}
+
+// TestExtractPDF_ExtractsAnIncrementallyUpdatedDocument pins what the subsection guard must not
+// refuse: an incremental update, whose object after `startxref … %%EOF` a careless scan reads as a
+// subsection, and tables whose entry lines are 19 or 21 bytes rather than 20, which a fixed-width
+// walk misreads. Each still extracts.
+func TestExtractPDF_ExtractsAnIncrementallyUpdatedDocument(t *testing.T) {
+	t.Parallel()
+
+	minimal := readPDFFixture(t, "minimal.pdf")
+	cases := []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"a two-revision update", incrementalPDF(t), "Second revision"},
+		{"19-byte entry lines", bytes.ReplaceAll(bytes.ReplaceAll(minimal,
+			[]byte(" n \n"), []byte(" n\n")), []byte(" f \n"), []byte(" f\n")), "Hello Apogee"},
+		{"21-byte entry lines", bytes.ReplaceAll(bytes.ReplaceAll(minimal,
+			[]byte(" n \n"), []byte(" n \r\n")), []byte(" f \n"), []byte(" f \r\n")), "Hello Apogee"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			text, pages, failMessage := ExtractPDF(context.Background(), tc.data, 0)
+
+			if failMessage != "" {
+				t.Fatalf("ExtractPDF failed: %s", failMessage)
+			}
+			if pages != 1 || !strings.Contains(text, tc.want) {
+				t.Errorf("ExtractPDF = %q over %d pages, want %q on one page", text, pages, tc.want)
+			}
+		})
+	}
+}
+
 // TestExtractPDF_ReadsAnAbsurdSizeInsideAStreamAsContent pins the other half of the guard above:
 // a stream body is CONTENT, not a dictionary, so bytes that merely spell /Size in it size nothing
 // and must not cost the document its extraction. A compressed image, an embedded font or a nested

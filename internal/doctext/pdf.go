@@ -530,23 +530,157 @@ func withoutStreamBodies(data []byte) [][]byte {
 // loosest sound one — one byte per object, where the smallest real object costs about twenty —
 // so it refuses impossible documents and nothing a real producer emits.
 //
-// Every /Size in the RAW bytes is read — the trailer's and any xref-stream dictionary's alike,
-// because both size the cross-reference table the parser allocates before it reads a single
-// object (read.go:233,392). The scan is over the bytes rather than the parsed document for the
-// same reason: by the time the parser could report the number, it has already allocated for it.
-// It is applied only OUTSIDE stream bodies (see withoutStreamBodies): a dictionary keying the
-// xref table always precedes its stream keyword, so every /Size that sizes an allocation stays
-// covered, while compressed or otherwise arbitrary stream CONTENT — an image, an embedded font,
-// another PDF — cannot spell one by accident.
+// Three declarations size the cross-reference table the parser builds before it reads a single
+// object, and every one of them in the RAW bytes is read. Every /Size — the trailer's and any
+// xref-stream dictionary's alike (read.go readXrefTable, readXrefStream). Every xref-table
+// subsection header, `start count`, which grows the table to start+count (see
+// absurdXrefSubsection). And every /Index pair of a /Type /XRef dictionary, which does the same
+// for a cross-reference stream (see absurdXrefIndex). The scan is over the bytes rather than the
+// parsed document for the same reason throughout: by the time the parser could report the
+// number, it has already allocated for it. A subsection or /Index pair is refused, and quoted,
+// by where it ends — start+count — because that is what the table is grown to.
+//
+// The scan reads only OUTSIDE stream bodies (see withoutStreamBodies): a dictionary keying the
+// xref table always precedes its stream keyword, and a real table sits between objects, so every
+// declaration that sizes an allocation stays covered, while compressed or otherwise arbitrary
+// stream CONTENT — an image, an embedded font, another PDF — cannot spell one by accident. A
+// table a forged offset places inside a stream body is not read here; the parser's own
+// subsection bound refuses it (pdfparse doc.go "Xref subsection bound").
 func refuseAbsurdObjectCount(data []byte) string {
+	if declared := absurdObjectCount(data, int64(len(data))); declared != "" {
+		return fmt.Sprintf(pdfUnreadableFormat, fmt.Sprintf(pdfAbsurdSizeFormat, declared, len(data)))
+	}
+	return ""
+}
+
+// absurdObjectCount returns the first count data declares beyond bound, as the digit string the
+// refusal quotes, or "" when there is none — see refuseAbsurdObjectCount for what is read.
+func absurdObjectCount(data []byte, bound int64) string {
 	for _, declared := range declaredIntegers(data, "Size") {
 		// A count too long for uint64 is refused on its digits alone: a file that cannot hold
 		// 2^64 objects cannot hold more than that either.
-		if exceedsBound(declared, int64(len(data))) {
-			return fmt.Sprintf(pdfUnreadableFormat, fmt.Sprintf(pdfAbsurdSizeFormat, declared, len(data)))
+		if exceedsBound(declared, bound) {
+			return declared
+		}
+	}
+	for _, span := range withoutStreamBodies(data) {
+		for _, at := range pdfXrefTableSites(span) {
+			if declared := absurdXrefSubsection(span, at, bound); declared != "" {
+				return declared
+			}
+		}
+	}
+	for _, stream := range locatePDFStreams(data) {
+		if !stream.owned {
+			continue
+		}
+		if declared := absurdXrefIndex(stream.dictionary, bound); declared != "" {
+			return declared
 		}
 	}
 	return ""
+}
+
+// pdfXrefTableSites returns the index just past every `xref` keyword in span. A keyword is
+// matched as the lexer reads one, a token of its own: the byte before it is neither a regular
+// byte — which excludes the tail of `startxref` — nor the slash of a name, and the byte after it
+// is not a regular byte.
+func pdfXrefTableSites(span []byte) []int {
+	var sites []int
+	for _, at := range pdfKeywordIndexes(span, pdfXrefKeyword) {
+		end := at + len(pdfXrefKeyword)
+		if at > 0 && (isPDFRegular(span[at-1]) || span[at-1] == '/') {
+			continue
+		}
+		if end < len(span) && isPDFRegular(span[end]) {
+			continue
+		}
+		sites = append(sites, end)
+	}
+	return sites
+}
+
+// absurdXrefSubsection walks the xref table whose subsection headers start at `at` and returns
+// the end of the first subsection that reaches past bound (see pdfSubsectionEnd), or "". It reads
+// the table as readXrefTableData does: a header of two integers, then each entry as three tokens
+// — offset, generation, `f` or `n` — never as a fixed 20-byte line, which a producer writing 19-
+// or 21-byte lines would misalign. Each header is checked BEFORE its entries are walked, so the
+// walk is bounded by bound itself. Anything else where a header or an entry should be — the
+// `trailer` keyword, or a malformed table the parser will refuse — ends the walk.
+func absurdXrefSubsection(span []byte, at int, bound int64) string {
+	for {
+		startDigits, next := readPDFDigits(span, at)
+		countDigits, next := readPDFDigits(span, next)
+		if startDigits == "" || countDigits == "" {
+			return ""
+		}
+		if end := pdfSubsectionEnd(startDigits, countDigits); exceedsBound(end, bound) {
+			return end
+		}
+		// The count parses: pdfSubsectionEnd would have returned it whole, and been refused, if not.
+		count, _ := strconv.ParseInt(countDigits, 10, 64)
+		for range count {
+			var ok bool
+			if next, ok = skipPDFXrefEntry(span, next); !ok {
+				return ""
+			}
+		}
+		at = next
+	}
+}
+
+// skipPDFXrefEntry reads one xref-table entry at `at` — two integers and the keyword `f` or `n` —
+// and returns the index just past it, or false when what is written there is not one.
+func skipPDFXrefEntry(span []byte, at int) (int, bool) {
+	offset, next := readPDFDigits(span, at)
+	generation, next := readPDFDigits(span, next)
+	next = skipPDFSpace(span, next)
+	if offset == "" || generation == "" || next >= len(span) || span[next] != 'f' && span[next] != 'n' {
+		return at, false
+	}
+	next++
+	if next < len(span) && isPDFRegular(span[next]) {
+		return at, false
+	}
+	return next, true
+}
+
+// absurdXrefIndex returns the end of the first /Index pair in a cross-reference stream
+// dictionary that reaches past bound (see pdfSubsectionEnd), or "". Only a dictionary naming
+// /Type /XRef is read, as refuseAbsurdXrefWidths reads /W: no other dictionary's /Index sizes
+// the cross-reference table.
+func absurdXrefIndex(dictionary []byte, bound int64) string {
+	if pdfNameValue(dictionary, "Type") != "XRef" {
+		return ""
+	}
+	for _, site := range pdfNameSites(dictionary, "Index") {
+		pairs, ok := pdfIntegerArrayAt(dictionary, site)
+		if !ok {
+			continue
+		}
+		for i := 0; i+1 < len(pairs); i += 2 {
+			if end := pdfSubsectionEnd(pairs[i], pairs[i+1]); exceedsBound(end, bound) {
+				return end
+			}
+		}
+	}
+	return ""
+}
+
+// pdfSubsectionEnd returns where a subsection of countDigits objects from startDigits ends —
+// start+count, in decimal — or, when either digit string is too long for int64, that string
+// itself, which exceedsBound refuses on its length alone. The sum of two int64 values cannot
+// overflow a uint64, so the end is exact.
+func pdfSubsectionEnd(startDigits, countDigits string) string {
+	start, err := strconv.ParseInt(startDigits, 10, 64)
+	if err != nil {
+		return startDigits
+	}
+	count, err := strconv.ParseInt(countDigits, 10, 64)
+	if err != nil {
+		return countDigits
+	}
+	return strconv.FormatUint(uint64(start)+uint64(count), 10)
 }
 
 // preflightPDF returns the cause of a refusal when the document's raw bytes name an allocation
@@ -709,6 +843,10 @@ const (
 	// (read.go NewReaderEncrypted's endChunk).
 	pdfStartXrefKeyword = "startxref"
 	pdfStartXrefWindow  = 100
+
+	// pdfXrefKeyword opens a classic cross-reference table: subsection headers of `start count`,
+	// each followed by count entries (read.go readXrefTableData).
+	pdfXrefKeyword = "xref"
 
 	// pdfEncryptKey is the trailer key whose presence makes the parser decrypt the document.
 	pdfEncryptKey = "Encrypt"
