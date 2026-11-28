@@ -178,7 +178,12 @@ internal/doctext/pdfparse/read.go — readXrefTableData
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestExtractPDF_RefusesAnAbsurd|TestExtractPDF_ExtractsAnIncrementallyUpdatedDocument' ./internal/doctext/`
 **Commit:** `fix(doctext): preflight xref subsection headers and /Index counts`
 
-## 8. Check a shared content stream's nesting once per document
+## 8. Check a shared content stream's nesting once per document — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the stream's body offset comes from a separate accessor, `Value.StreamOffset() (int64, bool)`, beside `Value.ObjectID() (id uint32, gen uint16)`; the regression guard allowed either. The memo key is (id, gen, offset). ObjectID's doc comment says that a direct value reports the object containing it, not that streams are always indirect. The doc.go entry is titled "Value object identity" and covers both accessors.
+NOTES (2026-11-28): the memo has no entry for a stream whose read panics, because the panic ends the check before the stream is measured. As before, it either lets the page through or refuses the document. Cancelled and inflate-budget verdicts are kept like any other verdict. The context is the document's own, and the inflate verdict always comes out the same.
+NOTES (2026-11-28): the direct-streams fixture (`directStreamsPDF`) has no `endstream` after either stream. The parser's lexer keeps reading through a direct stream's body as more elements of the array around it, so a keyword such as `endstream` would make the page object unreadable. Both bodies are therefore plain values: `0`, then 65 balanced brackets. The test also checks that the two streams report the same ObjectID, so the fixture really hits the shared-ID case.
+NOTES (2026-11-28): bite-checked with `go test -overlay` mutations of pdf.go, with no edits to the tree. With the offset dropped from the key, MeasuresEachDirectStream fails (cause "" and 1 inflation). With the memo lookup disabled, both InflatesASharedStreamOnce subtests fail (50 inflations).
 
 **What:** fix for `pdf-page-reinflate-budget`.
 **Regression guard.** Streams are not always indirect here: `readDict` lexes `<< … >> stream` wherever `allowStream` is on, and `resolve` gives a direct value its parent's ptr, so two direct streams in one page's /Contents array share an object ID. Key the memo on the stream's body offset (`stream.offset`) as well — `ObjectID` also returns it, or a separate accessor does — and drop the "always indirect" claim from the doc comment.

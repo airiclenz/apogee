@@ -750,6 +750,26 @@ func (v Value) Len() int {
 	return len(x)
 }
 
+// ObjectID returns the number and generation of the indirect object v was resolved from: v's
+// own object when v is an indirect object, and the object that contains it when v is a direct
+// value inside one. Two direct values of one object — two direct streams in one page's
+// /Contents array, say — therefore share an ObjectID; StreamOffset tells such streams apart.
+// A value read from the trailer, or one no object holds, returns 0, 0.
+func (v Value) ObjectID() (id uint32, gen uint16) {
+	return v.ptr.id, v.ptr.gen
+}
+
+// StreamOffset returns where v's stream body starts, in the coordinates of the buffer the
+// stream was lexed from — the file for a stream defined in the file itself — and true, or 0 and
+// false when v is not a stream. Together with ObjectID it identifies one stream of a document.
+func (v Value) StreamOffset() (offset int64, ok bool) {
+	x, ok := v.data.(stream)
+	if !ok {
+		return 0, false
+	}
+	return x.offset, true
+}
+
 func (r *Reader) resolve(parent objptr, x interface{}) Value {
 	if ptr, ok := x.(objptr); ok {
 		r.descend()

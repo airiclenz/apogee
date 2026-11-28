@@ -2172,6 +2172,119 @@ func TestExtractPDF_RefusesDeepNestingBeforeTheParserRecurses(t *testing.T) {
 	}
 }
 
+// TestPageContentNesting_InflatesASharedStreamOnce pins the nesting check's per-document memo
+// (pdf-page-reinflate-budget): fifty pages whose /Contents all name one stream inflate it once
+// for the check, not once per page, and a too-deep shared stream still fails every page that uses
+// it, each from the one recorded verdict.
+func TestPageContentNesting_InflatesASharedStreamOnce(t *testing.T) {
+	t.Parallel()
+
+	const pageCount = 50
+	tooDeep := strings.Repeat("[", pdfMaxNesting+1) + strings.Repeat("]", pdfMaxNesting+1)
+	cases := []struct {
+		name      string
+		content   string
+		wantCause string
+	}{
+		{name: "a shallow stream", content: contentBody("Shared page")},
+		{name: "a too-deep stream", content: tooDeep, wantCause: fmt.Sprintf(pdfNestingCause, pdfMaxNesting)},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := sharedContentPDF(t, pageCount, plainStream(testCase.content))
+			reader, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
+			if err != nil {
+				t.Fatalf("the parser refused the fixture: %v", err)
+			}
+
+			memo := newContentNesting()
+			for number := 1; number <= pageCount; number++ {
+				if cause := pageContentNesting(context.Background(), reader.Page(number), memo); cause != testCase.wantCause {
+					t.Fatalf("page %d: cause = %q, want %q", number, cause, testCase.wantCause)
+				}
+			}
+			if memo.inflations != 1 {
+				t.Errorf("the shared stream was inflated %d times for %d pages, want once", memo.inflations, pageCount)
+			}
+		})
+	}
+}
+
+// TestPageContentNesting_MeasuresEachDirectStream pins why the memo keys a stream by its body
+// offset as well as its object: two DIRECT streams in one page's /Contents array report the
+// page's own object as theirs, so a memo keyed by object alone would hand the second stream the
+// first one's verdict. Here the first is shallow and the second too deep, and the page must fail.
+func TestPageContentNesting_MeasuresEachDirectStream(t *testing.T) {
+	t.Parallel()
+
+	data := directStreamsPDF(t, "0", strings.Repeat("[", pdfMaxNesting+1)+strings.Repeat("]", pdfMaxNesting+1))
+	reader, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("the parser refused the fixture: %v", err)
+	}
+	page := reader.Page(1)
+
+	var streams []pdf.Value
+	contents := page.V.Key("Contents")
+	for index := range contents.Len() {
+		if element := contents.Index(index); element.Kind() == pdf.Stream {
+			streams = append(streams, element)
+		}
+	}
+	if len(streams) != 2 {
+		t.Fatalf("the page's /Contents holds %d streams, want the fixture's 2", len(streams))
+	}
+	firstID, firstGen := streams[0].ObjectID()
+	secondID, secondGen := streams[1].ObjectID()
+	if firstID != secondID || firstGen != secondGen {
+		t.Fatalf("the direct streams report objects %d %d and %d %d, want one shared object",
+			firstID, firstGen, secondID, secondGen)
+	}
+
+	memo := newContentNesting()
+	if cause, want := pageContentNesting(context.Background(), page, memo), fmt.Sprintf(pdfNestingCause, pdfMaxNesting); cause != want {
+		t.Errorf("cause = %q, want %q", cause, want)
+	}
+	if memo.inflations != 2 {
+		t.Errorf("the page's two direct streams were inflated %d times, want each once (2)", memo.inflations)
+	}
+}
+
+// sharedContentPDF builds a document of count pages behind one flat /Kids array, every page's
+// /Contents naming the same stream, object 3, whose object body is content.
+func sharedContentPDF(t *testing.T, count int, content string) []byte {
+	t.Helper()
+
+	const firstPage = 4
+	kids := make([]string, 0, count)
+	objects := []string{"<< /Type /Catalog /Pages 2 0 R >>", "", content}
+	for number := firstPage; number < firstPage+count; number++ {
+		kids = append(kids, fmt.Sprintf("%d 0 R", number))
+		objects = append(objects, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R >>")
+	}
+	objects[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), count)
+	return hostilePDF(t, objects...)
+}
+
+// directStreamsPDF builds a one-page document whose /Contents array holds two DIRECT streams,
+// first then second. The parser's lexer reads on through a direct stream's body as more of the
+// enclosing array, so both bodies must lex as plain values — no `endstream` follows either, as a
+// keyword there would fail the page object — and the first body's bytes end where the second
+// stream's dictionary begins.
+func directStreamsPDF(t *testing.T, first, second string) []byte {
+	t.Helper()
+
+	return hostilePDF(t,
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ["+
+			"<< /Length %d >>\nstream\n%s\n<< /Length %d >>\nstream\n%s\n] >>",
+			len(first), first, len(second), second))
+}
+
 // TestExtractPDF_ReadsBracketsThatAreNotDeepSyntax pins the other side of the nesting bound: it
 // counts only what the parser reads as nested syntax. Nesting up to the bound itself reads, and
 // so do brackets the parser never recurses into — a string's text, and a stream that is not

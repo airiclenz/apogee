@@ -84,4 +84,8 @@
 //     sum cannot wrap. Each grew the table to whatever a subsection named, so `xref 2000000 1` in
 //     a few hundred bytes grew it to two million entries, and a stream /Index past /Size read
 //     rows (from nothing, under /W [0 0 0]) until it indexed past the table and panicked.
+//   - Value object identity (read.go): Value.ObjectID returns the number and generation of the
+//     indirect object a Value was resolved from, and Value.StreamOffset a stream's body offset,
+//     so a caller can tell one stream of a document from another: doctext checks a content
+//     stream's nesting once per document however many pages share it. Upstream exposes neither.
 package pdfparse

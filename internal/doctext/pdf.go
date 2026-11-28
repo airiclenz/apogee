@@ -259,13 +259,14 @@ func walkPages(reader *pdf.Reader, source *budgetedReaderAt, declared, maxTextBy
 	walk := min(declared, pdfMaxPages)
 	acc := pageAccumulator{blocks: make([]string, 0, min(walk, 64))}
 	stopped := ""
+	nesting := newContentNesting()
 
 	for number := 1; number <= walk && stopped == ""; number++ {
 		if failure := source.failure(); failure != "" {
 			return "", 0, failure
 		}
 		page := reader.Page(number)
-		if cause := pageContentNesting(source.ctx, page); cause != "" {
+		if cause := pageContentNesting(source.ctx, page, nesting); cause != "" {
 			return "", 0, fmt.Sprintf(pdfUnreadableFormat, cause)
 		}
 		pageText, pageErr := page.GetPlainText(source.ctx, nil)
@@ -1988,7 +1989,10 @@ func readPDFSyntax(ctx context.Context, reader io.Reader) ([]byte, string) {
 // the page let through: interpreting it meets the same panic, which fails that page alone. The
 // one exception is the parser's own recursion bound (pdf.ErrTooDeep), which refuses the document
 // with the nesting cause, as a too-deep stream does.
-func pageContentNesting(ctx context.Context, page pdf.Page) (cause string) {
+//
+// Each stream's verdict is taken from, and recorded in, the document's memo, so a stream many
+// pages share is inflated for this check once, not once per page (see contentNesting).
+func pageContentNesting(ctx context.Context, page pdf.Page, memo *contentNesting) (cause string) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			cause = parserNestingCause(recovered)
@@ -2007,17 +2011,65 @@ func pageContentNesting(ctx context.Context, page pdf.Page) (cause string) {
 		if stream.Kind() != pdf.Stream {
 			continue
 		}
-		// The reader holds nothing to release: the parser hands back a no-op closer over the
-		// document's own reader, and never closes one itself.
-		decoded, refusal := readPDFSyntax(ctx, stream.Reader())
-		if refusal != "" {
-			return refusal
-		}
-		if exceedsPDFNesting(decoded, pdfNestingProgram) {
-			return fmt.Sprintf(pdfNestingCause, pdfMaxNesting)
+		if cause := memo.verdict(ctx, stream); cause != "" {
+			return cause
 		}
 	}
 	return ""
+}
+
+// contentNesting is one document walk's memo of pageContentNesting's verdicts, one per content
+// stream. The check inflates a stream as far as the whole inflate budget, measuring each read
+// afresh (see readPDFSyntax), so without the memo every page re-inflated a stream it shared with
+// the pages before it: two thousand pages over one large stream cost minutes of CPU for a
+// single read, where the preflight charges that stream once.
+//
+// A stream is keyed by ObjectID and StreamOffset together. ObjectID alone does not identify a
+// stream: a direct stream reports the object that contains it, so two direct streams of one
+// page's /Contents array share an ObjectID, and the second must not inherit the first's verdict.
+//
+// A stream whose read panics records no verdict: the panic lets the page through or refuses the
+// document (see pageContentNesting) before the stream is measured, and the parser's own reads
+// are under the document's read budget either way.
+type contentNesting struct {
+	verdicts map[contentStreamKey]string
+	// inflations counts the streams read for the check, so a test can pin that a shared stream
+	// is read once.
+	inflations int
+}
+
+// contentStreamKey identifies one content stream of a document (see contentNesting).
+type contentStreamKey struct {
+	id     uint32
+	gen    uint16
+	offset int64
+}
+
+// newContentNesting returns an empty memo for one document walk.
+func newContentNesting() *contentNesting {
+	return &contentNesting{verdicts: make(map[contentStreamKey]string)}
+}
+
+// verdict returns the nesting check's cause for one content stream — the inflate refusal, the
+// nesting cause, or "" when the stream may be interpreted — reading the stream only the first
+// time it is asked about.
+func (memo *contentNesting) verdict(ctx context.Context, stream pdf.Value) string {
+	id, gen := stream.ObjectID()
+	offset, _ := stream.StreamOffset()
+	key := contentStreamKey{id: id, gen: gen, offset: offset}
+	if cause, seen := memo.verdicts[key]; seen {
+		return cause
+	}
+
+	memo.inflations++
+	// The reader holds nothing to release: the parser hands back a no-op closer over the
+	// document's own reader, and never closes one itself.
+	decoded, cause := readPDFSyntax(ctx, stream.Reader())
+	if cause == "" && exceedsPDFNesting(decoded, pdfNestingProgram) {
+		cause = fmt.Sprintf(pdfNestingCause, pdfMaxNesting)
+	}
+	memo.verdicts[key] = cause
+	return cause
 }
 
 // declaredIntegers returns, as digit strings, the value written after every `/key` outside the
