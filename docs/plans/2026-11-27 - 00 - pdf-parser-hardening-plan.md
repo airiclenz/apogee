@@ -79,7 +79,11 @@ internal/doctext/pdf.go — walkPages; internal/doctext/pdfparse/depth_test.go �
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestExtractPDF_FailsOnlyThePageWhoseStackOverflows' ./internal/doctext/`
 **Commit:** `fix(pdfparse): cap the content-stream interpreter stack`
 
-## 3. Bound a ToUnicode CMap's bfchar/bfrange count by its stack
+## 3. Bound a ToUnicode CMap's bfchar/bfrange count by its stack — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): followed the plan's Regression guard over the Goal's literal "is dropped" for an over-count: a count past the stack is clamped to stk.Len()/2 (bfchar) or stk.Len()/3 (bfrange), computed once before the loop; only a negative count drops the CMap (ok = false, readCmap returns nil).
+NOTES (2026-11-28): an endbfchar/endbfrange with no begin before it (n still -1) now drops the CMap like a negative count, where it panicked ("missing beginbfchar") and failed the page; pinned by the added TestExtractPDF_DropsACMapWithANegativeCount, which matches the acceptance pattern's CMap term.
+NOTES (2026-11-28): bite checked against HEAD's page.go: the measured test allocates 338 MB (bfchar) and 654 MB (bfrange) unguarded against its 8 MiB ceiling; the overstated-count test passes on both, as the regression pin it is.
 
 **What:** fix for `pdf-cmap-count-oom`.
 **Regression guard.** A count above the operands on the stack is CLAMPED to `stk.Len()/2` (bfchar) or `stk.Len()/3` (bfrange), not dropped; only a negative count drops the CMap. Today an overstated count (`3 beginbfchar` with two pairs) pops empty values whose entries never match (page.go `cmap.Decode`), so the CMap still decodes its real entries — the clamp keeps that exactly and removes the per-declared-entry allocation. The bite fixture declares 2,000,000, not 4,000,000,000: an unrefused parse then appends ~64 MB and fits in memory (as `TestExtractPDF_RefusesAnAbsurdSizeInAnXrefStreamAllocation` sizes its count) instead of OOM-killing the box.

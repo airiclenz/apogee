@@ -53,4 +53,11 @@
 //     ErrStackOverflow as the page's error (pageError) rather than re-panicking it as they do
 //     ErrTooDeep, so a stack past the bound fails only the page whose content stream or font CMap
 //     it is.
+//   - CMap entry count (page.go): readCmap loops over a bfchar or bfrange block's declared count
+//     only as far as the operands on the stack reach — stk.Len()/2 pairs at endbfchar,
+//     stk.Len()/3 triples at endbfrange — where it popped and appended an entry per declared
+//     count, so `2000000 beginbfchar endbfchar` allocated an entry for each. An overstated count
+//     still decodes the block's real entries, as before; a negative count, or an end operator
+//     with no begin before it, drops the CMap (readCmap returns nil, so the font decodes through
+//     nopEncoder) where it panicked and failed the page. The count is reset after each block.
 package pdfparse

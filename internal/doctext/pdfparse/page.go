@@ -425,22 +425,31 @@ func readCmap(toUnicode Value) *cmap {
 			n = int(stk.Pop().Int64())
 		case "endbfchar":
 			if n < 0 {
-				panic("missing beginbfchar")
+				ok = false
+				return
 			}
-			for i := 0; i < n; i++ {
+			// A count past the pairs on the stack is clamped to them, so an overstated
+			// count costs nothing per declared entry and the real pairs still decode.
+			entries := min(n, stk.Len()/2)
+			for range entries {
 				repl, orig := stk.Pop().RawString(), stk.Pop().RawString()
 				m.bfchar = append(m.bfchar, bfchar{orig, repl})
 			}
+			n = -1
 		case "beginbfrange":
 			n = int(stk.Pop().Int64())
 		case "endbfrange":
 			if n < 0 {
-				panic("missing beginbfrange")
+				ok = false
+				return
 			}
-			for i := 0; i < n; i++ {
+			// Clamped as at endbfchar, to the triples on the stack.
+			entries := min(n, stk.Len()/3)
+			for range entries {
 				dst, srcHi, srcLo := stk.Pop(), stk.Pop().RawString(), stk.Pop().RawString()
 				m.bfrange = append(m.bfrange, bfrange{srcLo, srcHi, dst})
 			}
+			n = -1
 		case "defineresource":
 			stk.Pop().Name() // category
 			value := stk.Pop()

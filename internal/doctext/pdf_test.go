@@ -2042,3 +2042,118 @@ func TestExtractPDF_EndsAtTheEndOfATruncatedStream(t *testing.T) {
 		})
 	}
 }
+
+// cmapWithBlock is a /ToUnicode CMap body with a one-byte codespace and the one bf block it is
+// given, written the way a producer writes one.
+func cmapWithBlock(block string) string {
+	return "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n" +
+		"1 begincodespacerange\n<00> <FF>\nendcodespacerange\n" +
+		block + "endcmap\n"
+}
+
+// TestExtractPDF_RefusesACMapCountPastItsStack MEASURES that a bf block's declared count costs
+// nothing per declared entry: readCmap used to pop and append one entry per count, so a block
+// declaring two million entries and holding none appended ~64 MB (bfchar) or ~128 MB (bfrange)
+// from a stream of a few dozen bytes. Two million, not four billion, so an unguarded parse still
+// fits in memory and the ceiling below fails rather than the box running out of it.
+//
+// The allocation is measured in this serial test — no t.Parallel(), so no sibling's allocations
+// land in the delta.
+func TestExtractPDF_RefusesACMapCountPastItsStack(t *testing.T) {
+	const (
+		declared = 2000000
+		// A whole one-page extraction costs well under a mebibyte; eight is still an eighth of
+		// what one unguarded block appends, so the ceiling bites if the clamp is bypassed.
+		allocCeiling = 8 << 20
+	)
+
+	for _, block := range []struct {
+		name string
+		body string
+	}{
+		{name: "bfchar", body: fmt.Sprintf("%d beginbfchar\nendbfchar\n", declared)},
+		{name: "bfrange", body: fmt.Sprintf("%d beginbfrange\nendbfrange\n", declared)},
+	} {
+		t.Run(block.name, func(t *testing.T) {
+			data := nestingPDF(t, fontWithToUnicode, contentStream("Counted page"),
+				deflatedStream(t, cmapWithBlock(block.body)))
+
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, pages, failMessage := ExtractPDF(context.Background(), data, 0)
+			runtime.ReadMemStats(&after)
+
+			if pages != 1 && failMessage == "" {
+				t.Errorf("pages = %d with no failMessage, want the one page read", pages)
+			}
+			if allocated := after.TotalAlloc - before.TotalAlloc; allocated > allocCeiling {
+				t.Errorf("extracting a CMap declaring %d %s entries allocated %d bytes, want under %d:"+
+					" the block was read by its declared count", declared, block.name, allocated, allocCeiling)
+			}
+		})
+	}
+}
+
+// TestExtractPDF_DecodesACMapWhoseCountOverstatesItsEntries pins the other half of the clamp
+// above: a block whose count is larger than the entries it holds still decodes those entries,
+// as it did before the count was bounded by the stack.
+func TestExtractPDF_DecodesACMapWhoseCountOverstatesItsEntries(t *testing.T) {
+	t.Parallel()
+
+	for _, block := range []struct {
+		name string
+		body string
+	}{
+		{name: "bfchar", body: "3 beginbfchar\n<41> <0058>\n<42> <0059>\nendbfchar\n"},
+		{name: "bfrange", body: "3 beginbfrange\n<41> <41> <0058>\n<42> <42> <0059>\nendbfrange\n"},
+	} {
+		t.Run(block.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := nestingPDF(t, fontWithToUnicode, contentStream("AB"),
+				plainStream(cmapWithBlock(block.body)))
+
+			text, pages, failMessage := extractWithin(t, data)
+
+			if failMessage != "" {
+				t.Fatalf("ExtractPDF failed: %s", failMessage)
+			}
+			if pages != 1 || !strings.Contains(text, "XY") {
+				t.Errorf("text = %q, pages = %d, want the page's AB decoded through the CMap as XY", text, pages)
+			}
+		})
+	}
+}
+
+// TestExtractPDF_DropsACMapWithANegativeCount pins that a bf block with a negative count, or an
+// end operator with no begin before it, drops the CMap rather than failing the page: the font
+// then decodes through no mapping at all, so the page reads as its raw bytes.
+func TestExtractPDF_DropsACMapWithANegativeCount(t *testing.T) {
+	t.Parallel()
+
+	for _, block := range []struct {
+		name string
+		body string
+	}{
+		{name: "a negative bfchar count", body: "-1 beginbfchar\n<41> <0058>\nendbfchar\n"},
+		{name: "a negative bfrange count", body: "-1 beginbfrange\n<41> <41> <0058>\nendbfrange\n"},
+		{name: "an endbfchar with no beginbfchar", body: "<41> <0058>\nendbfchar\n"},
+		{name: "an endbfrange with no beginbfrange", body: "<41> <41> <0058>\nendbfrange\n"},
+	} {
+		t.Run(block.name, func(t *testing.T) {
+			t.Parallel()
+
+			data := nestingPDF(t, fontWithToUnicode, contentStream("AB"),
+				plainStream(cmapWithBlock(block.body)))
+
+			text, pages, failMessage := extractWithin(t, data)
+
+			if failMessage != "" {
+				t.Fatalf("ExtractPDF failed: %s", failMessage)
+			}
+			if pages != 1 || !strings.Contains(text, "AB") || strings.Contains(text, "XY") {
+				t.Errorf("text = %q, pages = %d, want the page's raw AB with the CMap dropped", text, pages)
+			}
+		})
+	}
+}
