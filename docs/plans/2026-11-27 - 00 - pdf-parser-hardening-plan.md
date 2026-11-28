@@ -42,7 +42,7 @@ P0/P1 `internal/doctext` findings of the 2026-11-27 code audit.
 - 9: guard folded (bite-able linear-reads sizes; lazy page list)
 - 4 (re-check): recast (writer's decision: codespace ranges capped separately by `maxCmapCodespaceRanges` = 256; `maxCmapEntries` bounds bfchar + bfrange only; index re-run per `Tf` stays in item 9) + guards folded (Approach follows append-order priority, no semantic change; fixtures ≤ 100 entries per bf block, bite input sized inside the go test timeout; bfrange bounds stay lexicographic, mismatched-width `hi` in the oracle fixture)
 
-## 1. Remove the unconditional debug print from the PDF dictionary reader
+## 1. Remove the unconditional debug print from the PDF dictionary reader — ✅ DONE (2026-11-28)
 
 **What:** fix for `pdf-debug-printf-stdout`.
 **Goal:** reading a PDF dictionary with a non-name key writes nothing to stdout and still fails as a parse error; no `fmt.Print*` in `internal/doctext/pdfparse` runs outside a `DebugOn` guard.

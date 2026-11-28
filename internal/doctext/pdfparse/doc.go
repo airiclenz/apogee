@@ -40,4 +40,8 @@
 //     number of digits as if a final 0 followed its last digit (`<414>` reads "A@"), as the PDF
 //     reference specifies, where it took the closing `>` as a digit and panicked with a
 //     malformed hex string; a digit that is not hex still does.
+//   - Silent dictionary reader (lex.go): buffer.readDict no longer prints a DEBUG line to
+//     stdout before it panics on a key that is not a name. The print ran whatever DebugOn said
+//     and wrote the document's own bytes, escape sequences included, to the terminal; the panic
+//     still carries the key in its message, so a dictionary with a non-name key fails as before.
 package pdfparse
