@@ -163,7 +163,12 @@ NOTES (2026-11-28): the extended `TestAdoptionPaneNeverStartsTheFilesTextAtColum
 - `capcom check`
 **Commit:** `fix(tui): show a project Allow rule whole in the Adoption pane body`
 
-## 7. Withhold adoption while the rule is elided
+## 7. Withhold adoption while the rule is elided — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the two-click test runs at 80x20, not 80x12: at 80x12 the pane seats only its title and legend, so no adopt row is painted to click. The key test runs at 80x12 (body elided) and 80x8 (pane unseated), and both then resize to 80x40 and adopt with the same key.
+NOTES (2026-11-28): added `TestAdoptionNotNowAnswersWhileTheRuleIsElided`, which pins the Goal's "not now still works" clause. It was not in the item's Tests list.
+NOTES (2026-11-28): the hidden-body count is `listBodyHidden` (listsurface.go), which lays out `listSpec` and counts with `popupBodyLineSpan`. It reads the content from a new `pickerOfferedContent` (picker.go), which is `pickerListContent` without the adoption legend swap. That keeps the check from re-entering `pickerListContent`. Both legends are non-empty and take one row, so swapping them does not change the layout.
+NOTES (2026-11-28): a layout quirk already in the tree, not caused by this item: at 80x22 a long Allow rule's body drops to its `… (+3 more lines)` marker alone, but the blank rows around the answers are still drawn.
 
 **What:** Depends on item 6.
 **Goal:** while any line of an Allow rule's Adoption body is elided (short terminal), the adopt answers cannot be triggered by key or click, the pane hint reads `enlarge the window to read the whole rule before adopting`, and "not now" still works; once the window grows, adoption is offered again.

@@ -428,7 +428,9 @@ the offer comes back at the next start-up; `esc` answers this for every entry le
 (it stays inert and is not offered again until the entry changes). The pane opens on **not now**,
 the one answer that changes nothing, and it takes no `⏎` for a moment after it appears — until the
 terminal confirms the pane has been drawn — so a `⏎` you were already pressing when it rose cannot
-adopt, defer or reject anything; the arrows and `esc` work at once. An entry that a pull, a
+adopt, defer or reject anything; the arrows and `esc` work at once. On a window too short to show
+an Allow rule whole, **adopt** is withheld and the pane says `enlarge the window to read the whole
+rule before adopting`; **not now** and **reject** still answer. An entry that a pull, a
 teammate's commit or an edit made behind apogee's back adds or changes mid-session is offered at the
 next idle moment, never in the middle of a turn it would answer for. A rule you write yourself from
 the approval pane (`Always in this project…`) is adopted as it is saved, and the `/settings` *Allow

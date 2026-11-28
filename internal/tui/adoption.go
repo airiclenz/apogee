@@ -46,6 +46,10 @@ const (
 	adoptionReject
 )
 
+// adoptionEnlargeHint is the pane's legend while the frame hides any of the Allow rule it asks about
+// (adoptionRuleHidden): what gives the withheld adopt answer back.
+const adoptionEnlargeHint = "enlarge the window to read the whole rule before adopting"
+
 // adoptionState is the session's side of the pane: what is waiting to be offered and what has been.
 // Plain slices of plain values, safe in the copied Model (ADR 0011).
 type adoptionState struct {
@@ -239,9 +243,19 @@ func adoptionRows(p domain.Proposal) []popupRow {
 // note and at most one seam call — synchronous work on a keypress the human is waiting on, a
 // failure REPORTED (the [SettingsHost.Write] contract) — and the queue advances whatever came of it:
 // a failed answer leaves the entry proposed, which is exactly the state "not now" leaves it in.
+// The one answer it refuses is "adopt" on an Allow rule the frame does not show whole
+// (adoptionRuleHidden): the pane stays up, unanswered, until a taller window shows the rule. ⏎ and
+// the second click on a row both come through here, so neither is a way round it.
 func (m Model) acceptAdoption(choice int) (tea.Model, tea.Cmd) {
 	if len(m.picker.adoption) == 0 {
 		return m, nil
+	}
+	if choice == adoptionAdopt {
+		if c, _ := m.pickerOfferedContent(); m.adoptionRuleHidden(c) {
+			// The rule is not on the screen whole, so it cannot be adopted yet: the pane stays up, its
+			// legend saying why (pickerListContent), and "not now", "reject" and esc answer as ever.
+			return m, nil
+		}
 	}
 	head, rest := m.picker.adoption[0], m.picker.adoption[1:]
 
@@ -268,6 +282,18 @@ func (m Model) acceptAdoption(choice int) (tea.Model, tea.Cmd) {
 		return m, m.raiseAdoption(rest)
 	}
 	return m, nil
+}
+
+// adoptionRuleHidden reports whether the open pane asks about an Allow rule that the frame laid out
+// as c does not show whole: a body line elided on a short terminal, or a pane the frame cannot seat
+// at all. Its title is cut to the pane's width, so the body is where the rule is read before it is
+// adopted, and a rule read in part is not one the human has seen. A server's or reaction's pane is
+// never held back here: its answers beat its body (listContent.answers) as they always have.
+func (m Model) adoptionRuleHidden(c listContent) bool {
+	if len(m.picker.adoption) == 0 || isStructured(m.picker.adoption[0]) {
+		return false
+	}
+	return m.listBodyHidden(c)
 }
 
 // answerProposalNote records one answer about p through answer and words what came of it: done

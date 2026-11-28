@@ -1497,6 +1497,20 @@ func (m Model) renderPickerPlaced() (string, popupPlacement) {
 // so the caret always shows. ok is false with the overlay closed, which is what makes both renders above answer with
 // nothing rather than with a pane.
 func (m Model) pickerListContent() (listContent, bool) {
+	c, ok := m.pickerOfferedContent()
+	if ok && m.picker.kind == pickerAdoption && m.adoptionRuleHidden(c) {
+		// The adopt answer is withheld while the frame hides any of the rule (acceptAdoption), and
+		// the legend says what gives it back. Both legends take the one row, so the swap moves nothing.
+		c.hint = adoptionEnlargeHint
+	}
+	return c, ok
+}
+
+// pickerOfferedContent is pickerListContent before the adoption pane's legend swap: the content the
+// open kind's [pickerOfferings] row states. It is the call that asks whether this frame hides any of
+// an Allow rule (adoptionRuleHidden), so that question is answered from the very spec the pane is
+// painted from, without re-entering pickerListContent.
+func (m Model) pickerOfferedContent() (listContent, bool) {
 	if !m.picker.open {
 		return listContent{}, false
 	}

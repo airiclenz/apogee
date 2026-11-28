@@ -716,6 +716,20 @@ func (m Model) listHeight(c listContent) int {
 	return popupHeight(m.th, spec, m.paneWidth(c.pane))
 }
 
+// listBodyHidden reports whether the list pane c, as THIS frame lays it out, leaves any of its body
+// off the screen: a line the budget elides behind the "… (+N more lines)" marker, or all of it where
+// the frame cannot seat the pane, or seats it too narrow to paint. It is the painter's own count
+// (listSpec, popupBodyLineSpan), so it can never disagree with what the frame shows.
+func (m Model) listBodyHidden(c listContent) bool {
+	spec, seated := m.listSpec(c)
+	width := m.paneWidth(c.pane)
+	if !seated || width <= m.th.popupBorder.GetHorizontalFrameSize() {
+		return true
+	}
+	_, hidden := popupBodyLineSpan(m.th, spec.body, spec.maxBodyRows, popupInnerWidth(m.th, width))
+	return hidden > 0
+}
+
 // listSpec composes the list pane c's [popupSpec] for THIS frame — the budget the frame granted it and
 // the pads that budget booked — the one composition renderListPlaced paints and listHeight measures.
 // ok is false when the frame cannot seat the pane at all.

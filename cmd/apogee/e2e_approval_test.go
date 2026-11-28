@@ -316,23 +316,23 @@ func TestE2EAdoptionKeysAreArmedAfterPaint(t *testing.T) {
 	if adoptionAnswered(frame) {
 		t.Fatalf("a held ⏎ answered the adoption pane before it armed:\n%s", frame)
 	}
-	assertAdoptionRecord(t, sess, ws, adoption.Proposed)
+	assertAdoptionRecord(t, sess, ws, adoptionRuleCommand, adoption.Proposed)
 
-	answerAdoptionArmed(t, drv)
+	answerAdoptionArmed(t, drv, adoptionTitleMarker)
 	drv.WaitFor(func() bool { return adoptionAnswered(drv.Frame()) },
 		tuitest.Awaiting("the note the armed ⏎ leaves"))
 	if frame := drv.Frame(); !shows(frame, adoptionStaysProposed) {
 		t.Fatalf("the armed ⏎ on the row the pane opened on was not a not now:\n%s", frame)
 	}
-	assertAdoptionRecord(t, sess, ws, adoption.Proposed)
+	assertAdoptionRecord(t, sess, ws, adoptionRuleCommand, adoption.Proposed)
 
 	if err := sess.Quit(); err != nil {
 		t.Fatalf("the run returned %v; want a clean quit", err)
 	}
 }
 
-// answerAdoptionArmed gives the standing adoption pane the ⏎ a human gives it once it has armed, and
-// waits for it to go.
+// answerAdoptionArmed gives the standing adoption pane — the one whose frame shows marker — the ⏎ a
+// human gives it once it has armed, and waits for it to go.
 //
 // It cannot anchor on [awaitArmed]: that counts cursor answers from the last key sent, and the hold
 // before it sends keys on a schedule of its own — the pane's first drain marker moves the screen,
@@ -342,7 +342,7 @@ func TestE2EAdoptionKeysAreArmedAfterPaint(t *testing.T) {
 // pressed too early would repeat. The bound is the latch's own backstop ceiling (internal/tui
 // approvalArmBackstop, two seconds) with room to spare — past it, the pane has armed whether or
 // not the terminal answered, so a pane still standing is one the ⏎ cannot reach.
-func answerAdoptionArmed(t *testing.T, drv *tuitest.Driver) {
+func answerAdoptionArmed(t *testing.T, drv *tuitest.Driver, marker string) {
 	t.Helper()
 
 	// Expiries, not testtime.Eventually: a press the pane has not taken within [settled] is
@@ -352,7 +352,7 @@ func answerAdoptionArmed(t *testing.T, drv *tuitest.Driver) {
 	for {
 		drv.Press(tuitest.Enter)
 		for unanswered := testtime.Expiry(settled); !unanswered(); {
-			if !shows(drv.Frame(), adoptionTitleMarker) {
+			if !shows(drv.Frame(), marker) {
 				return
 			}
 			time.Sleep(testtime.Fixed(10 * time.Millisecond))
@@ -364,15 +364,15 @@ func answerAdoptionArmed(t *testing.T, drv *tuitest.Driver) {
 }
 
 // assertAdoptionRecord holds the session's adoption record to the answer it carries for the
-// proposed rule: the record a "not now" — or a ⏎ the latch swallowed — must leave untouched.
-func assertAdoptionRecord(t *testing.T, sess *e2eSession, root string, want adoption.State) {
+// proposed terminal rule: the record a "not now" — or a ⏎ the latch swallowed — must leave untouched.
+func assertAdoptionRecord(t *testing.T, sess *e2eSession, root, rule string, want adoption.State) {
 	t.Helper()
 
 	store, err := adoption.New(config.WorkspacesDir(sess.home), root)
 	if err != nil {
 		t.Fatalf("adoption.New: %v", err)
 	}
-	sorted, err := store.Classify([]adoption.Entry{{Kind: string(config.AllowTerminal), Text: adoptionRuleCommand}})
+	sorted, err := store.Classify([]adoption.Entry{{Kind: string(config.AllowTerminal), Text: rule}})
 	if err != nil {
 		t.Fatalf("Classify: %v", err)
 	}
@@ -384,7 +384,74 @@ func assertAdoptionRecord(t *testing.T, sess *e2eSession, root string, want adop
 		got = adoption.Rejected
 	}
 	if got != want {
-		t.Errorf("the adoption record answers %q for %q, want %q", got, adoptionRuleCommand, want)
+		t.Errorf("the adoption record answers %q for %q, want %q", got, rule, want)
+	}
+}
+
+// adoptionLongRule is a terminal rule far too long for the adoption pane's title at narrowSize, and
+// adoptionLongRuleTail the last of its words, which only the pane's body can show.
+const (
+	adoptionLongRule = "go test -run TestAdoptionLongRule ./internal/alpha/ ./internal/beta/ " +
+		"./internal/gamma/ ./internal/delta/ ./internal/epsilon/ ./internal/zeta/"
+	adoptionLongRuleTail = "./internal/zeta/"
+)
+
+// adoptionAdoptGloss is the adoption pane as the driver finds it when its title is cut: the gloss of
+// an Allow rule's adopt answer, which the pane's rows wrap whole rather than cut.
+const adoptionAdoptGloss = "runs without asking here"
+
+// adoptionAdoptHighlighted is the adopt answer under the pane's highlight marker.
+const adoptionAdoptHighlighted = "❯ adopt"
+
+// paneRowsAround is the rows of frame's box that holds the row showing marker: from the nearest top
+// border above that row to the nearest bottom border below it, both borders included. No such row
+// is no rows.
+func paneRowsAround(frame tuitest.Frame, marker string) []string {
+	_, y, ok := frame.Find(marker)
+	if !ok {
+		return nil
+	}
+	rows := frame.Rows()
+	top, bottom := y, y
+	for top > 0 && !strings.HasPrefix(rows[top], "╭") {
+		top--
+	}
+	for bottom < len(rows)-1 && !strings.HasPrefix(rows[bottom], "╰") {
+		bottom++
+	}
+	return rows[top : bottom+1]
+}
+
+// TestE2EAdoptionShowsALongRuleWholeAtNarrowWidth is the adoption pane's promise for an Allow rule
+// too long for its title: at sixty columns the rule's last word — which the cut title loses, and
+// which the notice above the pane would show anyway — is painted inside the pane's own box, so the
+// rule is read whole before the adopt answer under it is taken, and taking it records the rule.
+func TestE2EAdoptionShowsALongRuleWholeAtNarrowWidth(t *testing.T) {
+	t.Parallel()
+
+	stub := stubllm.New(t, loadScript(t, "guard"))
+	drv := tuitest.NewDriver(t, narrowSize)
+	ws := e2eWorkspace(t)
+	sess := launchTUIIn(t, drv, stub, ws, "")
+	waitIdle(drv)
+
+	writeProjectAllow(t, ws, adoptionLongRule)
+	drv.WaitText(adoptionAdoptGloss)
+	drv.Press(tuitest.Up) // "adopt", the row above the "not now" the pane opens on
+	drv.WaitText(adoptionAdoptHighlighted)
+	if pane := paneRowsAround(drv.Frame(), adoptionAdoptGloss); !slices.ContainsFunc(pane, func(row string) bool {
+		return strings.Contains(row, adoptionLongRuleTail)
+	}) {
+		t.Fatalf("the pane's box does not show the rule's tail %q:\n%s", adoptionLongRuleTail, drv.Frame())
+	}
+
+	answerAdoptionArmed(t, drv, adoptionAdoptGloss)
+	drv.WaitFor(func() bool { return shows(drv.Frame(), adoptionAnswers[0]) },
+		tuitest.Awaiting("the note the armed ⏎ on adopt leaves"))
+	assertAdoptionRecord(t, sess, ws, adoptionLongRule, adoption.Adopted)
+
+	if err := sess.Quit(); err != nil {
+		t.Fatalf("the run returned %v; want a clean quit", err)
 	}
 }
 

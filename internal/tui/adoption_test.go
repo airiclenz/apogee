@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -493,5 +495,114 @@ func initAsksDrainMarker(t *testing.T, m Model) bool {
 		case <-deadline:
 			return false
 		}
+	}
+}
+
+// longGoTestRule is a terminal rule far too long for the pane's cut title: its body wraps it onto
+// three lines at eighty columns, which a short window elides.
+var longGoTestRule = func() domain.Proposal {
+	text := "go test -run"
+	for i := 0; len(text) < 200; i++ {
+		text += fmt.Sprintf(" seg%02d", i)
+	}
+	return domain.AllowRule{Kind: domain.AllowRuleTerminal, Text: text, Layer: domain.AllowRuleProject}.Proposal()
+}()
+
+// longRuleModel is an armed session at width × height whose adoption pane asks about the long rule.
+func longRuleModel(t *testing.T, log *adoptionLog, width, height int) Model {
+	t.Helper()
+	m := newTestModelEng(t, &fakeEngine{}, adoptionOpts(log, longGoTestRule))
+	return armAdoption(t, step(t, m, tea.WindowSizeMsg{Width: width, Height: height}))
+}
+
+// assertAdoptWithheld holds the round to having taken no answer: the pane still asks about the long
+// rule, its highlight still on "adopt".
+func assertAdoptWithheld(t *testing.T, m Model, log *adoptionLog) {
+	t.Helper()
+	assertNothingAnswered(t, log)
+	assertAdoptionPane(t, m, longGoTestRule)
+	if m.picker.selected != adoptionAdopt {
+		t.Fatalf("selected = %d, want the highlight left on adopt", m.picker.selected)
+	}
+}
+
+// While any of an Allow rule is off the screen, adopt cannot be taken: on a window that elides the
+// rule's body the pane's legend says to enlarge the window, and on one too short to seat the pane at
+// all — where nothing of the rule shows — the ⏎ is refused just the same. Once the window grows to
+// show the rule whole, the legend is the pane's own again and the same ⏎ adopts it.
+func TestAdoptionWithholdsAdoptWhileTheRuleIsElided(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		height int
+		seated bool
+	}{
+		{"the body elided", 12, true},
+		{"the pane unseated", 8, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			log := &adoptionLog{}
+			m := longRuleModel(t, log, 80, tc.height)
+			frame := plain(m.View())
+			if painted := strings.Contains(frame, "allow `go test"); painted != tc.seated {
+				t.Fatalf("setup: pane painted = %v at 80x%d, want %v:\n%s", painted, tc.height, tc.seated, frame)
+			}
+			if tc.seated && !strings.Contains(frame, adoptionEnlargeHint) {
+				t.Errorf("the pane's legend does not say to enlarge the window:\n%s", frame)
+			}
+
+			m = step(t, m, keyUp()) // "adopt", the row above the "not now" the pane opens on
+			m = step(t, m, keyEnter())
+			assertAdoptWithheld(t, m, log)
+
+			m = step(t, m, tea.WindowSizeMsg{Width: 80, Height: 40})
+			if frame := plain(m.View()); strings.Contains(frame, adoptionEnlargeHint) || !strings.Contains(frame, keyMigrationHint) {
+				t.Errorf("at 80x40 the legend is not the pane's own again:\n%s", frame)
+			}
+			if m = step(t, m, keyEnter()); m.picker.open {
+				t.Errorf("picker = %+v after the adopt, want the round over", m.picker)
+			}
+			if !reflect.DeepEqual(log.adopted, []domain.Proposal{longGoTestRule}) {
+				t.Errorf("AdoptRules calls = %v after the window grew, want the rule asked about", log.adopted)
+			}
+		})
+	}
+}
+
+// A click is no way round it: on a window that shows the answers but elides the rule, the second
+// click on the adopt row — the one that takes it — leaves the rule unadopted and the pane up.
+func TestAdoptionWithholdsAClickedAdoptWhileTheRuleIsElided(t *testing.T) {
+	t.Parallel()
+	log := &adoptionLog{}
+	m := longRuleModel(t, log, 80, 20)
+	frame := plain(m.View())
+	row := slices.IndexFunc(strings.Split(frame, "\n"), func(line string) bool {
+		return strings.Contains(line, "adopt    — it runs without asking here")
+	})
+	if row < 0 || !strings.Contains(frame, "more lines)") {
+		t.Fatalf("setup: want the adopt row painted beside an elided rule at 80x20:\n%s", frame)
+	}
+
+	m = clickCell(t, m, 6, row)
+	m = clickCell(t, m, 6, row)
+
+	assertAdoptWithheld(t, m, log)
+}
+
+// "Not now" is never withheld: on a window that elides the rule it answers as it always does.
+func TestAdoptionNotNowAnswersWhileTheRuleIsElided(t *testing.T) {
+	t.Parallel()
+	log := &adoptionLog{}
+	m := longRuleModel(t, log, 80, 12)
+
+	m = step(t, m, keyEnter()) // the "not now" the pane opens on
+
+	assertNothingAnswered(t, log)
+	if note := lastNote(m); !strings.Contains(note, "stays proposed") {
+		t.Errorf("note = %q, want the ⏎ on not now answered", note)
+	}
+	if m.picker.open {
+		t.Errorf("picker = %+v, want the round over", m.picker)
 	}
 }

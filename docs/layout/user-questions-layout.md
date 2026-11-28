@@ -303,6 +303,15 @@ the three labels themselves puts one behind the scroll bar. A gloss is cut acros
 here; a taller window shows it whole, and the cut gloss is what the pane measures and hit-tests, so
 a click lands on the answer it was aimed at.
 
+**An Allow rule read in part is not adopted.** While the frame hides any of an Allow rule's
+`rule: ` body — a line behind the `… (+N more lines)` marker on a short window, or the whole pane
+where the frame cannot seat it — `adopt` is withheld: neither `⏎` nor the second click on its row
+takes it, the pane stays up, and its legend reads `enlarge the window to read the whole rule before
+adopting` in place of the key hint. `not now`, `reject` and `esc` answer as ever, and once the
+window grows to show the rule whole the legend is the key hint again and `adopt` is offered. The cut
+title is no reason to withhold it: the body is where the rule is read. A server's or reaction's pane
+is never held back this way (its answers beat its body, above).
+
 **The rows.** Under the body, three rows in two columns, with `not now` highlighted when the pane
 opens — the one answer that changes nothing, because `adopt` makes a granting entry live:
 
@@ -315,7 +324,8 @@ opens — the one answer that changes nothing, because `adopt` makes a granting 
 — where "it changes" is the entry's pinned fields or a pinned file's content, either of which moves
 the pin. A gloss too long for its column wraps under the gloss column, never under the label —
 except on a window too short for the answers (below). The
-hint reads `↑/↓ select · ⏎ choose · esc close`, because nothing here switches anything.
+hint reads `↑/↓ select · ⏎ choose · esc close`, because nothing here switches anything — save on a
+window that hides part of an Allow rule (above).
 
 **Arming, keys and pointer.** The pane arms on the approval prompt's latch, as the start-up offers
 do: its `⏎` and the second click that takes a row answer nothing until the terminal has answered
