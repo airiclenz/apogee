@@ -604,7 +604,7 @@ func TestUndoCloseRunsUnderTheStepContextInStepAndTheFenceOnTheHost(t *testing.T
 		awaitSignal(t, snap.entered, "the closing capture to start")
 		if snap.hasDeadline {
 			t.Errorf("the in-Step closing capture ran under a deadline (%v), want none but the store's own",
-				time.Until(snap.deadline))
+				snap.deadline)
 		}
 		select {
 		case <-done:
