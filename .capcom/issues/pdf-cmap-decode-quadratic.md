@@ -1,11 +1,13 @@
 ---
 title: CMap decode is quadratic and cannot be interrupted
-status: open
+status: done
 type: task
 priority: 0
 labels: [security]
 plan: 2026-11-27 - 00 - pdf-parser-hardening-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T13:14:14Z
+reason: "resolved by pdf-parser-hardening-plan (archived 2c5176ead), items 4-5: indexed CMap lookup with entry caps, ctx polled per content-stream operator"
 ---
 
 `internal/doctext/pdfparse/page.go:324-383`: `cmap.Decode` scans every `bfchar` and `bfrange`

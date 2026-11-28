@@ -1,11 +1,13 @@
 ---
 title: The PDF content-stream interpreter stack is uncapped
-status: open
+status: done
 type: task
 priority: 1
 labels: [security]
 plan: 2026-11-27 - 00 - pdf-parser-hardening-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T13:14:14Z
+reason: "resolved by pdf-parser-hardening-plan (archived 2c5176ead), item 2: Stack.Push capped at MaxStack (1<<16), only the page fails"
 ---
 
 `internal/doctext/pdfparse/ps.go:56-140`: `Interpret` pushes one 32-byte Value per token with no

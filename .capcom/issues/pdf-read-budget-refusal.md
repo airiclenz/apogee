@@ -1,10 +1,12 @@
 ---
 title: Valid long PDFs exhaust the read budget and are refused with a false cause
-status: open
+status: done
 type: task
 priority: 1
 plan: 2026-11-27 - 00 - pdf-parser-hardening-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T13:14:14Z
+reason: "resolved by pdf-parser-hardening-plan (archived 2c5176ead), item 9: lazy page list, persistent encoder cache, neutral budget cause"
 ---
 
 `internal/doctext/pdf.go:141` (with `pdfparse/page.go:25-56` and `:195-200`): `pdfMaxReads =

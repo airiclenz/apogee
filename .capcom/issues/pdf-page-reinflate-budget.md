@@ -1,10 +1,12 @@
 ---
 title: Per-page re-inflation of a shared content stream breaks the single PDF budget
-status: open
+status: done
 type: task
 priority: 1
 plan: 2026-11-27 - 00 - pdf-parser-hardening-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T13:14:14Z
+reason: "resolved by pdf-parser-hardening-plan (archived 2c5176ead), item 8: nesting verdict memoised per content stream"
 ---
 
 `internal/doctext/pdf.go:1852-1881`: `pageContentNesting` calls `readPDFSyntax` with a fresh 64 MiB

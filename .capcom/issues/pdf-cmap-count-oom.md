@@ -1,11 +1,13 @@
 ---
 title: A ToUnicode CMap's entry count allocates until out of memory
-status: open
+status: done
 type: task
 priority: 0
 labels: [security]
 plan: 2026-11-27 - 00 - pdf-parser-hardening-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T13:14:14Z
+reason: "resolved by pdf-parser-hardening-plan (archived 2c5176ead), item 3: bf count clamped to the stack, negative count drops the CMap; measured allocation test"
 ---
 
 `internal/doctext/pdfparse/page.go:425-443`: `readCmap` takes the `beginbfchar`/`beginbfrange`

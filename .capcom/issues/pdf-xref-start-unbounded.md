@@ -1,11 +1,13 @@
 ---
 title: A PDF's xref start offset sizes an unbounded allocation
-status: open
+status: done
 type: task
 priority: 0
 labels: [security]
 plan: 2026-11-27 - 00 - pdf-parser-hardening-plan.md
 created: 2026-11-27T21:27:15Z
+closed: 2026-11-28T13:14:14Z
+reason: "resolved by pdf-parser-hardening-plan (archived 2c5176ead), items 6-7: in-parser subsection bound plus preflight of subsection headers and /Index; listed in doc.go"
 ---
 
 `internal/doctext/pdfparse/read.go:437-443` (also `:340-343`): `readXrefTableData` and
