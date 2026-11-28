@@ -476,7 +476,7 @@ func watchRouteOf(msg tea.Msg) watchRoute {
 	case sessionListMsg, sessionLoadedMsg, workflowsListMsg, workflowItemMsg,
 		settingsEditedMsg, settingsDetachedMsg, approvalReqMsg, approvalArmedMsg, askReqMsg:
 		return watchRouteHeld
-	case eventMsg, scheduleEventMsg, routingNoticeMsg, hookNoticeMsg, presentedMsg,
+	case eventMsg, scheduleEventMsg, routingNoticeMsg, hookNoticeMsg, runtimeNoticeMsg, presentedMsg,
 		exchangeDoneMsg, cancelledMsg, errMsg, compactDoneMsg, interjectedMsg, turnSnapshotMsg,
 		saveDoneMsg, recordWriteDoneMsg, autoTitleMsg, manualTitleMsg, configChangedMsg,
 		workflowStoppedMsg, workflowSavedMsg, bgStartedMsg, workflowNoteLostMsg,

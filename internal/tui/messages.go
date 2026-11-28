@@ -37,6 +37,7 @@ var (
 	_ tea.Msg = scheduleEventMsg{}
 	_ tea.Msg = routingNoticeMsg{}
 	_ tea.Msg = hookNoticeMsg{}
+	_ tea.Msg = runtimeNoticeMsg{}
 )
 
 // eventMsg carries one engine Event into the Update loop. The teaSink wraps every Event
@@ -250,6 +251,21 @@ type routingNoticeMsg struct {
 // EPHEMERAL because a Reaction's failure describes a script that ran in THIS session — a stored one
 // would come back on every resume as a claim about a run nobody made since.
 type hookNoticeMsg struct {
+	note string
+}
+
+// runtimeNoticeMsg carries one line the composition root has to tell the human about the process
+// it runs — the toolchain probe giving up on a `go env` that never answered (cmd/apogee
+// toolchain_roots.go) — into the Update loop. It rides the late-bound programRef (bridge.go) for
+// hookNoticeMsg's reason: the root says it from a goroutine of its own, long after boot.
+//
+// The note arrives already WORDED: it names host facts (a program on PATH, two Go variables) this
+// package knows nothing about (ADR 0031), so the root words it and the renderer only places it.
+//
+// It is a REPORT and never a request: the fold appends one ephemeral note and moves nothing else.
+// EPHEMERAL because it describes THIS process — a stored one would come back on every resume as a
+// claim about a run that has since ended.
+type runtimeNoticeMsg struct {
 	note string
 }
 

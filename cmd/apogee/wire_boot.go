@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sync/atomic"
 
 	"github.com/airiclenz/apogee"
 	"github.com/airiclenz/apogee/internal/config"
@@ -94,19 +95,31 @@ func newRootWiringOn(opts config.Options, mode apogee.Mode, h *driverHost, deps 
 		UseProjectSkills: opts.UseProjectSkills,
 		UseShippedSkills: opts.UseShippedSkills,
 	})
-	// The Go toolchain's own trees — GOROOT and the module cache — probed once for the process and
-	// off the boot path (toolchain_roots.go): they join the skill libraries on the read roots the
+	// The Go toolchain's own trees — GOROOT and the module cache — probed for the process and off
+	// the boot path (toolchain_roots.go): they join the skill libraries on the read roots the
 	// Config below composes, and a session whose model asks for a standard-library file before the
 	// probe has answered simply finds the roots on its next call. The probe runs in the temp
 	// root, not this boot's home — the answer is the machine's, and the goroutine outlives the
-	// caller — so the workspace is all it takes: what its PATH is scoped out of.
-	hostToolchain.start(roots.workspace)
+	// caller — so the workspace is all it takes: what its PATH is scoped out of. A timed-out
+	// `go env` is retried; after the last attempt the give-up line is a transcript note, said
+	// through the Bridge created just below — read late through giveUpBridge, which the probe
+	// goroutine loads, so the hand-off is race-free. The Bridge always exists by then (three
+	// backstops pass first); were it not, the line would fall back to stderr.
+	var giveUpBridge atomic.Pointer[tui.Bridge]
+	hostToolchain.start(roots.workspace, func(line string) {
+		if bridge := giveUpBridge.Load(); bridge != nil {
+			bridge.NotifyRuntime(line)
+			return
+		}
+		toolchainGiveUpToStderr(line)
+	})
 
 	// The Bridge late-binds the event sink and approval gate to the Bubble Tea program
 	// the launcher starts. Its Sink/Approver are installed in Config before construction
 	// (apogee.New requires Events; Ask-Before needs the Approver), then bound once the
 	// program exists (phase-2 detail plan §3 C2/C3).
 	w.bridge = tui.NewBridge()
+	giveUpBridge.Store(w.bridge)
 
 	// The presentation ladder's host-side mechanisms (ADR 0019), resolved from the `present:`
 	// block and THIS session's environment and installed on the Bridge. Installing them is also

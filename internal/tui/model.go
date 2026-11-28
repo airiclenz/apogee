@@ -1491,6 +1491,11 @@ func (m Model) fold(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the model or the record ever learns about.
 		return m.foldHookNotice(msg)
 
+	case runtimeNoticeMsg:
+		// The composition root telling the human about the host process (the toolchain probe's
+		// give-up): one ephemeral note, no state transition, nothing the model or the record learns.
+		return m.foldRuntimeNotice(msg)
+
 	case presentedMsg:
 		// The worker's Presenter finished walking the ladder and hands the Update loop rung 0
 		// itself: the transcript entry carrying the document's path (ADR 0019 §2). It asks for
@@ -2743,6 +2748,14 @@ func (m *Model) finishWorker(next uiState) tea.Cmd {
 // a script that ran at one moment of one session, so a stored one would come back on every resume
 // claiming a failure nobody has seen since, and five resumes would keep five of them.
 func (m Model) foldHookNotice(msg hookNoticeMsg) (tea.Model, tea.Cmd) {
+	m.transcript.addEphemeralNote(msg.note)
+	return m, nil
+}
+
+// foldRuntimeNotice folds one line about the host process into the transcript as a single
+// ephemeral note: foldHookNotice's twin, for the same reasons — a record and not a gate, and a fact
+// of THIS process that a resumed session must not carry forward.
+func (m Model) foldRuntimeNotice(msg runtimeNoticeMsg) (tea.Model, tea.Cmd) {
 	m.transcript.addEphemeralNote(msg.note)
 	return m, nil
 }

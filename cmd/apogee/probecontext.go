@@ -386,7 +386,9 @@ type probeContextOverlay struct {
 // `sub-agents-context: on` publishes `context`. The toolchain probe is WAITED on
 // (hostToolchain.wait) rather than read live: the orientation lists the toolchain roots once the
 // probe has answered, and a table taken a few milliseconds before that would print a number no
-// session ever sends.
+// session ever sends. A `go env` that never answers makes that wait up to three attempts of
+// toolchainProbeBackstop each (toolchain_roots.go) — fifteen minutes — before the give-up line on
+// stderr and a table without the toolchain roots.
 func probeContextConfig(opts config.Options, roots stateRoots, mode domain.Mode, overlay probeContextOverlay) (apogee.Config, error) {
 	bound, err := bindFiringConfig(firingInputs{
 		opts:     opts,

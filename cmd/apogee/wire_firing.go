@@ -281,8 +281,9 @@ func bindFiringConfig(in firingInputs) (firingBinding, error) {
 	// The toolchain roots' probe, started here for the Drivers that reach this composer with no
 	// session before it (headless, the daemon); inside a session it is the no-op second start. It
 	// runs in the temp root, never this run's home or workspace (toolchain_roots.go) — the
-	// workspace is only what its PATH is scoped out of.
-	hostToolchain.start(in.roots.workspace)
+	// workspace is only what its PATH is scoped out of. These Drivers have no transcript, so the
+	// give-up line after the last timed-out `go env` goes to stderr.
+	hostToolchain.start(in.roots.workspace, toolchainGiveUpToStderr)
 
 	// The keys every Driver fills identically come off the one projection (wire_config.go) — the
 	// projection is called after hostToolchain.start above so the read-roots func it composes lists

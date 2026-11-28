@@ -567,15 +567,21 @@ way up holds a marker the refusal names each one it searched, nearest first.
 
 **What the read tools may read.** The roots those tools accept are the workspace, the session's
 scratch directory, the skill libraries, and — when `go` is on your PATH — the Go toolchain's own two
-trees: `GOROOT` and the module cache (`GOMODCACHE`). apogee asks `go env` for the two once at
-start-up, in the system's temp directory rather than your project and with `GOTOOLCHAIN=local`,
+trees: `GOROOT` and the module cache (`GOMODCACHE`). apogee asks `go env` for the two once per
+run, in the system's temp directory rather than your project and with `GOTOOLCHAIN=local`,
 `GOWORK=off` and `GOFLAGS=-mod=readonly` pinned (so neither a `go.mod` asking for a newer
 toolchain nor an exported `GOTOOLCHAIN` can make the question download one, and nothing it does
 edits a `go.mod`) and off the start-up path, and lists whichever of them exist
 on the orientation's `Read-only library roots:` line beside the skill folders — so a model asked
 about a standard-library function or a dependency's source can `read_file`, `grep`, `list_dir`,
 `find_files` or `copy_file` it rather than being refused the very trees its `go build` had just
-read. Both are mounted read-only; nothing under them is writable through any tool.
+read. Both are mounted read-only; nothing under them is writable through any tool. A `go env` that
+has not answered after five minutes — a slow box's first start of the toolchain — is asked again, up
+to three times in all; if none of them answers, apogee says once
+`toolchain: go env did not answer in three attempts; GOROOT and GOMODCACHE are not readable this run`
+(a transcript note in the TUI, a stderr line for `apogee headless`, the daemon and
+`apogee probe context`, which waits for the answer and so can take up to fifteen minutes on such a
+box). A missing or failing `go` says nothing: the two trees are simply not offered.
 
 ## Suggested skills
 

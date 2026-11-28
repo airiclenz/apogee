@@ -3,12 +3,17 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/airiclenz/apogee/internal/testtime"
 )
 
 // fakeGoRecord is what the fake `go` of these tests writes per invocation: the directory it ran
@@ -61,6 +66,80 @@ func installFakeGoIn(t *testing.T, dir string, answers []string, exit int) (log 
 	return log
 }
 
+// installSlowFakeGo puts a `go` on PATH whose first `sleeps` invocations hang (`sleep 3600`, which
+// the subprocess group teardown kills at the backstop) and whose later ones print answer. It keeps
+// its invocation count in a counter file beside it, returned as calls, so a test can tell how many
+// attempts the probe made. POSIX-only, like installFakeGo; the fake sits outside any workspace.
+// Only the fake's directory is on PATH afterwards, so `sleep` is baked in by its absolute path and
+// the counter is kept with shell builtins alone.
+func installSlowFakeGo(t *testing.T, sleeps int, answer string) (calls func() int) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake go is a shell script")
+	}
+
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skipf("no sleep on PATH for the hung fake go: %v", err)
+	}
+	dir := t.TempDir()
+	counter := filepath.Join(dir, "calls")
+	script := "#!/bin/sh\n" +
+		"n=0\n" +
+		"[ -f " + shellQuote(counter) + " ] && read -r n < " + shellQuote(counter) + "\n" +
+		"n=$((n + 1))\n" +
+		"printf '%s\\n' \"$n\" > " + shellQuote(counter) + "\n" +
+		"if [ \"$n\" -le " + strconv.Itoa(sleeps) + " ]; then\n" +
+		"\t" + shellQuote(sleep) + " 3600\n" +
+		"fi\n" +
+		"printf '%s\\n' " + shellQuote(answer) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o700); err != nil {
+		t.Fatalf("write the slow fake go: %v", err)
+	}
+	t.Setenv("PATH", dir)
+	return func() int {
+		data, err := os.ReadFile(counter)
+		if err != nil {
+			return 0
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil {
+			t.Fatalf("malformed fake go counter %q: %v", data, err)
+		}
+		return n
+	}
+}
+
+// shortenToolchainBackstop sets [toolchainProbeBackstop] to a test-sized backstop for the libraries
+// this test constructs, restoring it afterwards. Two seconds scaled for the box: long enough that a
+// healthy fake answers inside it on a loaded machine, short enough that three hung attempts end.
+func shortenToolchainBackstop(t *testing.T) time.Duration {
+	t.Helper()
+
+	saved := toolchainProbeBackstop
+	toolchainProbeBackstop = testtime.Budget(2 * time.Second)
+	t.Cleanup(func() { toolchainProbeBackstop = saved })
+	return toolchainProbeBackstop
+}
+
+// giveUpRecorder is a give-up sink that keeps every line it was handed.
+type giveUpRecorder struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (r *giveUpRecorder) say(line string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lines = append(r.lines, line)
+}
+
+func (r *giveUpRecorder) said() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.lines)
+}
+
 // shellQuote wraps s in single quotes for the fake script, escaping any single quote inside.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
@@ -106,7 +185,7 @@ func TestProbeToolchainRootsMountsTheTwoAnswersAsRealDirectories(t *testing.T) {
 	}
 	installFakeGo(t, []string{gorootLink, modcache}, 0)
 
-	got := probeToolchainRoots(context.Background(), t.TempDir())
+	got, _ := probeToolchainRoots(context.Background(), t.TempDir(), toolchainProbeBackstop)
 
 	want := []string{realPath(t, goroot), realPath(t, modcache)}
 	if !slices.Equal(got, want) {
@@ -129,7 +208,7 @@ func TestProbeToolchainRootsDropsAnAnswerThatIsNotADirectory(t *testing.T) {
 	}
 	installFakeGo(t, []string{filepath.Join(tmp, "absent"), "", file, goroot}, 0)
 
-	got := probeToolchainRoots(context.Background(), t.TempDir())
+	got, _ := probeToolchainRoots(context.Background(), t.TempDir(), toolchainProbeBackstop)
 
 	if want := []string{realPath(t, goroot)}; !slices.Equal(got, want) {
 		t.Errorf("probeToolchainRoots() = %v; want only the existing directory %v", got, want)
@@ -149,7 +228,7 @@ func TestProbeToolchainRootsRunsInTheTempRootWithThePins(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	log := installFakeGo(t, []string{answer}, 0)
 
-	probeToolchainRoots(context.Background(), workspace)
+	probeToolchainRoots(context.Background(), workspace, toolchainProbeBackstop)
 
 	records := fakeGoRecords(t, log)
 	if len(records) != 1 {
@@ -181,7 +260,7 @@ func TestProbeToolchainRootsRefusesAGoInsideTheWorkspace(t *testing.T) {
 	}
 	log := installFakeGoIn(t, bin, []string{t.TempDir()}, 0)
 
-	got := probeToolchainRoots(context.Background(), workspace)
+	got, _ := probeToolchainRoots(context.Background(), workspace, toolchainProbeBackstop)
 
 	if got != nil {
 		t.Errorf("probeToolchainRoots() = %v with go inside the workspace; want nil", got)
@@ -195,7 +274,7 @@ func TestProbeToolchainRootsRefusesAGoInsideTheWorkspace(t *testing.T) {
 func TestProbeToolchainRootsYieldsNothingWithoutGo(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
-	if got := probeToolchainRoots(context.Background(), t.TempDir()); got != nil {
+	if got, _ := probeToolchainRoots(context.Background(), t.TempDir(), toolchainProbeBackstop); got != nil {
 		t.Errorf("probeToolchainRoots() = %v with no go on PATH; want nil", got)
 	}
 }
@@ -207,7 +286,7 @@ func TestProbeToolchainRootsYieldsNothingWhenTheProbeFails(t *testing.T) {
 	goroot := t.TempDir()
 	installFakeGo(t, []string{goroot, "go: downloading go1.99.0 (linux/amd64)"}, 1)
 
-	if got := probeToolchainRoots(context.Background(), t.TempDir()); got != nil {
+	if got, _ := probeToolchainRoots(context.Background(), t.TempDir(), toolchainProbeBackstop); got != nil {
 		t.Errorf("probeToolchainRoots() = %v from a failing probe; want nil", got)
 	}
 }
@@ -223,8 +302,8 @@ func TestToolchainLibraryProbesOnceAndAnswersLive(t *testing.T) {
 	if got := lib.roots(); got != nil {
 		t.Fatalf("a library nobody started answers %v; want nil", got)
 	}
-	lib.start(t.TempDir())
-	lib.start(t.TempDir())
+	lib.start(t.TempDir(), nil)
+	lib.start(t.TempDir(), nil)
 	lib.wait()
 
 	if got, want := lib.roots(), []string{realPath(t, goroot)}; !slices.Equal(got, want) {
@@ -232,6 +311,81 @@ func TestToolchainLibraryProbesOnceAndAnswersLive(t *testing.T) {
 	}
 	if runs := len(fakeGoRecords(t, log)); runs != 1 {
 		t.Errorf("the fake go ran %d time(s) for the library; want once, the second start being a no-op", runs)
+	}
+}
+
+// TestProbeToolchainRootsReportsATimeout: a `go` that never answers is cut short at the backstop and
+// told apart from "no go" — no roots, and timedOut set — which is what the library retries on.
+func TestProbeToolchainRootsReportsATimeout(t *testing.T) {
+	calls := installSlowFakeGo(t, 1, t.TempDir())
+	backstop := shortenToolchainBackstop(t)
+
+	got, timedOut := probeToolchainRoots(context.Background(), t.TempDir(), backstop)
+
+	if got != nil || !timedOut {
+		t.Errorf("probeToolchainRoots() = %v, timedOut %v from a hung go; want nil, true", got, timedOut)
+	}
+	if n := calls(); n != 1 {
+		t.Errorf("the fake go ran %d time(s); want the one attempt", n)
+	}
+}
+
+// TestProbeToolchainRootsTellsNoGoFromATimeout: no `go` on PATH is a final "no roots", not a
+// timeout — the library must not spend two more attempts on a toolchain that is not there.
+func TestProbeToolchainRootsTellsNoGoFromATimeout(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	if got, timedOut := probeToolchainRoots(context.Background(), t.TempDir(), toolchainProbeBackstop); got != nil || timedOut {
+		t.Errorf("probeToolchainRoots() = %v, timedOut %v with no go on PATH; want nil, false", got, timedOut)
+	}
+}
+
+// TestToolchainLibraryRetriesATimedOutProbe: one `go env` that hangs past the backstop no longer
+// drops the read roots for the run — the second attempt's answer is the library's, and nothing is
+// said, because the probe did not give up.
+func TestToolchainLibraryRetriesATimedOutProbe(t *testing.T) {
+	goroot := t.TempDir()
+	calls := installSlowFakeGo(t, 1, goroot)
+	shortenToolchainBackstop(t)
+	lib := newToolchainLibrary()
+	var sink giveUpRecorder
+
+	lib.start(t.TempDir(), sink.say)
+	lib.wait()
+
+	if got, want := lib.roots(), []string{realPath(t, goroot)}; !slices.Equal(got, want) {
+		t.Errorf("roots() = %v after a timed-out first attempt; want the second attempt's %v", got, want)
+	}
+	if n := calls(); n != 2 {
+		t.Errorf("the fake go ran %d time(s); want two — the hung attempt and its retry", n)
+	}
+	if lines := sink.said(); len(lines) != 0 {
+		t.Errorf("the library said %q after a successful retry; want nothing", lines)
+	}
+}
+
+// TestToolchainLibraryGivesUpOnceAfterThreeTimeouts: a `go` that never answers is tried three times
+// and no more, wait() returns once the third attempt timed out — with nobody ever reading roots(),
+// which is how `apogee probe context` reaches the library — and the give-up line is said exactly
+// once, before wait returns. The roots stay empty.
+func TestToolchainLibraryGivesUpOnceAfterThreeTimeouts(t *testing.T) {
+	calls := installSlowFakeGo(t, 99, t.TempDir())
+	shortenToolchainBackstop(t)
+	lib := newToolchainLibrary()
+	var sink giveUpRecorder
+
+	lib.start(t.TempDir(), sink.say)
+	lib.start(t.TempDir(), sink.say)
+	lib.wait()
+
+	if lines := sink.said(); len(lines) != 1 || lines[0] != toolchainProbeGiveUp {
+		t.Errorf("the library said %q after three timed-out attempts; want exactly one %q", lines, toolchainProbeGiveUp)
+	}
+	if n := calls(); n != toolchainProbeAttempts {
+		t.Errorf("the fake go ran %d time(s); want %d attempts and no more", n, toolchainProbeAttempts)
+	}
+	if got := lib.roots(); got != nil {
+		t.Errorf("roots() = %v after the probe gave up; want nil", got)
 	}
 }
 
@@ -249,7 +403,7 @@ func TestToolchainLibraryOutlivesTheCallerThatStartedIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mint the booter's workspace: %v", err)
 	}
-	lib.start(workspace)
+	lib.start(workspace, nil)
 	if err := os.RemoveAll(workspace); err != nil {
 		t.Fatalf("reclaim the booter's workspace: %v", err)
 	}

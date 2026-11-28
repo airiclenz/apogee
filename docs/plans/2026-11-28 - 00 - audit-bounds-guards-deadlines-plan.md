@@ -183,7 +183,14 @@ NOTES (2026-11-28): a layout quirk already in the tree, not caused by this item:
 **Commit:** `fix(tui): withhold adopting an Allow rule while part of it is hidden`
 **Closes:** adoption-rule-title-truncated
 
-## 8. Give the toolchain probe a backstop and retries
+## 8. Give the toolchain probe a backstop and retries — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the library copies `toolchainProbeBackstop` (a package var, as the item says) into a `backstop` field at construction and `probeToolchainRoots` takes it as a parameter, so the process-wide `hostToolchain` goroutine never reads the var a test sets; tests set the var (restored on cleanup) before `newToolchainLibrary()`.
+NOTES (2026-11-28): the TUI sink reads the Bridge late through a local `atomic.Pointer[tui.Bridge]` stored right after `tui.NewBridge()`, instead of reading `w.bridge` directly, so the probe goroutine's late read is race-free; `start` stays where it was (stderr fallback if the Bridge were somehow absent).
+NOTES (2026-11-28): the slow fake go (`installSlowFakeGo`) bakes `sleep` in by absolute path (`exec.LookPath`) and keeps its counter with shell builtins, because only the fake's directory is on PATH.
+NOTES (2026-11-28): consequential edit — internal/tui/watch.go: made necessary by the new `runtimeNoticeMsg` fold case (TestWatchIsolatesRoutesEveryFoldedMsg enumerates every folded Msg; routed as an owner Msg like hookNoticeMsg).
+NOTES (2026-11-28): consequential edit — cmd/apogee/probecontext.go: made necessary by the retries (the probeContextConfig comment now says the toolchain wait can take up to three backstops).
+NOTES (2026-11-28): no unit test drives `Bridge.NotifyRuntime` on its own (bridge_test.go was not in Files); it is a one-line twin of NotifyHook, whose test covers the same send-and-fold path.
 
 **What:**
 **Goal:** a slow `go env GOROOT GOMODCACHE` no longer drops the read roots for the run: one attempt is bounded by a 300 s backstop, a timed-out attempt is retried (at most three attempts in all), and a final give-up is said once to the user.

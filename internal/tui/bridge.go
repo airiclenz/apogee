@@ -177,6 +177,13 @@ func (b *Bridge) NotifyRouting(note string) { b.prog.send(routingNoticeMsg{note:
 // background rather than reporting its drop totals on the caller's goroutine.
 func (b *Bridge) NotifyHook(note string) { b.prog.send(hookNoticeMsg{note: note}) }
 
+// NotifyRuntime carries one already-worded line about the host process into the running program —
+// the composition root's toolchain probe giving up after its last timed-out `go env` is the caller
+// today. It is NotifyHook's twin: the note names host facts this package knows nothing about
+// (ADR 0031), the fold places it as one EPHEMERAL note, and the caller is a goroutine of the root's
+// own, never the Update loop (programRef.send).
+func (b *Bridge) NotifyRuntime(note string) { b.prog.send(runtimeNoticeMsg{note: note}) }
+
 // programRef is a concurrency-safe, late-bound handle to the running program. send runs on
 // the worker goroutine (via Emit/Approve); bind runs once on the program goroutine inside
 // Run. The atomic pointer makes that hand-off race-free no matter how Bubble Tea schedules
