@@ -551,8 +551,11 @@ unless the call names its own `timeout_seconds`. `run_tests` takes the same argu
 run, and an absent or zero one means 900 seconds — room for a full suite with a cold build cache on
 a slow single-board box. A longer request is honoured up to a ceiling of 3600 seconds and quietly
 cut back to it beyond that, and a timed-out run names the budget it actually had (`FAIL (go test)
-— timed out after 15m0s`). The git tools take no such argument: `git_diff_range` and `git_show` get
-30 seconds, twice the 15 the other git reads get.
+— timed out after 15m0s`). The git tools take no such argument: every git call they make — a read,
+a write, or the staging `move_file` and `delete_file` do — is bounded only by a 10-minute backstop
+that reaps a git that will never finish. A staging `git add` that times out or is cancelled says so
+in the result, and names `.git/index.lock` when that file was left behind; apogee never deletes it,
+so remove it yourself once no git process is running.
 
 **Where `run_tests` runs.** `run_tests` picks its runner from the project markers (`go.mod`, then
 `pytest.ini` or a pytest section in `pyproject.toml`, then a `package.json` test script) at its

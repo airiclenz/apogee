@@ -2,6 +2,9 @@ package tools
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -82,10 +85,17 @@ func stageGitPaths(ctx context.Context, root string, h execHost, successNote str
 	}
 	// A Go error here is a cancelled context or a confinement-unavailable demotion (the runGit
 	// contract) rather than git's own verdict; it is still a stage that did not happen, and the
-	// model is told the same way.
+	// model is told the same way. An add the backstop or the cancellation killed may have left
+	// git's index lock behind, so those two notes name it when it is there.
 	add, _, ok, err := gitWrite(ctx, root, h, "add", args, "")
 	if err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return stagingInterrupted(root, err.Error())
+		}
 		return stagingSkipped(err.Error())
+	}
+	if add.TimedOut {
+		return stagingInterrupted(root, "git add timed out after "+gitToolBackstop.String())
 	}
 	if !ok {
 		return stagingSkipped(add.CombinedOutput)
@@ -97,6 +107,24 @@ func stageGitPaths(ctx context.Context, root string, h execHost, successNote str
 // It keeps the FIRST line of what git said: git's own first line names the problem, and the tail
 // is advice aimed at a human at a terminal.
 func stagingSkipped(reason string) string {
+	return " (git staging skipped: " + firstReasonLine(reason) + ")"
+}
+
+// stagingInterrupted is stagingSkipped for an add that was killed — by gitToolBackstop or by a
+// cancellation — rather than one git itself refused. A killed git can leave its index lock
+// behind, and every later git call in the repository then fails until someone removes it, so
+// the note names the lock when it exists afterwards. apogee never deletes it: another git may
+// still hold it, and only the operator can tell.
+func stagingInterrupted(root, reason string) string {
+	clause := firstReasonLine(reason)
+	if lock, ok := staleIndexLock(root); ok {
+		clause += "; " + lock + " was left behind — remove it once no git process is running"
+	}
+	return " (git staging skipped: " + clause + ")"
+}
+
+// firstReasonLine is the first non-blank line of reason, or "git add failed" when it has none.
+func firstReasonLine(reason string) string {
 	first := strings.TrimSpace(reason)
 	if cut := strings.IndexAny(first, "\r\n"); cut >= 0 {
 		first = strings.TrimSpace(first[:cut])
@@ -104,5 +132,39 @@ func stagingSkipped(reason string) string {
 	if first == "" {
 		first = "git add failed"
 	}
-	return " (git staging skipped: " + first + ")"
+	return first
+}
+
+// staleIndexLock reports the index lock of the repository holding root, named relative to root,
+// when that file exists. The repository is the nearest directory at or above root that holds a
+// .git entry — a workspace may be a subdirectory of its repository. Where that .git is a file
+// (a linked worktree or a submodule, whose real git directory lives elsewhere) there is no lock
+// to name here, and ok is false.
+func staleIndexLock(root string) (string, bool) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", false
+	}
+	for dir := absRoot; ; {
+		gitDir := filepath.Join(dir, ".git")
+		if info, err := os.Stat(gitDir); err == nil {
+			if !info.IsDir() {
+				return "", false
+			}
+			lock := filepath.Join(gitDir, "index.lock")
+			if _, err := os.Stat(lock); err != nil {
+				return "", false
+			}
+			rel, err := filepath.Rel(absRoot, lock)
+			if err != nil {
+				return lock, true
+			}
+			return filepath.ToSlash(rel), true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", false
+		}
+		dir = parent
+	}
 }

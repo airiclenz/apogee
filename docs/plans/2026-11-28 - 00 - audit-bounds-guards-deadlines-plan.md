@@ -247,7 +247,9 @@ NOTES (2026-11-28): consequential edit — internal/agent/hostcopy_test.go: made
 **Commit:** `fix(agent): give the tree snapshot a slow-box backstop and announce a skip`
 **Closes:** tree-snapshot-fixed-deadline
 
-## 11. Replace the git tool timeouts with one backstop
+## 11. Replace the git tool timeouts with one backstop — ✅ DONE (2026-11-28)
+
+NOTES (2026-11-28): the cancelled-add note keeps the error's own text (`context canceled`) as its reason, with the lock clause appended; only the timed-out add gets the new `git add timed out after 10m0s` reason. stagingSkipped's first-line logic moved into a shared firstReasonLine helper so stagingInterrupted renders the same shape; stagingSkipped's signature and output are unchanged.
 
 **What:**
 **Goal:** every git tool call (reads, writes, staging in `move_file`/`delete_file`) is bounded by one 10-minute backstop; a staging add that times out or is cancelled says so, and names `.git/index.lock` when that file exists afterwards; apogee never deletes it.

@@ -47,15 +47,13 @@ import (
 // — a repo-local merge driver aside, which is neutralised on every call and refuses only a content
 // merge. What sits between the tools and that package are the thin wrappers below.
 
-// gitTimeout bounds a single git invocation. git operations are local (no network
-// op is exposed by these tools), so a short ceiling is ample and a hung git never
-// wedges a Turn (the §2.4 teardown reaps the process group when it fires).
-const gitTimeout = 15 * time.Second
-
-// gitDiffTimeout bounds a diff or a show. It is twice gitTimeout, and never below it: a
-// diff-range or a blob read on slow storage is the large case, so it gets more room than an
-// ordinary status or log, not less.
-const gitDiffTimeout = 30 * time.Second
+// gitToolBackstop bounds every git tool call — the reads, the writes and the staging that
+// move_file and delete_file do. It is a backstop, not a budget (as cmd/apogee's
+// gitStatusBackstop): a status, a diff-range or an add over a large repository on slow storage
+// from a loaded single-board box may take minutes and must still land, so the ceiling only reaps
+// a git that will never finish (the §2.4 teardown reaps the process group when it fires). The
+// command-config probe in front of each call keeps gitexec's own, shorter timeout.
+const gitToolBackstop = 10 * time.Minute
 
 // runGit runs git with gitArgs in root under the per-call timeout and the hardened, scrubbed
 // environment, honouring the confinement handle the disposition installed (if any), and returns
@@ -114,7 +112,7 @@ func guardRef(ref string) (gitRef, bool) {
 // gitResultText renders when git printed nothing. Its argv method is the one spelling of the
 // command line the four read tools share.
 type gitReadCall struct {
-	// verb is the git subcommand; it also keys the timeout (gitReadTimeout).
+	// verb is the git subcommand.
 	verb string
 	// diffProducing puts gitexec.DiffHardeningArgs right after the verb — required on every
 	// invocation that could run a textconv or ext-diff driver (log, diff, and a blob read by
@@ -162,20 +160,9 @@ func (c gitReadCall) argv() []string {
 	return append(args, c.pathspecs...)
 }
 
-// gitReadTimeout keys the per-call ceiling on the verb: a diff and a blob read (show) are the
-// large case and get gitDiffTimeout, at least the ordinary budget; status and log keep gitTimeout.
-func gitReadTimeout(verb string) time.Duration {
-	switch verb {
-	case "diff", "show":
-		return gitDiffTimeout
-	default:
-		return gitTimeout
-	}
-}
-
 // gitRead is the one read call the four RO-subproc git tools spawn through: it resolves git for
 // root (gitexec.Host.Program through h — the calling tool's execHost, so its look resolves git
-// and its run launches it), runs the call's argv through runGit under the verb's timeout, and renders the outcome with gitResultText. It
+// and its run launches it), runs the call's argv through runGit under gitToolBackstop, and renders the outcome with gitResultText. It
 // returns the raw capture alongside the rendering because two callers read the bytes rather than
 // the text — git_show hands res.CombinedOutput to renderFile untrimmed, git_status hands its
 // porcelain to gitstatus.Parse — and text is the model-facing sentence for the rest: on ok=false the failure (git
@@ -190,7 +177,7 @@ func gitRead(ctx context.Context, root string, h execHost, c gitReadCall) (res s
 	if !ok {
 		return subprocess.SubprocessResult{CombinedOutput: refusal, ExitCode: 1}, refusal, false, nil
 	}
-	res, err = runGit(ctx, h, gitPath, root, gitReadTimeout(c.verb), c.argv()...)
+	res, err = runGit(ctx, h, gitPath, root, gitToolBackstop, c.argv()...)
 	if err != nil {
 		return subprocess.SubprocessResult{}, "", false, err
 	}
@@ -208,7 +195,7 @@ func gitRead(ctx context.Context, root string, h execHost, c gitReadCall) (res s
 // actions, git_commit's `add` and `commit`, and the staging helper's trackedness probe and
 // `add -A` (internal/tools/git_stage.go). It resolves git for root (gitexec.Host.Program through
 // h — the calling tool's execHost, so its look resolves git and its run launches it), runs
-// `verb args...` through runGit under gitTimeout, and
+// `verb args...` through runGit under gitToolBackstop, and
 // returns the raw capture beside its rendering the way gitRead does: on ok=false text is the
 // failure (git absent or fenced, a refused repository, or a non-zero exit rendered with
 // failWording); on ok=true it is git's trimmed output, which may be empty — the success wording
@@ -230,7 +217,7 @@ func gitWrite(ctx context.Context, root string, h execHost, verb string, args []
 	if !ok {
 		return subprocess.SubprocessResult{CombinedOutput: refusal, ExitCode: 1}, refusal, false, nil
 	}
-	res, err = runGit(ctx, h, gitPath, root, gitTimeout, append([]string{verb}, args...)...)
+	res, err = runGit(ctx, h, gitPath, root, gitToolBackstop, append([]string{verb}, args...)...)
 	if err != nil {
 		return subprocess.SubprocessResult{}, "", false, err
 	}

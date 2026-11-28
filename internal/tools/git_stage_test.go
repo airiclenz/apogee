@@ -13,6 +13,7 @@ import (
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/gitexec"
+	"github.com/airiclenz/apogee/internal/subprocess"
 )
 
 // stagedNote is the wording a caller injects; the helper must return it verbatim on a stage and
@@ -174,6 +175,111 @@ func TestStageGitPaths_SkippedNoteKeepsOneLine(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestStageGitPaths_TimedOutAddNamesAStaleIndexLock pins the note an add killed by
+// gitToolBackstop leaves: it says the add timed out and how long it had, and — since a killed git
+// can leave its index lock behind, which fails every later git in the repository — it names the
+// lock when the file is there afterwards, relative to the workspace root. A workspace that is a
+// subdirectory of its repository finds the lock at the repository's .git, and where .git is a
+// file (a linked worktree) no lock is named. The lock is never removed.
+func TestStageGitPaths_TimedOutAddNamesAStaleIndexLock(t *testing.T) {
+	t.Parallel()
+
+	const suffix = " was left behind — remove it once no git process is running)"
+	timedOut := " (git staging skipped: git add timed out after " + gitToolBackstop.String()
+	cases := []struct {
+		name string
+		// setup builds the repository and returns the workspace root and the planted lock
+		// ("" when none is planted).
+		setup func(t *testing.T) (root, lock string)
+		want  string
+	}{
+		{
+			name: "lock at the root's .git",
+			setup: func(t *testing.T) (string, string) {
+				repo := t.TempDir()
+				return repo, plantIndexLock(t, repo)
+			},
+			want: timedOut + "; .git/index.lock" + suffix,
+		},
+		{
+			name: "workspace in a repository subdirectory",
+			setup: func(t *testing.T) (string, string) {
+				repo := t.TempDir()
+				root := filepath.Join(repo, "sub", "dir")
+				if err := os.MkdirAll(root, 0o755); err != nil {
+					t.Fatalf("mkdir: %v", err)
+				}
+				return root, plantIndexLock(t, repo)
+			},
+			want: timedOut + "; ../../.git/index.lock" + suffix,
+		},
+		{
+			name: "no lock left behind",
+			setup: func(t *testing.T) (string, string) {
+				repo := t.TempDir()
+				if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
+					t.Fatalf("mkdir .git: %v", err)
+				}
+				return repo, ""
+			},
+			want: timedOut + ")",
+		},
+		{
+			name: ".git is a file",
+			setup: func(t *testing.T) (string, string) {
+				repo := t.TempDir()
+				if err := os.WriteFile(filepath.Join(repo, ".git"), []byte("gitdir: /elsewhere\n"), 0o644); err != nil {
+					t.Fatalf("write .git: %v", err)
+				}
+				return repo, ""
+			},
+			want: timedOut + ")",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, lock := tc.setup(t)
+			h := fakeLookHost(true, filepath.Join(t.TempDir(), "git"))
+			h.run = func(_ context.Context, spec subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+				switch {
+				case spec.SplitStdout:
+					return subprocess.SubprocessResult{}, nil
+				case gitSubcommandOf(spec.Argv) == "add":
+					return subprocess.SubprocessResult{ExitCode: -1, TimedOut: true}, nil
+				default:
+					return subprocess.SubprocessResult{}, nil
+				}
+			}
+
+			got := stageGitPaths(context.Background(), root, h, stagedNote, "a.txt", "b.txt")
+
+			if got != tc.want {
+				t.Errorf("note = %q, want %q", got, tc.want)
+			}
+			if lock != "" {
+				if _, err := os.Stat(lock); err != nil {
+					t.Errorf("index lock %s is gone (%v), want it left for the operator", lock, err)
+				}
+			}
+		})
+	}
+}
+
+// plantIndexLock creates repo/.git/index.lock and returns its path.
+func plantIndexLock(t *testing.T, repo string) string {
+	t.Helper()
+	gitDir := filepath.Join(repo, ".git")
+	if err := os.Mkdir(gitDir, 0o755); err != nil {
+		t.Fatalf("mkdir .git: %v", err)
+	}
+	lock := filepath.Join(gitDir, "index.lock")
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatalf("write index.lock: %v", err)
+	}
+	return lock
 }
 
 // ----------------------------------------------------------------------------

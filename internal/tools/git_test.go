@@ -12,7 +12,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/gitexec"
@@ -1756,7 +1758,7 @@ func TestGitDiffRange_DoesNotRunRepoSuppliedDiffDriver(t *testing.T) {
 			if tc.global {
 				// Guard against a vacuous pass: without git reading the injected HOME there is
 				// no global driver to leave alone.
-				seen, err := runGitUnchecked(context.Background(), defaultExecHost(), gitPath, root, gitTimeout,
+				seen, err := runGitUnchecked(context.Background(), defaultExecHost(), gitPath, root, gitToolBackstop,
 					"config", "--global", "--name-only", "--get-regexp", gitexec.CommandConfigName.String())
 				if err != nil || seen.ExitCode != 0 {
 					t.Skip("this git did not read the injected HOME config; nothing to assert")
@@ -1895,7 +1897,7 @@ func TestGit_FilterRefusalStaysRepoLocal(t *testing.T) {
 			if tc.globalOnly {
 				// Guard against a vacuous pass: without git reading the injected HOME there is
 				// no global driver to leave alone.
-				seen, err := runGitUnchecked(context.Background(), defaultExecHost(), gitPath, root, gitTimeout,
+				seen, err := runGitUnchecked(context.Background(), defaultExecHost(), gitPath, root, gitToolBackstop,
 					"config", "--global", "--name-only", "--get-regexp", gitexec.CommandConfigName.String())
 				if err != nil || seen.ExitCode != 0 {
 					t.Skip("this git did not read the injected HOME config; nothing to assert")
@@ -2660,18 +2662,74 @@ func TestRenderBranchList(t *testing.T) {
 	}
 }
 
-// TestGitReadTimeoutGivesDiffAndShowAtLeastTheOrdinaryBudget pins that the large reads — a diff
-// and a blob read — never get less room than an ordinary git call, and that log keeps the
-// ordinary budget.
-func TestGitReadTimeoutGivesDiffAndShowAtLeastTheOrdinaryBudget(t *testing.T) {
+// TestGitTools_EveryCallRunsUnderTheBackstop pins that every git a git tool or the staging
+// helper launches is bounded by gitToolBackstop and nothing tighter: a slow but healthy git on a
+// loaded single-board box must land. It records each spec the host run is handed through a fake
+// h.run (the TestGitStatus_LaunchesThroughTheHostRun shape); the SplitStdout launches are
+// gitexec's command-config probe, which keeps its own timeout.
+func TestGitTools_EveryCallRunsUnderTheBackstop(t *testing.T) {
 	t.Parallel()
 
-	for _, verb := range []string{"diff", "show"} {
-		if got := gitReadTimeout(verb); got < gitTimeout {
-			t.Errorf("gitReadTimeout(%q) = %v, want >= gitTimeout (%v)", verb, got, gitTimeout)
-		}
+	cases := []struct {
+		name string
+		exec func(root string, h execHost)
+	}{
+		{"git_status", func(root string, h execHost) {
+			_, _ = newGitStatus(root, h).Execute(context.Background(), statusCall("c1"))
+		}},
+		{"git_log", func(root string, h execHost) {
+			_, _ = newGitLog(root, h).Execute(context.Background(), logCall("c1", `{"ref":"HEAD"}`))
+		}},
+		{"git_diff_range", func(root string, h execHost) {
+			_, _ = newGitDiffRange(root, h).Execute(context.Background(), diffCall("c1", `{"base":"main","head":"HEAD"}`))
+		}},
+		{"git_show", func(root string, h execHost) {
+			_, _ = newGitShow(root, h).Execute(context.Background(), showCall("c1", `{"ref":"HEAD","path":"a.txt"}`))
+		}},
+		{"git_branch list", func(root string, h execHost) {
+			_, _ = newGitBranch(root, h).Execute(context.Background(), branchCall("c1", `{"action":"list"}`))
+		}},
+		{"git_branch create", func(root string, h execHost) {
+			_, _ = newGitBranch(root, h).Execute(context.Background(), branchCall("c1", `{"action":"create","name":"feature"}`))
+		}},
+		{"git_commit", func(root string, h execHost) {
+			_, _ = newGitCommit(root, h).Execute(context.Background(), commitCall("c1", `{"message":"x"}`))
+		}},
+		{"staging", func(root string, h execHost) {
+			_ = stageGitPaths(context.Background(), root, h, " (staged)", "a.txt", "b.txt")
+		}},
 	}
-	if got := gitReadTimeout("log"); got != gitTimeout {
-		t.Errorf("gitReadTimeout(\"log\") = %v, want gitTimeout (%v)", got, gitTimeout)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			h := fakeLookHost(true, filepath.Join(t.TempDir(), "git"))
+			var (
+				mu       sync.Mutex
+				timeouts []time.Duration
+			)
+			h.run = func(_ context.Context, spec subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+				if spec.SplitStdout {
+					return subprocess.SubprocessResult{}, nil
+				}
+				mu.Lock()
+				timeouts = append(timeouts, spec.Timeout)
+				mu.Unlock()
+				return subprocess.SubprocessResult{}, nil
+			}
+
+			tc.exec(root, h)
+
+			mu.Lock()
+			defer mu.Unlock()
+			if len(timeouts) == 0 {
+				t.Fatal("no git call reached the host run")
+			}
+			for i, got := range timeouts {
+				if got != gitToolBackstop {
+					t.Errorf("call %d timeout = %v, want gitToolBackstop (%v)", i, got, gitToolBackstop)
+				}
+			}
+		})
 	}
 }
