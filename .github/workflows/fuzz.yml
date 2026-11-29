@@ -1,0 +1,65 @@
+name: fuzz
+
+# Fuzzes every native Go fuzz target in the module, nightly and on demand: `make fuzz`, which
+# runs scripts/fuzz.sh — each target in turn for FUZZTIME, one at a time. The script finds the
+# targets itself, so a new `func Fuzz…` is fuzzed here from its first commit with no edit.
+# A crasher fails the run, and the new inputs under the packages' testdata/fuzz/ directories
+# are uploaded as the `fuzz-crashers` artifact: download it, commit the input with the fix.
+#
+# A workflow of its own, not a job in ci.yml, on purpose: the release gate reads ci.yml's
+# runs alone (`ciWorkflow` in cmd/release/gate.go), so a red run here is visible but never
+# blocks a release cut while ci.yml is green. It does not weaken that gate — ci.yml stays
+# the release gate, with no bypass (ADR 0098). Nor does it run on push: a fuzz run is half an
+# hour of searching, not a check a commit must pass.
+on:
+  schedule:
+    # Nightly, off the top of the hour when scheduled runs queue longest.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: fuzz every target
+    runs-on: ubuntu-26.04
+    # Sixteen targets at two minutes each plus their builds is about forty minutes; the
+    # backstop sits well above that so a slow runner or a few new targets never trip it.
+    timeout-minutes: 120
+    steps:
+      # Actions are pinned by commit SHA with the release tag in the comment beside it.
+      # Bump by resolving the new tag's commit — never by editing the tag comment alone.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # This job runs Go tooling only and needs no git credential.
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # A cache key of this job's own: hashing this workflow file as well keeps its
+          # non-race fuzz build objects apart from every ci.yml job's key.
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/fuzz.yml
+      - name: fuzz (every target, in sequence)
+        env:
+          FUZZTIME: 2m
+          # A hosted runner has the cores and memory for a worker per core; the script still
+          # runs one target at a time.
+          FUZZPARALLEL: 4
+        run: make fuzz
+      - name: collect the new fuzz inputs
+        if: failure()
+        # Only the inputs this run wrote — untracked files under a testdata/fuzz/ directory —
+        # not the committed seed corpora beside them.
+        run: |
+          mkdir -p fuzz-crashers
+          git ls-files -z --others --exclude-standard -- ':(glob)**/testdata/fuzz/**' |
+            xargs -0 -r cp --parents -t fuzz-crashers
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-crashers
+          path: fuzz-crashers/
+          if-no-files-found: ignore

@@ -183,6 +183,17 @@ install: build
 test:
 	@./scripts/test-shards.sh $(ARGS)
 
+## fuzz: fuzz every Fuzz target in the module, one at a time, FUZZTIME each (default 2m)
+#
+# scripts/fuzz.sh finds the targets itself and runs each as its own `go test -fuzz` process,
+# so a new target needs no edit here. FUZZTIME, FUZZPARALLEL (default 1) and FUZZMINIMIZETIME
+# (default 2s) pass through the environment; on a small box add a GOMEMLIMIT
+# (`GOMEMLIMIT=2GiB make fuzz`). .github/workflows/fuzz.yml runs this nightly; it is never part
+# of `make check`.
+.PHONY: fuzz
+fuzz:
+	@./scripts/fuzz.sh
+
 ## test-timings-seed: copy the last run's .test-timings into the committed scripts/test-timings.seed
 #
 # The seed is what scripts/test-shards.sh packs by on a checkout that has never run the suite —

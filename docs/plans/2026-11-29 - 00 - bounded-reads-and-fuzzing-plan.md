@@ -381,7 +381,14 @@ internal/workflow/cond_test.go — TestParseCondQuotesTheOffendingToken, TestCon
 - each target once with `-fuzz '^<Target>$' -fuzztime 30s -parallel 1`
 **Commit:** `test(skills,workflow): fuzz skill frontmatter and conditions`
 
-## 15. Run every fuzz target nightly in CI
+## 15. Run every fuzz target nightly in CI — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): -fuzzminimizetime applied per the dispatch DECISION — scripts/fuzz.sh passes `-fuzzminimizetime "${FUZZMINIMIZETIME:-2s}"` (Go's default 60s held FuzzExtractPDF, FuzzCleanHTMLText, FuzzStripEscapes and FuzzParseSkill at 0 execs/sec for most of a budget); overridable, documented in the script header, the Makefile comment and building.md §Testing.
+NOTES (2026-11-29): the script runs every target even after one fails and exits 1 at the end with the failures listed, rather than stopping at the first crasher, so one crasher never hides another.
+NOTES (2026-11-29): no `-timeout` flag is passed — the testing package stops its -test.timeout alarm before fuzzing starts (testing.go M.Run), so a long FUZZTIME is never cut at 10m; the workflow's `timeout-minutes: 120` is the backstop.
+NOTES (2026-11-29): fuzz.yml sets FUZZPARALLEL=4 on the hosted runner (the item allows CI to raise it); actions/upload-artifact pinned at v7.0.2 (cf430e030ddbb5b0abf93d22962f4752f3646cd9, a lightweight tag, resolved with git ls-remote; latest release per the GitHub API).
+NOTES (2026-11-29): the new-inputs collection step uploads only untracked files under */testdata/fuzz/ (`git ls-files --others --exclude-standard`), not the committed seed corpora; checked locally with a planted untracked file.
+NOTES (2026-11-29): Acceptance's `sh scripts/check-pins.sh` fails on this box with a syntax error before any check because the script is bash (arrays) and /bin/sh is dash — pre-existing and unrelated to this item; ran `bash scripts/check-pins.sh` (as `make check` and ci.yml run it, via its shebang) instead: 19 references pinned in 5 files.
 
 **What:**
 **Goal:** `scripts/fuzz.sh` finds every `func Fuzz…` in the module's test files and fuzzes each in turn for `FUZZTIME` (default `2m`), one at a time; `make fuzz` runs it; `.github/workflows/fuzz.yml` runs it nightly and on `workflow_dispatch`, fails on a crasher and uploads the new `testdata/fuzz` inputs; `docs/manual/building.md` §Testing documents both.

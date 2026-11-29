@@ -27,6 +27,7 @@ A `Makefile` wraps the common Go invocations:
 | `make sessionexpect` | Compile the session-entry expect judge to `./sessionexpect` — a dev tool, never a release asset; it judges the newest saved session for photon's `run:` expects (`./sessionexpect --help`) |
 | `make test` | Run the test suite with the race detector, as a queue of short-lived processes over a few lanes (see [Testing](#testing)); `ARGS="..."` passes extra `go test` flags to every process |
 | `make test-timings-seed` | Copy the last run's `.test-timings` into the committed `scripts/test-timings.seed` the runner packs by on a fresh checkout (see [Testing](#testing)) |
+| `make fuzz` | Fuzz every native Go fuzz target in the module, one at a time, for `FUZZTIME` each (default `2m`) — a wrapper over `scripts/fuzz.sh` (see [Testing](#testing)); never part of `make check` |
 | `make live-eval` | Run the opt-in live-model eval and the judge tests against a real server, always `-count=1`; `LIVE_ENDPOINT=` (default `http://127.0.0.1:1111`) becomes `APOGEE_LIVE_ENDPOINT` and `JUDGE_ENDPOINT=` (default the same) `APOGEE_JUDGE_ENDPOINT`, with `APOGEE_LIVE_MODEL` / `APOGEE_JUDGE_MODEL` set in the environment to pin the models; fails if the real `~/.apogee` grew during the run |
 | `make home-census` | Print the entry counts of the real `~/.apogee` sessions and scratch dirs (what `live-eval` compares) |
 | `make fmt` | `gofmt -w` over the tree |
@@ -289,6 +290,22 @@ did not touch it is the flake. A data race and a test timeout are tagged `[race]
 by its failing step. A run that was re-run to green no longer counts as failed, so its first
 attempt is not in the tally.
 
+`make fuzz` fuzzes every native Go fuzz target (`func Fuzz…` in a `*_test.go` file) in the root
+module. `scripts/fuzz.sh` finds the targets itself — a directory under a nested `go.mod`
+(`graphics/demo/stage/`) or under `testdata/` is skipped — so a new target needs no edit, and it
+runs each one as its own `go test -run '^$' -fuzz '^Name$'` process for `FUZZTIME` (default
+`2m`), one target at a time. `FUZZPARALLEL` (default `1`) sets the fuzz workers per target and
+`FUZZMINIMIZETIME` (default `2s`, against Go's `60s`) how long Go may spend shrinking each new
+input, so the budget goes on fuzzing. A target that fails does not stop the run: every target is
+fuzzed, the failures are listed at the end and the run exits 1, with the crashing input left in
+the package's `testdata/fuzz/<Name>/` to commit with the fix as a regression seed. On a small
+box keep it to one target at a time with one worker and a `GOMEMLIMIT`:
+`GOMEMLIMIT=2GiB make fuzz`, and `FUZZTIME=5s make fuzz` for a quick pass over every target. Each
+target's committed seed corpus already runs as an ordinary test in `make test`. CI fuzzes in
+`.github/workflows/fuzz.yml`, nightly and on `workflow_dispatch`, with four workers per target;
+a crasher fails the run and its new inputs are uploaded as the `fuzz-crashers` artifact. That
+workflow does not gate a release (see [Releasing](#releasing)).
+
 ## Releasing
 
 The release process lives in this repo and needs nothing outside it
@@ -510,7 +527,7 @@ A second workflow, `.github/workflows/latest-go.yml`, runs `make lint` and `make
 the newest stable Go (setup-go `stable`), so a Go release that breaks the pinned linter or a
 test shows up before a dev box upgrades into it; go.mod's `go` line stays the minimum, and
 `ci.yml` keeps building on it. That workflow does not gate releases: the release gate reads
-`ci.yml`'s runs only, so a red `latest-go` run is a warning to act on, never a blocked cut.
+`ci.yml`'s runs only, so a red `latest-go` run is a warning to act on, never a blocked cut. The nightly `.github/workflows/fuzz.yml` (see [Testing](#testing)) stands beside `latest-go.yml` and `macos.yml` the same way: a red fuzz run is a crasher to fix, never a gate on a cut.
 CI's `windows-latest` job runs the tests of eight trees only — `internal/platform`, `internal/console`, `internal/probe`, `internal/auditsplit`, `cmd/release`, `internal/projectroot`, `internal/adoption` and `internal/realpath` — plus three `-run`-filtered sets: the Windows-tagged tests of `internal/session`, the junction tests of `internal/config` (every test whose name carries `Junction`, `ProjectWrite` or `ReadProjectLayer`) and the junction tests of `internal/security` (every test whose name carries `Junction`). A third workflow, `.github/workflows/macos.yml`, runs the `internal/platform`, `internal/realpath` and `internal/gitexec` tests with `-race` on `macos-latest` — the seatbelt battery under live `sandbox-exec`, and the darwin paths of the lock and fileprint tests — and, like `latest-go.yml`, it does not gate a release; every other darwin test is only cross-compiled. A Windows-tagged test anywhere else (`internal/tui`, `internal/tools`, …) is never run, by CI or anyone: `make check` on a Linux or macOS box vets the whole module for Windows (`GOOS=windows go vet ./...`), so every Windows-tagged file must compile and vet clean, but it cannot run them. A new Windows test outside those trees joins the `test-windows` job in `.github/workflows/ci.yml`, and a new Windows-tagged test in `internal/session`, `internal/config` or `internal/security` takes a name its step's filter matches. (2026-10-10, docs/plans/archived/2026-10-10 - 01 - audit-split-windows-plan.md)
 
 Prefer the raw toolchain? `go build -o apogee ./cmd/apogee` builds the same binary, minus
