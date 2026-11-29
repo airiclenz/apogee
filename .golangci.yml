@@ -47,8 +47,10 @@ linters:
   exclusions:
     paths:
       # The in-tree copy of the upstream PDF parser stays diffable against
-      # upstream, so it is not restyled to this gate; gofmt and go vet still
-      # hold over it, and its local patches are listed in its doc.go.
+      # upstream, so it is not restyled to this gate. gofmt still holds over
+      # it, `make lint` runs a plain `go vet` over it, and its fuzz target
+      # (FuzzExtractPDF in internal/doctext) covers the hostile-input class;
+      # the decision and its local patches are in its doc.go.
       - internal/doctext/pdfparse/
     rules:
       # Tests read what they themselves wrote, and internal/boundedio is where

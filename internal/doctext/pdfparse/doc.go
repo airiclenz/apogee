@@ -12,8 +12,16 @@
 //
 // The parser lives here rather than as a module dependency so it can be fixed at the root: it
 // was written for well-formed documents, and apogee feeds it whatever a user or a download hands
-// over. golangci-lint skips this directory (.golangci.yml) so the copy stays diffable against
-// upstream; gofmt and go vet still hold over it.
+// over.
+//
+// # Lint
+//
+// golangci-lint skips this directory (.golangci.yml) so the copy stays diffable against
+// upstream: restyling it to apogee's gate would bury the local patches below in churn. gofmt
+// still holds over it, and `make lint` runs a plain `go vet ./internal/doctext/pdfparse/` after
+// golangci-lint, so CI vets it too. The hostile-input class a linter would not catch anyway —
+// panics, unbounded loops and allocations on malformed documents — is covered by fuzzing:
+// FuzzExtractPDF in internal/doctext drives this parser through doctext's extraction.
 //
 // # Local patches
 //

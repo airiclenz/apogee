@@ -31,7 +31,7 @@ A `Makefile` wraps the common Go invocations:
 | `make home-census` | Print the entry counts of the real `~/.apogee` sessions and scratch dirs (what `live-eval` compares) |
 | `make fmt` | `gofmt -w` over the tree |
 | `make vet` | `go vet ./...` |
-| `make lint` | Run `golangci-lint` (the standard linter set plus forbidigo's read rule, configured by `.golangci.yml`) over the module, at the version `GOLANGCI_LINT_VERSION` in the `Makefile` pins |
+| `make lint` | Run `golangci-lint` (the standard linter set plus forbidigo's read rule, configured by `.golangci.yml`) over the module, at the version `GOLANGCI_LINT_VERSION` in the `Makefile` pins, then a plain `go vet ./internal/doctext/pdfparse/` over the PDF parser fork golangci-lint skips |
 | `make vulncheck` | Run `govulncheck` over the dependency graph — needs the network |
 | `make actionlint` | Lint the GitHub workflow files with the pinned `actionlint` |
 | `make cross` | Cross-compile every package for all six release targets (Linux/macOS/Windows × amd64/arm64), as a check |
@@ -499,7 +499,9 @@ enables forbidigo's read rule: outside tests and `internal/boundedio`, an `io.Re
 `ioutil.ReadAll` or `json.NewDecoder` fails the lint unless it goes through `boundedio`'s
 size-limited readers or carries `//nolint:forbidigo // <why the source is bounded>` (a
 decoder over bytes already in memory says `decodes in-memory bytes`). The in-tree
-`internal/doctext/pdfparse/` fork stays outside golangci-lint altogether. And `make vulncheck` runs
+`internal/doctext/pdfparse/` fork stays outside golangci-lint altogether, so it stays diffable
+against upstream; `make lint` runs a plain `go vet` over it instead, and its fuzz target covers
+the malformed-input class. And `make vulncheck` runs
 `govulncheck` against the Go vulnerability database, which reports only the known
 vulnerabilities your code actually reaches; it is the one gate that needs the network, and
 it fails with the tool's own error when the database is unreachable rather than passing

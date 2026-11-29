@@ -253,10 +253,16 @@ vet:
 actionlint:
 	$(ACTIONLINT) .github/workflows/*.yml
 
-## lint: run golangci-lint (standard set + forbidigo read rule, .golangci.yml) over the module
+## lint: run golangci-lint (standard set + forbidigo read rule, .golangci.yml) over the module, then go vet over the pdfparse fork it skips
+#
+# golangci-lint skips internal/doctext/pdfparse/ (.golangci.yml) so the fork stays diffable
+# against upstream; a plain `go vet` still holds over it, and its fuzz target covers the
+# hostile-input class (the decision is in its doc.go).
 .PHONY: lint
 lint:
 	$(GOLANGCI_LINT) run ./...
+	@echo "==> go vet ./internal/doctext/pdfparse/ (the fork golangci-lint skips)"
+	@go vet ./internal/doctext/pdfparse/
 
 ## vulncheck: scan the dependency graph for known vulnerabilities (needs the network)
 .PHONY: vulncheck
@@ -297,7 +303,8 @@ check:
 	@echo "==> gofmt (must be empty)"
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "needs gofmt:"; echo "$$out"; exit 1; fi
 # Plain `go vet ./...` has no step of its own: golangci-lint's standard set (which lint extends
-# with forbidigo's read rule) runs govet.
+# with forbidigo's read rule) runs govet everywhere but the pdfparse fork it skips, and lint
+# vets that fork with a plain `go vet ./internal/doctext/pdfparse/`.
 # The Windows vet covers the whole module, not only the trees CI's test-windows job runs: any
 # package's Windows build must still compile, and its Windows-tagged files must vet clean.
 	@echo "==> go vet (windows build tag: the whole module's Windows build must still compile)"

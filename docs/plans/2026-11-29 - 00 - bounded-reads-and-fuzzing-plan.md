@@ -250,7 +250,9 @@ NOTES (2026-11-29): the 30 s fuzz run shows long `0/sec` stretches: that is Go's
 - `GOMEMLIMIT=2GiB go test -run '^$' -fuzz '^FuzzExtractPDF$' -fuzztime 30s -parallel 1 ./internal/doctext/`
 **Commit:** `test(doctext): fuzz PDF text extraction`
 
-## 9. Make `go vet` cover the pdfparse fork, and record the lint decision
+## 9. Make `go vet` cover the pdfparse fork, and record the lint decision — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): `go vet ./internal/doctext/pdfparse/` was already clean at the base, so no vet-fix patch entry was added to doc.go's Local patches list; the decision went into a new `# Lint` section of doc.go, replacing the one-sentence mention in Provenance.
 
 **What:**
 **Goal:** `make lint` runs a plain `go vet ./internal/doctext/pdfparse/`; `pdfparse/doc.go` and the `.golangci.yml` exclusion comment both state the decision: the fork stays out of golangci-lint to stay diffable against upstream, `go vet` runs over it, and fuzzing (item 8) covers the hostile-input class.
