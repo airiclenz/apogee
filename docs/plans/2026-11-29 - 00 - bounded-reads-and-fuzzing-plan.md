@@ -227,7 +227,12 @@ NOTES (2026-11-29): canary verified beyond the Acceptance one — `ioutil.ReadAl
 - canary: add `internal/provider/zz_canary.go` with `var _, _ = io.ReadAll(nil)`; `GOMEMLIMIT=2GiB make lint` exits non-zero naming forbidigo; delete the file
 **Commit:** `build(lint): refuse unbounded reads outside boundedio`
 
-## 8. Fuzz PDF text extraction
+## 8. Fuzz PDF text extraction — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): the plan's "odd hex" seed has no named fixture in pdf_test.go; it is the `truncatedTails` unterminated hex string (`<41`, odd-length hex at end of a page content stream), built with `nestingPDF`/`plainStream`.
+NOTES (2026-11-29): the inflate-bomb seed inflates to pdfMaxInflatedBytes + 1 MiB (65 MiB) instead of the test's 80 MiB — still past the cap, a smaller corpus file (~180 KB) and cheaper mutations.
+NOTES (2026-11-29): seed corpus files were generated once by a throwaway in-package test (deleted) from the pdf_test.go builders; they are plain `go test fuzz v1` files, two lines each (bytes, int budget).
+NOTES (2026-11-29): the 30 s fuzz run shows long `0/sec` stretches: that is Go's minimisation of each new interesting input (default -fuzzminimizetime 60s), slow here because mutations of the inflate-bomb seed inflate ~64 MiB each — confirmed by capturing inputs mid-stall (they kept changing, no hang); item 15's nightly workflow may want `-fuzzminimizetime` set low.
 
 **What:**
 **Goal:** `FuzzExtractPDF` in `internal/doctext` runs on any bytes without a panic escaping, and asserts the documented result shape; its seed corpus is committed.
