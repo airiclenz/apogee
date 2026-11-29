@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -13,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/airiclenz/apogee/internal/boundedio"
 	"github.com/airiclenz/apogee/internal/doctext"
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/security"
@@ -86,19 +86,19 @@ func readOpenedBounded(f fs.File, path string) ([]byte, string) {
 		return nil, fmt.Sprintf("file too large: %d bytes (max %d)", info.Size(), maxFileReadBytes)
 	}
 
-	data, within, err := readAllBounded(f, maxFileReadBytes)
-	if err != nil {
-		return nil, readFileErrorMessage(err, path)
-	}
-	if !within {
+	data, err := boundedio.ReadAll(f, maxFileReadBytes)
+	if errors.Is(err, boundedio.ErrTooLarge) {
 		// The file grew past the cap between the fstat above and the read. Report the
-		// refusal with a fresh size from the same descriptor, falling back to the bytes
-		// actually drained if even that fstat fails.
-		size := int64(len(data))
+		// refusal with a fresh size from the same descriptor, falling back to the cap+1
+		// bytes the bounded read proved are there if even that fstat fails.
+		size := int64(maxFileReadBytes + 1)
 		if fresh, statErr := f.Stat(); statErr == nil {
 			size = fresh.Size()
 		}
 		return nil, fmt.Sprintf("file too large: %d bytes (max %d)", size, maxFileReadBytes)
+	}
+	if err != nil {
+		return nil, readFileErrorMessage(err, path)
 	}
 	return data, ""
 }
@@ -118,19 +118,6 @@ func looksBinary(head []byte) bool {
 		head = head[:binarySniffBytes]
 	}
 	return bytes.IndexByte(head, 0) >= 0
-}
-
-// readAllBounded reads at most max bytes from r, reporting within=false when r holds more —
-// the max+1 idiom skills/load.go readBounded uses, here as its own step so the growth
-// backstop is table-testable without interleaving a writer. data holds what was drained
-// (max+1 bytes when within is false); a non-nil err is a genuine read failure, under which
-// within is meaningless.
-func readAllBounded(r io.Reader, max int64) (data []byte, within bool, err error) {
-	data, err = io.ReadAll(io.LimitReader(r, max+1))
-	if err != nil {
-		return nil, false, err
-	}
-	return data, int64(len(data)) <= max, nil
 }
 
 // readFileErrorMessage renders a security.SafeReadFile failure for the model: a path that escapes
@@ -160,7 +147,8 @@ func readFileErrorMessage(err error, path string) string {
 // the real fault — a root deleted or made unreadable under the session — goes unsaid. So is a
 // name that leads to a pipe, a socket or a device (security.ErrNotRegular): the thing exists,
 // and "not found" would invite a retry on a name no read can ever return bytes for. A file over a
-// capped read's bound (security.ErrTooLarge) is answered in its own words for the same reason.
+// capped read's bound (security.ErrTooLarge, or boundedio.ErrTooLarge from a bounded read) is
+// answered in its own words for the same reason.
 func escapeOrMessage(err error, absent string) string {
 	if errors.Is(err, security.ErrRootInaccessible) {
 		return err.Error()
@@ -168,7 +156,7 @@ func escapeOrMessage(err error, absent string) string {
 	if errors.Is(err, security.ErrNotRegular) {
 		return err.Error()
 	}
-	if errors.Is(err, security.ErrTooLarge) {
+	if errors.Is(err, security.ErrTooLarge) || errors.Is(err, boundedio.ErrTooLarge) {
 		return err.Error()
 	}
 	if errors.Is(err, ErrPathEscape) {

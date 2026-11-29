@@ -98,7 +98,13 @@ internal/provider/client_test.go — TestRespond_BodyIsCapped, TestRespond_Error
 - `grep -n 'io.ReadAll\|json.NewDecoder' internal/provider/*.go | grep -v _test.go | grep -v 'nolint:forbidigo'` prints nothing
 **Commit:** `refactor(provider): read bodies through boundedio`
 
-## 3. Move `internal/tools` and `internal/skills` reads onto `boundedio`
+## 3. Move `internal/tools` and `internal/skills` reads onto `boundedio` — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): readOpenedBounded intercepts boundedio.ErrTooLarge itself (it alone has the handle for the fresh fstat) and renders read_file's existing "file too large: N bytes (max M)" message before readFileErrorMessage runs; escapeOrMessage also gained a boundedio.ErrTooLarge branch beside security.ErrTooLarge, so any other bounded-read error renders in its own words, never as "file not found" (pinned by TestEscapeOrMessage_TooLargeIsNotAbsence).
+NOTES (2026-11-29): TestReadAllBounded recast as TestReadOpenedBounded_GrowthBackstop: a fake fs.File whose read outgrows its first Stat drives the exact-cap, grown-past-cap (fresh fstat size) and failed-re-fstat (cap+1) cases through readOpenedBounded and asserts the exact model-facing message and the cap+1 drain bound.
+NOTES (2026-11-29): skills.readBounded replaced by readSkillFile(fsys, p) (Open + boundedio.ReadAll, ErrTooLarge mapped to the unchanged "file exceeds the %d-byte skill limit" wording); TestLoadOversizeSkillFileRefused now asserts that wording.
+NOTES (2026-11-29): added TestWebFetch_MarksABodyPastTheCap in internal/tools/web_fetch_test.go (not in the item's Files) — exact-cap body served whole with no marker, cap+1 cut to the cap with "[response truncated at 2097152 bytes]"; no existing test pinned that model-facing text.
+NOTES (2026-11-29): behaviour edge from ReadPrefix's ratified probe rule (item 1): a web body of exactly the 2 MiB cap whose connection then errors used to report "was cut short"; it now reads as a complete untruncated body. Bodies that fail before the cap still report "cut short".
 
 **What:**
 **Goal:** `internal/tools` and `internal/skills` have no `io.ReadAll`, `readCappedBody`, `readAllBounded` or `readBounded` of their own, and the web/http tool, `read_file` and the skill loader keep their caps (2 MiB truncate, 10 MiB refuse, 1 MiB refuse) and their user-visible messages.

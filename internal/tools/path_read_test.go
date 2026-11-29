@@ -11,51 +11,113 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/airiclenz/apogee/internal/boundedio"
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/security"
 )
 
-// TestReadAllBounded pins the bound step of the one-handle read in isolation: at most max
-// bytes are accepted, the max+1'th byte flips the verdict, and never more than max+1 bytes
-// are drained. This table is the deterministic cover for readWorkspaceFileBounded's
-// growth-backstop branch (a file grown past the cap between the fstat and the read), which
-// cannot be driven through the shared body without interleaving a writer.
-func TestReadAllBounded(t *testing.T) {
+// TestReadOpenedBounded_GrowthBackstop pins the bound step of the one-handle read: a file the
+// fstat passed but whose read runs past maxFileReadBytes — one grown between the fstat and the
+// read — is refused with read_file's exact too-large message, never "file not found", and never
+// more than the cap+1 bytes are drained. The size it reports is a fresh fstat of the same handle,
+// or the cap+1 bytes the bounded read proved are there when that fstat fails. growingFile drives
+// the race deterministically, without interleaving a writer.
+func TestReadOpenedBounded_GrowthBackstop(t *testing.T) {
 	t.Parallel()
 
+	const capBytes = int64(maxFileReadBytes)
+	tooLarge := func(size int64) string {
+		return fmt.Sprintf("file too large: %d bytes (max %d)", size, capBytes)
+	}
+
 	cases := []struct {
-		name       string
-		input      string
-		max        int64
-		wantWithin bool
+		name        string
+		content     int64
+		statSizes   []int64
+		wantMessage string
 	}{
-		{"under the cap", "abc", 4, true},
-		{"exactly the cap", "abcd", 4, true},
-		{"one past the cap", "abcde", 4, false},
+		{"exactly the cap", capBytes, []int64{capBytes}, ""},
+		{"grown past the cap", capBytes + 64, []int64{16, capBytes + 64}, tooLarge(capBytes + 64)},
+		{"grown past the cap, re-fstat fails", capBytes + 64, []int64{16}, tooLarge(capBytes + 1)},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			f := &growingFile{remaining: tc.content, statSizes: tc.statSizes}
 
-			data, within, err := readAllBounded(strings.NewReader(tc.input), tc.max)
+			data, failMessage := readOpenedBounded(f, "grown.txt")
 
-			if err != nil {
-				t.Fatalf("readAllBounded: %v", err)
+			if failMessage != tc.wantMessage {
+				t.Errorf("failMessage = %q, want %q", failMessage, tc.wantMessage)
 			}
-			if within != tc.wantWithin {
-				t.Errorf("within = %v, want %v", within, tc.wantWithin)
+			if tc.wantMessage == "" && int64(len(data)) != tc.content {
+				t.Errorf("data = %d bytes, want all %d", len(data), tc.content)
 			}
-			if within && string(data) != tc.input {
-				t.Errorf("data = %q, want %q", data, tc.input)
+			if tc.wantMessage != "" && data != nil {
+				t.Errorf("data = %d bytes, want nil on a refusal", len(data))
 			}
-			if int64(len(data)) > tc.max+1 {
-				t.Errorf("drained %d bytes, want at most max+1 = %d", len(data), tc.max+1)
+			if drained := tc.content - f.remaining; drained > capBytes+1 {
+				t.Errorf("drained %d bytes, want at most cap+1 = %d", drained, capBytes+1)
 			}
 		})
 	}
 }
+
+// TestEscapeOrMessage_TooLargeIsNotAbsence: a bounded read's boundedio.ErrTooLarge is answered in
+// its own words, never as the caller's absent-path phrasing — an oversized file reported as "file
+// not found" would send the model hunting for a path that exists.
+func TestEscapeOrMessage_TooLargeIsNotAbsence(t *testing.T) {
+	t.Parallel()
+
+	err := fmt.Errorf("reading: %w", boundedio.ErrTooLarge)
+
+	if got := readFileErrorMessage(err, "big.txt"); got != err.Error() {
+		t.Errorf("readFileErrorMessage = %q, want the error's own text %q", got, err.Error())
+	}
+}
+
+// growingFile is an fs.File serving remaining bytes of 'a' whose Stat answers each call with the
+// next of statSizes and fails once they run out — a file whose size changes under its open handle.
+type growingFile struct {
+	remaining int64
+	statSizes []int64
+}
+
+func (g *growingFile) Read(p []byte) (int, error) {
+	if g.remaining == 0 {
+		return 0, io.EOF
+	}
+	n := min(int64(len(p)), g.remaining)
+	for i := range n {
+		p[i] = 'a'
+	}
+	g.remaining -= n
+	return int(n), nil
+}
+
+func (g *growingFile) Stat() (fs.FileInfo, error) {
+	if len(g.statSizes) == 0 {
+		return nil, errors.New("fstat failed")
+	}
+	size := g.statSizes[0]
+	g.statSizes = g.statSizes[1:]
+	return sizedFileInfo(size), nil
+}
+
+func (g *growingFile) Close() error { return nil }
+
+// sizedFileInfo is a regular file's fs.FileInfo reporting only its size.
+type sizedFileInfo int64
+
+func (s sizedFileInfo) Name() string       { return "grown.txt" }
+func (s sizedFileInfo) Size() int64        { return int64(s) }
+func (s sizedFileInfo) Mode() fs.FileMode  { return 0o644 }
+func (s sizedFileInfo) ModTime() time.Time { return time.Time{} }
+func (s sizedFileInfo) IsDir() bool        { return false }
+func (s sizedFileInfo) Sys() any           { return nil }
 
 // TestReadWorkspaceFileBounded_RefusesOversizeFile drives the shared body's fstat refusal:
 // a file statically past maxFileReadBytes is refused with the exact model-facing message

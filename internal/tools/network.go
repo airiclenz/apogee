@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/airiclenz/apogee/internal/boundedio"
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/security"
 )
@@ -257,7 +258,10 @@ func (n networkTool) do(ctx context.Context, req netRequest) (netResponse, strin
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, truncated, err := readCappedBody(resp.Body)
+	// The cap ends the read cleanly with truncated set — a deliberately bounded result the
+	// renderers mark. A read that FAILED before the cap is surfaced, never swallowed: a body cut
+	// short by the client timeout, a mid-body reset or a cancelled ctx sets no truncation flag.
+	body, truncated, err := boundedio.ReadPrefix(resp.Body, maxNetworkResponseBytes)
 	if err != nil {
 		// A body cut short mid-read carries no marker of its own — truncated is set by the
 		// cap alone — so the wire facts would read to the model as a COMPLETE response.
@@ -273,7 +277,7 @@ func (n networkTool) do(ctx context.Context, req netRequest) (netResponse, strin
 		status:     resp.Status,
 		statusCode: resp.StatusCode,
 		header:     resp.Header,
-		body:       body,
+		body:       string(body),
 		truncated:  truncated,
 	}, "", nil
 }
@@ -354,23 +358,6 @@ func newHTTPClient(
 	default:
 		return nil, err
 	}
-}
-
-// readCappedBody reads at most maxNetworkResponseBytes from r. It reports truncated when the
-// CAP ended the read — a deliberately bounded but otherwise clean result the renderers mark —
-// and returns a non-nil error when the read FAILED before the cap. The error is the caller's
-// to surface rather than this function's to swallow: a body cut short by the client timeout, a
-// mid-body reset or a cancelled ctx sets no truncation flag, so a discarded error is exactly
-// how a partial response comes to read as a complete one.
-func readCappedBody(r io.Reader) (body string, truncated bool, err error) {
-	limited := io.LimitReader(r, maxNetworkResponseBytes+1)
-	data, err := io.ReadAll(limited)
-	if len(data) > maxNetworkResponseBytes {
-		// The cap holds a full result either way, so a reader that failed on the very byte
-		// that reached the cap changes nothing the model can see.
-		return string(data[:maxNetworkResponseBytes]), true, nil
-	}
-	return string(data), false, err
 }
 
 // networkURLError reports whether err is a url-safety rejection (the pre-flight Check or the

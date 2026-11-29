@@ -92,7 +92,7 @@ func declaredArgumentNames(schema json.RawMessage) []string {
 // objectMemberNames reads raw as one JSON object and returns its member names in order, skipping
 // each member's value whole. Anything but a single well-formed object is an error.
 func objectMemberNames(raw json.RawMessage) ([]string, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder := json.NewDecoder(bytes.NewReader(raw)) //nolint:forbidigo // decodes in-memory bytes
 	opening, err := decoder.Token()
 	if err != nil {
 		return nil, err

@@ -428,6 +428,8 @@ func TestLoadOversizeSkillFileRefused(t *testing.T) {
 	cat, err := Load(Sources{Home: home})
 	if err == nil {
 		t.Error("expected a soft error reporting the oversized skill file, got nil")
+	} else if want := fmt.Sprintf("file exceeds the %d-byte skill limit", maxSkillFileBytes); !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %q, want it to carry the skill loader's own wording %q", err, want)
 	}
 	if _, ok := cat.Get("huge"); ok {
 		t.Error("an oversized SKILL.md was loaded instead of refused")

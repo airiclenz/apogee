@@ -4,13 +4,13 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/airiclenz/apogee/internal/boundedio"
 	"github.com/airiclenz/apogee/internal/security"
 )
 
@@ -479,7 +479,7 @@ func walkDepth(p string) int { return strings.Count(p, "/") + 1 }
 // first and the workspace tree is what a full catalog cuts, never the other way round.
 func loadSkillFile(cat *Catalog, src sourceTree, p string) error {
 	abs := absSkillPath(src.name, p)
-	data, err := readBounded(src.fsys, p, maxSkillFileBytes)
+	data, err := readSkillFile(src.fsys, p)
 	if err != nil {
 		cat.addSkip(SkipError{Path: abs, Err: err})
 		return nil
@@ -518,24 +518,23 @@ func absSkillPath(dir, p string) string {
 	return filepath.Join(dir, filepath.FromSlash(p))
 }
 
-// readBounded reads at most max bytes of the file at p through fsys, REFUSING (rather than
-// materializing) a file larger than the cap. It opens and LimitReads instead of fs.ReadFile so
-// a hostile oversized marker file is never slurped whole into memory before being rejected —
-// the untrusted-file discipline the read_file tool applies at its own ceiling. The reader is
-// bounded to max+1 so a file exactly at the cap still reads fully while an over-cap one is
-// caught without reading it all.
-func readBounded(fsys fs.FS, p string, max int64) ([]byte, error) {
+// readSkillFile reads the file at p through fsys, REFUSING (rather than materializing) a file
+// larger than maxSkillFileBytes. It opens and reads through boundedio instead of fs.ReadFile so a
+// hostile oversized marker file is never slurped whole into memory before being rejected — the
+// untrusted-file discipline the read_file tool applies at its own ceiling. A file exactly at the
+// cap still reads fully; an over-cap one is refused in the skill loader's own words.
+func readSkillFile(fsys fs.FS, p string) ([]byte, error) {
 	f, err := fsys.Open(p)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	data, err := boundedio.ReadAll(f, maxSkillFileBytes)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		return nil, fmt.Errorf("file exceeds the %d-byte skill limit", maxSkillFileBytes)
+	}
 	if err != nil {
 		return nil, err
-	}
-	if int64(len(data)) > max {
-		return nil, fmt.Errorf("file exceeds the %d-byte skill limit", max)
 	}
 	return data, nil
 }

@@ -2,8 +2,10 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/airiclenz/apogee/internal/domain"
@@ -173,6 +175,53 @@ func TestWebFetch_AttachesFetchedBodySummary(t *testing.T) {
 			}
 			if res.Summary != tc.want {
 				t.Errorf("Summary = %#v, want %#v", res.Summary, tc.want)
+			}
+		})
+	}
+}
+
+// TestWebFetch_MarksABodyPastTheCap pins the exact text the model reads at the network cap: a
+// body of exactly maxNetworkResponseBytes is served whole with no marker, and one byte more is cut
+// to the cap and closed with the truncation marker naming it.
+func TestWebFetch_MarksABodyPastTheCap(t *testing.T) {
+	t.Parallel()
+
+	marker := fmt.Sprintf("\n\n[response truncated at %d bytes]", maxNetworkResponseBytes)
+	cases := []struct {
+		name       string
+		bodyBytes  int
+		wantMarker bool
+	}{
+		{"exactly the cap", maxNetworkResponseBytes, false},
+		{"one byte past the cap", maxNetworkResponseBytes + 1, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/plain")
+				_, _ = w.Write([]byte(strings.Repeat("a", tc.bodyBytes)))
+			}))
+			t.Cleanup(srv.Close)
+
+			res, err := NewWebFetch(loopbackGuard()).Execute(context.Background(), domain.ToolCall{
+				ID: "c1", Tool: "web_fetch", Arguments: jsonArgs(t, map[string]any{"url": srv.URL}),
+			})
+
+			if err != nil {
+				t.Fatalf("Execute Go error: %v", err)
+			}
+			// The body follows its own line break, so a suffix of "\n" + the cap's bytes proves the
+			// model reads exactly the cap: one byte more would put an 'a' before that break.
+			wantTail := "\n" + strings.Repeat("a", maxNetworkResponseBytes)
+			if tc.wantMarker {
+				wantTail += marker
+			}
+			if !strings.HasSuffix(res.Content, wantTail) {
+				tail := res.Content[max(0, len(res.Content)-200):]
+				t.Errorf("content does not end in exactly the cap's %d body bytes (marker wanted: %v); tail = %q",
+					maxNetworkResponseBytes, tc.wantMarker, tail)
 			}
 		})
 	}
