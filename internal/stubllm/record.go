@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 // chatCompletionsPath is the one proxied path whose traffic becomes a Turn. The two discovery
@@ -154,7 +156,12 @@ func (r *Recorder) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	}
 	switch {
 	case request.Method == http.MethodPost && path == chatCompletionsPath:
-		request = r.begin(request)
+		begun, ok := r.begin(request)
+		if !ok {
+			refuseOversizedBody(w)
+			return
+		}
+		request = begun
 	case request.Method == http.MethodGet && (path == modelsPath || path == propsPath):
 		request = r.beginProbe(request)
 	}
@@ -230,20 +237,24 @@ func (r *Recorder) warnUndecodable() {
 }
 
 // begin reads the request body so the recorder knows what was asked, then hands the request
-// back with a replayable body and a capture attached for the reply half to fill in. The body
-// is read whole and uncapped on purpose: this proxy forwards its own operator's traffic, and a
-// truncated request would reach the upstream as a corrupt one.
-func (r *Recorder) begin(request *http.Request) *http.Request {
-	body, err := io.ReadAll(request.Body)
+// back with a replayable body and a capture attached for the reply half to fill in. The body is
+// read whole, never truncated — a truncated request would reach the upstream as a corrupt one —
+// and refused whole past maxRecordedBodyBytes: ok is false then, and the caller answers 413
+// without proxying. Any other read error forwards what was read, unrecorded.
+func (r *Recorder) begin(request *http.Request) (*http.Request, bool) {
+	body, err := boundedio.ReadAll(request.Body, maxRecordedBodyBytes)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		return request, false
+	}
 	request.Body = io.NopCloser(bytes.NewReader(body))
 	request.ContentLength = int64(len(body))
 	if err != nil {
-		return request
+		return request, true
 	}
 
 	var decoded chatRequest
 	if err := json.Unmarshal(body, &decoded); err != nil {
-		return request
+		return request, true
 	}
 
 	entry := &capture{lastMessage: lastText(decoded.messages())}
@@ -256,7 +267,7 @@ func (r *Recorder) begin(request *http.Request) *http.Request {
 	r.inflight++
 	r.mu.Unlock()
 
-	return request.WithContext(context.WithValue(request.Context(), captureKey{}, entry))
+	return request.WithContext(context.WithValue(request.Context(), captureKey{}, entry)), true
 }
 
 // beginProbe hands a discovery GET back with a capture attached for the reply half to fill in.

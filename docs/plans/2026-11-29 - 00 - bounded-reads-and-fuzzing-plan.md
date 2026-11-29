@@ -178,7 +178,12 @@ NOTES (2026-11-29): the new test TestWorkflowOutputLinesCutsAtTheReadCap calls w
 - `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/run/`, then `./internal/workflow/`, then `./internal/domain/`, then `./internal/processing/` (one at a time)
 **Commit:** `refactor(tui): read workflow output through boundedio`
 
-## 6. Cap the stubllm request bodies and the headless stdin prompt
+## 6. Cap the stubllm request bodies and the headless stdin prompt — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): the Acceptance grep `grep -n 'io.ReadAll\|json.NewDecoder' … | grep -v 'nolint:forbidigo'` cannot print nothing once the plan's own `boundedio.ReadAll` calls land (`boundedio.ReadAll` contains `io.ReadAll` as a substring), as in items 4 and 5; verified with the word-anchored `grep -nw 'io\.ReadAll\|json\.NewDecoder' <the five paths> | grep -v 'nolint:forbidigo'`, which prints nothing; the unanchored hits are the five `boundedio.ReadAll` lines.
+NOTES (2026-11-29): the stubllm 413 test, TestOversizedRequestBodyIsRefusedWith413, goes in internal/stubllm/record_test.go (not in the item's Files list, which names no stubllm test file) and covers the Recorder, the CassetteRecorder on both wires and the Replayer, asserting 413, the body "stubllm: request body over the 64 MiB cap" and zero upstream hits. The 413 is written by one shared helper, refuseOversizedBody (server.go, beside maxRecordedBodyBytes).
+NOTES (2026-11-29): a non-size read error in `begin`/`beginExchange` still forwards the partial body unrecorded with ok=true, as before; only ErrTooLarge returns ok=false. `decodeRequest` past 8 MiB still answers 400, now "stubllm: read request: input too large: more than 8388608 bytes" instead of an "undecodable request" error from the truncated body.
+NOTES (2026-11-29): headless also gains TestHeadlessPromptAtTheStdinCapIsAccepted (exactly 16 MiB is taken whole) beside the required TestHeadlessRefusesAnOversizedStdinPrompt; golangci-lint is not installed on this box, so only gofmt and go vet were run over the changed packages.
 
 **What:**
 **Goal:** stubllm's recorder, cassette recorder and replayer refuse a request body over 64 MiB, and `apogee headless` refuses a stdin prompt over 16 MiB with an error naming the cap; neither has an `io.ReadAll` left.

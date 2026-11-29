@@ -19,7 +19,8 @@ session: 20260805-141233-7f2a · turns: 3 · denied: 0
 
 The prompt is the single **quoted** argument; with no argument the whole of stdin is
 the prompt, so `cat task.md | apogee headless` works too. Empty from both is a usage
-error. `@path` tokens in the prompt are **file references** — bare or quoted
+error, and so is a stdin prompt over 16 MiB: the run does not start (exit 2), and the
+refusal names the cap. `@path` tokens in the prompt are **file references** — bare or quoted
 (`@"a b.md"`) — read from the workspace and attached to the message as in a session. A
 missing or unreadable ref is skipped and the run goes on with the rest: the engine reports it
 as an error event, which under `--format text` nothing prints — the live narration carries no

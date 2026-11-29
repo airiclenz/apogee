@@ -12,12 +12,21 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 // maxRequestBytes caps what one request body may be. A driver test's conversation is a few
 // hundred kilobytes at worst; the cap exists so a runaway loop fails loudly here rather than
 // growing the test process until the machine notices.
 const maxRequestBytes = 8 << 20
+
+// maxRecordedBodyBytes caps a request body the recording proxies and the Replayer read whole. They
+// carry their operator's real traffic, which can be far larger than a scripted test's, so the cap
+// sits well above maxRequestBytes: it is there so a runaway client fails with a 413 rather than
+// growing the proxy without limit. A body is refused whole past it, never truncated, because a
+// truncated request would reach the upstream corrupt.
+const maxRecordedBodyBytes = 64 << 20
 
 // awaitLimit bounds how long a request held by a Turn's `await:` waits for [Server.Release]. A
 // gate nobody opens is a mistake in the test, and the useful failure is a 500 naming the label —
@@ -387,7 +396,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 // (the log's [Request.Body]) with whether it could; a failure is already answered 400 when it
 // returns false.
 func decodeRequest(w http.ResponseWriter, r *http.Request, v any) ([]byte, bool) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes))
+	body, err := boundedio.ReadAll(r.Body, maxRequestBytes)
 	if err != nil {
 		http.Error(w, "stubllm: read request: "+err.Error(), http.StatusBadRequest)
 		return nil, false
@@ -397,6 +406,13 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, v any) ([]byte, bool)
 		return nil, false
 	}
 	return body, true
+}
+
+// refuseOversizedBody answers a request whose body is past maxRecordedBodyBytes: 413, naming the
+// cap, so the client learns why nothing was forwarded or replayed.
+func refuseOversizedBody(w http.ResponseWriter) {
+	http.Error(w, fmt.Sprintf("stubllm: request body over the %d MiB cap", maxRecordedBodyBytes>>20),
+		http.StatusRequestEntityTooLarge)
 }
 
 // serve matches the decoded request against the script and plays the Turn it took, on the wire

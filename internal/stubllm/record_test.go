@@ -857,3 +857,55 @@ func read(t *testing.T, path string) string {
 	}
 	return string(raw)
 }
+
+// TestOversizedRequestBodyIsRefusedWith413 pins the cap on every handler that reads a request body
+// whole for its operator's traffic: one byte past maxRecordedBodyBytes is answered 413, naming the
+// cap, and neither recording proxy forwards the request to its upstream. A body is refused whole
+// rather than truncated, because a truncated request would reach the upstream corrupt.
+func TestOversizedRequestBodyIsRefusedWith413(t *testing.T) {
+	var upstreamHits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamHits.Add(1)
+	}))
+	t.Cleanup(upstream.Close)
+
+	recorder, err := NewRecorder(upstream.URL, filepath.Join(t.TempDir(), "fixture.yaml"))
+	if err != nil {
+		t.Fatalf("new recorder: %v", err)
+	}
+	cassetteRecorder, err := NewCassetteRecorder(upstream.URL, "")
+	if err != nil {
+		t.Fatalf("new cassette recorder: %v", err)
+	}
+
+	// One body shared by every case: each is a 64 MiB allocation, and the cases run in sequence.
+	oversized := strings.Repeat("a", maxRecordedBodyBytes+1)
+	const wantBody = "stubllm: request body over the 64 MiB cap\n"
+	for _, tc := range []struct {
+		name    string
+		handler http.Handler
+		path    string
+	}{
+		{name: "recorder", handler: recorder, path: chatCompletionsPath},
+		{name: "cassette recorder", handler: cassetteRecorder, path: chatCompletionsPath},
+		{name: "cassette recorder, messages wire", handler: cassetteRecorder, path: messagesPath},
+		{name: "replayer", handler: NewReplayer(&Cassette{}, 0), path: chatCompletionsPath},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(oversized))
+			response := httptest.NewRecorder()
+
+			tc.handler.ServeHTTP(response, request)
+
+			if response.Code != http.StatusRequestEntityTooLarge {
+				t.Errorf("status = %d; want %d", response.Code, http.StatusRequestEntityTooLarge)
+			}
+			if got := response.Body.String(); got != wantBody {
+				t.Errorf("body = %q; want %q", got, wantBody)
+			}
+		})
+	}
+	if hits := upstreamHits.Load(); hits != 0 {
+		t.Errorf("the upstream was reached %d times; an oversized body must not be proxied", hits)
+	}
+}

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 // transferHeaders are the reply header members an Exchange does not keep: each describes one
@@ -105,7 +107,12 @@ func (r *CassetteRecorder) ServeHTTP(w http.ResponseWriter, request *http.Reques
 	}
 	switch {
 	case request.Method == http.MethodPost && (path == chatCompletionsPath || path == messagesPath):
-		request = r.beginExchange(request)
+		begun, ok := r.beginExchange(request)
+		if !ok {
+			refuseOversizedBody(w)
+			return
+		}
+		request = begun
 	case request.Method == http.MethodGet && (path == modelsPath || path == propsPath):
 		request = r.begin(request, &take{probe: path})
 	}
@@ -146,16 +153,21 @@ func (r *CassetteRecorder) rewrite(request *httputil.ProxyRequest) {
 }
 
 // beginExchange reads a completion request's body to key it, then hands the request back with a
-// replayable body and a take attached. The body is read whole and uncapped: this proxy forwards
-// its own operator's traffic, and a truncated request would reach the upstream corrupt.
-func (r *CassetteRecorder) beginExchange(request *http.Request) *http.Request {
-	body, err := io.ReadAll(request.Body)
+// replayable body and a take attached. The body is read whole, never truncated — a truncated
+// request would reach the upstream corrupt — and refused whole past maxRecordedBodyBytes: ok is
+// false then, and the caller answers 413 without proxying. Any other read error forwards what was
+// read, uncaptured.
+func (r *CassetteRecorder) beginExchange(request *http.Request) (*http.Request, bool) {
+	body, err := boundedio.ReadAll(request.Body, maxRecordedBodyBytes)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		return request, false
+	}
 	request.Body = io.NopCloser(bytes.NewReader(body))
 	request.ContentLength = int64(len(body))
 	if err != nil {
-		return request
+		return request, true
 	}
-	return r.begin(request, &take{key: cassetteKey(request.URL.Path, body)})
+	return r.begin(request, &take{key: cassetteKey(request.URL.Path, body)}), true
 }
 
 // begin stamps a take's start, counts it in flight and attaches it to the request.

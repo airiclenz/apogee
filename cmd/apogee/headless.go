@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/airiclenz/apogee"
+	"github.com/airiclenz/apogee/internal/boundedio"
 	"github.com/airiclenz/apogee/internal/config"
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/eventjson"
@@ -378,7 +379,7 @@ func narrationLine(text string) string {
 // rather than the object unmarshalled because a map would lose that order, and a nested object or
 // array in an earlier member is skipped as a whole value rather than descended into.
 func firstStringArgument(arguments json.RawMessage) string {
-	dec := json.NewDecoder(bytes.NewReader(arguments))
+	dec := json.NewDecoder(bytes.NewReader(arguments)) //nolint:forbidigo // decodes in-memory bytes
 	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
 		return ""
 	}
@@ -414,6 +415,16 @@ const (
 // A headless run cannot ask what the user meant, so an empty prompt is refused rather than sent.
 var errHeadlessNoPrompt = errors.New(
 	"apogee headless: no prompt — pass it as an argument (apogee headless \"...\") or pipe it on stdin")
+
+// maxHeadlessPromptBytes caps the prompt read from stdin. A real prompt — a task file, a heredoc —
+// is kilobytes; the cap is there so piping the wrong thing (a log, a binary) fails at once with
+// the reason rather than filling memory and then the model's window.
+const maxHeadlessPromptBytes = 16 << 20
+
+// errHeadlessPromptTooLarge is the usage refusal for a stdin prompt past maxHeadlessPromptBytes.
+var errHeadlessPromptTooLarge = fmt.Errorf(
+	"apogee headless: the prompt on stdin is over the %d MiB cap — pass a shorter prompt",
+	maxHeadlessPromptBytes>>20)
 
 // newHeadlessCommand builds `apogee headless` — one prompt, one unattended run, printed to
 // stdout with a meaningful exit code. It is the second Driver over the embeddable engine (ADR
@@ -1319,14 +1330,18 @@ func (s *serialWriter) Write(p []byte) (int, error) {
 }
 
 // resolveHeadlessPrompt reads the run's single prompt: the positional argument when there is one,
-// else all of stdin. The result is trimmed — a heredoc's trailing newline is not part of what the
-// user asked — and an empty result is a usage error rather than an empty request to the model.
+// else all of stdin, up to maxHeadlessPromptBytes — past it the prompt is refused whole, never
+// truncated. The result is trimmed — a heredoc's trailing newline is not part of what the user
+// asked — and an empty result is a usage error rather than an empty request to the model.
 func resolveHeadlessPrompt(args []string, stdin io.Reader) (string, error) {
 	raw := ""
 	if len(args) > 0 {
 		raw = args[0]
 	} else {
-		data, err := io.ReadAll(stdin)
+		data, err := boundedio.ReadAll(stdin, maxHeadlessPromptBytes)
+		if errors.Is(err, boundedio.ErrTooLarge) {
+			return "", errHeadlessPromptTooLarge
+		}
 		if err != nil {
 			return "", fmt.Errorf("apogee headless: read the prompt from stdin: %w", err)
 		}

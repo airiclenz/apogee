@@ -2,12 +2,15 @@ package stubllm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 // Replayer serves a [Cassette] as an upstream: it answers every completion POST —
@@ -99,7 +102,11 @@ func (r *Replayer) serveProbe(w http.ResponseWriter, path string) {
 
 // serveExchange keys a completion request and replays the exchange its queue position names.
 func (r *Replayer) serveExchange(w http.ResponseWriter, request *http.Request, arrived time.Time) {
-	body, err := io.ReadAll(request.Body)
+	body, err := boundedio.ReadAll(request.Body, maxRecordedBodyBytes)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		refuseOversizedBody(w)
+		return
+	}
 	if err != nil {
 		http.Error(w, fmt.Sprintf("stubllm: read request: %v", err), http.StatusBadRequest)
 		return

@@ -218,6 +218,50 @@ func TestHeadlessPromptResolution(t *testing.T) {
 	}
 }
 
+// A stdin prompt of exactly maxHeadlessPromptBytes is the largest one taken, and taken whole.
+func TestHeadlessPromptAtTheStdinCapIsAccepted(t *testing.T) {
+	t.Parallel()
+	stdin := strings.Repeat("a", maxHeadlessPromptBytes)
+
+	got, err := resolveHeadlessPrompt(nil, strings.NewReader(stdin))
+	if err != nil {
+		t.Fatalf("resolveHeadlessPrompt at the cap: %v", err)
+	}
+	if len(got) != maxHeadlessPromptBytes {
+		t.Errorf("prompt is %d bytes; want all %d", len(got), maxHeadlessPromptBytes)
+	}
+}
+
+// One byte past the stdin cap stops the command before the run starts — exit 2, the runner never
+// called — with the refusal main prints naming the cap, so a script that piped the wrong thing
+// reads why rather than a run that ate it.
+func TestHeadlessRefusesAnOversizedStdinPrompt(t *testing.T) {
+	stub := &stubRunner{}
+	t.Setenv(config.EnvMode, "")
+
+	cmd := newHeadlessCommandWith(headlessDeps{runner: stub.once})
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetIn(strings.NewReader(strings.Repeat("a", maxHeadlessPromptBytes+1)))
+	cmd.SetArgs([]string{"--config", testConfigHomeOn(t, headlessBeatServer(t), ""), "--workspace", t.TempDir(), "--no-save"})
+
+	err := cmd.ExecuteContext(context.Background())
+	if err == nil {
+		t.Fatal("a stdin prompt past the cap was accepted")
+	}
+	const want = "apogee headless: the prompt on stdin is over the 16 MiB cap — pass a shorter prompt"
+	if err.Error() != want {
+		t.Errorf("error = %q; want %q", err.Error(), want)
+	}
+	if code := exitCodeFor(err); code != exitNotStarted {
+		t.Errorf("exit code = %d; want %d", code, exitNotStarted)
+	}
+	if stub.called {
+		t.Error("the runner ran for a stdin prompt past the cap")
+	}
+}
+
 // An empty prompt stops the command before anything is composed, and says so with exit 2: the run
 // never started, which is a different thing for a script to read than a run that failed.
 func TestHeadlessEmptyPromptNeverStartsARun(t *testing.T) {
