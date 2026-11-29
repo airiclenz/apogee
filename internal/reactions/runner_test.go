@@ -477,6 +477,101 @@ func TestReplaceStopsTheOldHookAndStartsTheNew(t *testing.T) {
 	}
 }
 
+// closeQuietWindow is how long TestCloseWaitsForAReplacedGenerationsFirings watches a Close that
+// must not return yet. A Runner without the wait returns in microseconds, so a short window
+// already bites; a Runner with it never returns before the gate opens, however slow the machine,
+// so the window cannot produce a false failure.
+var closeQuietWindow = testtime.Fixed(200 * time.Millisecond)
+
+// TestCloseWaitsForAReplacedGenerationsFirings — a config reload drains the outgoing generation
+// in the background, and a Close that lands meanwhile still waits for it: the firing the old
+// Reaction is running and the one queued behind it both run before Close returns, rather than
+// being lost when a headless or daemon run exits right after a reload.
+func TestCloseWaitsForAReplacedGenerationsFirings(t *testing.T) {
+	t.Parallel()
+
+	exec := newFakeExecutor()
+	exec.gate = make(chan struct{})
+	runner, err := New([]domain.Reaction{commandHook("old", TurnFinished)}, Options{
+		Workspace: t.TempDir(), Exec: exec,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	// The first firing is dequeued and held at the gate; the second waits in the old queue.
+	runner.Emit(turnEvent(1))
+	awaitStart(t, exec)
+	runner.Emit(turnEvent(2))
+	if err := runner.Replace([]domain.Reaction{commandHook("new", TurnFinished)}); err != nil {
+		t.Fatalf("Replace: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), awaitDeadline)
+	defer cancel()
+	closed := make(chan error, 1)
+	go func() { closed <- runner.Close(ctx) }()
+
+	select {
+	case err := <-closed:
+		t.Fatalf("Close returned (%v) while the replaced generation still held its firings", err)
+	case <-time.After(closeQuietWindow):
+	}
+
+	close(exec.gate)
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	case <-time.After(awaitDeadline):
+		t.Fatal("Close did not return after the replaced generation's firings were released")
+	}
+
+	runs := exec.recorded()
+	if len(runs) != 2 {
+		t.Fatalf("ran %#v, want both of the old reaction's firings", runs)
+	}
+	for i, turn := range []int{1, 2} {
+		if runs[i].Reaction != "old" || runs[i].Turn != turn {
+			t.Errorf("run %d = %q/turn %d, want old/turn %d", i, runs[i].Reaction, runs[i].Turn, turn)
+		}
+	}
+}
+
+// TestCloseWithAnExpiredContextCancelsAReplacedGeneration — the wait for a reload's background
+// drain is bounded by Close's own context: past it, Close cancels the replaced generation's
+// running job and says it gave up, as it does for the active one.
+func TestCloseWithAnExpiredContextCancelsAReplacedGeneration(t *testing.T) {
+	t.Parallel()
+
+	exec := newFakeExecutor()
+	exec.gate = make(chan struct{}) // never closed: the run ends only by cancellation
+	runner, err := New([]domain.Reaction{commandHook("wedged", TurnFinished)}, Options{
+		Workspace: t.TempDir(), Exec: exec,
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	runner.Emit(turnEvent(1))
+	awaitStart(t, exec)
+	if err := runner.Replace(nil); err != nil {
+		t.Fatalf("Replace: %v", err)
+	}
+
+	expired, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := runner.Close(expired); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Close = %v, want the expired context's error", err)
+	}
+	select {
+	case <-exec.cancelled:
+	case <-time.After(awaitDeadline):
+		t.Fatal("the replaced generation's running reaction was not cancelled")
+	}
+}
+
 // TestCloseWithAnExpiredContextCancelsTheRunningHook — shutdown is bounded: a wedged script does
 // not hold the Driver open, and the executor's own context is cancelled under it.
 func TestCloseWithAnExpiredContextCancelsTheRunningHook(t *testing.T) {

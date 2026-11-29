@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -131,6 +132,12 @@ type Runner struct {
 	swapMu sync.Mutex
 	closed atomic.Bool
 
+	// retiring holds every generation a Replace swapped out whose background drain has not yet
+	// finished, each with the channel that drain closes when it is done. Close waits on them
+	// after draining the active set, so a firing queued before a reload still runs before the
+	// root exits. Guarded by swapMu; once closed is set no entry is added, only removed.
+	retiring map[*hookSet]chan struct{}
+
 	// reportMu makes Options.Report a single-caller-at-a-time seam: several workers can fail at
 	// the same instant, and a Driver's notifier should not have to grow its own lock.
 	reportMu sync.Mutex
@@ -198,6 +205,7 @@ func New(list []domain.Reaction, o Options) (*Runner, error) {
 		exec:       o.Exec,
 		now:        o.Now,
 		unattended: o.Unattended,
+		retiring:   make(map[*hookSet]chan struct{}),
 	}
 	if r.now == nil {
 		r.now = time.Now
@@ -402,10 +410,12 @@ func (r *Runner) noteDrop(w *worker) {
 // `reactions:` costs the user nothing.
 //
 // The previous generation finishes what it already holds (its in-flight job and its queue) under
-// CloseGrace — the grace a root gives its Runner at close — then stops. Firings the old matcher was still correlating — a write
-// whose tool result has not arrived — are forgotten, because the new generation starts with a
-// clean correlation map; a reload is a rare, human-initiated event and the alternative would be to
-// read one generation's map from another generation's goroutine.
+// CloseGrace — the grace a root gives its Runner at close — then stops. The drain is registered
+// in retiring before it starts, so a Close that lands while it runs waits for it too. Firings the
+// old matcher was still correlating — a write whose tool result has not arrived — are forgotten,
+// because the new generation starts with a clean correlation map; a reload is a rare,
+// human-initiated event and the alternative would be to read one generation's map from another
+// generation's goroutine.
 func (r *Runner) Replace(list []domain.Reaction) error {
 	r.swapMu.Lock()
 	defer r.swapMu.Unlock()
@@ -418,19 +428,31 @@ func (r *Runner) Replace(list []domain.Reaction) error {
 	}
 	previous := r.active.Swap(set)
 	if previous != nil {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), CloseGrace)
-			defer cancel()
-			_ = r.drainSet(previous, ctx)
-		}()
+		drained := make(chan struct{})
+		r.retiring[previous] = drained
+		go r.retire(previous, drained)
 	}
 	return nil
 }
 
+// retire is a swapped-out generation's background drain: it drains the set under CloseGrace,
+// then takes the set off retiring and closes drained, which is what a waiting Close watches.
+func (r *Runner) retire(set *hookSet, drained chan struct{}) {
+	defer close(drained)
+	ctx, cancel := context.WithTimeout(context.Background(), CloseGrace)
+	defer cancel()
+	_ = r.drainSet(set, ctx)
+	r.swapMu.Lock()
+	delete(r.retiring, set)
+	r.swapMu.Unlock()
+}
+
 // Close stops intake, waits for every worker to finish what it holds until ctx expires, then
-// cancels whatever is still running. It is idempotent — whoever gets there first closes the Runner,
-// and a later caller gets the same answer — and it reports each Reaction's drop total on the way
-// out, which is the only place the full count is ever stated.
+// cancels whatever is still running. "Every worker" includes the generations a Replace swapped out
+// and is still draining in the background: a firing queued before a reload is held by one of
+// them, and a root that exits without it loses the firing. It is idempotent — whoever gets there
+// first closes the Runner, and a later caller gets the same answer — and it reports each
+// Reaction's drop total on the way out, which is the only place the full count is ever stated.
 //
 // It returns ctx's error, wrapped, when a Reaction was still running at the deadline: the run is
 // over either way, but a root that wants to say "a reaction was killed" needs to be told.
@@ -441,12 +463,43 @@ func (r *Runner) Close(ctx context.Context) error {
 		// An empty generation stops intake without disturbing an Emit already in flight: it
 		// loads a set and finds no workers, exactly as an unhooked run does.
 		previous := r.active.Swap(&hookSet{})
+		// With closed set, no Replace can add to retiring, so this snapshot is every drain
+		// still outstanding.
+		retiring := make(map[*hookSet]chan struct{}, len(r.retiring))
+		maps.Copy(retiring, r.retiring)
 		r.swapMu.Unlock()
 		if previous != nil {
 			r.closeErr = r.drainSet(previous, ctx)
 		}
+		if err := awaitRetired(retiring, ctx); r.closeErr == nil {
+			r.closeErr = err
+		}
 	})
 	return r.closeErr
+}
+
+// awaitRetired waits for each retiring generation's background drain until ctx expires, then
+// cancels the generations still running, as drainSet does for the active one; their own drains
+// then finish on their own.
+func awaitRetired(retiring map[*hookSet]chan struct{}, ctx context.Context) error {
+	var expired bool
+	for set, drained := range retiring {
+		select {
+		case <-drained:
+		case <-ctx.Done():
+			expired = true
+			set.cancel()
+		}
+	}
+	if expired {
+		return gaveUpWaiting(ctx)
+	}
+	return nil
+}
+
+// gaveUpWaiting is Close's answer when a Reaction was still running at its deadline.
+func gaveUpWaiting(ctx context.Context) error {
+	return fmt.Errorf("reactions: gave up waiting for a reaction to finish, cancelling it: %w", ctx.Err())
 }
 
 // buildSet reduces the list to the Reactions active at this root and starts a worker for each.
@@ -537,8 +590,7 @@ func (r *Runner) drainSet(set *hookSet, ctx context.Context) error {
 	set.cancel()
 	r.reportDrops(set)
 	if expired {
-		return fmt.Errorf(
-			"reactions: gave up waiting for a reaction to finish, cancelling it: %w", ctx.Err())
+		return gaveUpWaiting(ctx)
 	}
 	return nil
 }

@@ -314,6 +314,19 @@ running_tests() {
 	' "$1" | sort | paste -sd ' ' -
 }
 
+# killed_packages names the packages in a batch's log whose test binary died of SIGKILL. It reads
+# go test's own verdict for such a binary — the exec error `signal: killed`, then at once the
+# package's `FAIL<TAB>pkg<TAB>time` line — and nothing else: a passing test that kills a
+# subprocess may log the same words, but never directly above a package FAIL line. The error is
+# matched at the end of its line, not the start, because go test writes it straight after the
+# binary's output, which a killed binary may have left mid-line.
+killed_packages() {
+	awk '
+		prev ~ /signal: killed$/ && /^FAIL\t/ { print $2 }
+		{ prev = $0 }
+	' "$1" | sort -u | paste -sd ' ' -
+}
+
 # harvest_timings writes `package<TAB>test<TAB>seconds` for every top-level test the log
 # resolved: the grain `-run` selects at, so the grain the packer schedules. A test costs the
 # larger of its own duration and the sum of its direct subtests' (the result lines one indent
@@ -594,8 +607,8 @@ for ((n = 0; n < nitems; n++)); do
 		sig=$((item_rc - 128))
 		echo "test-shards: killed by SIG$(kill -l "$sig" 2>/dev/null || echo "$sig") after $(cat "$dir/wall")s, with no verdict of its own$([ "$sig" = 9 ] && echo ' (SIGKILL: on Linux usually the kernel OOM killer — see dmesg)')"
 		echo "test-shards: running when it died: $(running_tests "$dir/log")"
-	elif grep -q 'signal: killed' "$dir/log"; then
-		echo "test-shards: a test binary in this batch was killed (SIGKILL: on Linux usually the kernel OOM killer — see dmesg)"
+	elif killed=$(killed_packages "$dir/log") && [ -n "$killed" ]; then
+		echo "test-shards: the test binary of $killed was killed (SIGKILL: on Linux usually the kernel OOM killer — see dmesg)"
 	fi
 	render_failures "$dir/log"
 	if [ "$item_rc" != 0 ] && ! grep -qE '^(FAIL|---[ \t]*FAIL|panic:)' "$dir/log"; then
