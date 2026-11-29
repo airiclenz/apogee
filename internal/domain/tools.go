@@ -322,7 +322,7 @@ func simpleFoldMinimum(r rune) rune {
 // only refuses collisions ignores the error and leaves malformed arguments to the decode path
 // that reports them properly.
 func CollidingArgumentKeys(raw json.RawMessage) ([]string, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder := json.NewDecoder(bytes.NewReader(raw)) //nolint:forbidigo // decodes in-memory bytes
 	opening, err := decoder.Token()
 	if err != nil {
 		return nil, fmt.Errorf("argument object: %w", err)
@@ -451,7 +451,7 @@ func containsString(names []string, name string) bool {
 // result — the same three reports CollidingArgumentKeys makes, under the same prefix — so a
 // caller can tell "nothing repeats" from "nothing could be read".
 func RepeatedArgumentKeys(raw json.RawMessage) ([]string, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder := json.NewDecoder(bytes.NewReader(raw)) //nolint:forbidigo // decodes in-memory bytes
 	opening, err := decoder.Token()
 	if err != nil {
 		return nil, fmt.Errorf("argument object: %w", err)
@@ -518,7 +518,7 @@ func collectRepeatedKeys(decoder *json.Decoder, names map[string]struct{}) error
 // descendRepeatedValue walks one captured member value, entering the objects inside it — the value
 // itself when it is an object, and any object an array carries — and stopping at a scalar.
 func descendRepeatedValue(value json.RawMessage, names map[string]struct{}) error {
-	decoder := json.NewDecoder(bytes.NewReader(value))
+	decoder := json.NewDecoder(bytes.NewReader(value)) //nolint:forbidigo // decodes in-memory bytes
 	token, err := decoder.Token()
 	if err != nil {
 		return err

@@ -193,6 +193,53 @@ func TestWorkflowsViewWalksDownToAnItemAndEscGoesBackUp(t *testing.T) {
 	}
 }
 
+// The item level reads at most workflowOutputReadCap bytes of the item's output file: a file of
+// exactly the cap shows whole, one byte more ends on the cut line, and a missing file says so.
+func TestWorkflowOutputLinesCutsAtTheReadCap(t *testing.T) {
+	t.Parallel()
+	cutLine := fmt.Sprintf("  … output cut at %d KiB", workflowOutputReadCap>>10)
+	cases := []struct {
+		name      string
+		size      int // bytes written to output.md; negative removes the file
+		isCut     bool
+		isMissing bool
+	}{
+		{name: "exactly the cap", size: workflowOutputReadCap},
+		{name: "one byte past the cap", size: workflowOutputReadCap + 1, isCut: true},
+		{name: "no output file", size: -1, isMissing: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			info := workflowsFixture(t)[0]
+			item := info.Status.Stages[0].Items[0]
+			output := filepath.Join(info.Dir, "items", testWorkflowKey, "output.md")
+			if tc.size < 0 {
+				if err := os.Remove(output); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(output, []byte(strings.Repeat("x", tc.size)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			lines := workflowOutputLines(info.Dir, info.Status.Stages[0].Name, item, t.TempDir())
+
+			if tc.isMissing {
+				if want := []string{"output: " + output + workflowOutputMissing}; !slices.Equal(lines, want) {
+					t.Errorf("lines = %q, want %q", lines, want)
+				}
+				return
+			}
+			if isCut := slices.Contains(lines, cutLine); isCut != tc.isCut {
+				t.Errorf("cut line shown = %v, want %v (last line %q)", isCut, tc.isCut, lines[len(lines)-1])
+			}
+			if body := strings.TrimPrefix(lines[1], "  "); len(body) != workflowOutputReadCap {
+				t.Errorf("body line holds %d bytes, want the cap's %d", len(body), workflowOutputReadCap)
+			}
+		})
+	}
+}
+
 // An item still loading paints its loading row with the spinner's frame, the chain turns it while the
 // load is out, and the item's rows landing end the wait: the next tick lets the chain die.
 func TestWorkflowItemLoadingAnimates(t *testing.T) {

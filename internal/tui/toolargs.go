@@ -249,7 +249,7 @@ func orderedArgs(raw json.RawMessage) ([]argumentPair, bool) {
 	if trimmed == "" || trimmed == "null" {
 		return nil, false
 	}
-	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec := json.NewDecoder(strings.NewReader(trimmed)) //nolint:forbidigo // decodes in-memory bytes
 	open, err := dec.Token()
 	if err != nil {
 		return nil, false

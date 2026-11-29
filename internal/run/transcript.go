@@ -270,7 +270,7 @@ func boundArgs(raw json.RawMessage) json.RawMessage {
 	if len(raw) == 0 {
 		return nil
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder := json.NewDecoder(bytes.NewReader(raw)) //nolint:forbidigo // decodes in-memory bytes
 	decoder.UseNumber()
 
 	var args map[string]any

@@ -379,7 +379,7 @@ func firstProperty(schema json.RawMessage) (name, typ string, ok bool) {
 		return "", "", false
 	}
 
-	dec := json.NewDecoder(bytes.NewReader(wrapper.Properties))
+	dec := json.NewDecoder(bytes.NewReader(wrapper.Properties)) //nolint:forbidigo // decodes in-memory bytes
 	open, err := dec.Token()
 	if err != nil {
 		return "", "", false

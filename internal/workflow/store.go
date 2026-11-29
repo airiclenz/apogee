@@ -423,7 +423,7 @@ func ReadItemTranscript(dir, key string) (messages []domain.Message, found bool,
 	if err != nil {
 		return nil, false, fmt.Errorf("workflow: read transcript of item %q: %w", key, err)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder := json.NewDecoder(bytes.NewReader(data)) //nolint:forbidigo // decodes in-memory bytes
 	for decoder.More() {
 		var message domain.Message
 		if err := decoder.Decode(&message); err != nil {

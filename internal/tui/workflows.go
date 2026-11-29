@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/airiclenz/apogee/internal/boundedio"
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/sanitize"
 	"github.com/airiclenz/apogee/internal/skills"
@@ -912,35 +912,24 @@ func workflowOutputLines(dir, stage string, item workflow.ItemStatus, workspace 
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(workspace, path)
 	}
-	text, truncated, err := readCapped(path, workflowOutputReadCap)
+	var data []byte
+	var truncated bool
+	file, err := os.Open(path)
+	if err == nil {
+		defer func() { _ = file.Close() }() // read-only: a close error loses nothing
+		data, truncated, err = boundedio.ReadPrefix(file, workflowOutputReadCap)
+	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return []string{head + workflowOutputMissing}
 	case err != nil:
 		return []string{head + workflowOutputFailed + sanitize.StripEscapesToLine(err.Error())}
 	}
-	lines := append([]string{head}, indentedLines(text)...)
+	lines := append([]string{head}, indentedLines(string(data))...)
 	if truncated {
 		lines = append(lines, fmt.Sprintf("  … output cut at %d KiB", workflowOutputReadCap>>10))
 	}
 	return lines
-}
-
-// readCapped reads at most limit bytes of the file at path, and reports whether there was more.
-func readCapped(path string, limit int) (text string, truncated bool, err error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", false, err
-	}
-	defer func() { _ = file.Close() }() // read-only: a close error loses nothing
-	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
-	if err != nil {
-		return "", false, err
-	}
-	if len(data) > limit {
-		return string(data[:limit]), true, nil
-	}
-	return string(data), false, nil
 }
 
 // workflowConversationLines is the item child's saved conversation, one block per message — its

@@ -154,7 +154,10 @@ internal/update/stage.go — download, stallResetReader; internal/mcpauth/handle
 - `grep -n 'io.ReadAll\|json.NewDecoder' internal/session/store.go internal/agent/syncexec.go internal/agent/loop.go internal/agent/workflowcall.go internal/update/stage.go internal/mcpauth/handler.go | grep -v 'nolint:forbidigo'` prints nothing
 **Commit:** `refactor(session,agent,update,mcpauth): read through boundedio`
 
-## 5. Move `tui`, `run`, `workflow`, `domain` and `processing` reads onto `boundedio`
+## 5. Move `tui`, `run`, `workflow`, `domain` and `processing` reads onto `boundedio` — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): readCapped's os.Open is inlined into workflowOutputLines (open, then boundedio.ReadPrefix under the existing switch), so the missing-file and read-error rows keep their wording; the cap stays 64 KiB and the cut line is unchanged.
+NOTES (2026-11-29): the new test TestWorkflowOutputLinesCutsAtTheReadCap calls workflowOutputLines directly over workflowsFixture's output.md rather than driving the pane, covering the cap, cap+1 and missing-file rows.
 
 **What:**
 **Goal:** these packages have no `io.ReadAll` and no unexempted `json.NewDecoder`; the workflow output panel keeps its 64 KiB truncation.

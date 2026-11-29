@@ -174,7 +174,7 @@ type argMember struct {
 // objectMembers splits a JSON object into its members in wire order, duplicates kept. ok is
 // false when raw is not a well-formed object.
 func objectMembers(raw json.RawMessage) ([]argMember, bool) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec := json.NewDecoder(bytes.NewReader(raw)) //nolint:forbidigo // decodes in-memory bytes
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return nil, false
 	}

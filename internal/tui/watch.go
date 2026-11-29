@@ -609,7 +609,7 @@ func readJournal(src watchSource, gen int, cursor journalCursor, isProbing bool)
 	}
 	batch.offset = offset
 
-	data, err := io.ReadAll(io.NewSectionReader(journal, offset, info.Size()-offset))
+	data, err := io.ReadAll(io.NewSectionReader(journal, offset, info.Size()-offset)) //nolint:forbidigo // apogee's own journal, bounded by its size at stat time
 	if err != nil {
 		return batch
 	}
