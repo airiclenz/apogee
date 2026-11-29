@@ -3,10 +3,34 @@
 version: "2"
 
 linters:
-  # The standard set only — no gosec/revive/... The gate exists to keep the
-  # tree clean under the checks golangci-lint ships as its default.
+  # The standard set plus forbidigo's read rule — no gosec/revive/... The gate
+  # exists to keep the tree clean under the checks golangci-lint ships as its
+  # default, and to keep every whole-body read and JSON decoder size-limited.
   default: standard
+  enable:
+    - forbidigo
   settings:
+    forbidigo:
+      # Match on the resolved package, not the source text, so a renamed import
+      # (`stdio "io"`) or `io/ioutil` cannot slip past the rule.
+      analyze-types: true
+      forbid:
+        - pattern: ^(io|ioutil)\.ReadAll$
+          pkg: ^(io|io/ioutil)$
+          msg: >-
+            read through internal/boundedio (ReadAll or ReadPrefix) so the read
+            has a size limit, or mark the call `//nolint:forbidigo // <why the
+            source is bounded>`
+        # The decoder rule is name-wide: forbidigo matches identifiers and
+        # cannot see a call's arguments, so it cannot tell a decoder over a
+        # network body or a file from one over bytes already in memory. The
+        # in-memory ones carry `//nolint:forbidigo // decodes in-memory bytes`.
+        - pattern: ^json\.NewDecoder$
+          pkg: ^encoding/json$
+          msg: >-
+            decode through internal/boundedio (NewJSONDecoder) so the stream has
+            a size limit, or mark a decoder over bytes already in memory
+            `//nolint:forbidigo // decodes in-memory bytes`
     staticcheck:
       # Setting `checks` REPLACES golangci-lint's own default list, so the six
       # style checks it disables by default are restated here. `-QF*` drops the
@@ -26,6 +50,15 @@ linters:
       # upstream, so it is not restyled to this gate; gofmt and go vet still
       # hold over it, and its local patches are listed in its doc.go.
       - internal/doctext/pdfparse/
+    rules:
+      # Tests read what they themselves wrote, and internal/boundedio is where
+      # the size-limited readers live, so neither is held to the read rule.
+      - path: _test\.go
+        linters:
+          - forbidigo
+      - path: internal/boundedio/
+        linters:
+          - forbidigo
 
 issues:
   # golangci-lint caps its own output by default (50 per linter, 3 per message).

@@ -37,7 +37,8 @@ ARGS ?=
 ACTIONLINT_VERSION := v1.7.12
 ACTIONLINT = go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
-# golangci-lint runs the standard linter set over the module, configured by `.golangci.yml`.
+# golangci-lint runs the standard linter set plus forbidigo's read rule (no io.ReadAll or
+# json.NewDecoder outside internal/boundedio) over the module, configured by `.golangci.yml`.
 # Pinned by MODULE VERSION and fetched by `go run` for the same reason actionlint is: no
 # third-party GitHub Action in the workflow's context, and no second version literal to drift.
 # CI runs `make lint` rather than its own copy of the command. After the first run the module
@@ -252,7 +253,7 @@ vet:
 actionlint:
 	$(ACTIONLINT) .github/workflows/*.yml
 
-## lint: run golangci-lint (standard set, .golangci.yml) over the module
+## lint: run golangci-lint (standard set + forbidigo read rule, .golangci.yml) over the module
 .PHONY: lint
 lint:
 	$(GOLANGCI_LINT) run ./...
@@ -295,7 +296,8 @@ check:
 	@if [ "$${APOGEE_TEST_RACE:-}" = 0 ]; then echo "make check: APOGEE_TEST_RACE=0 is set; the gate runs raced — unset it, or run make test for an unraced pass" >&2; exit 1; fi
 	@echo "==> gofmt (must be empty)"
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "needs gofmt:"; echo "$$out"; exit 1; fi
-# Plain `go vet ./...` has no step of its own: golangci-lint's standard set runs govet.
+# Plain `go vet ./...` has no step of its own: golangci-lint's standard set (which lint extends
+# with forbidigo's read rule) runs govet.
 # The Windows vet covers the whole module, not only the trees CI's test-windows job runs: any
 # package's Windows build must still compile, and its Windows-tagged files must vet clean.
 	@echo "==> go vet (windows build tag: the whole module's Windows build must still compile)"

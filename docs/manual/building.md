@@ -31,7 +31,7 @@ A `Makefile` wraps the common Go invocations:
 | `make home-census` | Print the entry counts of the real `~/.apogee` sessions and scratch dirs (what `live-eval` compares) |
 | `make fmt` | `gofmt -w` over the tree |
 | `make vet` | `go vet ./...` |
-| `make lint` | Run `golangci-lint` (the standard linter set, configured by `.golangci.yml`) over the module, at the version `GOLANGCI_LINT_VERSION` in the `Makefile` pins |
+| `make lint` | Run `golangci-lint` (the standard linter set plus forbidigo's read rule, configured by `.golangci.yml`) over the module, at the version `GOLANGCI_LINT_VERSION` in the `Makefile` pins |
 | `make vulncheck` | Run `govulncheck` over the dependency graph — needs the network |
 | `make actionlint` | Lint the GitHub workflow files with the pinned `actionlint` |
 | `make cross` | Cross-compile every package for all six release targets (Linux/macOS/Windows × amd64/arm64), as a check |
@@ -494,7 +494,12 @@ with its `# vX.Y.Z` tag in the comment beside it — and `actionlint` over the w
 Both also run in CI, so a workflow cannot regress between one push and the next.
 It also lints the module itself: `make lint` runs `golangci-lint`'s standard set under
 `.golangci.yml`, pinned by module version and fetched with `go run` exactly the way
-`actionlint` is, so it needs no separately installed tool. And `make vulncheck` runs
+`actionlint` is, so it needs no separately installed tool. On top of the standard set it
+enables forbidigo's read rule: outside tests and `internal/boundedio`, an `io.ReadAll`,
+`ioutil.ReadAll` or `json.NewDecoder` fails the lint unless it goes through `boundedio`'s
+size-limited readers or carries `//nolint:forbidigo // <why the source is bounded>` (a
+decoder over bytes already in memory says `decodes in-memory bytes`). The in-tree
+`internal/doctext/pdfparse/` fork stays outside golangci-lint altogether. And `make vulncheck` runs
 `govulncheck` against the Go vulnerability database, which reports only the known
 vulnerabilities your code actually reaches; it is the one gate that needs the network, and
 it fails with the tool's own error when the database is unreachable rather than passing

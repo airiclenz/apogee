@@ -204,7 +204,10 @@ internal/stubllm/replay.go — serveExchange; internal/stubllm/server.go — dec
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Headless.*Prompt' ./cmd/apogee/`
 **Commit:** `fix(headless): cap the stdin prompt and stubllm request bodies`
 
-## 7. Refuse new unbounded reads in `make lint`
+## 7. Refuse new unbounded reads in `make lint` — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): the run reported no remaining finding — items 2–6 had already moved or `nolint`-marked every site, so no source file changed; the issue's close reason should correct its count to 18 sites in 17 files, as the plan's Approach asks.
+NOTES (2026-11-29): canary verified beyond the Acceptance one — `ioutil.ReadAll` and a renamed `stdio "io"` import are both caught (analyze-types), and `json.NewDecoder` is caught; canary files deleted.
 
 **What:**
 **Goal:** `make lint` passes on the tree and fails on any new non-test `io.ReadAll`, `ioutil.ReadAll` or `json.NewDecoder` outside `internal/boundedio` that carries no `//nolint:forbidigo // <reason>`.
