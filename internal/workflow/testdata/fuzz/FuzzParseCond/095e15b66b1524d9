@@ -1,0 +1,2 @@
+go test fuzz v1
+string("(status == blocked or findings > 2) and verdict == confirmed")

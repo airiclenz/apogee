@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nid: plain\nsummary: a plain skill\n---\nbody")

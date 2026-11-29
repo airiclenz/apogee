@@ -358,7 +358,10 @@ internal/tools/web_search_test.go — TestCleanHTMLText_FragmentFormIsUnchanged;
 - each target once with `-fuzz '^<Target>$' -fuzztime 30s -parallel 1`
 **Commit:** `test(tools,sanitize): fuzz patch, HTML and escape parsers`
 
-## 14. Fuzz skill frontmatter and workflow conditions
+## 14. Fuzz skill frontmatter and workflow conditions — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): seeds were extracted once by a throwaway go/ast generator (outside the repo, not committed), named by sha256 prefix in the go test fuzz v1 format: FuzzParseSkill takes every SKILL.md literal this package's parse tests hand parseSkill (content fields, direct arguments, the validRecipeSkill const) plus the five shipped SKILL.md files (36 seeds); FuzzParseCond takes every condition cond_test.go parses plus every stage When: in the package's tests (81 seeds).
+NOTES (2026-11-29): invariants beyond the plan's "never panics, caps hold": accepted skill fields non-empty, id passes badIDRune, Dir unset, triggers unique and non-empty, and Summary a prefix of Description whenever Description is valid UTF-8 (ClampRunes rewrites a raw invalid byte to U+FFFD only on the side it clips, so the two may differ only then); cond errors quote their token at Offset, a refused Cond evaluates false, and not(…) negates on three receipts. No crasher in 30 s per target; the FuzzParseSkill stalls of up to 60 s are new-input minimisation of the ~5 KB shipped-skill seeds (they vanish with -fuzzminimizetime 2s), not a hang — worth knowing for item 15's 2-minute budget.
 
 **What:**
 **Goal:** `FuzzParseSkill` in `internal/skills` and `FuzzParseCond` in `internal/workflow` assert their invariants; seed corpora committed.

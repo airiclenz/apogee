@@ -1,0 +1,2 @@
+go test fuzz v1
+string("prep.parts > 1 and scope.answer == yes")

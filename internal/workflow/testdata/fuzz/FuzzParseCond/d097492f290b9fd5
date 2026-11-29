@@ -1,0 +1,2 @@
+go test fuzz v1
+string("find.ok >= 2 and not find.partial > 0")

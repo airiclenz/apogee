@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nid: review\nsummary: s\ntriggers:\n  - review this diff\n  - code review\n---\nbody")

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("recipe:\n  - name: find\n    kind: fanout\n    over:\n      list: [a, b]\n    task: look\n")

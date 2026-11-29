@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nname: lint\ndescription: Run the linter\n---\nlint the code")

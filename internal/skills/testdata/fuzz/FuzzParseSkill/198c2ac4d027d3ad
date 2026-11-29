@@ -1,0 +1,2 @@
+go test fuzz v1
+string("\ufeff---\r\nid: x\r\nsummary: s\r\n---\r\nthe body")

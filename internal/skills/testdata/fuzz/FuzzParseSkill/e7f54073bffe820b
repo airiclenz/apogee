@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nname: plan\ndescription: The real one: here\ndescription: a later stray: no\n---\nbody")

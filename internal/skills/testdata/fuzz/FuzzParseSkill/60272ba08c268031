@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nid: sweep\nsummary: Sweep a tree for bugs\ninputs:\n  - name: scope\n    required: true\n    description: the folder to sweep\n  - name: focus\n    default: bugs\nrecipe:\n  - name: find\n    kind: fanout\n    over:\n      files: \"src/**/*.go\"\n    prompt: \"{{SKILL_DIR}}/prompts/find.md\"\n    returns:\n      findings: int\n  - name: check\n    kind: verify\n    when: \"findings > 0\"\n    prompt: prompts/./verify.md\n  - name: report\n    kind: merge\n    task: Merge the findings into one report.\n---\nRun the sweep over the scope.")

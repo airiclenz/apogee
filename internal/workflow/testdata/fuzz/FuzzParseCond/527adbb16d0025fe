@@ -1,0 +1,2 @@
+go test fuzz v1
+string("split.parts > 0 and split.status == ok")

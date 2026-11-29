@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nid: code-review\ndisplayName: Code Review\nsummary: Reviews a diff for bugs\n---\nDo a careful review.")

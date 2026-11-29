@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nname: plan\n\tdescription: Tabbed but obvious\n---\nbody")

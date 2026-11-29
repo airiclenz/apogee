@@ -1,0 +1,2 @@
+go test fuzz v1
+string("(verdict == confirmed or findings > 0) and summary != none")

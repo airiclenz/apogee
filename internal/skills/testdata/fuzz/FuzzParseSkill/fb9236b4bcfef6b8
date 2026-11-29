@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nname: plan\ndescription: \"execute: a path, or write: a goal\"\nbad: [\n---\nbody")

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nname: plan\ndescription: \"Ran out of quote\n---\nbody")

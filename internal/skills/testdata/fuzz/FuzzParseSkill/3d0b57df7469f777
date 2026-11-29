@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nname: plan\ndescription: >-\n  folded: text\n---\nbody")

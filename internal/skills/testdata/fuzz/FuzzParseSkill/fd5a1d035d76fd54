@@ -1,0 +1,2 @@
+go test fuzz v1
+string("---\nname: plan\nDESCRIPTION: Shouty but readable: yes\n---\nbody")
