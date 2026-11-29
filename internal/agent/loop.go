@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/airiclenz/apogee/internal/boundedio"
 	apogeectx "github.com/airiclenz/apogee/internal/context"
 	"github.com/airiclenz/apogee/internal/doctext"
 	"github.com/airiclenz/apogee/internal/domain"
@@ -1930,18 +1930,19 @@ func readWorkspaceFileBounded(workspaceDir, name string) ([]byte, error) {
 	if info.Size() > maxRefFileBytes {
 		return nil, fmt.Errorf("file too large: %d bytes (max %d)", info.Size(), maxRefFileBytes)
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxRefFileBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxRefFileBytes {
+	data, err := boundedio.ReadAll(f, maxRefFileBytes)
+	if errors.Is(err, boundedio.ErrTooLarge) {
 		// The file grew past the cap between the fstat and the read; re-fstat the same fd
-		// for the size the refusal reports, falling back to the bytes actually drained.
-		size := int64(len(data))
+		// for the size the refusal reports, falling back to the bytes actually drained (the
+		// cap plus the one byte that showed it was passed).
+		size := int64(maxRefFileBytes + 1)
 		if fresh, statErr := f.Stat(); statErr == nil {
 			size = fresh.Size()
 		}
 		return nil, fmt.Errorf("file too large: %d bytes (max %d)", size, maxRefFileBytes)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return data, nil
 }

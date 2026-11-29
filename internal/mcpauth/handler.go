@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
 
+	"github.com/airiclenz/apogee/internal/boundedio"
 	"github.com/airiclenz/apogee/internal/platform"
 )
 
@@ -267,7 +268,12 @@ func (h *Handler) requestRefresh(ctx context.Context, record Record) (Record, er
 		return Record{}, fmt.Errorf("mcpauth: server %q: refresh the token: %w", h.cfg.Name, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, maxAuthResponseBytes))
+	body, err := boundedio.ReadAll(resp.Body, maxAuthResponseBytes)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		// The refusal keeps the body bound's own error, as authTransport's MaxBytesReader reports
+		// it, so a reply past the cap reads the same over either client routeClient picks.
+		err = &http.MaxBytesError{Limit: maxAuthResponseBytes}
+	}
 	if err != nil {
 		return Record{}, fmt.Errorf("mcpauth: server %q: read the refresh answer: %w", h.cfg.Name, err)
 	}

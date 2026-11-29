@@ -19,6 +19,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 // ErrChecksumMismatch reports a downloaded archive whose SHA-256 differs from the one the
@@ -190,15 +192,15 @@ func download(ctx context.Context, client *http.Client, url string, limit int64,
 	stallTimer := time.AfterFunc(stallTimeout, func() { cancel(errDownloadStalled) })
 	defer stallTimer.Stop()
 	source := &stallResetReader{source: response.Body, stallTimer: stallTimer, stallTimeout: stallTimeout}
-	body, err := io.ReadAll(io.LimitReader(source, limit+1))
+	body, err := boundedio.ReadAll(source, limit)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		return nil, fmt.Errorf("update: download %s: larger than %d bytes", url, limit)
+	}
 	if err != nil {
 		if errors.Is(context.Cause(downloadCtx), errDownloadStalled) {
 			return nil, fmt.Errorf("update: download %s: %w: no data received for %s", url, errDownloadStalled, stallTimeout)
 		}
 		return nil, fmt.Errorf("update: download %s: %w", url, err)
-	}
-	if int64(len(body)) > limit {
-		return nil, fmt.Errorf("update: download %s: larger than %d bytes", url, limit)
 	}
 	return body, nil
 }

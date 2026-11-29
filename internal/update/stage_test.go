@@ -509,3 +509,43 @@ func TestDownload_CallerCancelsMidBody_IsNotReportedAsStall(t *testing.T) {
 		t.Errorf("download error = %v, want a cancellation, not a stall", err)
 	}
 }
+
+func TestDownload_BodyAtTheLimit_ReturnsItWhole(t *testing.T) {
+	t.Parallel()
+	const limit = 1 << 10
+	want := bytes.Repeat([]byte("a"), limit)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write(want)
+	}))
+	t.Cleanup(server.Close)
+
+	body, err := download(context.Background(), newDownloadClient(), server.URL, limit, downloadStallTimeout)
+
+	if err != nil {
+		t.Fatalf("download: unexpected error %v", err)
+	}
+	if !bytes.Equal(body, want) {
+		t.Errorf("download body is %d bytes, want the %d-byte body whole", len(body), len(want))
+	}
+}
+
+func TestDownload_BodyOneBytePastTheLimit_FailsNamingTheLimit(t *testing.T) {
+	t.Parallel()
+	const limit = 1 << 10
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write(bytes.Repeat([]byte("a"), limit+1))
+	}))
+	t.Cleanup(server.Close)
+
+	body, err := download(context.Background(), newDownloadClient(), server.URL, limit, downloadStallTimeout)
+
+	if err == nil {
+		t.Fatalf("download: want an error for a body past the limit, got %d bytes", len(body))
+	}
+	if want := "larger than 1024 bytes"; !strings.Contains(err.Error(), want) {
+		t.Errorf("download error = %q, want it to contain %q", err, want)
+	}
+	if body != nil {
+		t.Errorf("download body is %d bytes, want none alongside the error", len(body))
+	}
+}

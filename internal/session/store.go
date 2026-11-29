@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/airiclenz/apogee/internal/boundedio"
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/platform"
 	"github.com/airiclenz/apogee/internal/sanitize"
@@ -535,9 +536,10 @@ func readMetaHeader(path string) (meta Meta, isHeader bool, err error) {
 		return Meta{}, false, fmt.Errorf("apogee: read session %q: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
-	// The limit is loadPath's cap: one byte past maxRecordBytes, so a file that grew after the stat
-	// is never streamed beyond what a whole read would have buffered.
-	dec := json.NewDecoder(bufio.NewReader(io.LimitReader(f, maxRecordBytes+1)))
+	// The cap is loadPath's, so a file that grew after the stat is never streamed beyond what a
+	// whole read would have buffered; a decode cut at it reads as no header, and the whole-decode
+	// fallback then refuses the file with ErrRecordTooLarge.
+	dec := boundedio.NewJSONDecoder(bufio.NewReader(f), maxRecordBytes)
 	return decodeMetaHeader(dec)
 }
 
@@ -577,21 +579,22 @@ func nextKeyIs(dec *json.Decoder, want string) bool {
 	return isKey && key == want
 }
 
-// readRecordFile reads path through a maxRecordBytes+1 limit: one byte past the cap is enough to
-// tell an oversize file from one that is exactly at it, without ever buffering more. The open and
-// read errors are the *os.PathError values os.ReadFile would have returned.
+// readRecordFile reads path whole under the maxRecordBytes cap (boundedio.ReadAll): a file
+// exactly at the cap is read, one byte more is ErrRecordTooLarge, and no more than one byte past
+// the cap is ever buffered. The open and read errors are the *os.PathError values os.ReadFile
+// would have returned.
 func readRecordFile(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, maxRecordBytes+1))
+	data, err := boundedio.ReadAll(f, maxRecordBytes)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		return nil, ErrRecordTooLarge
+	}
 	if err != nil {
 		return nil, err
-	}
-	if len(data) > maxRecordBytes {
-		return nil, ErrRecordTooLarge
 	}
 	return data, nil
 }

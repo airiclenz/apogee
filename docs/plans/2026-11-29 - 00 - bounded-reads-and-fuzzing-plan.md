@@ -125,7 +125,12 @@ internal/tools/path_virtual.go — virtualTarget.readBounded; internal/skills/lo
 - `grep -rn 'func readCappedBody\|func readAllBounded\|func readBounded' internal/` prints nothing
 **Commit:** `refactor(tools): read bodies and files through boundedio`
 
-## 4. Move `session`, `agent`, `update` and `mcpauth` reads onto `boundedio`
+## 4. Move `session`, `agent`, `update` and `mcpauth` reads onto `boundedio` — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): the Acceptance grep `grep -n 'io.ReadAll\|json.NewDecoder' … | grep -v 'nolint:forbidigo'` cannot print nothing once the plan's own `boundedio.ReadAll` calls land: `boundedio.ReadAll` contains `io.ReadAll` as a substring (unanchored `.` too). Verified instead with the word-anchored form `grep -nw 'io\.ReadAll\|json\.NewDecoder' <the six Files paths> | grep -v 'nolint:forbidigo'`, which prints nothing; the only remaining unanchored hits are the five `boundedio.ReadAll` lines (store.go x2 incl. one comment, loop.go, stage.go, handler.go).
+NOTES (2026-11-29): mcpauth `requestRefresh` maps `boundedio.ErrTooLarge` to `&http.MaxBytesError{Limit: maxAuthResponseBytes}`, so the refusal keeps today's "read the refresh answer: http: request body too large" text and `*http.MaxBytesError` type over both clients `routeClient` picks (the auth client's `authTransport` MaxBytesReader still trips first there and passes through unchanged); pinned by the new TestHandlerRefreshRefusesAnAnswerPastTheBodyBound.
+NOTES (2026-11-29): `readMetaHeader` now decodes through `boundedio.NewJSONDecoder(bufio.NewReader(f), maxRecordBytes)`; a header decode cut at the cap reads as "no header" (decodeMetaHeader swallows decode errors) and the whole-decode fallback refuses the file with ErrRecordTooLarge, as the LimitReader cut did before. `readWorkspaceFileBounded`'s failed-re-fstat fallback size is now `maxRefFileBytes+1` (boundedio returns no data on ErrTooLarge), the same bytes-drained figure as before.
+NOTES (2026-11-29): new tests TestDownload_BodyAtTheLimit_ReturnsItWhole and TestDownload_BodyOneBytePastTheLimit_FailsNamingTheLimit (stage_test.go) use a local httptest asset server like the file's existing download tests, not stubllm: the update download is not a model upstream.
 
 **What:**
 **Goal:** these four packages have no `io.ReadAll` and no unexempted `json.NewDecoder`; every cap and overflow error (`ErrRecordTooLarge`, the update download limit error, the OAuth 1 MiB refusal, the webhook reply caps) keeps its value and wording.

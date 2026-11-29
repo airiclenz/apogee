@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"sync"
 	"time"
 
+	"github.com/airiclenz/apogee/internal/boundedio"
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/tools"
@@ -212,7 +212,7 @@ func (a *Agent) runSyncWebhook(
 	}
 	defer func() { _ = response.Body.Close() }()
 
-	reply, err := io.ReadAll(io.LimitReader(response.Body, replyCap))
+	reply, _, err := boundedio.ReadPrefix(response.Body, replyCap)
 	if err != nil {
 		return "", webhook.PostFailure(syncTimeout(r), err)
 	}

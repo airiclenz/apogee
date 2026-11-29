@@ -646,7 +646,7 @@ func parseFanOutSource(raw json.RawMessage, batch int) (*workflow.ItemSource, er
 		}
 		return &workflow.ItemSource{List: list, Batch: batch}, nil
 	}
-	decoder := json.NewDecoder(bytes.NewReader(trimmed))
+	decoder := json.NewDecoder(bytes.NewReader(trimmed)) //nolint:forbidigo // decodes in-memory bytes
 	decoder.DisallowUnknownFields()
 	var object fanOutSourceArgs
 	if err := decoder.Decode(&object); err != nil {

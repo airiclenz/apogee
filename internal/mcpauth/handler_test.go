@@ -793,3 +793,26 @@ func TestHandlerRefreshAuthenticatesTheClientAsRegistered(t *testing.T) {
 		})
 	}
 }
+
+func TestHandlerRefreshRefusesAnAnswerPastTheBodyBound(t *testing.T) {
+	t.Parallel()
+	tokens := newFakeTokenServer(t, staleRefresh)
+	tokens.refusal = tokenRefusal{status: http.StatusOK,
+		body: fmt.Sprintf(`{"access_token":"%s"}`, strings.Repeat("x", maxAuthResponseBytes))}
+	store := NewStore(t.TempDir())
+	saveRecord(t, store, testServer, handlerEndpoint, tokens.storedRecord(time.Now().Add(-time.Minute)))
+	h := newTestHandler(t, store)
+
+	_, err := currentToken(t, context.Background(), h)
+
+	if err == nil {
+		t.Fatal("error = nil; want an answer past the body bound refused")
+	}
+	if want := "read the refresh answer: http: request body too large"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %q; want it to contain %q", err, want)
+	}
+	var tooLarge *http.MaxBytesError
+	if !errors.As(err, &tooLarge) {
+		t.Errorf("error = %v; want the body bound's *http.MaxBytesError", err)
+	}
+}
