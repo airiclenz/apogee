@@ -1,9 +1,11 @@
 ---
 title: The parsers of untrusted input have no fuzz targets
-status: open
+status: done
 type: task
 priority: 2
 created: 2026-11-27T18:35:35Z
+closed: 2026-11-29T17:45:39Z
+reason: "Resolved by the bounded-reads-and-fuzzing plan (archived at 27f9160f9): 10 test files carry Fuzz targets with committed testdata/fuzz corpora (PDF, both SSE codecs, tool-call salvage and text parsers, MCP framing, mDNS, patch, HTML-to-text, sanitize, skill frontmatter, workflow conditions); make test replays the seeds; scripts/fuzz.sh and make fuzz run each target; .github/workflows/fuzz.yml fuzzes nightly outside the release gate; pdfparse/doc.go records the lint decision (stays out of golangci-lint, go vet runs over it)."
 ---
 
 The module has no Go fuzz target (`func Fuzz…` appears in no test file). The parsers that read

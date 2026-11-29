@@ -1,9 +1,11 @@
 ---
 title: Nothing stops a new unbounded read of a server or model body
-status: open
+status: done
 type: task
 priority: 2
 created: 2026-11-27T18:35:35Z
+closed: 2026-11-29T17:45:39Z
+reason: "Resolved by the bounded-reads-and-fuzzing plan (archived at 27f9160f9): internal/boundedio holds the capped readers with the sizing rule in its doc.go; the existing sites (18 sites in 17 files, not 18 files) moved onto it or carry a reasoned nolint; make lint's forbidigo rule refuses new io/ioutil.ReadAll and json.NewDecoder outside boundedio. Known gap: a bare //nolint:forbidigo without a reason is not refused (nolintlint is off), so the reason rule is convention only."
 ---
 
 Unbounded reads from MCP servers and model servers recur across audits, and each fix bounds one
