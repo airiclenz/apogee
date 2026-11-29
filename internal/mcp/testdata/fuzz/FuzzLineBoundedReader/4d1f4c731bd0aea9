@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("{\"a\":\"\\\"x\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\n\"}\n")
+uint16(5)
+uint8(1)

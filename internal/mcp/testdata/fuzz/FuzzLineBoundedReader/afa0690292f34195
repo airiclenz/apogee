@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("data: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\ndata: x\r\n\r\n")
+uint16(21)
+uint8(0)

@@ -312,7 +312,10 @@ internal/processing/harmony.go — StripHarmony; internal/processing/args.go —
 - each target once: `GOMEMLIMIT=2GiB go test -run '^$' -fuzz '^<Target>$' -fuzztime 30s -parallel 1 ./<pkg>/`
 **Commit:** `test(floor,processing): fuzz tool-call salvage and text parsers`
 
-## 12. Fuzz MCP message framing and mDNS replies
+## 12. Fuzz MCP message framing and mDNS replies — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): FuzzLineBoundedReader also asserts two invariants the plan did not list but the code guarantees: a plain HTTP body (frameWholeBody) trips exactly when longer than the bound, and the only failure the reader reports is errMCPMessageTooLarge; FuzzModelToolName also asserts a name already inside the providers' pattern comes back unchanged (documented on modelToolName).
+NOTES (2026-11-29): FuzzParseReply asserts the returned addresses are an in-order subsequence of an oracle walk that steps past a matching record whose body fails to parse (where parseReply stops), so the oracle is never shorter than parseReply's walk. No crasher found in 30s per target.
 
 **What:**
 **Goal:** `FuzzLineBoundedReader` and `FuzzModelToolName` in `internal/mcp`, and `FuzzParseReply` in `internal/mdns`, assert their invariants; seed corpora committed.
