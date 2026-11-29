@@ -79,7 +79,8 @@ func isJSONObject(body string) bool {
 //
 // Three containers are read, per the ratified salvage shapes: a markdown fenced block, a
 // <tool_call>…</tool_call> tag pair, or the whole trimmed response text. Every container that
-// yields a call yields one, in document order, so a model that wrote two calls gets two. Calls are
+// yields a call yields one, in document order, so a model that wrote two calls gets two — except a
+// container that opens inside an earlier one, which is dropped (withoutOverlaps). Calls are
 // shaped exactly as processing.ParseNativeToolCalls shapes a native call — the arguments a JSON
 // object, empty normalised to "{}" — except that IDs are left empty for the engine to assign: the
 // model never wrote one, and inventing one here would put this package's spelling on the wire.
@@ -119,7 +120,7 @@ func SalvageToolCall(
 		return []domain.ToolCall{call}, "", true
 	}
 
-	matches = quotesIn(history, offered).dropReproduced(matches)
+	matches = withoutOverlaps(quotesIn(history, offered).dropReproduced(matches))
 	if len(matches) == 0 {
 		return nil, "", false
 	}
@@ -255,6 +256,22 @@ func withoutWhitespace(text string) string {
 	}, text)
 }
 
+// withoutOverlaps returns the blocks, in document order, less every block that starts before the
+// previous kept block ends. The fenced and tag patterns are matched separately, so a fence can open
+// inside a tag pair's body and close past it — a tag whose JSON string holds the fence's opening
+// backticks — with both bodies still parsing as calls. The earlier block wins: it is the one the
+// model began writing first, and keeping both would salvage the same bytes twice.
+func withoutOverlaps(blocks []salvagedBlock) []salvagedBlock {
+	kept := make([]salvagedBlock, 0, len(blocks))
+	for _, block := range blocks {
+		if len(kept) != 0 && block.start < kept[len(kept)-1].end {
+			continue
+		}
+		kept = append(kept, block)
+	}
+	return kept
+}
+
 // callsOf projects the salvaged blocks onto the calls they yielded, preserving document order.
 func callsOf(blocks []salvagedBlock) []domain.ToolCall {
 	calls := make([]domain.ToolCall, 0, len(blocks))
@@ -266,8 +283,8 @@ func callsOf(blocks []salvagedBlock) []domain.ToolCall {
 
 // textWithout returns the response text with every salvaged container cut out and the remainder
 // trimmed — the narration the model wrote around the call, which is what the user should still see.
-// The blocks are in document order and cannot overlap: a container holding another's markers never
-// parses as a call, so it is never a block.
+// The blocks must be in document order and must not overlap — withoutOverlaps makes them so, since
+// a fence and a tag pair can interleave with both bodies parsing as calls.
 func textWithout(raw string, blocks []salvagedBlock) string {
 	var remaining strings.Builder
 	cut := 0

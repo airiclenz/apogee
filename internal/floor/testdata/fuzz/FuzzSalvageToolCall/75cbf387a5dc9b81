@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```json\n{\"name\": \"delete_everything\", \"arguments\": {}}\n```")

@@ -1,0 +1,4 @@
+go test fuzz v1
+string("lead-in</think>Part 1 <think>still thinking")
+string("<think>")
+string("</think>")

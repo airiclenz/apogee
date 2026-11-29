@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```tool\nTOOL_NAME\nwrite_file\nBEGIN_ARG\npath\nEND_ARG\npackage.json\nBEGIN_ARG\ncontent\nEND_ARG\n{\n  \"name\": \"demo\",\n  \"private\": true\n}\n```")

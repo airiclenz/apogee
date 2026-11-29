@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```tool\nTOOL_NAME\ncreate_new_file\nBEGIN_ARG\npath\nEND_ARG\nsrc/hello.ts\nBEGIN_ARG\ncontent\nEND_ARG\nexport function hello() {\n  return \"world\";\n}\n```")

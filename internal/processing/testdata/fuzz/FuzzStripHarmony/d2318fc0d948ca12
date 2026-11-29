@@ -1,0 +1,2 @@
+go test fuzz v1
+string("<|channel|>analysis<|message|>I will call a tool<|call|><|channel|>final<|message|>result<|end|>")

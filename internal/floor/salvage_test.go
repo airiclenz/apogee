@@ -326,6 +326,27 @@ func TestSalvageToolCallReadsOnlyToolResultsAsQuotedContent(t *testing.T) {
 	assertCalls(t, calls, []wantCall{{tool: "read_file", args: `{"path": "a.go"}`}})
 }
 
+// TestSalvageToolCallDropsABlockThatOverlapsAnEarlierOne pins the fuzz-found shape where a fence
+// opens inside a <tool_call> pair's JSON string and closes past the pair, both bodies parsing as
+// calls: the earlier tag pair is salvaged, the fence that starts inside it is dropped, and the text
+// left behind is what follows the pair — where cutting both blocks once sliced the text backwards.
+func TestSalvageToolCallDropsABlockThatOverlapsAnEarlierOne(t *testing.T) {
+	t.Parallel()
+
+	tag := "<tool_call>{\"name\":\"read_file\",\"arguments\":{},\"x\":\"```{\"}</tool_call>"
+	rest := "{\": 1, \"name\":\"read_file\",\"arguments\":{}}```"
+
+	calls, text, fired := SalvageToolCall(textResponse(tag+rest), salvageOffered(), nil)
+
+	if !fired {
+		t.Fatal("guard did not fire on the tag pair")
+	}
+	assertCalls(t, calls, []wantCall{{tool: "read_file", args: `{}`}})
+	if text != rest {
+		t.Errorf("stripped text = %q, want %q", text, rest)
+	}
+}
+
 // assertCalls compares the salvaged calls against the expected tool names and argument bytes.
 func assertCalls(t *testing.T, got []domain.ToolCall, want []wantCall) {
 	t.Helper()

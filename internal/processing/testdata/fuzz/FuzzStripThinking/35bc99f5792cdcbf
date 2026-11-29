@@ -1,0 +1,4 @@
+go test fuzz v1
+string("Just a plain response with no thinking.")
+string("<think>")
+string("</think>")

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Steps:\n\n1. Edit it.\n   ```tool\n   TOOL_NAME\n   edit_file\n   BEGIN_ARG\n   path\n   END_ARG\n   main.py\n   BEGIN_ARG\n   new_string\n   END_ARG\n   if ok:\n       run()\n   ```")

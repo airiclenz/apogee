@@ -1,0 +1,4 @@
+go test fuzz v1
+string("<think>I need to consider this carefully</think>Here is my answer.")
+string("<think>")
+string("</think>")

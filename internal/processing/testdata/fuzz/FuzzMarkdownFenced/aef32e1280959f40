@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Doing it now.\n\n```tool\nTOOL_NAME\nedit\nBEGIN_ARG\nnote\nEND_ARG\n\n\nBEGIN_ARG\npath\nEND_ARG\na.go\n```")

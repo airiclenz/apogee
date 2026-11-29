@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```tool\nCREATE_NEW_FILE\nBEGIN_ARG\npath\nEND_ARG\nprimes.txt\nBEGIN_ARG\ncontent\nEND_ARG\n2\n3\n5\n7\n11\n```")

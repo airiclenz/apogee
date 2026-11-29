@@ -1,0 +1,2 @@
+go test fuzz v1
+string("I could use read_file with arguments path=a.go, but I will not.")

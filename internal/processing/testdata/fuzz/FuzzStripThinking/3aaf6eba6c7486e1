@@ -1,0 +1,4 @@
+go test fuzz v1
+string("the template opened this span for me</mm:think>Answer.")
+string("<mm:think>")
+string("</mm:think>")

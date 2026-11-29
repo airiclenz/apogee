@@ -1,0 +1,4 @@
+go test fuzz v1
+string("<think>Let me think...</think>Here: <tool_call>ls({\"path\":\".\"})</tool_call>")
+string("<think>")
+string("</think>")

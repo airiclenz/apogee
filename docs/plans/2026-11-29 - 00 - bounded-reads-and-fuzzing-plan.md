@@ -290,7 +290,10 @@ internal/provider/wire_anthropic_stream.go — anthropicCodec.parseSSE; internal
 - `GOMEMLIMIT=2GiB go test -run '^$' -fuzz '^FuzzOpenAISSE$' -fuzztime 30s -parallel 1 ./internal/provider/`, then the same for `FuzzAnthropicSSE`
 **Commit:** `test(provider): fuzz the SSE stream readers`
 
-## 11. Fuzz tool-call salvage and the text tool-call parsers
+## 11. Fuzz tool-call salvage and the text tool-call parsers — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): seeds are every input this package's tests hand each target, captured once by a throwaway record hook in SalvageToolCall, ParseToolCall/StripToolCall, StripThinking, StripHarmony and DecodeSchemaTypedArgs (removed; production files otherwise untouched), named by sha256 prefix; the fix's crasher is the named seed overlapping-tag-and-fence, and FuzzDecodeSchemaTypedArgs gains six hand-written pairs (anyOf/oneOf/type lists, folded and duplicate keys, a shared fold, non-object args, trailing data, malformed schema) since its tests use one schema only.
+NOTES (2026-11-29): the overlap fix drops the later block after quote filtering (withoutOverlaps, applied to dropReproduced's result), so a quoted earlier block does not knock out the model's own later one; the SalvageToolCall doc comment now names the exception. FuzzStripThinking varies both tokens and asserts the empty-token pass-through too; FuzzStripHarmony also asserts Reasoning/Commentary empty without HasReasoning. No crasher found in any 30 s run; FuzzStripHarmony runs slowest (~21k execs in 30 s, regex per message).
 
 **What:**
 **Goal:** fuzz targets cover `floor.SalvageToolCall` (tool_call-tag, fenced and whole-text shapes) and the `processing` text parsers, each asserting its invariants; seed corpora committed.

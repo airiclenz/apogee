@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Doing it now.\n\n```tool\nTOOL_NAME\nedit\nBEGIN_ARG\nopts\nEND_ARG\n{\"deep\":[1,2]}\n\nBEGIN_ARG\nstart_line\nEND_ARG\n7\n```")

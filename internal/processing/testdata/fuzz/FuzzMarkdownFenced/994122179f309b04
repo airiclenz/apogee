@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```tool\nTOOL_NAME\nwrite_file\nBEGIN_ARG\npath\nEND_ARG\nout.md\nBEGIN_ARG\ncontent\nEND_ARG\n````md\nx\n````\n```")

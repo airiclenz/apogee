@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```tool\nTOOL_NAME\nlist_dir\nBEGIN_ARG\npath\nEND_ARG\n.\n```")

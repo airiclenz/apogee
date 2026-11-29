@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Writing it.\n\n```tool\nTOOL_NAME\nwrite_file\nBEGIN_ARG\npath\nEND_ARG\nREADME.md\nBEGIN_ARG\ncontent\nEND_ARG\n# Demo\n\nBuild it:\n\n```bash\nmake build\n```\n\nThen run it.\n```")

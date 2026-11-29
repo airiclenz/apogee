@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```tool\nTOOL_NAME\nwrite_file\nBEGIN_ARG\npath\nEND_ARG\nnotes.txt\nBEGIN_ARG\ncontent\nEND_ARG\nplain notes\n```\n\nAfterwards run:\n```bash\nls\n```")

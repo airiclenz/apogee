@@ -1,0 +1,2 @@
+go test fuzz v1
+string("Let me look at the file.\n\n```json\n{\"name\": \"read_file\", \"arguments\": {\"path\": \"a.go\"}}\n```\n\nThen I will report back.")

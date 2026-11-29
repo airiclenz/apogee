@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```tool\n```tool\ncreate_new_file\nBEGIN_ARG\npath\nEND_ARG\nwishes.txt\nBEGIN_ARG\ncontent\nEND_ARG\nHello world\n```\n```")

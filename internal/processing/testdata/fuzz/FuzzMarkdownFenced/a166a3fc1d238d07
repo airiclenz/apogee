@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```tool\nTOOL_NAME\nask_user\nBEGIN_ARG\nquestion\nEND_ARG\nWhich one?\nBEGIN_ARG\nchoices\nEND_ARG\n[\"red\", \"blue\"]\n```")

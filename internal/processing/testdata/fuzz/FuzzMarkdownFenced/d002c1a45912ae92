@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```tool\nTOOL_NAME\nedit_file\nBEGIN_ARG\npath\nEND_ARG\ngeo.py\nBEGIN_ARG\nnew_string\nEND_ARG\n    def area(self, r):\n        if r < 0:\n            raise ValueError(r)\n        return 3.14 * r * r\n```")

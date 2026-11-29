@@ -1,0 +1,2 @@
+go test fuzz v1
+string("<|channel|>analysis<|message|>first<|end|><|channel|>analysis<|message|>second<|end|><|channel|>final<|message|>answer<|end|>")

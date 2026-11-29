@@ -1,0 +1,4 @@
+go test fuzz v1
+string("<think>First</think>second thought</think>Answer.")
+string("<think>")
+string("</think>")

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("<|channel|>analysis<|message|>Let me analyze this<|end|><|channel|>final<|message|>The answer is 42.<|end|>")

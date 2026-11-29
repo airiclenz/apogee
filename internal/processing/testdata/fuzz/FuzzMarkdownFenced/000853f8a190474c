@@ -1,0 +1,2 @@
+go test fuzz v1
+string("```tool\nTOOL_NAME\nsingle_find_and_replace\nBEGIN_ARG\npath\nEND_ARG\nsrc/types.ts\nBEGIN_ARG\noldText\nEND_ARG\nconst x = 1;\nBEGIN_ARG\nnewText\nEND_ARG\nconst x = 2;\n```")

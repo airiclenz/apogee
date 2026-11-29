@@ -1,0 +1,2 @@
+go test fuzz v1
+string("<|channel|>analysis<|message|>I should read the file.<|end|><|channel|>commentary to=functions.read_file <|constrain|>json<|message|>{\"path\":\"ma")

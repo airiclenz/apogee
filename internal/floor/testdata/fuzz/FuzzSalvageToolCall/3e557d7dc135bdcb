@@ -1,0 +1,2 @@
+go test fuzz v1
+string("{\"name\": \"read_file\", \"arguments\": {\"path\": \"a.go\"}}")

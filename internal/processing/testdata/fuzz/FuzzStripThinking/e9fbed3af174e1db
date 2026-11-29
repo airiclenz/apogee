@@ -1,0 +1,4 @@
+go test fuzz v1
+string("<think>I should read the file</think>Let me check.\n\n```tool\nTOOL_NAME\nread_file\nBEGIN_ARG\npath\nEND_ARG\nsrc/main.ts\n```")
+string("<think>")
+string("</think>")
