@@ -76,7 +76,7 @@ NOTES (2026-11-29): `ErrTooLarge` reads "input too large" and the wrapped error 
 - `go list -deps ./internal/boundedio/ | grep -c airiclenz/apogee/` prints `1` (itself only)
 **Commit:** `feat(boundedio): add size-limited read and decode helpers`
 
-## 2. Move `internal/provider` reads onto `boundedio`
+## 2. Move `internal/provider` reads onto `boundedio` — ✅ DONE (2026-11-29)
 
 **What:**
 **Goal:** `internal/provider` has no `io.ReadAll` and no `json.NewDecoder` outside a `//nolint:forbidigo // decodes in-memory bytes` line, and every cap keeps its value and overflow behaviour.

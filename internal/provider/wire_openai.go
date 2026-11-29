@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 // This file is the OpenAI chat-completions codec — the one wireCodec every server entry
@@ -51,11 +53,12 @@ func (o *openaiCodec) encode(req Request) ([]byte, sentRequest, error) {
 // as that member with a zero RawResponse — an aggregator can answer HTTP 200 and put the
 // provider's failure in the body, and it must not fall through to toRawResponse, which maps
 // such a reply's zero choices to a silent zero RawResponse. A body that fails to decode
-// returns the bare decode error for the Client to wrap. Nothing of the sent request shapes the
+// returns the bare decode error for the Client to wrap — one past maxResponseBodyBytes wraps
+// boundedio.ErrTooLarge. Nothing of the sent request shapes the
 // decode on this wire.
 func (o *openaiCodec) decodeWhole(body io.Reader, _ sentRequest) (RawResponse, *wireError, error) {
 	var decoded chatCompletionResponse
-	if err := json.NewDecoder(body).Decode(&decoded); err != nil {
+	if err := boundedio.NewJSONDecoder(body, maxResponseBodyBytes).Decode(&decoded); err != nil {
 		return RawResponse{}, nil, err
 	}
 	if decoded.Error != nil {

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 // captureBody runs a non-streaming Respond against a server that echoes a canned OK reply
@@ -274,8 +276,8 @@ func TestRespond_ErrorBodyIsCapped(t *testing.T) {
 	}
 }
 
-// TestRespond_BodyIsCapped proves a non-streamed 200 is read through maxResponseBodyBytes: a
-// body past the limit is cut mid-JSON, which fails the decode instead of buffering an
+// TestRespond_BodyIsCapped proves a non-streamed 200 is decoded under maxResponseBodyBytes: a
+// body one byte past the limit fails the decode with the cap's error instead of buffering an
 // unbounded reply into memory.
 func TestRespond_BodyIsCapped(t *testing.T) {
 	t.Parallel()
@@ -297,7 +299,10 @@ func TestRespond_BodyIsCapped(t *testing.T) {
 			maxResponseBodyBytes+1, reply)
 	}
 	if !strings.Contains(err.Error(), "decode response") {
-		t.Errorf("error = %q, want the existing decode error — the cap adds no error kind", err)
+		t.Errorf("error = %q, want it wrapped as the response decode error", err)
+	}
+	if !errors.Is(err, boundedio.ErrTooLarge) {
+		t.Errorf("error = %q, want it to wrap boundedio.ErrTooLarge", err)
 	}
 }
 

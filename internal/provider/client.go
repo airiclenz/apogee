@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 const (
@@ -47,9 +49,9 @@ const (
 	// maxErrorBodyBytes caps how much of a non-2xx body is read before it is classified. The
 	// request timeouts default to 0, so a hostile or broken upstream answering a multi-GB
 	// error body would otherwise be buffered whole and exhaust the agent's memory. 64 KiB is
-	// far past any genuine error payload; what is read still flows through the same
-	// context-overflow sniff and sanitize path, so a truncated body needs no error kind of
-	// its own.
+	// far past any genuine error payload. A longer body is cut at the cap silently
+	// (boundedio.ReadPrefix): what is read still flows through the same context-overflow
+	// sniff and sanitize path, and nothing past the cap is ever classified.
 	maxErrorBodyBytes = 64 << 10
 
 	// maxReplyTextBytes caps the content plus reasoning bytes one streamed completion may
@@ -61,8 +63,8 @@ const (
 
 	// maxResponseBodyBytes caps a NON-streamed 200 body, which must hold the same reply text
 	// as a stream plus the maxToolCallBytes its whole tool-call set may sum to, plus metadata.
-	// A body cut at the limit fails the JSON decode and surfaces as the existing decode
-	// error — no error kind of its own.
+	// A body past the limit fails its decode with an error wrapping boundedio.ErrTooLarge
+	// (inside the caller's "decode response" / "decode models" wrap), never buffered whole.
 	maxResponseBodyBytes = 16 << 20
 
 	// topLogProbsCount is how many alternatives a Request that asks for LogProbs requests per
@@ -251,7 +253,7 @@ type wireCodec interface {
 	// body and reports what its decoders must know of it (sentRequest).
 	encode(req Request) (body []byte, sent sentRequest, err error)
 	// decodeWhole decodes one non-streamed 200 body, the reply to the request encode reported
-	// as sent. A reply that framed a failure in-band comes back as the *wireError with a zero
+	// as sent, reading at most maxResponseBodyBytes of it. A reply that framed a failure in-band comes back as the *wireError with a zero
 	// RawResponse; a body that cannot be decoded is the bare error, which the Client wraps.
 	decodeWhole(body io.Reader, sent sentRequest) (RawResponse, *wireError, error)
 	// parseSSE reads one streamed 200 body, the reply to the request encode reported as sent,
@@ -505,8 +507,9 @@ func (c *Client) Close() error {
 // HTTP-status error with the body sanitised); transient faults are retried per the
 // Client's policy before the final error escapes. An HTTP 200 whose body carries an
 // in-band error member becomes the same kind of error, never an empty reply. The 200
-// body is read through a maxResponseBodyBytes limit, so an unbounded reply fails the
-// decode rather than exhausting memory.
+// body is decoded under a maxResponseBodyBytes cap (decodeWhole), so an unbounded reply
+// fails the decode with an error wrapping boundedio.ErrTooLarge rather than exhausting
+// memory.
 func (c *Client) Respond(ctx context.Context, req Request) (RawResponse, error) {
 	req.Stream = false
 	body, sent, err := c.encode(req)
@@ -525,7 +528,7 @@ func (c *Client) Respond(ctx context.Context, req Request) (RawResponse, error) 
 		return RawResponse{}, c.statusError(resp, sent.carriesEffort)
 	}
 
-	reply, werr, err := c.codec.decodeWhole(io.LimitReader(resp.Body, maxResponseBodyBytes), sent)
+	reply, werr, err := c.codec.decodeWhole(resp.Body, sent)
 	if err != nil {
 		return RawResponse{}, fmt.Errorf("apogee: decode response: %w", err)
 	}
@@ -736,7 +739,9 @@ func isLoadingReply(resp *http.Response) bool {
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		return false
 	}
-	peeked, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+	// The limiter ends the peek at the cap, so ReadPrefix's probe for a byte past it reads the
+	// limiter's EOF and never consumes a byte the restored body would then lack.
+	peeked, _, _ := boundedio.ReadPrefix(io.LimitReader(resp.Body, maxErrorBodyBytes), maxErrorBodyBytes)
 	resp.Body = restoredBody{Reader: io.MultiReader(bytes.NewReader(peeked), resp.Body), Closer: resp.Body}
 	lower := strings.ToLower(string(peeked))
 	for _, marker := range loadingReplyMarkers {
@@ -838,7 +843,7 @@ const thinkingEffortHint = "(this request asked for a thinking effort — one th
 // reaches the caller. carriedEffort reports that the failed request expressed a thinking
 // effort in some dialect.
 func (c *Client) statusError(resp *http.Response, carriedEffort bool) error {
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+	raw, _, _ := boundedio.ReadPrefix(resp.Body, maxErrorBodyBytes)
 	text := c.sanitize(string(raw))
 	c.observeWire(WireResponse, []byte(text))
 	f := classify(resp.StatusCode, "", string(raw), carriedEffort)

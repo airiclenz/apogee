@@ -9,6 +9,8 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 // This file is the Anthropic Messages codec — the wireCodec a server entry with
@@ -168,10 +170,11 @@ func (a *anthropicCodec) encode(req Request) ([]byte, sentRequest, error) {
 // decodeWhole decodes one non-streamed reply. An error body — `{type:"error",error:{…}}`, which
 // the API can also frame on an HTTP 200 behind an aggregator — comes back as the wireError with
 // a zero RawResponse, never as an empty reply; a body that fails to decode returns the bare
-// decode error for the Client to wrap. The reply's reasoning entries carry sent's prefix digest.
+// decode error for the Client to wrap — one past maxResponseBodyBytes wraps boundedio.ErrTooLarge.
+// The reply's reasoning entries carry sent's prefix digest.
 func (a *anthropicCodec) decodeWhole(body io.Reader, sent sentRequest) (RawResponse, *wireError, error) {
 	var decoded anthropicResponse
-	if err := json.NewDecoder(body).Decode(&decoded); err != nil {
+	if err := boundedio.NewJSONDecoder(body, maxResponseBodyBytes).Decode(&decoded); err != nil {
 		return RawResponse{}, nil, err
 	}
 	if decoded.Error != nil {

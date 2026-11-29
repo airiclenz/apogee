@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 // DiscoveryTimeout is the default bound on a discovery probe, so a hung server cannot stall
@@ -324,9 +325,9 @@ func (e *TransportError) Unwrap() error { return e.err }
 // discoverModels probes GET /v1/models and resolves the model list plus the active model. It is
 // the one probe both wires make: the request carries the selected codec's headers (setAuth), and
 // the list shape — `{data:[{id,…}]}` — is the same on both, differing only in the fields the
-// entries carry (see modelsResponse). The body is read through the same maxResponseBodyBytes limit
-// Respond applies, so an oversized list is cut mid-JSON and fails as the existing decode error rather
-// than being buffered into memory whole. effortTold reports whether the entry describing the active
+// entries carry (see modelsResponse). The body is decoded under the same maxResponseBodyBytes cap
+// Respond applies, so an oversized list fails its decode with an error wrapping boundedio.ErrTooLarge
+// rather than being buffered into memory whole. effortTold reports whether the entry describing the active
 // model carried a thinking-effort tell at all — even one that says the model has no dial — which is
 // what decides whether the /props template may still answer for it (see Discover).
 func (c *Client) discoverModels(ctx context.Context) (info ModelInfo, effortTold bool, err error) {
@@ -349,7 +350,7 @@ func (c *Client) discoverModels(ctx context.Context) (info ModelInfo, effortTold
 	}
 
 	var decoded modelsResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBodyBytes)).Decode(&decoded); err != nil {
+	if err := boundedio.NewJSONDecoder(resp.Body, maxResponseBodyBytes).Decode(&decoded); err != nil {
 		return ModelInfo{}, false, fmt.Errorf("apogee: decode models: %w", err)
 	}
 
@@ -370,7 +371,7 @@ func (c *Client) discoverModels(ctx context.Context) (info ModelInfo, effortTold
 // non-llama.cpp server returns a non-200 or omits any of them, and any failure (including a
 // cancelled context) yields the zero value for all three, so the caller keeps the /v1/models window
 // and treats the slot count and the dial as unknown. It shares the caller's discovery deadline. The
-// body is read through the maxResponseBodyBytes limit, so an oversized payload fails its decode and
+// body is decoded under the maxResponseBodyBytes cap, so an oversized payload fails its decode and
 // degrades to those same unknown values instead of exhausting memory.
 //
 // All three come out of ONE response because they are one observation: asking again would cost a
@@ -393,7 +394,7 @@ func (c *Client) discoverProps(ctx context.Context) (window, slots int, effort E
 	}
 
 	var decoded propsResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBodyBytes)).Decode(&decoded); err != nil {
+	if err := boundedio.NewJSONDecoder(resp.Body, maxResponseBodyBytes).Decode(&decoded); err != nil {
 		return 0, 0, EffortSupport{}
 	}
 	if decoded.DefaultGenerationSettings.NCtx > 0 {

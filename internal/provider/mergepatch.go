@@ -33,7 +33,7 @@ func parseMergePatch(raw string) (*mergePatch, error) {
 	if raw == "" {
 		return nil, nil
 	}
-	dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
+	dec := json.NewDecoder(bytes.NewReader([]byte(raw))) //nolint:forbidigo // decodes in-memory bytes
 	patch, err := decodePatchObject(dec)
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ func decodePatchField(raw json.RawMessage) (patchField, error) {
 	case bytes.Equal(trimmed, []byte("null")):
 		return patchField{remove: true}, nil
 	case len(trimmed) > 0 && trimmed[0] == '{':
-		object, err := decodePatchObject(json.NewDecoder(bytes.NewReader(trimmed)))
+		object, err := decodePatchObject(json.NewDecoder(bytes.NewReader(trimmed))) //nolint:forbidigo // decodes in-memory bytes
 		if err != nil {
 			return patchField{}, err
 		}
@@ -147,7 +147,7 @@ func decodeTargetObject(target []byte) ([]string, map[string]json.RawMessage, er
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return nil, map[string]json.RawMessage{}, nil
 	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec := json.NewDecoder(bytes.NewReader(trimmed)) //nolint:forbidigo // decodes in-memory bytes
 	if _, err := dec.Token(); err != nil {
 		return nil, nil, err
 	}

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/airiclenz/apogee/internal/boundedio"
 )
 
 // DeltaKind tags a streamed Delta. The set mirrors the TS oracle's CompletionDelta union
@@ -393,7 +395,7 @@ func newSSEScanner(body io.Reader) *bufio.Scanner {
 // Delta.Retryable — the class the client WOULD have retried had it arrived as a status is
 // the in-band case, inBandErrorDelta's).
 func (c *Client) statusDelta(resp *http.Response, carriedEffort bool) Delta {
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+	raw, _, _ := boundedio.ReadPrefix(resp.Body, maxErrorBodyBytes)
 	text := c.sanitize(string(raw))
 	c.observeWire(WireResponse, []byte(text))
 	f := classify(resp.StatusCode, "", string(raw), carriedEffort)
