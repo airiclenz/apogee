@@ -268,7 +268,12 @@ NOTES (2026-11-29): `go vet ./internal/doctext/pdfparse/` was already clean at t
 - `grep -n 'fuzz' internal/doctext/pdfparse/doc.go .golangci.yml` matches in both, and `grep -n 'go vet ./internal/doctext/pdfparse/' Makefile` matches
 **Commit:** `build(lint): vet the pdfparse fork and record why it skips golangci-lint`
 
-## 10. Fuzz the OpenAI and Anthropic stream readers
+## 10. Fuzz the OpenAI and Anthropic stream readers — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): seeds are every distinct SSE body this package's tests feed either parser (85 openai, 66 anthropic), captured once by a throwaway TeeReader hook in both parseSSE functions (removed; production files untouched) and written as one-line `go test fuzz v1` []byte files named by sha256 prefix.
+NOTES (2026-11-29): bodies past 64 KiB are left out of the corpus — the 8 MiB text-cap, 1 MiB tool-byte-cap and over-long-line bodies (about 1-8.5 MiB each); the small cap bodies stay (65-call tool-count cap, 257-block reasoning-count cap, ~25-37 KB).
+NOTES (2026-11-29): the tool-call bound is asserted per call (≤ maxToolCallBytes), not as a sum: the anthropic epilogue turns each input-less call into "{}" after the byte cap is charged, so the yielded sum can exceed maxToolCallBytes by 2 bytes per such call by design.
+NOTES (2026-11-29): the 30 s anthropic fuzz run spends most of its time in minimisation (0/sec stretches, ~4.4k execs) — same effect item 8 noted; no crasher found on either target.
 
 **What:**
 **Goal:** `FuzzOpenAISSE` and `FuzzAnthropicSSE` in `internal/provider` drive each codec's `parseSSE` from a byte reader and assert the stream invariants; seed corpora committed.

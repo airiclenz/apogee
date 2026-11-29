@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"error\":{\"message\":\"Upstream error from provider\",\"code\":404,\"error_type\":\"provider_unavailable\",\"metadata\":{\"raw\":\"no instances available\"}}}\n\n")

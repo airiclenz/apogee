@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"usage\":{\"prompt_tokens\":5000,\"completion_tokens\":40,\"total_tokens\":5040,\"prompt_tokens_details\":{\"cached_tokens\":1200}}}\n\ndata: [DONE]\n\n")

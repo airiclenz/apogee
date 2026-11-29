@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"model\":\"\",\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\ndata: {\"model\":\"first\",\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\ndata: {\"model\":\"second\",\"choices\":[{\"delta\":{\"content\":\"c\"}}]}\ndata: [DONE]\n")

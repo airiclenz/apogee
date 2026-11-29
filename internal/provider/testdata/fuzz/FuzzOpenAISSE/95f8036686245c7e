@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"model\":\"gpt-x\",\"choices\":[{\"delta\":{\"content\":\"cut\"}}]}\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4,\"total_tokens\":7}}\n")

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"type\":\"message_start\",\"message\":{\"model\":\"first\"}}\ndata: {\"type\":\"message_start\",\"message\":{}}\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"a\"}}\ndata: {\"type\":\"message_stop\"}\n")

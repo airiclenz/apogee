@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n")

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"first \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"reasoning\":\"second \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"reasoning\":\"third\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")

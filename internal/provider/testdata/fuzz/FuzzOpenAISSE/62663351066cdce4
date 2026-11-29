@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"error\":{\"code\":502,\"message\":\"upstream gone\"}}\n\n")

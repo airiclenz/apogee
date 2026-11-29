@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"error\":{\"message\":\"jinja2.exceptions.TemplateError\",\"code\":400}}\n\n")

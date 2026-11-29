@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\ndata: {\"type\":\"message_stop\"}\ndata: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n")

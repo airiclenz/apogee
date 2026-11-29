@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"error\":{\"message\":\"invalid request payload\",\"code\":400}}\n\n")

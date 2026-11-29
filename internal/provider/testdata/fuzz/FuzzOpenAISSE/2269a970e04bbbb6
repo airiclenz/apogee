@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte(": keep-alive\n\nevent: chunk\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n")

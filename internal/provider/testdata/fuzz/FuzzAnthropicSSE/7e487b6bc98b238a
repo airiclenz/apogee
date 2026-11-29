@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}\n\n")

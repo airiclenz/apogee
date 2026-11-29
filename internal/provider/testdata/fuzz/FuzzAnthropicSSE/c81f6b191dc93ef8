@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {not json\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-x\",\"usage\":{\"input_tokens\":3}}}\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}}\ndata: {not json\ndata: {\"type\":\"message_stop\"}\n")

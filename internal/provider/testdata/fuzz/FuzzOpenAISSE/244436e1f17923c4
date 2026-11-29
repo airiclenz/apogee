@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\ndata: {not valid json\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n\ndata: [\"also not a chunk\"\n\ndata: [DONE]\n\n")
