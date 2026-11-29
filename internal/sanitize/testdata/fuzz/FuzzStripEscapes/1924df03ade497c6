@@ -1,0 +1,2 @@
+go test fuzz v1
+string("a\u2066b\u2067c\u2068d\u2069e")

@@ -1,0 +1,3 @@
+go test fuzz v1
+string("Go <b>Documentation</b> &amp; Guides")
+uint8(0)

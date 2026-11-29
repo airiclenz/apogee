@@ -1,0 +1,2 @@
+go test fuzz v1
+string("a\x1b]52;c;xyz\nb")

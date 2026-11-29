@@ -1,0 +1,3 @@
+go test fuzz v1
+string("")
+string("*** Begin Patch\n*** Add File: a.txt\n@@\n+new\n*** Update File: b.txt\n@@\n+more\n*** End Patch")

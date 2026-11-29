@@ -1,0 +1,2 @@
+go test fuzz v1
+string("an ordinary answer\nwith a second line\tand a tab, plus 世界")

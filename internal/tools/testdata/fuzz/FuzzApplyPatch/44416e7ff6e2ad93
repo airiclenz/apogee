@@ -1,0 +1,3 @@
+go test fuzz v1
+string("func f() {\r\n\tx := 1\r\n\treturn x\r\n}\r\n")
+string("*** Begin Patch\n*** Update File: f.go\n@@\n func f() {\n-\tx := 1\n+\tx := 2\n+\ty := x\n \treturn x\n*** End Patch")

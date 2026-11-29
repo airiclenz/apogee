@@ -1,0 +1,3 @@
+go test fuzz v1
+string("<!doctype html><html><body><p>plain <i>prose</i></p><script>x()</script></body></html>")
+uint8(1)

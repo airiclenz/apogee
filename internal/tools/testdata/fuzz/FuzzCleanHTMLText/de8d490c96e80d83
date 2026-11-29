@@ -1,0 +1,3 @@
+go test fuzz v1
+string("\ue000\ue001 <b>x</b>\n<br>&#13;y")
+uint8(0)

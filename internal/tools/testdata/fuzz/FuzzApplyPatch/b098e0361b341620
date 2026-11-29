@@ -1,0 +1,3 @@
+go test fuzz v1
+string("head\nsame\ntail\nsame\nend\n")
+string("*** Begin Patch\n*** Update File: repeat.txt\n@@\n-same\n+SAME\n*** End Patch")

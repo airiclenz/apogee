@@ -1,0 +1,3 @@
+go test fuzz v1
+string("<b>Go</b>&nbsp;<i>Docs</i> &lt;tag&gt;")
+uint8(0)

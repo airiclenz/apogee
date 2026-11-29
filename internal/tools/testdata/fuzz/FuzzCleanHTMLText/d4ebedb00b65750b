@@ -1,0 +1,3 @@
+go test fuzz v1
+string("Learn <b>Go</b> &quot;the language&quot;&nbsp;today.")
+uint8(0)

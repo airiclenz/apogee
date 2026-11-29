@@ -335,7 +335,10 @@ internal/mcp/tool_test.go — TestModelToolName; internal/mdns/mdns.go — parse
 - each target once with `-fuzz '^<Target>$' -fuzztime 30s -parallel 1`
 **Commit:** `test(mcp,mdns): fuzz message framing and mDNS replies`
 
-## 13. Fuzz the edit-tool patch format, HTML-to-text and `sanitize`
+## 13. Fuzz the edit-tool patch format, HTML-to-text and `sanitize` — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): seeds are every input this package's tests hand each target, captured once by a throwaway record hook in parsePatchHunks, applyPatch, the edit tool's patch path, cleanHTMLText and strip (removed; production files untouched), named by sha256 prefix; a hunk a test builds directly is spelled as '-'/'+' lines. Hand-written seeds add five page-mode pages (pre, skipped elements, unclosed script, sentinels raw and as entities), a fragment with sentinels, three context-only patches (mixed endings with an in-line "\r", trailing blank context, Add File) and one mixed sanitize string.
+NOTES (2026-11-29): invariants restated as the code holds them: the context-only identity compares lines split at "\n" with every trailing "\r" stripped (a block's first-line ending can turn "b\r\r\n" into "b\r\n"); FuzzApplyPatch also recasts the patch's own hunks as context only so the identity is reached from any input. The script-body check appends `<script>\x00fuzz-script-body</script>` and is skipped when the input holds a NUL, since an entity can decode into any other mark but never into NUL (U+0000 decodes to U+FFFD). FuzzStripEscapes also asserts no added runes and, on valid UTF-8, that the line form is the body form with breaks folded. No crasher found in 30 s per target; the apparent stalls in FuzzStripEscapes are new-input minimisation (gone with -fuzzminimizetime 1s), not a hang.
 
 **What:**
 **Goal:** fuzz targets cover `parsePatchHunks` + `applyPatch` and `cleanHTMLText` in `internal/tools`, and `StripEscapes` / `StripEscapesToLine` in `internal/sanitize`; seed corpora committed.

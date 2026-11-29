@@ -1,0 +1,3 @@
+go test fuzz v1
+string("<!DOCTYPE html>\n<html>\n<head>\n  <title>Widgets &amp; Gadgets</title>\n  <style>body { color: red }</style>\n  <script>window.track(\"visit\");</script>\n</head>\n<body>\n  <!-- navigation -->\n  <h1>Widgets</h1>\n  <p>alpha\n     beta</p>\n  <p>gamma <b>delta</b></p>\n  <ul><li>one</li><li>two</li></ul>\n  <pre>func main() {\n\tx := 1\n}</pre>\n  <noscript>enable javascript</noscript>\n</body>\n</html>")
+uint8(1)

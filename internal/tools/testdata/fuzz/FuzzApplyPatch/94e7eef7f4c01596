@@ -1,0 +1,3 @@
+go test fuzz v1
+string("l1\nl2\nl3\n")
+string("*** Begin Patch\n*** Update File: edit.txt\n*** End Patch")

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("safe\x1b[2J\x1b[Htext")
