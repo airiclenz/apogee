@@ -52,7 +52,10 @@
 - 14: guard folded (decision: invariants as the code guarantees them; caps are rune counts)
 - 15: guard folded (anchored `-run '^$'` fuzz invocation; `FUZZPARALLEL`; root-module discovery; `make fuzz` row and fuzz.yml in §Releasing)
 
-## 1. Add the `internal/boundedio` leaf package
+## 1. Add the `internal/boundedio` leaf package — ✅ DONE (2026-11-29)
+
+NOTES (2026-11-29): a negative cap panics in all three funcs (caps are named constants, so it is a programming error, never an input condition); `ReadAll` returns a nil slice with the `ErrTooLarge` error, and surfaces a read error on the probe past a full cap alongside the max bytes (as `io.ReadAll` over `io.LimitReader(max+1)` does today); `ReadPrefix` never surfaces the probe error, per the regression guard.
+NOTES (2026-11-29): `ErrTooLarge` reads "input too large" and the wrapped error "input too large: more than N bytes"; `ReadAll` and `NewJSONDecoder` share one sticky capped reader (no `max+1` overflow at `math.MaxInt64`). No CHANGELOG entry: the package has no user-visible effect until items 2–6 move reads onto it.
 
 **What:**
 **Goal:** `internal/boundedio` exists, imports no `github.com/airiclenz/apogee/...` package, and exports `ReadAll`, `ReadPrefix`, `NewJSONDecoder` and `ErrTooLarge`, each tested at the cap boundary.
