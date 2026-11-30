@@ -2,6 +2,7 @@ package floor
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -468,5 +469,71 @@ func TestCapToolResultsLeavesAnElidedResultUnderTheCeilingWhole(t *testing.T) {
 	}
 	if got := req.State().Messages[2].Content; got != elided {
 		t.Errorf("the elided result was reshaped: %d chars, want the whole %d", len(got), len(elided))
+	}
+}
+
+// The read cache's key tables reach internal/agent only through copy-returning functions, so the
+// schema check there can read them and no importer can widen or shrink what the guards key on.
+// Each function must return its table whole, in order, and as a fresh slice — and each key it lists
+// must be one the code that reads the table actually honours.
+func TestReadCacheKeysAreReturnedAsCopies(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		get   func() []string
+		table []string
+		// honoured reports whether the code reading the table acts on an argument object
+		// carrying key alone.
+		honoured func(key string) bool
+	}{
+		{
+			name:  "ToolCallPathKeys",
+			get:   ToolCallPathKeys,
+			table: toolCallPathKeys,
+			honoured: func(key string) bool {
+				return toolCallPath(json.RawMessage(`{"`+key+`":"a.go"}`)) == "a.go"
+			},
+		},
+		{
+			name:  "ReadSliceKeys",
+			get:   ReadSliceKeys,
+			table: readSliceKeys,
+			honoured: func(key string) bool {
+				args := json.RawMessage(`{"path":"a.go","` + key + `":1}`)
+				_, capped := capReadArguments(args)
+				return !isFullRead(args) && !capped
+			},
+		},
+		{
+			name:  "ReadLocateKeys",
+			get:   ReadLocateKeys,
+			table: readLocateKeys,
+			honoured: func(key string) bool {
+				return !isFullRead(json.RawMessage(`{"path":"a.go","` + key + `":"x"}`))
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			keys := tc.get()
+			if len(keys) == 0 || !slices.Equal(keys, tc.table) {
+				t.Fatalf("%s() = %q, want the table %q", tc.name, keys, tc.table)
+			}
+			for _, key := range keys {
+				if !tc.honoured(key) {
+					t.Errorf("%s() lists %q, which the code reading the table ignores", tc.name, key)
+				}
+			}
+			original := keys[0]
+			keys[0] = "not_a_key"
+			if tc.table[0] != original {
+				t.Fatalf("writing to the returned slice reached the table — %s must return a copy", tc.name)
+			}
+			if again := tc.get(); again[0] != original {
+				t.Errorf("a second %s call sees the first call's mutation — it must be a fresh slice", tc.name)
+			}
+		})
 	}
 }

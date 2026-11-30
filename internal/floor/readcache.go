@@ -2,6 +2,7 @@ package floor
 
 import (
 	"encoding/json"
+	"slices"
 
 	apogeectx "github.com/airiclenz/apogee/internal/context"
 	"github.com/airiclenz/apogee/internal/domain"
@@ -17,6 +18,23 @@ const readCacheLines = 1
 // and priorSuccessfulReadUnchanged refuses a prior read carrying one as the cached copy: the ONE
 // list both ask, so a new slicing argument is added in one place.
 var readSliceKeys = []string{"start_line", "end_line", "max_lines"}
+
+// readLocateKeys are the read arguments that return the windows around a search's hits rather
+// than the file: isFullRead refuses a prior read carrying one as the cached copy. Only isFullRead
+// asks this table; capReadArguments asks readSliceKeys alone.
+var readLocateKeys = []string{"locate"}
+
+// ReadSliceKeys returns readSliceKeys as a fresh slice — never the table itself, so no caller
+// outside this package can change which arguments the read cache treats as a slice.
+// internal/agent checks it against read_file's schema, which floor cannot import.
+func ReadSliceKeys() []string {
+	return slices.Clone(readSliceKeys)
+}
+
+// ReadLocateKeys returns readLocateKeys as a fresh slice, for the same reason as ReadSliceKeys.
+func ReadLocateKeys() []string {
+	return slices.Clone(readLocateKeys)
+}
 
 // CacheRead is the read cache guard (the `read-cache` key, ADR 0071): a read of a file this
 // conversation already read in full successfully — no line range, limit or locate, its result
@@ -140,7 +158,7 @@ func isFullRead(args json.RawMessage) bool {
 	if json.Unmarshal(args, &m) != nil {
 		return false
 	}
-	return !hasAnyKey(m, readSliceKeys) && !hasAnyKey(m, []string{"locate"})
+	return !hasAnyKey(m, readSliceKeys) && !hasAnyKey(m, readLocateKeys)
 }
 
 // hasAnyKey reports whether m carries any of keys.

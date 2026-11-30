@@ -2,6 +2,7 @@ package floor
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/airiclenz/apogee/internal/domain"
@@ -12,6 +13,19 @@ import (
 // at all, did it just write a file, is it making progress — so the scans live here once rather than
 // once per guard. Every one of them is pure: it reads the view and returns a verdict, never mutating
 // anything the loop owns.
+
+// toolCallPathKeys are the argument keys toolCallPath reads a call's file path from, in precedence
+// order — the ONE table the loop breaker's filesRead/filesWritten and the read cache key on, so a
+// tool whose path argument uses a key missing here is invisible to both. copy_file/move_file's
+// source is deliberately absent (destination-only, owner call 2026-08-22; see toolCallPath).
+var toolCallPathKeys = []string{"path", "file_path", "filePath", "filename", "destination"}
+
+// ToolCallPathKeys returns toolCallPathKeys in precedence order as a fresh slice — never the table
+// itself, so no caller outside this package can widen or shrink the keys the guards read a path
+// from. internal/agent checks it against the registered tools' schemas, which floor cannot import.
+func ToolCallPathKeys() []string {
+	return slices.Clone(toolCallPathKeys)
+}
 
 // toolCallPath extracts the file path a tool call targets, matching apogee-sim's
 // toolsets.ExtractPath @pin (path / file_path / filePath / filename) plus destination — the second
@@ -28,7 +42,7 @@ func toolCallPath(args json.RawMessage) string {
 	if json.Unmarshal(args, &m) != nil {
 		return ""
 	}
-	for _, key := range []string{"path", "file_path", "filePath", "filename", "destination"} {
+	for _, key := range toolCallPathKeys {
 		if v, ok := m[key].(string); ok && v != "" {
 			return v
 		}

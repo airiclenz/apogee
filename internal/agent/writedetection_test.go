@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/airiclenz/apogee/internal/domain"
@@ -141,6 +143,74 @@ func TestFileMutatingToolNamesIsASortedCopy(t *testing.T) {
 	if again := floor.FileMutatingToolNames(); again[0] == "not_a_tool" {
 		t.Error("a second call sees the first call's mutation — it must be a fresh slice")
 	}
+}
+
+// The read cache and the loop breaker key every call on the path floor.ToolCallPathKeys names, and
+// the cache tells a full read from a slice by floor.ReadSliceKeys and floor.ReadLocateKeys. floor
+// cannot import the registry, so nothing there ties those tables to the schemas they describe: a
+// writer whose path argument is spelled outside the path table is a write no path-keyed guard sees
+// (its stale copy keeps being served as cached), and a read_file argument outside all three tables
+// is a slicing argument the cache would mistake for a full read. Walk the registered built-ins —
+// default-off ones lifted, as in TestFloorWriteSupersetCoversEveryWorkspaceWritingBuiltin — and
+// fail on either. copy_file/move_file's source is deliberately not a path key (destination-only,
+// owner call 2026-08-22, cited at floor's toolCallPath): the rule asks for at least one path key per
+// writer, never every key.
+func TestReadCacheKeysCoverEveryToolSchema(t *testing.T) {
+	t.Parallel()
+	menu := tools.DefaultToolsWithHost("", tools.HostTools{
+		Asker:            stubAsker{},
+		Presenter:        stubPresenter{},
+		SkillLookup:      stubSkillLookup{},
+		Enabled:          tools.KnownToolNames(),
+		OffersBackground: true,
+	})
+
+	pathKeys := floor.ToolCallPathKeys()
+	readKeys := slices.Concat(pathKeys, floor.ReadSliceKeys(), floor.ReadLocateKeys())
+	seen := map[string]bool{}
+	for _, tool := range menu {
+		name := tool.Name()
+		switch {
+		case workspaceWritingBuiltins[name]:
+			seen[name] = true
+			props := toolSchemaProperties(t, tool)
+			if !slices.ContainsFunc(props, func(key string) bool { return slices.Contains(pathKeys, key) }) {
+				t.Errorf("%q writes a workspace file but its schema %q carries no key in floor.ToolCallPathKeys %q; the read cache and the loop breaker would never see its writes", name, props, pathKeys)
+			}
+		case name == "read_file":
+			seen[name] = true
+			for _, key := range toolSchemaProperties(t, tool) {
+				if !slices.Contains(readKeys, key) {
+					t.Errorf("read_file's schema key %q is in none of floor's ToolCallPathKeys, ReadSliceKeys or ReadLocateKeys; the read cache would take a read carrying it for a full read", key)
+				}
+			}
+		}
+	}
+	for name := range workspaceWritingBuiltins {
+		if !seen[name] {
+			t.Errorf("workspace writer %q is not in the registered menu: the check never read its schema", name)
+		}
+	}
+	if !seen["read_file"] {
+		t.Error("read_file is not in the registered menu: the check never read its schema")
+	}
+}
+
+// toolSchemaProperties decodes the top-level property names of tool's JSON schema, sorted.
+func toolSchemaProperties(t *testing.T, tool domain.Tool) []string {
+	t.Helper()
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(tool.Schema(), &schema); err != nil {
+		t.Fatalf("%s: schema does not decode: %v", tool.Name(), err)
+	}
+	keys := make([]string, 0, len(schema.Properties))
+	for key := range schema.Properties {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 // TestLoopViewToolDefsCarryTheReadOnlyBit pins that the tool menu a LoopView exposes stamps each

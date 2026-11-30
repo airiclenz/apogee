@@ -203,7 +203,11 @@ NOTES (2026-11-30): improvement idea — `read_file`/`git_show` `locate` and `ta
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'ArgRole|PayloadKeySpelling|DangerousActionGuard' ./internal/tools/ ./internal/security/` run one package at a time
 **Commit:** `test(tools): check argument roles against every tool schema`
 
-## 8. Name the read-cache keys and check them against the tool schemas
+## 8. Name the read-cache keys and check them against the tool schemas — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): the copy tests sit in `internal/floor/readcache_test.go` as one table test (`TestReadCacheKeysAreReturnedAsCopies`, one subtest per exported function), not in `internal/agent` after `TestFileMutatingToolNamesIsASortedCopy`; in-package they can also check that each returned key is one the reading code honours. The tables are not sorted (path keys are in precedence order), so the tests check order-preserving equality instead of sortedness.
+
+NOTES (2026-11-30): the "locate" literal became the table `readLocateKeys` with `ReadLocateKeys()`; the agent test adds its own `toolSchemaProperties` helper, since `internal/tools`' `schemaProperties` is an unexported test helper in another package.
 
 **What:**
 **Goal:** the read cache's path keys and slice keys are declared tables in `internal/floor`; a test in `internal/agent` fails when `read_file`'s schema or a workspace-writing builtin's path argument uses a key the tables lack.
