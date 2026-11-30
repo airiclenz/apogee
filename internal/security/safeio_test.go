@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -233,7 +234,8 @@ func TestSafeWriteFile_OverwritePreservesMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat after overwrite: %v", err)
 	}
-	if got := info.Mode().Perm(); got != 0o755 {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if got := info.Mode().Perm(); runtime.GOOS != "windows" && got != 0o755 {
 		t.Errorf("mode after overwrite = %v, want %v (the target's own mode, not perm)", got, os.FileMode(0o755))
 	}
 	assertNoStagingLeftovers(t, root)
@@ -778,7 +780,8 @@ func TestSafeCopyFile_CopiesContentAndSourceMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat destination: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o755 {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o755 {
 		t.Errorf("destination mode = %v, want the source's 0755", perm)
 	}
 	assertNoStagingLeftovers(t, root)
@@ -875,7 +878,8 @@ func TestSafeCopyFileFrom_CopiesAcrossRootsWithSourceMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat destination: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o640 {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o640 {
 		t.Errorf("destination mode = %v, want the source's 0640", perm)
 	}
 	assertNoStagingLeftovers(t, dstRoot)
@@ -1026,7 +1030,8 @@ func TestSafeCopyFile_DelegatesWithEqualRoots(t *testing.T) {
 	if viaOneRoot.Mode().Perm() != viaTwoRoots.Mode().Perm() {
 		t.Errorf("modes differ: one-root %v, two-root %v", viaOneRoot.Mode().Perm(), viaTwoRoots.Mode().Perm())
 	}
-	if viaOneRoot.Mode().Perm() != 0o600 {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if runtime.GOOS != "windows" && viaOneRoot.Mode().Perm() != 0o600 {
 		t.Errorf("destination mode = %v, want the source's 0600", viaOneRoot.Mode().Perm())
 	}
 	got, err := os.ReadFile(filepath.Join(root, "two", "b.txt"))

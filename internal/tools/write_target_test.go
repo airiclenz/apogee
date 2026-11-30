@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -156,7 +157,8 @@ func TestWriteTargetStatAndPerm(t *testing.T) {
 	if err != nil || !info.IsDir() {
 		t.Errorf("stat of a directory = (%v, %v), want a directory FileInfo", info, err)
 	}
-	if got := workspaceTarget(t, root, "exec.sh").perm(); got != 0o755 {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if got := workspaceTarget(t, root, "exec.sh").perm(); runtime.GOOS != "windows" && got != 0o755 {
 		t.Errorf("perm of an executable = %o, want 755", got)
 	}
 	if got := workspaceTarget(t, root, "missing.txt").perm(); got != 0 {

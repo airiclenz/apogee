@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -66,7 +67,8 @@ func TestCopyFile_CopiesContentAndModeCreatingParents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat destination: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o755 {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o755 {
 		t.Errorf("destination mode = %v, want the source's 0755", perm)
 	}
 	if _, err := os.Stat(filepath.Join(root, "run.sh")); err != nil {
@@ -172,7 +174,8 @@ func TestCopyFile_CopiesADirectory(t *testing.T) {
 			t.Errorf("copy/%s = %q, %v; want %q", rel, got, err, want)
 		}
 	}
-	if info, err := os.Stat(filepath.Join(root, "copy", "run.sh")); err != nil || info.Mode().Perm() != 0o755 {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if info, err := os.Stat(filepath.Join(root, "copy", "run.sh")); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o755) {
 		t.Errorf("copy/run.sh mode = %v, %v; want 0755 preserved", info, err)
 	}
 	if _, err := os.Lstat(filepath.Join(root, "copy", "link.txt")); !os.IsNotExist(err) {
@@ -437,7 +440,8 @@ func TestCopyFile_CopiesFromAnExtraReadRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat destination: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o755 {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o755 {
 		t.Errorf("destination mode = %v, want the source's 0755", perm)
 	}
 	if _, err := os.Stat(mounted); err != nil {
@@ -479,7 +483,8 @@ func TestCopyFile_CopiesFromAnExtraRootBySymlinkSpelling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat destination: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o755 {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o755 {
 		t.Errorf("destination mode = %v, want the source's 0755", perm)
 	}
 	if _, err := os.Stat(mounted); err != nil {
@@ -633,7 +638,8 @@ func TestMoveFile_MovesFileAndRemovesSource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat destination: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o755 {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o755 {
 		t.Errorf("destination mode = %v, want the source's 0755", perm)
 	}
 	if _, err := os.Stat(filepath.Join(root, "old.sh")); !os.IsNotExist(err) {

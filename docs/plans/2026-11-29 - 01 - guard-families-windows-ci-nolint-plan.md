@@ -256,7 +256,11 @@ NOTES (2026-11-30): the grep rule found no file beyond the survey list in these 
 - grep over the packages above: every `.Perm()`/`.perm()` compare, against a literal or a named mode, in an untagged `_test.go` sits under a `windows: NTFS has no POSIX mode bits` guard, a `runtime.GOOS` condition on the compare, or a Windows skip in its own func or in a helper the func calls
 **Commit:** `test: skip POSIX mode-bit assertions on Windows`
 
-## 10b. Skip POSIX mode-bit assertions on Windows in security and tools
+## 10b. Skip POSIX mode-bit assertions on Windows in security and tools — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): every mode compare here is followed by further assertions, so each carries a `runtime.GOOS != "windows"` condition under a comment naming `windows: NTFS has no POSIX mode bits` (item 10's undo pattern) rather than a `t.Skip`; the grep rule added two sites beyond the survey: `TestSafeCopyFile_DelegatesWithEqualRoots` (the `0o600` compare) and `TestCopyFile_CopiesADirectory` plus `TestCopyFile_CopiesFromAnExtraRootBySymlinkSpelling` in file_ops_test.go.
+
+NOTES (2026-11-30): left unguarded as portable, since they assert no POSIX bit: safeio_test.go's new-file-vs-ordinary-create compare (TestSafeWriteFile_NewFileTakesPermArgument) and its one-root-vs-two-root compare, and write_target_test.go's `perm()` of a missing file `!= 0`.
 
 **What:** Split from item 10 at the regression check (2026-11-29); no dependency on item 10.
 **Goal:** every untagged test in `internal/security` and `internal/tools` asserting POSIX permission bits skips that assertion on Windows with `windows: NTFS has no POSIX mode bits`; both packages still compile for Windows.
