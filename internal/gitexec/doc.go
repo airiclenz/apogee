@@ -16,7 +16,8 @@
 //     PATH-scoped environment ([SafeEnv]). [DiffHardeningArgs] closes the read-path diff drivers
 //     the inspection tools would otherwise execute.
 //   - A repository whose OWN config names a program git would execute — a credential helper, a
-//     filter driver, an sshCommand, a remote helper — is refused ([CommandConfigName],
+//     filter driver, an sshCommand, a remote helper, a config-defined hook (hook.<name>.command,
+//     which the emptied core.hooksPath does not reach) — is refused ([CommandConfigName],
 //     [CommandConfigRefusal]); the operator's global config is on the other side of that trust
 //     boundary and still applies. A repo-local merge driver alone refuses nothing but a content
 //     merge: every call carries `-c merge.<x>.driver=` for each one, which empties it, and only a

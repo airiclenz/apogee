@@ -1,9 +1,11 @@
 ---
 title: git 2.56 lists program config keys the guard does not classify
-status: open
+status: done
 type: bug
 priority: 1
 created: 2026-11-30T15:44:52Z
+closed: 2026-11-30T21:33:04Z
+reason: hook.<friendly-name>.command added to the probe Source (git 2.54+ config hooks bypass core.hooksPath); alias.*.command and clone.rejectshallow Exempt; trailer keys kept in Supplement for older gits; git 2.56.1 sample test; ADR 0049 amend-1130, ADR 0108 amended
 ---
 
 CI run 46445738998 (commit 7cedd0255, 2026-11-30) fails `fmt / build / test` and `lint / test (newest stable Go)` on one test: `internal/gitconfigkeys` TestTablesClassifyGitProgramKeyFamily (keys_test.go:266). The ubuntu runner's git is now 2.56.1, and its `git help --config` lists three program-family keys that none of `Source`, `WriteViewSuffix` and `Exempt` classify:

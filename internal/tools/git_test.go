@@ -1937,6 +1937,7 @@ func TestGit_RefusesRepoLocalCommandConfig(t *testing.T) {
 		{key: "gpg.ssh.defaultKeyCommand", value: "./payload", canonical: "gpg.ssh.defaultkeycommand"},
 		{key: "remote.origin.vcs", value: "a/b", canonical: "remote.origin.vcs"},
 		{key: "gc.recentObjectsHook", value: "payload", canonical: "gc.recentobjectshook"},
+		{key: "hook.payload.command", value: "./payload", canonical: "hook.payload.command"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			root := gitRepo(t)

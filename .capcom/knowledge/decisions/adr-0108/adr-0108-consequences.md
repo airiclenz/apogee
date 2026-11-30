@@ -20,6 +20,13 @@ title: ADR 0108 consequences
   who relies on a hook runs that git in a shell. The operator's own global config still applies
   (`HOME` stays on the allowlist), so a globally installed filter, git-lfs's smudge among them,
   still runs on switch and pull.
+
+  > **Amended 2026-11-30 (`adr-0049-amend-1130`).** `core.hooksPath=` empties only the hooks
+  > directory. git 2.54 and later also run config-defined hooks (`hook.<name>.command` for the
+  > events `hook.<name>.event` names), which it never reads through that directory. A repository
+  > whose own config defines one is refused, like any repo-local program key. One the operator's
+  > global or system config defines is theirs and runs on these acts, a global `pre-push` on push
+  > and sync included.
 - The networked actions never prompt. An ssh key that is not in the agent, or a remote that needs a
   typed password, fails, and git's message lands in the note. The operator's ssh agent and global
   credential helpers keep working.

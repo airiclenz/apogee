@@ -20,7 +20,7 @@ import (
 // catalogue moved here (commit 1f9f5369). They are not built from the package's constants on
 // purpose: a change to which keys are refused or judged a write must fail here first.
 const (
-	pinnedSource = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|diff\..*\.(command|textconv)|merge\..*\.driver|mergetool\..*\.cmd|difftool\..*\.cmd|filter\..*\.(clean|smudge|process)|credential\.helper|credential\..*\.helper|gpg\.program|gpg\..*\.program|gpg\.ssh\.defaultkeycommand|uploadpack\.packobjectshook|gc\.recentobjectshook|remote\..*\.(proxy|vcs)|pager\..*`
+	pinnedSource = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|diff\..*\.(command|textconv)|merge\..*\.driver|mergetool\..*\.cmd|difftool\..*\.cmd|filter\..*\.(clean|smudge|process)|credential\.helper|credential\..*\.helper|gpg\.program|gpg\..*\.program|gpg\.ssh\.defaultkeycommand|uploadpack\.packobjectshook|gc\.recentobjectshook|hook\..*\.command|remote\..*\.(proxy|vcs)|pager\..*`
 
 	pinnedWriteViewSuffix = `core\.hookspath|core\.fsmonitor|interactive\.difffilter|include\.path|includeif\..*\.path|remote\..*\.(uploadpack|receivepack)|url\.ext::.*\.(insteadof|pushinsteadof)|protocol\.allow|protocol\.ext\.allow|submodule\..*\.update|(browser|man)\..*\.(cmd|path)|guitool\..*\.cmd|(difftool|mergetool)\..*\.path|sendemail\.(.*\.)?(smtpserver|[a-z]*cmd)|instaweb\.httpd|imap\.tunnel|trailer\..*\.(cmd|command)`
 )
@@ -285,7 +285,7 @@ func TestTablesClassifyGitProgramKeyFamily(t *testing.T) {
 	}
 	for _, key := range supplement {
 		if len(unlisted(map[string]string{key: ""}, listed)) == 0 {
-			t.Logf("Supplement names %s, which this git now lists: it can move to the listed family", key)
+			t.Logf("Supplement names %s, which this git lists too: drop it from Supplement once no git apogee runs on lacks it", key)
 		}
 	}
 }
@@ -359,6 +359,44 @@ func TestFamilySelector(t *testing.T) {
 			t.Errorf("readGitConfigListing = %q, %q; want the listing and no skip", listing, skip)
 		}
 	})
+}
+
+// git256Sample is a fixed excerpt of git 2.56.1's key list: the keys git 2.54 to 2.56 added to
+// the program-key family and their hook.* siblings, spelled as git v2.56.1's
+// Documentation/config/*.adoc headers spell them, which is what `git help --config` prints.
+const git256Sample = `alias.*
+alias.*.command
+clone.rejectShallow
+core.hooksPath
+hook.<event>.enabled
+hook.<event>.jobs
+hook.<friendly-name>.command
+hook.<friendly-name>.enabled
+hook.<friendly-name>.event
+hook.<friendly-name>.parallel
+hook.jobs
+trailer.<key-alias>.cmd
+trailer.<key-alias>.command
+trailer.<key-alias>.key
+`
+
+// TestTablesClassifyGit256ProgramKeys runs the family check on git 2.56.1's new program keys
+// whatever git is installed, so a box with an older git still answers for them.
+func TestTablesClassifyGit256ProgramKeys(t *testing.T) {
+	family := selectFamily(git256Sample)
+	for _, want := range []string{"alias.*.command", "clone.rejectshallow", "hook.<friendly-name>.command"} {
+		if !slices.Contains(family, want) {
+			t.Errorf("selectFamily(git256Sample) lacks %s, so the check below does not reach it", want)
+		}
+	}
+	for _, key := range unclassified(family, gitconfigkeys.Exempt) {
+		t.Errorf("git 2.56.1 lists %s, a program-family key in none of Source, WriteViewSuffix and Exempt", key)
+	}
+	// A config-defined hook runs on apogee's own commit, push and switch whatever core.hooksPath
+	// says, so the probe must refuse it, not only the write view judge it.
+	if !regexp.MustCompile(gitconfigkeys.Anchored(gitconfigkeys.Source)).MatchString("hook.lint.command") {
+		t.Error("Source does not name hook.<friendly-name>.command, so the probe would let git run a repo-local hook")
+	}
 }
 
 // TestWriteViewKeysAreNeutralisedOrReasoned fails on a [gitconfigkeys.WriteViewSuffix] key that

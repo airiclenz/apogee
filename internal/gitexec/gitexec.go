@@ -141,13 +141,19 @@ func (h Host) SafeEnv(root string) []string {
 // core.hooksPath= empties the directory git resolves hooks from, so nothing in an
 // attacker-authored .git/hooks/ ever executes. git joins the setting with the hook name, so an
 // empty value resolves every hook to "/<name>" at the filesystem root — a path no in-workspace
-// write can create — and unlike --no-verify it covers EVERY hook, including the post-* ones
-// (post-checkout fires on the branch tools, which have no --no-verify to pass). The delivery
+// write can create — and unlike --no-verify it covers every hooks-directory hook, including the
+// post-* ones (post-checkout fires on the branch tools, which have no --no-verify to pass). The delivery
 // this stops is a repository shipped WITH its .git — a tarball, a mirror, an NFS checkout — or
 // a single in-workspace write into an existing .git/hooks/; a plain `git clone` does not carry
 // hooks, so the write is the realistic variant. A hook is a shell script git executes on the
 // operator's behalf with no gate of ours in front of it, which is exactly the unbounded blast
 // radius ADR 0012 requires a gate for.
+//
+// It does not reach a config-defined hook (git 2.54 and later): hook.<name>.command runs for the
+// events hook.<name>.event names, read from every config scope and never from the hooks
+// directory. A repository's own one is refused by the probe below ([CommandConfigName] names
+// hook.<name>.command); one the operator's global or system config defines is theirs and runs,
+// like a global filter.
 //
 // core.fsmonitor=false covers the other key git runs on nearly every command. The setting takes
 // a COMMAND — the repository names a program and git executes it to ask which files changed — so
@@ -667,7 +673,8 @@ func subcommandAt(args []string) int {
 //
 // Two classes are deliberately absent for their own reasons. core.hooksPath and core.fsmonitor
 // are neutralised by hardeningOptions above, so refusing them as well would cost a repository
-// its git tools for a key that can no longer reach a program. alias.* cannot shadow a builtin
+// its git tools for a key that can no longer reach a program. (A config-defined hook,
+// hook.<name>.command, is present: the emptied hooks path does not reach it.) alias.* cannot shadow a builtin
 // subcommand, and every subcommand these callers invoke is a builtin, so a repo-local alias
 // never changes what apogee's own argv runs.
 //

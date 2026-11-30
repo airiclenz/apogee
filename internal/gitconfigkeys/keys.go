@@ -13,12 +13,14 @@ const MergeDriverSource = `merge\..*\.driver`
 // executes" pattern: an sshCommand, an editor, a pager, an askpass, a filter or merge or diff
 // driver, a credential helper, a gpg.program, an ssh signing-key command, the upload-pack
 // pack-objects hook (uploadpack.packobjectshook), the auto-gc recent-objects hook
-// (gc.recentobjectshook, run by the gc a `git commit` may start), a proxy command, a remote
-// helper (remote.<name>.vcs). internal/gitexec anchors it as its CommandConfigName — the
+// (gc.recentobjectshook, run by the gc a `git commit` may start), a config-defined hook
+// (hook.<name>.command, git 2.54 and later: git runs it for the events hook.<name>.event names,
+// beside the hooks directory's hook, so the hardening `-c core.hooksPath=` does not reach it), a
+// proxy command, a remote helper (remote.<name>.vcs). internal/gitexec anchors it as its CommandConfigName — the
 // repo-local probe that refuses a repository's git calls — and its tests hand that string to
 // git's --get-regexp verbatim, so it must stay POSIX-ERE compatible: plain ( ) groups, no (?:
 // and no (?i). A name it matches is spelled lowercase, so a caller lowers what it matches first.
-const Source = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|diff\..*\.(command|textconv)|` + MergeDriverSource + `|mergetool\..*\.cmd|difftool\..*\.cmd|filter\..*\.(clean|smudge|process)|credential\.helper|credential\..*\.helper|gpg\.program|gpg\..*\.program|gpg\.ssh\.defaultkeycommand|uploadpack\.packobjectshook|gc\.recentobjectshook|remote\..*\.(proxy|vcs)|pager\..*`
+const Source = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|diff\..*\.(command|textconv)|` + MergeDriverSource + `|mergetool\..*\.cmd|difftool\..*\.cmd|filter\..*\.(clean|smudge|process)|credential\.helper|credential\..*\.helper|gpg\.program|gpg\..*\.program|gpg\.ssh\.defaultkeycommand|uploadpack\.packobjectshook|gc\.recentobjectshook|hook\..*\.command|remote\..*\.(proxy|vcs)|pager\..*`
 
 // WriteViewSuffix is what the shell write view (internal/security's GitCommandConfigName) adds
 // to [Source]: the keys git runs, or reads more config through, without being asked — the hooks
@@ -245,7 +247,9 @@ var Exempt = map[string]string{
 	"advice.pushrefneedsupdate":       "a boolean advice switch",
 	"advice.updatesparsepath":         "a boolean advice switch",
 	"advice.waitingforeditor":         "a boolean advice switch; the editor itself is core.editor",
+	"alias.*.command":                 "an alias in its subsection form (git 2.54 and later): git runs an alias only when it is typed, and one cannot shadow a builtin apogee runs",
 	"color.pager":                     "a boolean: whether colour reaches the pager; the pager itself is core.pager",
+	"clone.rejectshallow":             "a boolean: whether git clone refuses a shallow source",
 	"column.clean":                    "a column layout for git clean -i",
 	"core.quotepath":                  "a boolean: how git quotes unusual path names",
 	"credential.usehttppath":          "a boolean: whether a credential lookup matches on the URL path",
@@ -272,13 +276,15 @@ var Exempt = map[string]string{
 
 // Supplement names the program keys `git help --config` does not list, or lists only behind a
 // wildcard (credential.<url>.*), each with where git reads it. The family test adds them to the
-// selected keys, so each must sit in [Source] or [WriteViewSuffix]. Spelled like [Exempt].
+// selected keys, so each must sit in [Source] or [WriteViewSuffix]. Spelled like [Exempt]. A key
+// a newer git lists stays here while an older git apogee still runs on does not list it, so the
+// test checks it on that git too.
 var Supplement = map[string]string{
 	"credential.<url>.helper":         "a credential helper for one URL; git lists only credential.<url>.*",
 	"filter.<driver>.process":         "a long-running filter process (gitattributes(5)); git lists only .clean and .smudge",
 	"sendemail.<identity>.smtpserver": "the identity form of sendemail.smtpserver; git lists only sendemail.<identity>.*",
 	"sendemail.<identity>.tocmd":      "the identity form of a send-email command; git lists only sendemail.<identity>.*",
 	"sendemail.sendmailcmd":           "the sendmail command git send-email runs (git-send-email(1))",
-	"trailer.<key>.cmd":               "the command git interpret-trailers runs for a trailer (git-interpret-trailers(1))",
-	"trailer.<key>.command":           "the deprecated spelling of trailer.<key>.cmd",
+	"trailer.<key>.cmd":               "the command git interpret-trailers runs for a trailer (git-interpret-trailers(1)); listed by git 2.56, not by 2.47",
+	"trailer.<key>.command":           "the deprecated spelling of trailer.<key>.cmd; listed by git 2.56, not by 2.47",
 }

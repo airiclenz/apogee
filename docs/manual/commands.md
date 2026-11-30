@@ -748,7 +748,9 @@ content merge — is refused, with a note naming the key. Outside any git reposi
 `no git here — git actions need a workspace in a git repository apogee can act on`.
 **Repository hooks never run** on these acts, so no `pre-push` runs on a push (a git-lfs upload
 included), no `post-merge` on a pull and no `post-checkout` on a switch; when you rely on a hook,
-run that git in a shell. Your global git config still applies.
+run that git in a shell. A repository whose own config defines a hook (`hook.<name>.command`, git
+2.54 and later) is refused like any other key above. Your global git config still applies,
+including a hook it defines with `hook.<name>.command`.
 
 **They wait for a quiet moment, and the session waits for them.** The picker opens only while the
 agent is idle: mid-run, or with an approval or a question waiting on you, the click and `/git`
