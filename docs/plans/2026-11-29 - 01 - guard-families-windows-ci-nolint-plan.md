@@ -160,7 +160,15 @@ Depends on item 4.
 - `capcom check` reports no problems
 **Commit:** `test(gitconfigkeys): check the key tables against git help --config`
 
-## 6. Neutralise the write-view keys from one table
+## 6. Neutralise the write-view keys from one table — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): WriteViewSuffix and WriteViewSource changed from const to var: WriteViewSuffix is now built by joining the new `WriteViewKeys` slice (one {Pattern, Unneutralised reason} row per top-level alternative), byte-identical, so TestSourceIsUnchanged holds. regexp/syntax was not used because Parse factors common prefixes (core\.(?:hookspath|fsmonitor)), so its tree does not give the source alternatives.
+
+NOTES (2026-11-30): the table is `gitconfigkeys.Neutralisers` ({Keys, Args, On Carrier}, a slice) read through `NeutraliserArgs(Carrier)`; carriers are EveryCall (gitexec hardeningOptions), NetworkCall (ext:: pair of gitTransportConfig), ActionCall (submodule.recurse=false), FetchVerb and PushVerb (verb flags). protocol.git.allow, gc.auto, maintenance.auto and fetch.writeFetchHead stay in cmd/apogee; hardeningEnv and DiffHardeningArgs untouched.
+
+NOTES (2026-11-30): gitexec_test.go needed no change: its existing exact `-c core.hooksPath= -c core.fsmonitor=false` pins are the gitexec consumer's pin and stay green. The new cmd/apogee exact-argv pins were run against the base hosts (production files stashed) and passed before the move.
+
+NOTES (2026-11-30): consequential edit — internal/gitconfigkeys/doc.go: made necessary by the git hosts now reading the catalogue (its "Two packages judge by it" summary no longer named every reader).
 
 Depends on item 5.
 

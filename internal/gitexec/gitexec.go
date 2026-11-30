@@ -155,7 +155,10 @@ func (h Host) SafeEnv(root string) []string {
 // hook form and git's own builtin daemon, which is why it is a neutralisation rather than a
 // refusal: a repository that legitimately set core.fsmonitor=true (the everyday builtin case)
 // keeps working, just without the index-refresh shortcut, instead of losing every git tool.
-var hardeningOptions = []string{"-c", "core.hooksPath=", "-c", "core.fsmonitor=false"}
+//
+// Both pairs are internal/gitconfigkeys' [gitconfigkeys.EveryCall] rows, the one table of the
+// per-call neutralisers every git host reads.
+var hardeningOptions = gitconfigkeys.NeutraliserArgs(gitconfigkeys.EveryCall)
 
 // hardeningEnv is appended to the allowlisted environment of every git subprocess.
 // GIT_CONFIG_NOSYSTEM drops the system config (/etc/gitconfig, and the Git-for-Windows

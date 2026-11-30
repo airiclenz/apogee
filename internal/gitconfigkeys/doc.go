@@ -11,6 +11,10 @@
 //     .git/config for a `git config` line that sets such a key, and clears the values
 //     [ValueIsBenign] reports.
 //
+// The git hosts — internal/gitexec's global options and cmd/apogee's fetch, push and action
+// argvs — build the per-call neutralisers of the [WriteViewSuffix] keys from [Neutralisers] and
+// restate none of them; each [WriteViewKeys] entry no row names says why it needs none.
+//
 // Which key belongs on which side is one rule (ADR 0049, amendments 1103 and 1114): a key
 // apogee's own git can reach goes in [Source]; a key the git hosts already neutralise goes in
 // [WriteViewSuffix] only.

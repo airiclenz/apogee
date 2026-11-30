@@ -360,3 +360,68 @@ func TestFamilySelector(t *testing.T) {
 		}
 	})
 }
+
+// TestWriteViewKeysAreNeutralisedOrReasoned fails on a [gitconfigkeys.WriteViewSuffix] key that
+// no git host neutralises and no reason clears, on one that has both, and on a neutraliser row
+// that names no write-view key.
+func TestWriteViewKeysAreNeutralisedOrReasoned(t *testing.T) {
+	neutralised := map[string]bool{}
+	for _, row := range gitconfigkeys.Neutralisers {
+		if len(row.Args) == 0 || row.On == 0 || len(row.Keys) == 0 {
+			t.Errorf("neutraliser row %+v lacks its argv, its carrier or its keys", row)
+		}
+		for _, key := range row.Keys {
+			neutralised[key] = true
+		}
+	}
+	patterns := map[string]bool{}
+	for _, key := range gitconfigkeys.WriteViewKeys {
+		if patterns[key.Pattern] {
+			t.Errorf("WriteViewKeys lists %s twice", key.Pattern)
+		}
+		patterns[key.Pattern] = true
+		switch {
+		case neutralised[key.Pattern] && key.Unneutralised != "":
+			t.Errorf("write-view key %s has a neutraliser and a reason it needs none: drop one", key.Pattern)
+		case !neutralised[key.Pattern] && key.Unneutralised == "":
+			t.Errorf("write-view key %s has neither a neutraliser nor a reason it needs none: "+
+				"add a Neutralisers row or say why none is needed", key.Pattern)
+		}
+	}
+	for key := range neutralised {
+		if !patterns[key] {
+			t.Errorf("a neutraliser names %s, which is no WriteViewKeys pattern", key)
+		}
+	}
+}
+
+// TestNeutraliserArgsArePinned pins each carrier's argv, in order, as the git hosts emitted it
+// before the table: a change to what a host passes git must fail here first.
+func TestNeutraliserArgsArePinned(t *testing.T) {
+	cases := []struct {
+		name string
+		on   gitconfigkeys.Carrier
+		want string
+	}{
+		{"every call", gitconfigkeys.EveryCall, "-c core.hooksPath= -c core.fsmonitor=false"},
+		{"network call", gitconfigkeys.NetworkCall, "-c protocol.ext.allow=never"},
+		{"action call", gitconfigkeys.ActionCall, "-c submodule.recurse=false"},
+		{"fetch verb", gitconfigkeys.FetchVerb, "--recurse-submodules=no --upload-pack=git-upload-pack"},
+		{"push verb", gitconfigkeys.PushVerb, "--recurse-submodules=no --receive-pack=git-receive-pack"},
+	}
+	for _, c := range cases {
+		if got := strings.Join(gitconfigkeys.NeutraliserArgs(c.on), " "); got != c.want {
+			t.Errorf("%s neutralisers = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestNeutraliserArgsIsACopy pins that a caller appending to one carrier's argv cannot write
+// into the table.
+func TestNeutraliserArgsIsACopy(t *testing.T) {
+	args := gitconfigkeys.NeutraliserArgs(gitconfigkeys.EveryCall)
+	args[1] = "core.hooksPath=/tmp/hooks"
+	if got := gitconfigkeys.NeutraliserArgs(gitconfigkeys.EveryCall)[1]; got != "core.hooksPath=" {
+		t.Errorf("writing a returned argv reached the table: now %q", got)
+	}
+}

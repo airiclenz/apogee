@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/airiclenz/apogee/internal/gitconfigkeys"
 	"github.com/airiclenz/apogee/internal/gitexec"
 	"github.com/airiclenz/apogee/internal/gitstatus"
 	"github.com/airiclenz/apogee/internal/subprocess"
@@ -16,21 +17,23 @@ import (
 
 // gitActionsConfig is the -c set every fetch, merge, push, checkout and rebase the actions host
 // starts carries.
-// submodule.recurse=false comes first: gitexec's command-config refusal reads only the root
-// repository's config, so no verb may recurse into a submodule whose own config it never saw.
-// The fetch chain's quiet and transport pairs follow, so a user's act reaches the network exactly
-// as the footer's background fetch does.
+// submodule.recurse=false — internal/gitconfigkeys' [gitconfigkeys.ActionCall] neutraliser —
+// comes first: gitexec's command-config refusal reads only the root repository's config, so no
+// verb may recurse into a submodule whose own config it never saw. The fetch chain's quiet and
+// transport pairs follow, so a user's act reaches the network exactly as the footer's background
+// fetch does.
 var gitActionsConfig = slices.Concat(
-	[]string{"-c", "submodule.recurse=false"},
+	gitconfigkeys.NeutraliserArgs(gitconfigkeys.ActionCall),
 	gitQuietConfig,
 	gitTransportConfig,
 )
 
 // gitPushVerb is the push subcommand, never forced: it takes an explicit refspec with no `+`, so
-// neither a flag nor a configured remote.<name>.push mapping can force it. --receive-pack names
-// git's own receive-pack, so a repo-local remote.<name>.receivepack never runs, and
-// --recurse-submodules=no keeps a push.recurseSubmodules setting from reaching a submodule.
-var gitPushVerb = []string{"push", "--recurse-submodules=no", "--receive-pack=git-receive-pack"}
+// neither a flag nor a configured remote.<name>.push mapping can force it. Its flags are
+// internal/gitconfigkeys' [gitconfigkeys.PushVerb] neutralisers: --recurse-submodules=no keeps a
+// push.recurseSubmodules setting from reaching a submodule, and --receive-pack names git's own
+// receive-pack, so a repo-local remote.<name>.receivepack never runs.
+var gitPushVerb = slices.Concat([]string{"push"}, gitconfigkeys.NeutraliserArgs(gitconfigkeys.PushVerb))
 
 // gitUpstreamFormat reads a branch's upstream as two lines: its remote's name, then the ref the
 // branch merges from on that remote. Both are empty for a branch with no upstream.

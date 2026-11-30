@@ -53,15 +53,130 @@ const Source = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscom
 // leaves them out, but a `git config` line that sets one plants a program for the operator's next
 // `git mergetool`, `git send-email` or `git commit --trailer` all the same. The values that name
 // no program after all are [ValueIsBenign]'s.
-const WriteViewSuffix = `core\.hookspath|core\.fsmonitor|interactive\.difffilter|include\.path|includeif\..*\.path` +
-	`|remote\..*\.(uploadpack|receivepack)|url\.ext::.*\.(insteadof|pushinsteadof)` +
-	`|protocol\.allow|protocol\.ext\.allow|submodule\..*\.update` +
-	`|(browser|man)\..*\.(cmd|path)|guitool\..*\.cmd|(difftool|mergetool)\..*\.path` +
-	`|sendemail\.(.*\.)?(smtpserver|[a-z]*cmd)|instaweb\.httpd|imap\.tunnel|trailer\..*\.(cmd|command)`
+//
+// It is [WriteViewKeys]' patterns joined with `|`, in their order.
+var WriteViewSuffix = joinPatterns(WriteViewKeys)
 
 // WriteViewSource is [Source] widened by [WriteViewSuffix]: every key a `git config` line can
 // set to reach a program.
-const WriteViewSource = Source + `|` + WriteViewSuffix
+var WriteViewSource = Source + `|` + WriteViewSuffix
+
+// The [WriteViewSuffix] patterns a [Neutraliser] names, each spelled once.
+const (
+	hooksPathKey       = `core\.hookspath`
+	fsmonitorKey       = `core\.fsmonitor`
+	remotePackKey      = `remote\..*\.(uploadpack|receivepack)`
+	extURLKey          = `url\.ext::.*\.(insteadof|pushinsteadof)`
+	protocolAllowKey   = `protocol\.allow`
+	extAllowKey        = `protocol\.ext\.allow`
+	submoduleUpdateKey = `submodule\..*\.update`
+)
+
+// porcelainOnly is why no git host neutralises a porcelain program key.
+const porcelainOnly = "a porcelain program key: git runs it only from the porcelain verb that names it, " +
+	"and none of apogee's own git calls is one"
+
+// WriteViewKey is one top-level alternative of [WriteViewSuffix].
+type WriteViewKey struct {
+	// Pattern is the alternative, POSIX-ERE compatible like [Source].
+	Pattern string
+	// Unneutralised says why no git host of apogee's carries a neutraliser for the key. It is
+	// empty exactly when a [Neutraliser] names Pattern.
+	Unneutralised string
+}
+
+// WriteViewKeys are [WriteViewSuffix]'s alternatives in order, each either neutralised by a
+// [Neutralisers] row or carrying the reason it needs none. The package's tests fail on a key
+// with neither, or with both.
+var WriteViewKeys = []WriteViewKey{
+	{Pattern: hooksPathKey},
+	{Pattern: fsmonitorKey},
+	{Pattern: `interactive\.difffilter`, Unneutralised: "git runs it only in an interactive add, " +
+		"checkout or reset -p, and none of apogee's own git calls is interactive"},
+	{Pattern: `include\.path`, Unneutralised: "it names more config, not a program: gitexec's --includes " +
+		"listing reads what an include names, so the probe judges the included keys"},
+	{Pattern: `includeif\..*\.path`, Unneutralised: "it names more config, not a program: gitexec's --includes " +
+		"listing reads what a conditional include names, so the probe judges the included keys"},
+	{Pattern: remotePackKey},
+	{Pattern: extURLKey},
+	{Pattern: protocolAllowKey},
+	{Pattern: extAllowKey},
+	{Pattern: submoduleUpdateKey},
+	{Pattern: `(browser|man)\..*\.(cmd|path)`, Unneutralised: porcelainOnly},
+	{Pattern: `guitool\..*\.cmd`, Unneutralised: porcelainOnly},
+	{Pattern: `(difftool|mergetool)\..*\.path`, Unneutralised: porcelainOnly},
+	{Pattern: `sendemail\.(.*\.)?(smtpserver|[a-z]*cmd)`, Unneutralised: porcelainOnly},
+	{Pattern: `instaweb\.httpd`, Unneutralised: porcelainOnly},
+	{Pattern: `imap\.tunnel`, Unneutralised: porcelainOnly},
+	{Pattern: `trailer\..*\.(cmd|command)`, Unneutralised: porcelainOnly},
+}
+
+// joinPatterns joins keys' patterns with `|`, in order.
+func joinPatterns(keys []WriteViewKey) string {
+	patterns := make([]string, 0, len(keys))
+	for _, key := range keys {
+		patterns = append(patterns, key.Pattern)
+	}
+	return strings.Join(patterns, `|`)
+}
+
+// Carrier names the part of a git host's argv a [Neutraliser] rides on.
+type Carrier int
+
+const (
+	// EveryCall is internal/gitexec's global options, ahead of the subcommand of every git call
+	// through it.
+	EveryCall Carrier = iota + 1
+	// NetworkCall is the -c set of every cmd/apogee git call that reaches a remote: the footer's
+	// background fetch and every git action.
+	NetworkCall
+	// ActionCall is the -c set every cmd/apogee git action carries ahead of its verb.
+	ActionCall
+	// FetchVerb is the flags of every cmd/apogee fetch, after the subcommand.
+	FetchVerb
+	// PushVerb is the flags of every cmd/apogee push, after the subcommand.
+	PushVerb
+)
+
+// Neutraliser is the argv that keeps a git host's own call from reaching the program a
+// [WriteViewSuffix] key names, whatever the repository set it to.
+type Neutraliser struct {
+	// Keys are the [WriteViewKeys] patterns the argv neutralises.
+	Keys []string
+	// Args is the argv itself: a `-c key=value` pair or a verb flag.
+	Args []string
+	// On is where Args rides.
+	On Carrier
+}
+
+// Neutralisers is the one table every git host builds its per-call neutralisers from. It is a
+// slice, not a map, because a carrier's argv is its rows' Args in this order. Settings that
+// neutralise no program key — gc.auto=0, maintenance.auto=false, fetch.writeFetchHead=false,
+// protocol.git.allow=never — stay with the hosts that set them.
+var Neutralisers = []Neutraliser{
+	{Keys: []string{hooksPathKey}, Args: []string{"-c", "core.hooksPath="}, On: EveryCall},
+	{Keys: []string{fsmonitorKey}, Args: []string{"-c", "core.fsmonitor=false"}, On: EveryCall},
+	// A protocol.<name>.allow outranks protocol.allow, and every ext:: rewrite lands on the ext
+	// transport, so one pair closes all three keys.
+	{Keys: []string{extAllowKey, protocolAllowKey, extURLKey}, Args: []string{"-c", "protocol.ext.allow=never"}, On: NetworkCall},
+	{Keys: []string{submoduleUpdateKey}, Args: []string{"-c", "submodule.recurse=false"}, On: ActionCall},
+	{Keys: []string{submoduleUpdateKey}, Args: []string{"--recurse-submodules=no"}, On: FetchVerb},
+	{Keys: []string{remotePackKey}, Args: []string{"--upload-pack=git-upload-pack"}, On: FetchVerb},
+	{Keys: []string{submoduleUpdateKey}, Args: []string{"--recurse-submodules=no"}, On: PushVerb},
+	{Keys: []string{remotePackKey}, Args: []string{"--receive-pack=git-receive-pack"}, On: PushVerb},
+}
+
+// NeutraliserArgs returns the Args of every [Neutralisers] row that rides on, in table order, as
+// a new slice the caller may append to.
+func NeutraliserArgs(on Carrier) []string {
+	var args []string
+	for _, row := range Neutralisers {
+		if row.On == on {
+			args = append(args, row.Args...)
+		}
+	}
+	return args
+}
 
 // Anchored wraps a source string so the compiled pattern matches a whole config name, never a
 // part of one.

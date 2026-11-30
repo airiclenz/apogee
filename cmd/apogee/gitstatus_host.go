@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/airiclenz/apogee/internal/gitconfigkeys"
 	"github.com/airiclenz/apogee/internal/gitexec"
 	"github.com/airiclenz/apogee/internal/gitstatus"
 	"github.com/airiclenz/apogee/internal/subprocess"
@@ -39,17 +40,21 @@ var gitQuietConfig = []string{
 }
 
 // gitTransportConfig closes the two transports that run a command (ext::) or a configured proxy
-// (git://). Every networked call carries it: the footer's fetch and the git actions alike.
-var gitTransportConfig = []string{
-	"-c", "protocol.ext.allow=never",
-	"-c", "protocol.git.allow=never",
-}
+// (git://). Every networked call carries it: the footer's fetch and the git actions alike. The
+// ext:: pair is internal/gitconfigkeys' [gitconfigkeys.NetworkCall] neutraliser; git:// reaches
+// no program key, so its pair stays here.
+var gitTransportConfig = slices.Concat(
+	gitconfigkeys.NeutraliserArgs(gitconfigkeys.NetworkCall),
+	[]string{"-c", "protocol.git.allow=never"},
+)
 
-// gitFetchVerb is the fetch subcommand both fetches run. --upload-pack names git's own
-// upload-pack, so a repo-local remote.<name>.uploadpack never runs.
-var gitFetchVerb = []string{
-	"fetch", "--quiet", "--no-tags", "--recurse-submodules=no", "--upload-pack=git-upload-pack",
-}
+// gitFetchVerb is the fetch subcommand both fetches run, followed by internal/gitconfigkeys'
+// [gitconfigkeys.FetchVerb] neutralisers: --recurse-submodules=no, and --upload-pack naming
+// git's own upload-pack, so a repo-local remote.<name>.uploadpack never runs.
+var gitFetchVerb = slices.Concat(
+	[]string{"fetch", "--quiet", "--no-tags"},
+	gitconfigkeys.NeutraliserArgs(gitconfigkeys.FetchVerb),
+)
 
 // gitFetchArgs is the footer's background fetch: [gitQuietConfig] and [gitTransportConfig] ahead
 // of [gitFetchVerb]. Together they widen gitexec's command-config refusal for this verb only:

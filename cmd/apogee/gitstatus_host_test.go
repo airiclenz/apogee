@@ -553,6 +553,14 @@ func TestGitStatusHostArgvsCarryTheHardening(t *testing.T) {
 	if !fetch.NoTerminal {
 		t.Error("fetch spec NoTerminal = false, want true")
 	}
+	// The whole argv, in order: hasPair and slices.Contains above ignore it.
+	const wantFetch = "-c core.hooksPath= -c core.fsmonitor=false" +
+		" -c fetch.writeFetchHead=false -c maintenance.auto=false -c gc.auto=0" +
+		" -c protocol.ext.allow=never -c protocol.git.allow=never" +
+		" fetch --quiet --no-tags --recurse-submodules=no --upload-pack=git-upload-pack"
+	if got := strings.Join(fetch.Argv[1:], " "); got != wantFetch {
+		t.Errorf("fetch argv changed:\n got %s\nwant %s", got, wantFetch)
+	}
 }
 
 // TestGitStatusHostTimedOutStatusIsAnError pins that a status git did not finish is an error,

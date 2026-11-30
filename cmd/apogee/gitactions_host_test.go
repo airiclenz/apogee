@@ -217,6 +217,23 @@ func TestGitActionsHostArgvsCarryTheHardening(t *testing.T) {
 			assertActionArgv(t, argv, flags)
 		}
 	}
+
+	// Each argv's head, in order: assertActionArgv ignores it.
+	const actionConfig = "-c core.hooksPath= -c core.fsmonitor=false -c submodule.recurse=false" +
+		" -c fetch.writeFetchHead=false -c maintenance.auto=false -c gc.auto=0" +
+		" -c protocol.ext.allow=never -c protocol.git.allow=never"
+	wantHeads := map[string]string{
+		"fetch": actionConfig + " fetch --quiet --no-tags --recurse-submodules=no --upload-pack=git-upload-pack",
+		"merge": actionConfig + " merge",
+		"push":  actionConfig + " push --recurse-submodules=no --receive-pack=git-receive-pack",
+	}
+	for verb, head := range wantHeads {
+		for _, argv := range rec.recordedArgvs(verb) {
+			if got := strings.Join(argv[1:], " "); got != head && !strings.HasPrefix(got, head+" ") {
+				t.Errorf("%s argv changed:\n got %s\nwant %s …", verb, got, head)
+			}
+		}
+	}
 }
 
 // assertActionArgv checks one action argv for the -c pairs every action carries, the verb's own
