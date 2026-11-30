@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -181,6 +182,10 @@ func TestWriteFile_Execute_RecordsNoSummaryForIdenticalContent(t *testing.T) {
 // degrades to an empty before side, exactly as an absent one does. A tool that read nothing at all
 // until today must not start refusing writes on a read error.
 func TestWriteFile_Execute_WritesThroughAnUnreadableOriginal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: NTFS has no POSIX mode bits — 0o000 only sets the read-only attribute, so the original " +
+			"stays readable and the unreadable-original premise cannot be staged (and Windows refuses a rename over a read-only target)")
+	}
 	t.Parallel()
 
 	if os.Geteuid() == 0 {

@@ -11,3 +11,7 @@ Deferred from plan docs/plans/2026-11-29 - 01 - guard-families-windows-ci-nolint
 ## Acceptance
 
 - The test skips on Windows with a `windows: …` reason, or is proven to pass there, and the Windows CI job is green for internal/tools
+
+## Log
+
+- 2026-11-30 Airic Lenz: Windows skip added (uncommitted). Linux PASS; GOOS=windows vet + test -c clean. Windows CI SKIP unverified until a push. The "green for internal/tools" clause also needs windows-full-suite-failures (12 other internal/tools tests fail there).
