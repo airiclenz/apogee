@@ -651,7 +651,9 @@ func subcommandAt(args []string) int {
 
 // CommandConfigName matches every config name whose VALUE is a program git executes — an
 // sshCommand, an editor, a pager, an askpass, a filter or merge or diff driver, a credential
-// helper, a gpg.program, a proxy command, a remote helper (remote.<name>.vcs, which git runs as
+// helper, a gpg.program, an ssh signing-key command, the upload-pack pack-objects hook, the
+// auto-gc recent-objects hook (gc.recentObjectsHook, run by the gc a `git commit` may start), a
+// proxy command, a remote helper (remote.<name>.vcs, which git runs as
 // git-remote-<vcs> and resolves against the working directory when the name holds a slash). A
 // key that merely SELECTS one of those (a filter.<driver>.required, a .gitattributes attribute)
 // names no program and runs nothing on its own, so it is deliberately absent.

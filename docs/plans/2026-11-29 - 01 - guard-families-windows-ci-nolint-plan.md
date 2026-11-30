@@ -94,7 +94,9 @@ NOTES (2026-11-30): the argument-roles row records `family test: no` although `T
 - `capcom check` reports no problems
 **Commit:** `chore(issues): record the list-shaped guard survey`
 
-## 3. Refuse a repo-local gc.recentObjectsHook
+## 3. Refuse a repo-local gc.recentObjectsHook — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): the `CommandConfigName` doc in gitexec.go also gains "an ssh signing-key command" and "the upload-pack pack-objects hook" beside the gc hook — both were already `Source` members its list omitted, so the list now names every member, as the plan's "every comment that lists Source's members" asks.
 
 **What:**
 **Goal:** `gc.recentObjectsHook` is a member of `gitconfigkeys.Source`; a git tool call in a repo whose local config sets it is refused the way `uploadpack.packObjectsHook` is, and the planted program never runs.

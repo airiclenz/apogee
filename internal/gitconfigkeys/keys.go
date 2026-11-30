@@ -11,12 +11,14 @@ const MergeDriverSource = `merge\..*\.driver`
 
 // Source is the one source string behind every "config name whose VALUE is a program git
 // executes" pattern: an sshCommand, an editor, a pager, an askpass, a filter or merge or diff
-// driver, a credential helper, a gpg.program, an ssh signing-key command, a proxy command, a
-// remote helper (remote.<name>.vcs). internal/gitexec anchors it as its CommandConfigName — the
+// driver, a credential helper, a gpg.program, an ssh signing-key command, the upload-pack
+// pack-objects hook (uploadpack.packobjectshook), the auto-gc recent-objects hook
+// (gc.recentobjectshook, run by the gc a `git commit` may start), a proxy command, a remote
+// helper (remote.<name>.vcs). internal/gitexec anchors it as its CommandConfigName — the
 // repo-local probe that refuses a repository's git calls — and its tests hand that string to
 // git's --get-regexp verbatim, so it must stay POSIX-ERE compatible: plain ( ) groups, no (?:
 // and no (?i). A name it matches is spelled lowercase, so a caller lowers what it matches first.
-const Source = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|diff\..*\.(command|textconv)|` + MergeDriverSource + `|mergetool\..*\.cmd|difftool\..*\.cmd|filter\..*\.(clean|smudge|process)|credential\.helper|credential\..*\.helper|gpg\.program|gpg\..*\.program|gpg\.ssh\.defaultkeycommand|uploadpack\.packobjectshook|remote\..*\.(proxy|vcs)|pager\..*`
+const Source = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|diff\..*\.(command|textconv)|` + MergeDriverSource + `|mergetool\..*\.cmd|difftool\..*\.cmd|filter\..*\.(clean|smudge|process)|credential\.helper|credential\..*\.helper|gpg\.program|gpg\..*\.program|gpg\.ssh\.defaultkeycommand|uploadpack\.packobjectshook|gc\.recentobjectshook|remote\..*\.(proxy|vcs)|pager\..*`
 
 // WriteViewSuffix is what the shell write view (internal/security's GitCommandConfigName) adds
 // to [Source]: the keys git runs, or reads more config through, without being asked — the hooks
