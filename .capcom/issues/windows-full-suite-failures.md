@@ -31,3 +31,7 @@ The Windows CI job stays red until they are triaged, so it catches no new Window
 
 - Each failing test is fixed or skips with a windows: reason naming why
 - The windows tests CI job is green
+
+## Log
+
+- 2026-11-30 Airic Lenz: Run 46486972199 (0490dd57f): same 14 packages fail plus the repo root, where TestBenchReadinessRunsAWorkflow/fan_out failed its TempDir cleanup ("being used by another process") — passed on run 46445738998, so a Windows flake, not new code.
