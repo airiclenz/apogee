@@ -3,6 +3,7 @@ title: A guard fixed for one case misses its sibling cases
 status: open
 type: task
 priority: 3
+plan: 2026-11-29 - 01 - guard-families-windows-ci-nolint-plan.md
 created: 2026-11-27T18:35:35Z
 ---
 

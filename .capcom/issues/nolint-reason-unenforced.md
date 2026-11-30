@@ -3,6 +3,7 @@ title: make lint accepts a bare //nolint:forbidigo with no reason
 status: open
 type: bug
 priority: 3
+plan: 2026-11-29 - 01 - guard-families-windows-ci-nolint-plan.md
 created: 2026-11-29T17:29:17Z
 ---
 
