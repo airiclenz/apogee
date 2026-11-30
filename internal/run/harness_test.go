@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"os/exec"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -193,6 +194,15 @@ func denyingGate(id string) domain.Reaction {
 		On:      []domain.Moment{domain.MomentPreToolExec},
 		Handler: domain.ArgvHandler{Argv: []string{"/bin/sh", "-c", "echo deny"}},
 		Timeout: 5 * time.Second,
+	}
+}
+
+// skipWithoutPOSIXShell skips a test whose Reaction runs /bin/sh, which Windows does not have; the
+// lane seam it pins is platform-independent.
+func skipWithoutPOSIXShell(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: the Reaction runs /bin/sh, which Windows does not have; the lane seam it pins is platform-independent")
 	}
 }
 

@@ -275,7 +275,13 @@ NOTES (2026-11-30): left unguarded as portable, since they assert no POSIX bit: 
 - grep over `internal/security` and `internal/tools`: every `.Perm()`/`.perm()` compare, against a literal or a named mode, in an untagged `_test.go` sits under a `windows: NTFS has no POSIX mode bits` guard, a `runtime.GOOS` condition on the compare, or a Windows skip in its own func or in a helper the func calls
 **Commit:** `test: skip POSIX mode-bit assertions on Windows in security and tools`
 
-## 11. Skip POSIX-shell execs on Windows in run, agent, config and cmd/apogee
+## 11. Skip POSIX-shell execs on Windows in run, agent, config and cmd/apogee — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): internal/run has no skip helper, so harness_test.go gains `skipWithoutPOSIXShell` beside denyingGate; TestOnceArmsTheSpecsSyncLaneBeforeTheFirstStep skips whole, and TestOnceSeedsASessionStartedAdviseEntryUnlessBypassed skips only its armed row (the bypassed row never spawns the entry, so it still runs on Windows). TestOnceRefusesALaneTheEngineWillNotArm also uses denyingGate but is refused before the exec, so it is not skipped.
+
+NOTES (2026-11-30): the grep rule reached beyond the plan's list: TestGitActionsHostPushTransportRunsNoCommand (gitactions_host_test.go; it runs its program.sh in the plain-push check that proves the attack works, like its gitstatus twin), and TestE2EAnnouncedSkillsRootIsPresentable and TestE2EAnnouncedScratchDirIsReadableByTheReadTools (e2e_announced_test.go; their present_document call starts fakeOpener's `#!/bin/sh` script, which on Windows cannot stand in for rung 1's `cmd /c start`). Per the retry decision those two still run on Windows with fakeOpener installed; only their "opened on the user's machine" assertion sits under `runtime.GOOS != "windows"` with a `windows: …` comment naming the shell.
+
+NOTES (2026-11-30): grep hits judged not to reach the exec, left unedited: briefing_test.go (the entries do spawn, but the test only checks deadlines, and those checks hold on Windows), treesnapshot_test.go, execlayer_test.go, recipe_test.go shellTool (the command is built and handed to a fake Confiner, never run), wire_engine_test.go gateReaction, wire_settings_test.go, wire_live_test.go, wire_firing_test.go TestFiringHooksFenceARepoRun, schedule_test.go:1505, probemodel_test.go, mcp_cmd_test.go writeRepoWikiScript (dials are only queued), update_test.go stubReleaseBinary's unskipped callers (none downloads and runs it), advise_argv/gate_test deadline-only tests. Every other hit already skips through skipWithoutPOSIXShell, requireHookShell or an inline GOOS check.
 
 **What:** Recast at the regression check (2026-11-29).
 **Goal:** every untagged test in these packages that execs `/bin/sh` or a shebang script skips on Windows with a reason naming the shell; each package still compiles for Windows.

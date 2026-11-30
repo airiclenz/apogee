@@ -4493,7 +4493,7 @@ func (s *recordingSink) Emit(e domain.Event) { s.events = append(s.events, e) }
 func requireHookShell(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		t.Skip("these tests script the Reaction with sh; Windows has no POSIX shell to script it with")
+		t.Skip("windows: these tests script the Reaction with sh; Windows has no POSIX shell to script it with")
 	}
 }
 

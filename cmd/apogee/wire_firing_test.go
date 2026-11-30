@@ -1741,6 +1741,7 @@ func TestFiringConfigInstallsTheHookRunner(t *testing.T) {
 // boundary through the Runner firingConfig installs as its observe half, and the `run:` entry fires
 // once — start "new", and the Schedule the Firing ran for on the payload as on every notice.
 func TestFiringSessionStartedFiresOnceWithSchedule(t *testing.T) {
+	requireHookShell(t)
 	t.Parallel()
 
 	sink := filepath.Join(t.TempDir(), "fired.jsonl")

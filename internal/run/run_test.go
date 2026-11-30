@@ -453,6 +453,7 @@ func TestOnceDeniesAGatedActionWithoutParking(t *testing.T) {
 // A read-only tool in Plan mode is deliberate: the mode ladder runs that class, so a call that
 // does not execute was stopped by the gate and nothing else.
 func TestOnceArmsTheSpecsSyncLaneBeforeTheFirstStep(t *testing.T) {
+	skipWithoutPOSIXShell(t)
 	t.Parallel()
 
 	registry := domain.NewToolRegistry()
@@ -681,6 +682,9 @@ func TestOnceSeedsASessionStartedAdviseEntryUnlessBypassed(t *testing.T) {
 		{name: "bypassed", bypass: true, wantFence: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if !tc.bypass {
+				skipWithoutPOSIXShell(t) // only the armed row spawns the entry; Bypass never does
+			}
 			t.Parallel()
 
 			up := stubllm.New(t, finalScript("done"))

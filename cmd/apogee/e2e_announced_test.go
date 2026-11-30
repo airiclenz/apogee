@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -159,7 +160,9 @@ func TestE2EAnnouncedSkillsRootIsPresentable(t *testing.T) {
 	if strings.Contains(results[0], "outside the workspace root") {
 		t.Errorf("present_document refused the announced library root as an escape:\n%s", results[0])
 	}
-	if !strings.HasPrefix(results[0], "Presented ") || !strings.Contains(results[0], "opened on the user's machine") {
+	// windows: rung 1 there is `cmd /c start`, and fakeOpener's #!/bin/sh script cannot stand in for it.
+	if runtime.GOOS != "windows" &&
+		(!strings.HasPrefix(results[0], "Presented ") || !strings.Contains(results[0], "opened on the user's machine")) {
 		t.Errorf("the bundled prompt was not presented through the opener rung:\n%s", results[0])
 	}
 	if !strings.Contains(results[0], "a remote session shows the path only") {
@@ -781,7 +784,9 @@ func TestE2EAnnouncedScratchDirIsReadableByTheReadTools(t *testing.T) {
 			t.Errorf("tool result %d does not name the report:\n%s", i+1, results[i])
 		}
 	}
-	if !strings.HasPrefix(results[5], "Presented ") || !strings.Contains(results[5], "opened on the user's machine") {
+	// windows: rung 1 there is `cmd /c start`, and fakeOpener's #!/bin/sh script cannot stand in for it.
+	if runtime.GOOS != "windows" &&
+		(!strings.HasPrefix(results[5], "Presented ") || !strings.Contains(results[5], "opened on the user's machine")) {
 		t.Errorf("the report was not presented through the opener rung:\n%s", results[5])
 	}
 

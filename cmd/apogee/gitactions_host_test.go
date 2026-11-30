@@ -265,6 +265,9 @@ func assertActionArgv(t *testing.T, argv, flags []string) {
 func TestGitActionsHostPushTransportRunsNoCommand(t *testing.T) {
 	t.Parallel()
 	requireGitForStatusHost(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: the planted transport program is a #!/bin/sh script; the neutralisation it pins is platform-independent")
+	}
 
 	cases := []struct {
 		name string

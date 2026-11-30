@@ -99,7 +99,7 @@ func readCall() (domain.ToolCall, domain.ToolResult) {
 func skipWithoutPOSIXShell(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		t.Skip("POSIX shell canary; the advise route it pins is platform-independent")
+		t.Skip("windows: the Reaction runs /bin/sh, which Windows does not have; the route it pins is platform-independent")
 	}
 }
 
