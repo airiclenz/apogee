@@ -146,7 +146,7 @@ func (s *Screen) Write(p []byte) (int, error) {
 			break
 		}
 	}
-	return s.term.Write(p) //nolint:wrapcheck
+	return s.term.Write(p)
 }
 
 // Snapshot freezes what the terminal currently shows into a [Frame]. While nothing has been

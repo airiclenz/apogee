@@ -250,7 +250,7 @@ func fireBatch(t *testing.T, cmd tea.Cmd) {
 		t.Fatalf("copy Cmd produced %T, want a tea.BatchMsg of the clipboard writes and the tick", msg)
 	}
 	for _, c := range batch {
-		go c() //nolint:errcheck // the msgs go nowhere in a test that drives the seam directly
+		go c() // the msgs go nowhere in a test that drives the seam directly
 	}
 }
 

@@ -3,13 +3,24 @@
 version: "2"
 
 linters:
-  # The standard set plus forbidigo's read rule — no gosec/revive/... The gate
-  # exists to keep the tree clean under the checks golangci-lint ships as its
-  # default, and to keep every whole-body read and JSON decoder size-limited.
+  # The standard set plus forbidigo's read rule and nolintlint — no
+  # gosec/revive/... The gate exists to keep the tree clean under the checks
+  # golangci-lint ships as its default, to keep every whole-body read and JSON
+  # decoder size-limited, and to make every `//nolint` name its linter and say
+  # why.
   default: standard
   enable:
     - forbidigo
+    - nolintlint
   settings:
+    nolintlint:
+      # Every directive reads `//nolint:<linter> // <reason>`: a bare `//nolint`
+      # or one with no reason fails the lint, and so does one that suppresses
+      # nothing (a directive for a disabled linter is never reported unused, so
+      # delete those by hand).
+      require-explanation: true
+      require-specific: true
+      allow-unused: false
     forbidigo:
       # Match on the resolved package, not the source text, so a renamed import
       # (`stdio "io"`) or `io/ioutil` cannot slip past the rule.

@@ -858,7 +858,7 @@ func (m Model) subAgentsServerRows() []popupRow {
 	compose := func(withEndpoint bool) []popupRow {
 		rows := make([]popupRow, 0, len(targets)+1)
 		for _, choice := range targets {
-			parts := make([]string, 0, 2) //nolint:mnd // the endpoint and the description
+			parts := make([]string, 0, 2) // the endpoint and the description
 			if withEndpoint {
 				parts = append(parts, stripEscapes(choice.Endpoint))
 			}

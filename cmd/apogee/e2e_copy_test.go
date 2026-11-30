@@ -48,7 +48,7 @@ func (r *osc52Recorder) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return r.buf.Write(p) //nolint:wrapcheck
+	return r.buf.Write(p)
 }
 
 // holds reports whether the recording contains seq.

@@ -1517,7 +1517,7 @@ func (m Model) settingsDisplayRows(rows []SettingRow, selected int) settingsDisp
 	if len(rows) == 0 {
 		return settingsDisplay{rows: singleCellRows([]string{noSettingsRow}), selected: -1}
 	}
-	out := make([]popupRow, 0, len(rows)+len(rows)/2) //nolint:mnd // a header and a spacer every few keys, at a guess
+	out := make([]popupRow, 0, len(rows)+len(rows)/2) // a header and a spacer every few keys, at a guess
 	kinds := make([]popupRowKind, 0, cap(out))
 	keys := make([]int, 0, cap(out))
 	add := func(row popupRow, kind popupRowKind, key int) {

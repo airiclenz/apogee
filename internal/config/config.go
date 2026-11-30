@@ -2462,7 +2462,6 @@ func ValidateServers(servers []ServerEntry) error {
 		}
 		if after := s.FallbackAfter; after != "" {
 			if strings.TrimSpace(after) == "" {
-				//nolint:staticcheck // ST1005: ends with the fallback-after: key's own colon by design.
 				return fmt.Errorf("apogee: servers: entry %d (%q): fallback-after: is only whitespace — give "+
 					"how long to wait for this server to answer again before moving to a fallback, like 2m "+
 					"or 90s; or remove the key, which waits %s", i+1, s.Name, defaultFallbackAfterText)

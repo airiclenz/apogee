@@ -32,7 +32,7 @@ type syncBuffer struct {
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.Write(p) //nolint:wrapcheck
+	return b.buf.Write(p)
 }
 
 func (b *syncBuffer) Len() int {

@@ -38,7 +38,8 @@ ACTIONLINT_VERSION := v1.7.12
 ACTIONLINT = go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
 # golangci-lint runs the standard linter set plus forbidigo's read rule (no io.ReadAll or
-# json.NewDecoder outside internal/boundedio) over the module, configured by `.golangci.yml`.
+# json.NewDecoder outside internal/boundedio) and nolintlint (every `//nolint:<linter> // <reason>`
+# names its linter and gives a reason) over the module, configured by `.golangci.yml`.
 # Pinned by MODULE VERSION and fetched by `go run` for the same reason actionlint is: no
 # third-party GitHub Action in the workflow's context, and no second version literal to drift.
 # CI runs `make lint` rather than its own copy of the command. After the first run the module
@@ -264,7 +265,7 @@ vet:
 actionlint:
 	$(ACTIONLINT) .github/workflows/*.yml
 
-## lint: run golangci-lint (standard set + forbidigo read rule, .golangci.yml) over the module, then go vet over the pdfparse fork it skips
+## lint: run golangci-lint (standard set + forbidigo read rule + nolintlint, .golangci.yml) over the module, then go vet over the pdfparse fork it skips
 #
 # golangci-lint skips internal/doctext/pdfparse/ (.golangci.yml) so the fork stays diffable
 # against upstream; a plain `go vet` still holds over it, and its fuzz target covers the
@@ -314,7 +315,7 @@ check:
 	@echo "==> gofmt (must be empty)"
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "needs gofmt:"; echo "$$out"; exit 1; fi
 # Plain `go vet ./...` has no step of its own: golangci-lint's standard set (which lint extends
-# with forbidigo's read rule) runs govet everywhere but the pdfparse fork it skips, and lint
+# with forbidigo's read rule and nolintlint) runs govet everywhere but the pdfparse fork it skips, and lint
 # vets that fork with a plain `go vet ./internal/doctext/pdfparse/`.
 # The Windows vet covers the whole module, not only the trees CI's test-windows job runs: any
 # package's Windows build must still compile, and its Windows-tagged files must vet clean.

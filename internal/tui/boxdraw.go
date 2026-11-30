@@ -180,7 +180,7 @@ func drawTitledBox(measure widthAuthority, style lipgloss.Style, content []strin
 		}
 	}
 
-	rows := make([]string, 0, len(content)+2) //nolint:mnd // +2: the top and bottom border rows
+	rows := make([]string, 0, len(content)+2) // +2: the top and bottom border rows
 	rows = append(rows, topRow)
 	for _, ln := range content {
 		rows = append(rows, lead+squareOnField(measure, field, ln, inner)+tail)

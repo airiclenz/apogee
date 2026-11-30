@@ -532,7 +532,7 @@ func renderPopupPlaced(th theme, spec popupSpec, width int) (string, popupPlacem
 
 	title := popupTitleLine(th, popupHeading(spec, len(body), hiddenBody), spec.titleTail, hidden, inner)
 
-	lines := make([]string, 0, len(body)+len(block.lines)+2) //nolint:mnd // +2: the optional title and hint rows
+	lines := make([]string, 0, len(body)+len(block.lines)+2) // +2: the optional title and hint rows
 	if title != "" && !spec.titleInBorder {
 		lines = append(lines, blackFill.Render(th.presentTitle.Render(truncateToWidth(th, title, inner))))
 	}
@@ -1630,7 +1630,7 @@ func elisionSplit(n, maxRows int) (head, tail, hidden int) {
 	if maxRows <= 0 || n <= maxRows {
 		return n, 0, 0
 	}
-	if maxRows >= 3 { //nolint:mnd // 3 = one head row + the marker + the tail row, stated above
+	if maxRows >= 3 { // 3 = one head row + the marker + the tail row, stated above
 		tail = 1
 	}
 	head = maxRows - 1 - tail

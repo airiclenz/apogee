@@ -145,10 +145,10 @@ var (
 // it wrote is not told it wrote more than it did.
 func (o onlcrWriter) Write(p []byte) (int, error) {
 	if !bytes.Contains(p, nl) {
-		return o.w.Write(p) //nolint:wrapcheck
+		return o.w.Write(p)
 	}
 	if _, err := o.w.Write(bytes.ReplaceAll(p, nl, crlf)); err != nil {
-		return 0, err //nolint:wrapcheck
+		return 0, err
 	}
 	return len(p), nil
 }
@@ -455,7 +455,7 @@ func (in *driverInput) Read(p []byte) (int, error) {
 	if err != nil {
 		in.closing.Do(func() { close(in.released) })
 	}
-	return n, err //nolint:wrapcheck
+	return n, err
 }
 
 // touched reports whether any read loop has ever read this input.

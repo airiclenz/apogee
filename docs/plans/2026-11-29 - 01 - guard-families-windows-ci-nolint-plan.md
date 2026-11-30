@@ -53,7 +53,10 @@
 - 11: re-check — guard folded (`#!/bin/sh` added to the exec grep)
 - 12: re-check — recast (writer decision: kept, sites in `internal/tools/git_test.go`)
 
-## 1. Enforce a linter name and a reason on every nolint directive
+## 1. Enforce a linter name and a reason on every nolint directive — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): the five `//nolint:mnd // <reason>` directives (internal/tui/popup.go ×2, settings.go, picker.go, boxdraw.go) kept their reason text as a plain `// <reason>` comment rather than losing it; likewise the unused `//nolint:errcheck` in mouse_test.go kept its explanation as a plain comment. The unused `//nolint:staticcheck // ST1005 ...` line in internal/config/config.go only explained the suppression, so it was deleted whole.
+NOTES (2026-11-30): canary — the reasonless `//nolint:staticcheck` reports as "unused for linter staticcheck" (unused wins over missing-explanation), the bare `//nolint // canary` as "should mention specific linter"; a separate probe with a used reasonless `//nolint:forbidigo` reported "should provide explanation", so the require-explanation half is proven too. Both probe files deleted.
 
 **What:**
 **Goal:** `make lint` passes on the tree and fails on a `//nolint` with no linter name or with no `// <reason>`; `docs/manual/building.md` says so.
