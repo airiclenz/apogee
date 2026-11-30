@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -187,6 +188,9 @@ func TestMigrateLegacyConfigBackupKeepsThePermissions(t *testing.T) {
 	path := writeMigrationConfig(t, given)
 	if _, _, err := migrateLegacyConfig(path, []byte(given), migrationClock, true); err != nil {
 		t.Fatalf("migrate: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: NTFS has no POSIX mode bits")
 	}
 	info, err := os.Stat(path + migrationBackupSuffix)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -98,6 +99,9 @@ func TestEditSeedsAnAbsentConfig(t *testing.T) {
 	if got := onlyFileIn(t, dir); !slices.Equal(got, configAndItsLock) {
 		t.Errorf("the directory holds %v, want the config and its lock alone", got)
 	}
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: NTFS has no POSIX mode bits")
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("stat the seeded config: %v", err)
@@ -121,6 +125,9 @@ func TestEditPreservesTheFileMode(t *testing.T) {
 		t.Fatalf("edit: %v", err)
 	}
 
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: NTFS has no POSIX mode bits")
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("stat: %v", err)

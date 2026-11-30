@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -90,9 +91,14 @@ func TestCreateLaysOutTheFolder(t *testing.T) {
 	}
 }
 
-// assertPerm fails when path's permission bits are not want.
+// assertPerm fails when path's permission bits are not want. It checks nothing on Windows, where
+// NTFS has no POSIX mode bits, so a caller's other assertions still run there.
 func assertPerm(t *testing.T, path string, want os.FileMode) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Log("windows: NTFS has no POSIX mode bits")
+		return
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("stat %s: %v", path, err)

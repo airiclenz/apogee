@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -210,14 +211,15 @@ func TestExportWritesEmbeddedBytesVerbatim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat the created directory: %v", err)
 	}
-	if perm := dirInfo.Mode().Perm(); perm != 0o700 {
+	// windows: NTFS has no POSIX mode bits, so the two mode checks run off Windows alone.
+	if perm := dirInfo.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o700 {
 		t.Errorf("directory mode %o, want 700", perm)
 	}
 	fileInfo, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("stat the export: %v", err)
 	}
-	if perm := fileInfo.Mode().Perm(); perm != 0o600 {
+	if perm := fileInfo.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o600 {
 		t.Errorf("file mode %o, want 600", perm)
 	}
 

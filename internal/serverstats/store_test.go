@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -96,6 +97,9 @@ func TestAppendKeepsStatsPrivate(t *testing.T) {
 	t.Parallel()
 	path := statsPath(t)
 	appendAll(t, Open(path), keyedSample(testServer, "qwen", 0))
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: NTFS has no POSIX mode bits")
+	}
 	for p, want := range map[string]os.FileMode{path: filePerm, filepath.Dir(path): dirPerm} {
 		info, err := os.Stat(p)
 		if err != nil {

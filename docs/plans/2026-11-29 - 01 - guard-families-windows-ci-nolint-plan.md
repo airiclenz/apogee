@@ -238,7 +238,11 @@ NOTES (2026-11-30): `~user` is spelled `~[a-z0-9._-]*` (username characters), no
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Home|DangerousRules|RmRf' ./internal/security/`
 **Commit:** `fix(security): match every home spelling in home-anchored rules`
 
-## 10. Skip POSIX mode-bit assertions on Windows
+## 10. Skip POSIX mode-bit assertions on Windows — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): where the mode check is a test's last assertion it is a `t.Skip("windows: NTFS has no POSIX mode bits")` just before it (configedit x2, configmigrate, serverstats); where assertions follow it the compare carries a `runtime.GOOS != "windows"` condition under a comment naming the reason (scheme, undo); workflow's `assertPerm` helper logs the reason and returns on Windows, so `TestCreateLaysOutTheFolder`'s stage check still runs there.
+
+NOTES (2026-11-30): the grep rule found no file beyond the survey list in these packages; `configsplice_test.go` (GOOS condition) and `projectwrite_test.go` (both mode compares sit in funcs that already skip on Windows) stay unedited.
 
 **What:** Recast at the regression check (2026-11-29).
 **Goal:** every untagged test asserting POSIX permission bits skips that assertion on Windows with `windows: NTFS has no POSIX mode bits`; each package still compiles for Windows.

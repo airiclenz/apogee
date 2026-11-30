@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -261,7 +262,8 @@ func TestSave_WritesTheIndexReadableByItsOwnerAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat the index: %v", err)
 	}
-	if info.Mode().Perm() != indexFilePerm {
+	// windows: NTFS has no POSIX mode bits, so the mode is checked off Windows alone.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != indexFilePerm {
 		t.Fatalf("the index is mode %v, want %v", info.Mode().Perm(), indexFilePerm)
 	}
 
