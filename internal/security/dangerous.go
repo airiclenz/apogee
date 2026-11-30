@@ -298,26 +298,12 @@ func (g *DangerousActionGuard) Rules() []Rule {
 // one level down, where the text is an action the host performs rather than a description
 // of one.
 
-// keyPunctuation strips the separators that distinguish spellings of one argument name.
-var keyPunctuation = strings.NewReplacer("_", "", "-", "")
-
-// keySpelling reduces an argument key to the spelling a tool's declared keys (payload, prompt,
-// read-source, shell command line) are matched under: domain.FoldArgumentKey — the fold the
-// dispatcher decodes the same bytes with, so a key the executor reads as `message` (`meſſage`,
-// U+017F folding to `s`) is `message` here too — and then the separators removed, so
-// `newContent`, `new_content` and `new-content` all resolve to the same declared key. The
-// guard owns no case fold of its own: lower-casing here would disagree with dispatch on
-// exactly the runes a substitution hides behind.
-func keySpelling(key string) string {
-	return keyPunctuation.Replace(domain.FoldArgumentKey(key))
-}
-
-// spellingSet builds the keySpelling-reduced membership set of every key in lists.
+// spellingSet builds the domain.ArgKeySpelling-reduced membership set of every key in lists.
 func spellingSet(lists ...[]string) map[string]bool {
 	set := make(map[string]bool)
 	for _, keys := range lists {
 		for _, k := range keys {
-			set[keySpelling(k)] = true
+			set[domain.ArgKeySpelling(k)] = true
 		}
 	}
 	return set
@@ -365,7 +351,7 @@ func shellWriteText(call domain.ToolCall, shellKeys, dropKeys []string,
 	collectArgs(args, &b, spellingSet(shellKeys, dropKeys))
 	for key, value := range args {
 		line, isString := value.(string)
-		if !shell[keySpelling(key)] || !isString {
+		if !shell[domain.ArgKeySpelling(key)] || !isString {
 			continue
 		}
 		b.WriteByte(' ')
@@ -401,7 +387,7 @@ func segmentedText(call domain.ToolCall, dropKeys []string) string {
 	skip := spellingSet(dropKeys)
 	first := true
 	for k, value := range obj {
-		if skip[keySpelling(k)] {
+		if skip[domain.ArgKeySpelling(k)] {
 			continue
 		}
 		if !first {
@@ -520,7 +506,7 @@ func collectArgs(args any, b *strings.Builder, skip map[string]bool) {
 		return
 	}
 	for k, e := range obj {
-		if skip[keySpelling(k)] {
+		if skip[domain.ArgKeySpelling(k)] {
 			continue
 		}
 		collectStrings(e, b)

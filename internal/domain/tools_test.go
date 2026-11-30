@@ -306,6 +306,31 @@ func TestFoldArgumentKey(t *testing.T) {
 	}
 }
 
+// TestArgKeySpelling pins the spelling a tool's declared argument keys are matched under: the
+// dispatcher's fold (FoldArgumentKey) with `_` and `-` removed on top, so the separator and case
+// variants of one declared key, and a key the executor reads as it through a fold-only rune, all
+// land on the same spelling, while a different name stays different.
+func TestArgKeySpelling(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ key, want string }{
+		{"newContent", "newcontent"},
+		{"new_content", "newcontent"},
+		{"new-content", "newcontent"},
+		{"NEWCONTENT", "newcontent"},
+		{"me" + longS + longS + "age", "message"},
+		{kelvinSign + "ind", "kind"},
+		{"_-", ""},
+		{"", ""},
+		{"target", "target"},
+	}
+	for _, tc := range cases {
+		if got := domain.ArgKeySpelling(tc.key); got != tc.want {
+			t.Errorf("ArgKeySpelling(%q) = %q, want %q", tc.key, got, tc.want)
+		}
+	}
+}
+
 // TestCollidingArgumentKeys pins what counts as one parameter named twice. Two DISTINCT
 // spellings folding together are a collision wherever they sit in the object — key case is only
 // the commonest way to spell one twice, and `ſtart_line` beside `start_line` is the same

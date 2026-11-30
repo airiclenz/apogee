@@ -185,7 +185,11 @@ Depends on item 5.
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'GitStatusHost|GitActionsHost' ./cmd/apogee/`
 **Commit:** `refactor(gitexec): read git neutralisers from one table`
 
-## 7. Check argument roles against every builtin tool schema
+## 7. Check argument roles against every builtin tool schema — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): the walk reaches the gated variants by appending `NewSubAgentWith(SeatChoice, Background, Context)` and `NewFanOutWith(SeatChoice, Background)` to `builtinTools(t.TempDir(), HostTools{})` (the plan's first option); `TestBuiltinToolArgRolesNameSchemaKeys` is unchanged and still walks the plain roster only.
+
+NOTES (2026-11-30): improvement idea — `read_file`/`git_show` `locate` and `task_list` `tasks` are payload-shaped text with no role (listed in the table, so they stay fully inspected); declaring them `ArgRolePayload` would change guard behaviour and is outside this item.
 
 **What:**
 **Goal:** the hard-refuse key spelling has one definition in `internal/domain` that `internal/security` and the tests call; a test walks every builtin tool's schema and fails on a property that is neither role-declared nor in a declared table of non-payload keys with a reason.

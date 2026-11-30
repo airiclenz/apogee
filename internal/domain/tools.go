@@ -132,6 +132,22 @@ func ArgKeysWithRole(t Tool, r ArgRole) []string {
 	return keys
 }
 
+// argKeyPunctuation strips the separators that distinguish spellings of one argument name.
+var argKeyPunctuation = strings.NewReplacer("_", "", "-", "")
+
+// ArgKeySpelling reduces an argument key to the spelling a tool's declared keys (ArgRoleTool:
+// payload, prompt, read-source, shell command line) are matched under: FoldArgumentKey — the fold
+// the dispatcher decodes the same bytes with, so a key the executor reads as `message` (`meſſage`,
+// U+017F folding to `s`) is `message` here too — and then the separators removed, so `newContent`,
+// `new_content` and `new-content` all resolve to the same declared key. It is the one definition:
+// the dangerous-action guard matches a call's keys against a tool's declarations with it, and a
+// test that classifies a schema's keys reduces them with it, so the two cannot drift apart. It
+// owns no case fold of its own: lower-casing here would disagree with dispatch on exactly the
+// runes a substitution hides behind.
+func ArgKeySpelling(key string) string {
+	return argKeyPunctuation.Replace(FoldArgumentKey(key))
+}
+
 // SubprocessTool is an optional interface a Tool implements to declare that it launches
 // an OS subprocess (a shell, an interpreter, a child program) whose blast radius is the
 // whole filesystem unless OS-confined — the unbounded surface ADR 0012 fences with the
