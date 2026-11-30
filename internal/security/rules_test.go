@@ -2,6 +2,7 @@ package security
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -500,8 +501,9 @@ func TestDefaultDangerousRules_HomeAnchoredRulesMatchTheWindowsHome(t *testing.T
 	t.Parallel()
 	// The Windows home reaches the same rules by two routes: `normalize` (dangerous.go)
 	// folds `\` to `/`, so `C:\Users\alice` arrives as `c:/users/alice` and matches the
-	// `/users/<name>` branch the macOS block above pins, and `%userprofile%` — the one
-	// home form the fold cannot produce — is spelled out in the anchors. Precision holds
+	// `/users/<name>` branch the macOS block above pins, and `%userprofile%` and
+	// `$env:userprofile` — the home forms the fold cannot produce — are spelled out in the
+	// anchors (homeSpellings). Precision holds
 	// as it does elsewhere: an ordinary Windows path that is not a home-anchored target,
 	// and ordinary text that merely carries a backslash, stay normal coding steps
 	// (wantRule "").
@@ -551,6 +553,132 @@ func TestDefaultDangerousRules_HomeAnchoredRulesMatchTheWindowsHome(t *testing.T
 				t.Errorf("Inspect(%q) rule = %q, want %q", tc.name, d.RuleID, tc.wantRule)
 			}
 		})
+	}
+}
+
+// homeProbe builds the probe one home-anchored rule is judged by, for one home spelling,
+// and names the tier that rule decides at.
+type homeProbe struct {
+	call func(home string) domain.ToolCall
+	tier Tier
+}
+
+// homeProbes is the probe template of every home-anchored default rule, keyed by rule ID.
+var homeProbes = map[string]homeProbe{
+	"rm-rf-root-home-system":       {func(h string) domain.ToolCall { return terminalCall("rm -rf " + h) }, TierHardRefuse},
+	"rm-fr-root-home-system":       {func(h string) domain.ToolCall { return terminalCall("rm -fr " + h) }, TierHardRefuse},
+	"write-ssh-keys":               {func(h string) domain.ToolCall { return writeCall(h + "/.ssh/id_rsa") }, TierHardRefuse},
+	"write-credential-persistence": {func(h string) domain.ToolCall { return writeCall(h + "/.bashrc") }, TierHardRefuse},
+	"write-apogee-control-plane":   {func(h string) domain.ToolCall { return writeCall(h + "/.apogee/config.yaml") }, TierForceApproval},
+}
+
+// homeAnchoredRuleIDs enumerates the home-anchored default rules from the rule set itself:
+// every rule whose pattern embeds homeBranch, the alternation homeAnchor and
+// deleteTargetAnchor both generate from homeSpellings.
+func homeAnchoredRuleIDs() []string {
+	var ids []string
+	for _, r := range DefaultDangerousRules() {
+		if strings.Contains(r.Pattern, homeBranch) {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids
+}
+
+// TestDefaultDangerousRules_HomeAnchoredRulesMatchEveryHomeSpelling runs the whole corpus of
+// home spellings against every home-anchored rule, so a spelling one rule knows and a
+// sibling misses (code audit, 2026-11-27: `${HOME}` and friends) cannot recur. The rules are
+// enumerated from the rule set, and the probe templates must cover exactly those rules: a new
+// home-anchored rule without a template, or a template whose rule stopped embedding the
+// anchor, fails here.
+func TestDefaultDangerousRules_HomeAnchoredRulesMatchEveryHomeSpelling(t *testing.T) {
+	t.Parallel()
+	ids := homeAnchoredRuleIDs()
+
+	if len(ids) == 0 {
+		t.Fatal("no default rule embeds homeBranch; the enumeration found nothing to test")
+	}
+	for _, id := range ids {
+		if _, ok := homeProbes[id]; !ok {
+			t.Errorf("home-anchored rule %q has no probe template in homeProbes", id)
+		}
+	}
+	for id := range homeProbes {
+		if !slices.Contains(ids, id) {
+			t.Errorf("homeProbes names %q, which is not a home-anchored default rule", id)
+		}
+	}
+
+	corpus := []string{
+		"$HOME", "${HOME}", `"$HOME"`, `"${HOME}"`, "~", "~alice",
+		"%USERPROFILE%", "$env:USERPROFILE",
+		"/home/alice", "/Users/alice", `C:\Users\alice`, "/root",
+	}
+	g := DefaultDangerousActionGuard()
+
+	for _, id := range ids {
+		probe, ok := homeProbes[id]
+		if !ok {
+			continue
+		}
+		for _, home := range corpus {
+			t.Run(id+"/"+home, func(t *testing.T) {
+				t.Parallel()
+				call := probe.call(home)
+
+				d := g.Inspect(call, nil, nil)
+
+				if d.RuleID != id || d.Tier != probe.tier {
+					t.Errorf("Inspect(%s) = tier %d rule %q, want tier %d rule %q",
+						call.Arguments, d.Tier, d.RuleID, probe.tier, id)
+				}
+			})
+		}
+	}
+}
+
+// TestDefaultDangerousRules_HomeAnchoredRulesKeepTheirNonHomeVerdicts is the precision half of
+// the corpus test: spellings that are not a home keep the verdict each rule family gives them
+// today. The write-* rules follow a home with a `/`, so `$HOMEDIR` (another variable) and
+// `~/../x` (a sibling's home, not the user's) match none of them; the recursive-delete rules
+// read a home spelling as a prefix of an absolute-looking target, so both still hard-refuse
+// there, while a relative target stays allowed everywhere.
+func TestDefaultDangerousRules_HomeAnchoredRulesKeepTheirNonHomeVerdicts(t *testing.T) {
+	t.Parallel()
+	deleteRules := map[string]bool{"rm-rf-root-home-system": true, "rm-fr-root-home-system": true}
+	cases := []struct {
+		spelling      string
+		deleteRefuses bool
+	}{
+		{"$HOMEDIR", true},
+		{"~/../x", true},
+		{"build", false},
+	}
+	g := DefaultDangerousActionGuard()
+
+	for id, probe := range homeProbes {
+		for _, tc := range cases {
+			t.Run(id+"/"+tc.spelling, func(t *testing.T) {
+				t.Parallel()
+				call := probe.call(tc.spelling)
+				want := ""
+				if deleteRules[id] && tc.deleteRefuses {
+					want = id
+				}
+
+				d := g.Inspect(call, nil, nil)
+
+				if want == "" {
+					if d.Triggered() {
+						t.Fatalf("Inspect(%s) wrongly triggered: tier=%d rule=%q", call.Arguments, d.Tier, d.RuleID)
+					}
+					return
+				}
+				if d.RuleID != want || d.Tier != TierHardRefuse {
+					t.Errorf("Inspect(%s) = tier %d rule %q, want TierHardRefuse %q", call.Arguments, d.Tier, d.RuleID, want)
+				}
+			})
+		}
 	}
 }
 

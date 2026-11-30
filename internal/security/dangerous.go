@@ -568,8 +568,9 @@ const apogeeHomeSegment = "/.apogee/"
 //
 // Two spellings are masked per path. The literal one is the path itself, normalized, with any
 // trailing separator dropped. A path under `~/.apogee/` masks additionally in every home
-// spelling homeAnchor knows — `~/…`, `$HOME/…`, `/root/…`, `/home/<user>/…`, `/Users/<user>/…` —
-// so the guard need not know which home an absolute path was built from. Both patterns mask
+// spelling homeAnchor knows (homeSpellings, rules.go: `~/…`, `$HOME/…`, `${HOME}/…`, `"$HOME"/…`,
+// `/root/…`, `/home/<user>/…`, `/Users/<user>/…`, the Windows profile variables) — so the guard
+// need not know which home an absolute path was built from. Both patterns mask
 // the WHOLE path token that starts at the dir: a deeper path or a trailing separator collapses
 // with it (`<dir>/gocache` → `<exempt>`, `<dir>/repo/.git/config` → `<exempt>`), so a rule
 // keyed on a segment deeper down — `write-git-control-plane` on a repo cloned under the scratch

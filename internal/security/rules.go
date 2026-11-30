@@ -32,23 +32,49 @@ import (
 // control plane whose write the human must LOOK at (`~/.apogee`, ADR 0049 §4): a speed-bump,
 // not a block.
 
+// homeSpellings is the one declared table of the spellings of a user's home directory the
+// home-anchored rules recognise. homeAnchor and the home branch of deleteTargetAnchor are
+// both generated from it (homeBranch), so a home form is spelled once, here, and a test runs
+// every spelling against every rule that embeds that branch (rules_test.go). Each entry is a
+// regexp fragment that ends where the home directory itself ends; the rule appends the rest
+// of its path. The entries are lower-case throughout because `normalize` (dangerous.go)
+// lower-cases the inspected text and folds `\` to `/` — which is why the Windows
+// `C:\Users\<name>` needs no entry of its own: it arrives as `c:/users/<name>` and matches the
+// macOS `/users/<name>` entry, carried because the desktop persona is macOS. The two forms
+// the fold cannot produce, cmd.exe's `%userprofile%` and PowerShell's `$env:userprofile`, are
+// spelled out. An entry carries no trailing boundary: homeAnchor's rules follow it with a
+// `/`, which bounds it there, and the recursive-delete rules read it as a prefix on purpose
+// (`rm -rf $HOMEDIR` refuses, as every unresolved variable target that starts with a home
+// spelling does).
+var homeSpellings = []string{
+	`~[a-z0-9._-]*`,       // `~` and `~<user>`
+	`/home/[^/\s]+`,       // a Linux home, `/home/<user>`
+	`/users/[^/\s]+`,      // a macOS home, and a Windows one after the `\` fold
+	`/root`,               // root's home
+	`\$(?:home|\{home\})`, // `$HOME` and `${HOME}`
+	`%userprofile%`,       // cmd.exe's profile variable
+	`\$env:userprofile`,   // PowerShell's profile variable
+}
+
+// homeBranch is homeSpellings as one regexp alternation, unwrapped. Both anchors embed it
+// byte-for-byte, which is how a test finds every home-anchored rule in the rule set.
+var homeBranch = strings.Join(homeSpellings, "|")
+
 // homeAnchor matches the start of a user's home directory in the normalized text the guard
-// inspects. The three write-* rules below share it byte-for-byte, so a home form is spelled
-// once, here. It carries the macOS `/Users/<name>` beside the Linux `/home/<name>` because
-// the desktop persona is macOS, and it is lower-case throughout because `normalize`
-// (dangerous.go) lower-cases the inspected text. Windows needs only `%userprofile%` spelled
-// out: `normalize` also folds `\` to `/`, so `C:\Users\alice` arrives as `c:/users/alice`
-// and matches the `/users/<name>` branch already.
-const homeAnchor = `(?:~|/home/[^/\s]+|/users/[^/\s]+|/root|\$home|%userprofile%)`
+// inspects: any homeSpellings entry, plus the closing quote of a quoted home
+// (`"$HOME"/.ssh`, `"${HOME}"/.bashrc`) — the opening quote sits before the anchor, where
+// no rule has to match it. The three write-* rules below share it.
+var homeAnchor = `(?:` + homeBranch + `)"?`
 
 // deleteTargetAnchor matches the targets the two recursive-delete rules below refuse: an
 // absolute path — POSIX `/…` or a Windows drive root `c:/…`, which is what `C:\…` folds to
-// — a home in any of its spellings, and the `/*` glob. The bare `/` and `[a-z]:/` branches
-// are the discriminating ones: they catch every absolute target on purpose, the project's
-// own directory included, so the system-path enumeration that follows them is documentation
-// of the worst cases rather than a filter. A relative target (./build, node_modules, src/)
-// matches nothing here — that is the precision boundary.
-const deleteTargetAnchor = `(?:/|[a-z]:/|~|\$home|%userprofile%|/\*|` +
+// — a home in any of its spellings (homeBranch), and the `/*` glob. The bare `/` and
+// `[a-z]:/` branches are the discriminating ones: they catch every absolute target on
+// purpose, the project's own directory included, so the absolute home spellings and the
+// system-path enumeration that follow them are documentation of the worst cases rather than
+// a filter. A relative target (./build, node_modules, src/) matches nothing here — that is
+// the precision boundary.
+var deleteTargetAnchor = `(?:/|[a-z]:/|` + homeBranch + `|/\*|` +
 	`/(?:etc|usr|bin|sbin|lib|boot|dev|var|sys|proc|root|home|users|opt)\b)`
 
 // The recursive-delete rules' shared flag vocabulary. `rm`'s everyday spellings put the

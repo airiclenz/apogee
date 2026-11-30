@@ -221,7 +221,11 @@ NOTES (2026-11-30): the "locate" literal became the table `readLocateKeys` with 
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'FloorWriteSuperset|ReadCacheKeys' ./internal/agent/`
 **Commit:** `test(floor): check read-cache keys against the tool schemas`
 
-## 9. Match every home spelling in the home-anchored rules
+## 9. Match every home spelling in the home-anchored rules — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): homeAnchor and deleteTargetAnchor became package vars (built from the homeSpellings table via homeBranch) instead of consts; homeAnchor also takes an optional closing quote so `"$HOME"/.ssh` matches, while the delete branch relies on the existing quoteOpen.
+
+NOTES (2026-11-30): `~user` is spelled `~[a-z0-9._-]*` (username characters), not `~[^/\s]*`; the non-home verdict test pins `$HOMEDIR`, `~/../x` and a relative `build` per family.
 
 **What:**
 **Goal:** one declared table of home spellings generates `homeAnchor` and the home branch of `deleteTargetAnchor`; every home-anchored rule matches `$HOME`, `${HOME}`, `"$HOME"`, `~`, `~user`, `%USERPROFILE%`, `$env:USERPROFILE`, `/home/u`, `/Users/u`, `C:\Users\u` and `/root`, and a test runs that corpus against each such rule.

@@ -861,6 +861,12 @@ func TestInspectMasksTheSessionScratchDir(t *testing.T) {
 			wantTier: TierNone,
 		},
 		{
+			name:     "a ${HOME} spelling of the same dir",
+			command:  "cd ${HOME}/.apogee/scratch/20260828T052713Z-55b6dbc4 && go test ./...",
+			exempt:   exempt,
+			wantTier: TierNone,
+		},
+		{
 			name:     "another session's scratch dir still forces the look",
 			command:  "cat /root/.apogee/scratch/20260701T000000Z-deadbeef/x",
 			exempt:   exempt,
