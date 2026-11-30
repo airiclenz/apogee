@@ -18,7 +18,7 @@ import (
 const (
 	pinnedSource = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|diff\..*\.(command|textconv)|merge\..*\.driver|mergetool\..*\.cmd|difftool\..*\.cmd|filter\..*\.(clean|smudge|process)|credential\.helper|credential\..*\.helper|gpg\.program|gpg\..*\.program|gpg\.ssh\.defaultkeycommand|uploadpack\.packobjectshook|gc\.recentobjectshook|remote\..*\.(proxy|vcs)|pager\..*`
 
-	pinnedWriteViewSuffix = `core\.hookspath|core\.fsmonitor|interactive\.difffilter|include\.path|includeif\..*\.path|remote\..*\.(uploadpack|receivepack)|url\.ext::.*\.(insteadof|pushinsteadof)|protocol\.allow|protocol\.ext\.allow|submodule\..*\.update`
+	pinnedWriteViewSuffix = `core\.hookspath|core\.fsmonitor|interactive\.difffilter|include\.path|includeif\..*\.path|remote\..*\.(uploadpack|receivepack)|url\.ext::.*\.(insteadof|pushinsteadof)|protocol\.allow|protocol\.ext\.allow|submodule\..*\.update|(browser|man)\..*\.(cmd|path)|guitool\..*\.cmd|(difftool|mergetool)\..*\.path|sendemail\.(.*\.)?(smtpserver|[a-z]*cmd)|instaweb\.httpd|imap\.tunnel|trailer\..*\.(cmd|command)`
 )
 
 func TestSourceIsUnchanged(t *testing.T) {
@@ -82,6 +82,18 @@ func TestValueIsBenign(t *testing.T) {
 		{"submodule.lib.update", "!./run.sh", false, false},
 		{"submodule.lib.update", "  !./run.sh", false, false},
 		{"submodule.lib.update", "rebase", true, false},
+		{"sendemail.smtpserver", "smtp.example.com", false, true},
+		{"sendemail.smtpserver", "localhost", false, true},
+		{"sendemail.smtpserver", "relative/sendmail", false, true},
+		{"sendemail.smtpserver", "/usr/sbin/sendmail", false, false},
+		{"sendemail.smtpserver", "  /tmp/x.sh", false, false},
+		{"sendemail.smtpserver", `C:\bin\x.exe`, false, false},
+		{"sendemail.smtpserver", "c:/bin/x.exe", false, false},
+		{"sendemail.smtpserver", `\\host\share\x.exe`, false, false},
+		{"sendemail.smtpserver", "smtp.example.com", true, false},
+		{"sendemail.work.smtpserver", "smtp.example.com", false, true},
+		{"sendemail.work.smtpserver", "/tmp/x.sh", false, false},
+		{"sendemail.tocmd", "smtp.example.com", false, false},
 		{"core.hookspath", "false", false, false},
 		{"core.sshcommand", "never", false, false},
 	}

@@ -31,8 +31,11 @@
 //     ([gitconfigkeys.Source]), which the shell write view widens with
 //     core.hooksPath, core.fsmonitor, interactive.diffFilter, the include paths and the
 //     program-reaching remote/url/protocol/submodule keys (remote.<n>.uploadPack/receivePack,
-//     protocol.allow, protocol.ext.allow, ext:: url rewrites, submodule.<n>.update) to name
-//     .git/config for a `git config` line that sets such a key.
+//     protocol.allow, protocol.ext.allow, ext:: url rewrites, submodule.<n>.update) and the
+//     porcelain program keys (browser/man/guitool/mergetool/difftool tools,
+//     sendemail.*Cmd and sendemail.smtpServer, instaweb.httpd, imap.tunnel,
+//     trailer.<key>.cmd/.command) to name .git/config for a `git config` line that sets such a
+//     key.
 //
 // The entry points, one funnel. [Host.Capture] returns the captured outcome — exit code and
 // output — for a caller rendering what git printed to the model. [Host.CaptureEnv] is Capture

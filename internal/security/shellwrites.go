@@ -985,8 +985,10 @@ var gitReadSubcommands = map[string]bool{
 
 // GitCommandConfigName is the shell write view's superset of gitexec's CommandConfigName: the
 // names the repo-local probe refuses plus the keys git runs, or reads more config through,
-// without being asked, and the remote, url, protocol and submodule keys that reach a program on
-// a transport or a submodule run. A `git config` line that SETS one is a write into the
+// without being asked, the remote, url, protocol and submodule keys that reach a program on a
+// transport or a submodule run, and the porcelain program keys (browser, man, guitool,
+// mergetool and difftool tools, send-email, instaweb, imap and trailer commands) git runs from
+// the verb that names them. A `git config` line that SETS one is a write into the
 // repository's control plane, run by the operator's next ordinary git, and that is what this
 // pattern judges. The key list and the reason each key sits on its side are
 // internal/gitconfigkeys' ([gitconfigkeys.WriteViewSource]), the one catalogue this package and
@@ -1402,9 +1404,10 @@ func gitTargets(operands []string) []string {
 // whose value word is a git boolean is no such write: `true` turns on git's builtin daemon and
 // `false` turns the hook off, so neither names a program in the workspace. Likewise a
 // protocol.allow or protocol.ext.allow set to `never` hardens the transport rather than opening
-// it, and a submodule.<n>.update set to a mode that does not start with `!` runs no command. A
-// removal form (gitConfigRemovalForms) carries a value-pattern, not a value, so those two
-// exemptions never clear it: removing any such key stays a write.
+// it, a submodule.<n>.update set to a mode that does not start with `!` runs no command, and a
+// sendemail.smtpServer that is not an absolute path names a host, not a program. A removal form
+// (gitConfigRemovalForms) carries a value-pattern, not a value, so those later exemptions never
+// clear it: removing any such key stays a write.
 func gitConfigWritesCommandKey(operands []string) bool {
 	matched := false
 	removal := false

@@ -676,7 +676,9 @@ func subcommandAt(args []string) int {
 // [security.GitCommandConfigName] from the same package — the same names PLUS
 // core.hookspath, core.fsmonitor, interactive.difffilter, the include paths and the
 // program-reaching remote/url/protocol/submodule keys (remote.<n>.uploadpack/receivepack,
-// protocol.allow, protocol.ext.allow, ext:: url rewrites, submodule.<n>.update), because a
+// protocol.allow, protocol.ext.allow, ext:: url rewrites, submodule.<n>.update) and the
+// porcelain program keys (browser/man/guitool/mergetool/difftool tools, sendemail.*cmd and
+// sendemail.smtpserver, instaweb.httpd, imap.tunnel, trailer.<key>.cmd/.command), because a
 // `git config` line that sets one is a write into .git/config whatever the hardening options do
 // to it afterwards. The string is in internal/gitconfigkeys, a leaf both packages import,
 // because this package imports security and security could never import this one.

@@ -110,7 +110,15 @@ NOTES (2026-11-30): the `CommandConfigName` doc in gitexec.go also gains "an ssh
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestGit_Refuses' ./internal/tools/`
 **Commit:** `fix(gitconfigkeys): refuse a repo-local gc.recentObjectsHook`
 
-## 4. Judge a shell git config that sets a porcelain program key
+## 4. Judge a shell git config that sets a porcelain program key — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): `isAbsolutePath` also counts a leading `\` (Windows rooted and UNC `\\host\share` paths, which git send-email's Perl reads as absolute on Windows) besides the ratified POSIX `/…` and drive-letter forms — a widening in the refusing direction only; a host name never starts with `\`.
+
+NOTES (2026-11-30): `sendemail` program keys are matched as `sendemail\.(.*\.)?(smtpserver|[a-z]*cmd)` (toCmd, ccCmd, headerCmd, sendmailCmd and any later *Cmd); guitool gets `.cmd` only, since git has no `guitool.<name>.path`.
+
+NOTES (2026-11-30): consequential edit — docs/manual/configuration.md: made necessary by the new judged keys and the smtpServer benign value (the guard paragraph enumerates the judged keys and the benign values).
+
+NOTES (2026-11-30): the ADR 0049 amend-1114 sentence this supersedes ("`mergetool.<tool>.path` and `difftool.<tool>.path` stay out") is left for item 5's amendment, as the item says. golangci-lint is not on PATH here, so lint was not run.
 
 Depends on item 3.
 

@@ -3644,8 +3644,10 @@ guard does not know naming that path still refuses. A `git config` line that set
 the repository's own config, a key that makes git run a program counts as such a write too —
 `core.sshCommand`, `core.hooksPath`, a merge driver or credential helper, `remote.<name>.uploadPack`
 or `receivePack`, a `protocol.allow` or `protocol.ext.allow` other than `never`, an `ext::`
-`url.<base>.insteadOf`, a `submodule.<name>.update` starting with `!`, and the like; reads,
-`--global` writes and benign values (`submodule.<name>.update rebase`) pass.
+`url.<base>.insteadOf`, a `submodule.<name>.update` starting with `!`, a porcelain tool's
+program (`mergetool.<tool>.path`, `sendemail.toCmd`, `trailer.<key>.cmd`), a
+`sendemail.smtpServer` that is an absolute path, and the like; reads, `--global` writes and
+benign values (`submodule.<name>.update rebase`, `sendemail.smtpServer smtp.example.com`) pass.
 
 The guard judges what a call *does*, not the text it carries: the body `write_file` writes,
 the pattern `grep` searches for, the message `git_commit` records and the body `http_request`

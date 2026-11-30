@@ -40,11 +40,24 @@ const Source = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscom
 // command). They stay out of [Source] because the git hosts neutralise each per verb —
 // `-c protocol.ext.allow=never`, `--upload-pack=git-upload-pack`, `--receive-pack=git-receive-pack`,
 // `-c submodule.recurse=false` with `--recurse-submodules=no` — but the operator's next ordinary
-// git honours them. Other protocol.<x>.allow names and non-ext:: rewrites never match. The
-// values that name no program after all are [ValueIsBenign]'s.
+// git honours them. Other protocol.<x>.allow names and non-ext:: rewrites never match.
+//
+// Last, it names the porcelain program keys: the browser, man viewer and gui tool commands
+// (browser.<tool>.cmd and .path, man.<tool>.cmd and .path, guitool.<name>.cmd), the mergetool
+// and difftool paths (mergetool.<tool>.path, difftool.<tool>.path — their .cmd keys are already
+// [Source]'s), the send-email programs (every sendemail.*cmd key and sendemail.smtpserver, an
+// absolute-path value of which git runs as a sendmail; each also in its identity form
+// sendemail.<identity>.<key>), the instaweb web server (instaweb.httpd), the imap tunnel
+// (imap.tunnel) and the trailer commands (trailer.<key>.cmd and .command). git runs each only
+// from the porcelain verb that names it — none of apogee's own git calls is one — so the probe
+// leaves them out, but a `git config` line that sets one plants a program for the operator's next
+// `git mergetool`, `git send-email` or `git commit --trailer` all the same. The values that name
+// no program after all are [ValueIsBenign]'s.
 const WriteViewSuffix = `core\.hookspath|core\.fsmonitor|interactive\.difffilter|include\.path|includeif\..*\.path` +
 	`|remote\..*\.(uploadpack|receivepack)|url\.ext::.*\.(insteadof|pushinsteadof)` +
-	`|protocol\.allow|protocol\.ext\.allow|submodule\..*\.update`
+	`|protocol\.allow|protocol\.ext\.allow|submodule\..*\.update` +
+	`|(browser|man)\..*\.(cmd|path)|guitool\..*\.cmd|(difftool|mergetool)\..*\.path` +
+	`|sendemail\.(.*\.)?(smtpserver|[a-z]*cmd)|instaweb\.httpd|imap\.tunnel|trailer\..*\.(cmd|command)`
 
 // WriteViewSource is [Source] widened by [WriteViewSuffix]: every key a `git config` line can
 // set to reach a program.
@@ -59,7 +72,9 @@ func Anchored(source string) string {
 // ValueIsBenign reports whether setting the [WriteViewSuffix] key name to value names no
 // program: a git-boolean core.fsmonitor (`true` turns on git's builtin daemon and `false` turns
 // the hook off), a protocol.allow or protocol.ext.allow of `never` (which hardens the transport
-// rather than opening it), or a submodule.<n>.update mode without a leading `!`. Under a removal
+// rather than opening it), a submodule.<n>.update mode without a leading `!`, or a
+// sendemail.smtpserver (identity form included) that is not an absolute path — git send-email
+// runs an absolute-path value as a sendmail and reads any other as a host name. Under a removal
 // form value is a value-pattern, so only the core.fsmonitor exemption — which predates the
 // removal rule — still reads it. name is spelled lowercase.
 func ValueIsBenign(name, value string, removal bool) bool {
@@ -75,7 +90,25 @@ func ValueIsBenign(name, value string, removal bool) bool {
 	if strings.HasPrefix(name, "submodule.") && strings.HasSuffix(name, ".update") {
 		return !strings.HasPrefix(strings.TrimSpace(value), "!")
 	}
+	if strings.HasPrefix(name, "sendemail.") && strings.HasSuffix(name, ".smtpserver") {
+		return !isAbsolutePath(strings.TrimSpace(value))
+	}
 	return false
+}
+
+// isAbsolutePath reports whether value is an absolute path on either host git send-email runs
+// on: a POSIX `/…`, a Windows rooted `\…` (a UNC `\\host\share` among them) or a drive-letter
+// `C:\…` / `C:/…`. It reads the spelling, not the running OS, because a repository's config
+// travels between hosts; a host name never starts with any of them.
+func isAbsolutePath(value string) bool {
+	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, `\`) {
+		return true
+	}
+	if len(value) < 3 || value[1] != ':' || (value[2] != '/' && value[2] != '\\') {
+		return false
+	}
+	drive := value[0]
+	return ('a' <= drive && drive <= 'z') || ('A' <= drive && drive <= 'Z')
 }
 
 // gitBooleans are the value spellings git reads as a boolean (git-config(1), "boolean"), lowered:
