@@ -15,6 +15,13 @@
 // apogee's own git can reach goes in [Source]; a key the git hosts already neutralise goes in
 // [WriteViewSuffix] only.
 //
+// The catalogue answers for a whole family, not for the keys someone thought of (ADR 0049,
+// amendment 1129): every key the installed git's `git help --config` lists whose last segment
+// ends in a program word (command, cmd, path, helper, update, allow, …), plus the program keys
+// git does not list, which [Supplement] names, must be a key [Source] or [WriteViewSuffix]
+// matches or one [Exempt] clears with its reason. The package's tests read git's list and fail
+// on an unclassified key, so a git that adds a program key fails them until it is classified.
+//
 // The package is a leaf: it imports the standard library and nothing else. internal/gitexec
 // imports internal/security, so neither of them could hold the catalogue for the other.
 package gitconfigkeys

@@ -134,7 +134,13 @@ Depends on item 3.
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'WriteTargetsOf|ShellWriteView' ./internal/security/`
 **Commit:** `fix(security): judge git config writes of porcelain program keys`
 
-## 5. Check the git key tables against git's own key list
+## 5. Check the git key tables against git's own key list — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): Exempt holds exactly the 27 selected keys git 2.47.3 lists that the guard does not name; the plan's example selectors (`diff.tool`, `merge.tool`, `help.browser`, `web.browser`, `ssh.variant`) are left out, since the selector never picks them and an entry matching no selected key would only be logged as stale.
+
+NOTES (2026-11-30): Supplement adds `credential.<url>.helper` and the send-email identity forms (`sendemail.<identity>.smtpserver`, `.tocmd`) beside the plan's four, since git lists those only behind a `*` wildcard; the test also errors on an Exempt key the guard names too, and logs a Supplement key git starts listing.
+
+NOTES (2026-11-30): `instaweb.modulepath` is exempt as a module directory (the program is `instaweb.httpd`), but an Apache instaweb loads its modules from it, so a planted path plus a planted `.so` runs on the operator's next `git instaweb`; a candidate for `WriteViewSuffix` if the owner wants it judged.
 
 Depends on item 4.
 

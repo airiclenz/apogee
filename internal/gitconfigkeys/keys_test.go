@@ -1,10 +1,14 @@
 package gitconfigkeys_test
 
 import (
+	"errors"
+	"fmt"
 	"go/parser"
 	"go/token"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -132,4 +136,227 @@ func TestImportsStandardLibraryOnly(t *testing.T) {
 			}
 		}
 	}
+}
+
+// familyWords are the endings that put a listed key in the program-key family: a key whose last
+// segment ends with one of them may name a program, so the tables must classify it. Matching the
+// ending, not the whole segment, is what reaches core.sshcommand, gpg.ssh.defaultkeycommand and
+// sendemail.tocmd.
+var familyWords = []string{
+	"program", "command", "cmd", "askpass", "editor", "pager", "proxy", "helper", "driver",
+	"textconv", "hook", "hookspath", "fsmonitor", "external", "clean", "smudge", "process", "tunnel",
+	"httpd", "uploadpack", "receivepack", "vcs", "update", "insteadof", "pushinsteadof", "difffilter",
+	"path", "allow", "smtpserver",
+}
+
+// placeholder is git's spelling of a name a key leaves open (`<driver>`, `<vimdiff variant>`).
+var placeholder = regexp.MustCompile(`<[^>]*>`)
+
+// placeholderToken stands for every placeholder when a key is matched: the guard's patterns
+// match any name there, so one fixed name is enough.
+const placeholderToken = "x"
+
+// concrete is key as a config name the guard judges: lowered, each placeholder a fixed name.
+func concrete(key string) string {
+	return placeholder.ReplaceAllString(strings.ToLower(key), placeholderToken)
+}
+
+// selectFamily returns the program-key family out of a `git help --config` listing: every listed
+// key, lowered with its placeholders kept, whose last segment ends with one of familyWords or
+// which starts with "pager.". A line that is no key — git's closing "'git help config' for more
+// information" — is dropped.
+func selectFamily(listing string) []string {
+	var family []string
+	for _, line := range strings.Split(listing, "\n") {
+		key := strings.ToLower(strings.TrimSpace(line))
+		name := concrete(key)
+		if name == "" || strings.ContainsAny(name, " \t'") || !strings.Contains(name, ".") {
+			continue
+		}
+		last := name[strings.LastIndex(name, ".")+1:]
+		if strings.HasPrefix(name, "pager.") || slices.ContainsFunc(familyWords, func(word string) bool {
+			return strings.HasSuffix(last, word)
+		}) {
+			family = append(family, key)
+		}
+	}
+	return family
+}
+
+// tableMatcher reports whether a concrete config name is one of table's keys, each placeholder
+// matching any name.
+func tableMatcher(table map[string]string) func(string) bool {
+	patterns := make([]*regexp.Regexp, 0, len(table))
+	for key := range table {
+		parts := placeholder.Split(strings.ToLower(key), -1)
+		for i, part := range parts {
+			parts[i] = regexp.QuoteMeta(part)
+		}
+		patterns = append(patterns, regexp.MustCompile(`^`+strings.Join(parts, `.+`)+`$`))
+	}
+	return func(name string) bool {
+		return slices.ContainsFunc(patterns, func(pattern *regexp.Regexp) bool { return pattern.MatchString(name) })
+	}
+}
+
+// guarded reports whether the guard itself names a concrete config name: the probe's [Source]
+// or the write view's [WriteViewSuffix], compiled as the guard compiles them.
+var guarded = func() func(string) bool {
+	source := regexp.MustCompile(gitconfigkeys.Anchored(gitconfigkeys.Source))
+	suffix := regexp.MustCompile(gitconfigkeys.Anchored(gitconfigkeys.WriteViewSuffix))
+	return func(name string) bool { return source.MatchString(name) || suffix.MatchString(name) }
+}()
+
+// unclassified returns the keys of family that neither the guard nor exempt names.
+func unclassified(family []string, exempt map[string]string) []string {
+	isExempt := tableMatcher(exempt)
+	var missing []string
+	for _, key := range family {
+		if name := concrete(key); !guarded(name) && !isExempt(name) {
+			missing = append(missing, key)
+		}
+	}
+	return missing
+}
+
+// unlisted returns the keys of table that match no key of listed, sorted.
+func unlisted(table map[string]string, listed []string) []string {
+	var gone []string
+	for key := range table {
+		matches := tableMatcher(map[string]string{key: ""})
+		if !slices.ContainsFunc(listed, func(other string) bool { return matches(concrete(other)) }) {
+			gone = append(gone, key)
+		}
+	}
+	slices.Sort(gone)
+	return gone
+}
+
+// readGitConfigListing returns what run — `git help --config` — printed, or why the family test
+// cannot run on this machine: no git, or a git without the --config listing.
+func readGitConfigListing(run func() ([]byte, error)) (listing, skip string) {
+	out, err := run()
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		return "", "git is not installed, so there is no key list to check the tables against"
+	case err != nil:
+		return "", fmt.Sprintf("this git has no `git help --config` key list: %v", err)
+	case len(selectFamily(string(out))) == 0:
+		return "", "`git help --config` listed no program keys, so this git has no usable key list"
+	}
+	return string(out), ""
+}
+
+// TestTablesClassifyGitProgramKeyFamily checks the tables against the installed git's own key
+// list: every listed key that may name a program, and every [gitconfigkeys.Supplement] key, must
+// be one the guard names or one [gitconfigkeys.Exempt] clears. A newer git that lists a new
+// program key fails here on purpose, until the key is classified.
+func TestTablesClassifyGitProgramKeyFamily(t *testing.T) {
+	listing, skip := readGitConfigListing(func() ([]byte, error) {
+		return exec.Command("git", "help", "--config").Output()
+	})
+	if skip != "" {
+		t.Skip(skip)
+	}
+	listed := strings.Split(strings.ToLower(listing), "\n")
+	family := selectFamily(listing)
+	t.Logf("git help --config: %d program-family keys", len(family))
+
+	for _, key := range unclassified(family, gitconfigkeys.Exempt) {
+		t.Errorf("git lists %s, a program-family key in none of Source, WriteViewSuffix and Exempt: "+
+			"classify it in Source (apogee's own git can reach it), WriteViewSuffix (only a write of it is judged) "+
+			"or Exempt (it names no program, with the reason)", key)
+	}
+	supplement := make([]string, 0, len(gitconfigkeys.Supplement))
+	for key := range gitconfigkeys.Supplement {
+		supplement = append(supplement, key)
+	}
+	slices.Sort(supplement)
+	for _, key := range unclassified(supplement, nil) {
+		t.Errorf("Supplement names %s, which neither Source nor WriteViewSuffix names: a supplement key is a program key", key)
+	}
+	for key := range gitconfigkeys.Exempt {
+		if guarded(concrete(key)) {
+			t.Errorf("Exempt names %s, which the guard names too: drop one of them", key)
+		}
+	}
+	for _, key := range unlisted(gitconfigkeys.Exempt, family) {
+		t.Logf("Exempt names %s, which this git no longer lists as a program-family key", key)
+	}
+	for _, key := range supplement {
+		if len(unlisted(map[string]string{key: ""}, listed)) == 0 {
+			t.Logf("Supplement names %s, which this git now lists: it can move to the listed family", key)
+		}
+	}
+}
+
+// familySample is a fixed excerpt of git 2.47's `git help --config` listing, closing line
+// included.
+const familySample = `add.ignoreErrors
+advice.waitingForEditor
+alias.*
+core.sshCommand
+core.hooksPath
+credential.<url>.*
+diff.<driver>.command
+diff.tool
+fetch.fsck.<msg-id>
+gpg.ssh.defaultKeyCommand
+mergetool.<vimdiff variant>.layout
+pager.<cmd>
+sendemail.toCmd
+url.<base>.insteadOf
+
+'git help config' for more information
+`
+
+func TestFamilySelector(t *testing.T) {
+	t.Run("selects the keys whose last segment ends with a program word", func(t *testing.T) {
+		want := []string{
+			"advice.waitingforeditor", "core.sshcommand", "core.hookspath", "diff.<driver>.command",
+			"gpg.ssh.defaultkeycommand", "pager.<cmd>", "sendemail.tocmd", "url.<base>.insteadof",
+		}
+		if got := selectFamily(familySample); !slices.Equal(got, want) {
+			t.Errorf("selectFamily = %q, want %q", got, want)
+		}
+	})
+	t.Run("reports a selected key no table names", func(t *testing.T) {
+		family := selectFamily(familySample + "core.newcommand\n")
+		exempt := map[string]string{"advice.waitingforeditor": "", "url.<base>.insteadof": ""}
+		if got, want := unclassified(family, exempt), []string{"core.newcommand"}; !slices.Equal(got, want) {
+			t.Errorf("unclassified = %q, want %q", got, want)
+		}
+	})
+	t.Run("reports an exempt key git no longer lists", func(t *testing.T) {
+		exempt := map[string]string{"advice.waitingforeditor": "", "http.proxy": "", "url.<base>.insteadof": ""}
+		if got, want := unlisted(exempt, selectFamily(familySample)), []string{"http.proxy"}; !slices.Equal(got, want) {
+			t.Errorf("unlisted = %q, want %q", got, want)
+		}
+	})
+	t.Run("skips without git", func(t *testing.T) {
+		_, skip := readGitConfigListing(func() ([]byte, error) {
+			return nil, &exec.Error{Name: "git", Err: exec.ErrNotFound}
+		})
+		if !strings.Contains(skip, "git is not installed") {
+			t.Errorf("skip reason = %q, want it to say git is not installed", skip)
+		}
+	})
+	t.Run("skips a git without --config", func(t *testing.T) {
+		_, skip := readGitConfigListing(func() ([]byte, error) {
+			return []byte("error: unknown option `config'\n"), errors.New("exit status 129")
+		})
+		if !strings.Contains(skip, "no `git help --config`") {
+			t.Errorf("skip reason = %q, want it to name the missing --config listing", skip)
+		}
+		_, skip = readGitConfigListing(func() ([]byte, error) { return []byte("usage: git help [<command>]\n"), nil })
+		if !strings.Contains(skip, "listed no program keys") {
+			t.Errorf("skip reason = %q, want it to say the listing held no program keys", skip)
+		}
+	})
+	t.Run("runs with a usable listing", func(t *testing.T) {
+		listing, skip := readGitConfigListing(func() ([]byte, error) { return []byte(familySample), nil })
+		if skip != "" || listing != familySample {
+			t.Errorf("readGitConfigListing = %q, %q; want the listing and no skip", listing, skip)
+		}
+	})
 }

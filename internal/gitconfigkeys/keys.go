@@ -116,3 +116,54 @@ func isAbsolutePath(value string) bool {
 var gitBooleans = map[string]bool{
 	"true": true, "false": true, "yes": true, "no": true, "on": true, "off": true, "1": true, "0": true,
 }
+
+// Exempt names the keys of the program-key family that name no program after all, each with
+// the reason. The family is every key `git help --config` lists whose last segment ends in a
+// program-ish word (a command, path, helper, update, allow, …) — the selection lives in this
+// package's tests, which fail on a family key that is in none of [Source], [WriteViewSuffix]
+// and Exempt. A key is spelled as git lists it, lowered, with git's own <placeholder> standing
+// for any one name. A key that reaches a program only for one spelling of its placeholder
+// (url.<base>.insteadof, with an ext:: base) is exempt here for every other spelling; the
+// guard's own pattern names that one.
+var Exempt = map[string]string{
+	"advice.ignoredhook":              "a boolean: whether git warns about a hook that is not executable",
+	"advice.pushrefneedsupdate":       "a boolean advice switch",
+	"advice.updatesparsepath":         "a boolean advice switch",
+	"advice.waitingforeditor":         "a boolean advice switch; the editor itself is core.editor",
+	"color.pager":                     "a boolean: whether colour reaches the pager; the pager itself is core.pager",
+	"column.clean":                    "a column layout for git clean -i",
+	"core.quotepath":                  "a boolean: how git quotes unusual path names",
+	"credential.usehttppath":          "a boolean: whether a credential lookup matches on the URL path",
+	"diff.<driver>.cachetextconv":     "a boolean: whether textconv output is cached; the program is diff.<driver>.textconv",
+	"fsck.gitmodulespath":             "an fsck message severity (error, warn, ignore)",
+	"fsck.gitmodulesupdate":           "an fsck message severity (error, warn, ignore)",
+	"gitcvs.dbdriver":                 "the Perl DBI driver module git cvsserver stores its database through, not a command",
+	"help.htmlpath":                   "where git help -w finds the HTML pages; the browser is web.browser or help.browser",
+	"http.proxy":                      "a proxy URL git's HTTP transport connects through, not a command (core.gitproxy is the command form)",
+	"http.sslcapath":                  "a directory of CA certificates",
+	"instaweb.modulepath":             "a module directory for an Apache instaweb.httpd; the program is instaweb.httpd",
+	"protocol.<name>.allow":           "a transport policy; only protocol.ext.allow opens the command-line ext:: transport, and the guard names it",
+	"receive.fsck.gitmodulespath":     "an fsck message severity (error, warn, ignore)",
+	"receive.fsck.gitmodulesupdate":   "an fsck message severity (error, warn, ignore)",
+	"receive.shallowupdate":           "a boolean: whether a push may update .git/shallow",
+	"remote.<name>.skipdefaultupdate": "a boolean: whether git remote update skips the remote",
+	"rerere.autoupdate":               "a boolean: whether rerere stages what it resolves",
+	"sendemail.smtpsslcertpath":       "a CA certificate file or directory for send-email's SMTP connection",
+	"uploadpackfilter.allow":          "a boolean: whether upload-pack accepts object filters",
+	"uploadpackfilter.<filter>.allow": "a boolean: whether upload-pack accepts one object filter",
+	"url.<base>.insteadof":            "a URL rewrite; only an ext:: base names a program, and the guard names that form",
+	"url.<base>.pushinsteadof":        "a URL rewrite; only an ext:: base names a program, and the guard names that form",
+}
+
+// Supplement names the program keys `git help --config` does not list, or lists only behind a
+// wildcard (credential.<url>.*), each with where git reads it. The family test adds them to the
+// selected keys, so each must sit in [Source] or [WriteViewSuffix]. Spelled like [Exempt].
+var Supplement = map[string]string{
+	"credential.<url>.helper":         "a credential helper for one URL; git lists only credential.<url>.*",
+	"filter.<driver>.process":         "a long-running filter process (gitattributes(5)); git lists only .clean and .smudge",
+	"sendemail.<identity>.smtpserver": "the identity form of sendemail.smtpserver; git lists only sendemail.<identity>.*",
+	"sendemail.<identity>.tocmd":      "the identity form of a send-email command; git lists only sendemail.<identity>.*",
+	"sendemail.sendmailcmd":           "the sendmail command git send-email runs (git-send-email(1))",
+	"trailer.<key>.cmd":               "the command git interpret-trailers runs for a trailer (git-interpret-trailers(1))",
+	"trailer.<key>.command":           "the deprecated spelling of trailer.<key>.cmd",
+}
