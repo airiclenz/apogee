@@ -3,6 +3,7 @@ title: TestWriteFile_Execute_WritesThroughAnUnreadableOriginal has no Windows sk
 status: open
 type: bug
 priority: 2
+deps: [windows-full-suite-failures]
 created: 2026-11-30T08:33:55Z
 ---
 
@@ -15,3 +16,4 @@ Deferred from plan docs/plans/2026-11-29 - 01 - guard-families-windows-ci-nolint
 ## Log
 
 - 2026-11-30 Airic Lenz: Windows skip added (uncommitted). Linux PASS; GOOS=windows vet + test -c clean. Windows CI SKIP unverified until a push. The "green for internal/tools" clause also needs windows-full-suite-failures (12 other internal/tools tests fail there).
+- 2026-11-30 Airic Lenz: Skip landed in 0051e9080; Windows CI run 46486972199 no longer fails the test. Open only for the "green for internal/tools" clause, which waits on windows-full-suite-failures.
