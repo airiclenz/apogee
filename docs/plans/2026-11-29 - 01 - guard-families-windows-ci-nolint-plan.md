@@ -77,7 +77,9 @@ NOTES (2026-11-30): canary — the reasonless `//nolint:staticcheck` reports as 
 - `grep -rn --include=*.go 'nolint:wrapcheck\|nolint:mnd' . | grep -v testdata` prints nothing
 **Commit:** `build(lint): require a linter and a reason on every nolint`
 
-## 2. Record the list-shaped guard survey on the issue
+## 2. Record the list-shaped guard survey on the issue — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): the argument-roles row records `family test: no` although `TestBuiltinToolArgRolesNameSchemaKeys` exists — it checks only the reverse direction (a declared role names a schema key), not that every schema key is declared.
 
 **What:**
 **Goal:** `capcom show guard-sibling-cases-missed` carries a log entry listing each list-shaped guard, where its list lives, whether a family test exists, and which item of this plan covers it or why none does.

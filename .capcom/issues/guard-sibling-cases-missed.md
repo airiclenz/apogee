@@ -32,3 +32,18 @@ from the last report.
 - A survey of the list-shaped guards is recorded in this issue's log.
 - Each guard the survey names reads one declared table, and has a test that checks the table against its whole family.
 - The git test fails if a git version adds a program-running config key the table lacks (or skips with a clear message when `git` is absent).
+
+## Log
+
+- 2026-11-30 Airic Lenz: Survey of the list-shaped guards (plan 2026-11-29 - 01 - guard-families-windows-ci-nolint-plan, base 8e14eb36e):
+  - Git program keys: list in `internal/gitconfigkeys/keys.go` `Source`; family test: no (`TestSourceIsUnchanged` pins the string only); covered by items 3–5 (3 adds `gc.recentObjectsHook`, 5 checks the tables against `git help --config`).
+  - Git write view: list in `internal/gitconfigkeys/keys.go` `WriteViewSuffix` (`WriteViewSource` = `Source` + suffix); family test: no; covered by items 4–5 (4 adds the unlisted porcelain program keys, 5 the `git help --config` check).
+  - Per-call git neutralisers: scattered over `internal/gitexec/gitexec.go` `hardeningOptions`, `hardeningEnv`, `DiffHardeningArgs` and the `cmd/apogee` git hosts (`gitactions_host.go`, `gitstatus_host.go`: `protocol.ext.allow=never`, `submodule.recurse=false`); family test: no; covered by item 6.
+  - Argument roles: list in each builtin tool's `ArgRoles()` plus the `internal/security/dangerous.go` `keySpelling`/`spellingSet` reduction; family test: no (`TestBuiltinToolArgRolesNameSchemaKeys` checks only that a declared role names a schema key, not that every schema key is declared); covered by item 7.
+  - Read-cache keys: path and slice key literals in `internal/floor/readcache.go`; family test: no; covered by item 8.
+  - Home spellings: lists in `internal/security/rules.go` `homeAnchor` and `deleteTargetAnchor`; family test: no; covered by item 9 (adds `${HOME}`, quoted `"$HOME"`, `$env:USERPROFILE`, `~user`).
+  - Secret-file globs (`internal/security/secrets.go`): family test: no; no item — out of scope, their family (the key and env file names in use) lives outside the repo, so no outside source can enumerate it.
+  - `looksLikeOption` (`internal/tools/git.go`): family test: no, none needed; no item — it refuses by shape (any leading `-`), not by a list.
+  - `safeEnvKeys` (`internal/gitexec/gitexec.go`): family test: no, none needed; no item — an allowlist, so a variable it lacks is dropped (fails closed), never let through.
+  - `realpath.Spellings` (`internal/realpath/spellings.go`): family test: no, none needed; no item — it derives each spelling from the file system, not from a list.
+  - Shell-view exemption tables (`internal/security/shellwrites.go`, `gitconfigkeys.ValueIsBenign`): family test: no, none needed; no item — they let a case through rather than refuse it, so a missing member over-refuses instead of leaking.
