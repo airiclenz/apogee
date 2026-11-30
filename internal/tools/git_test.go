@@ -2266,6 +2266,9 @@ func TestGitShow_InheritsTheOpenEndedCap(t *testing.T) {
 // textconv driver) and the object spelled `<ref>:./<relative path>`, so git resolves it against
 // the process's cwd — with no "--" after it, since an object is neither a bare ref nor a pathspec.
 func TestGitShow_ArgvIsHardenedAndCwdRelative(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: recordGitArgv's fake git is a #!/bin/sh script, which Windows cannot exec; the argv it pins is platform-independent")
+	}
 	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
@@ -2506,6 +2509,9 @@ func TestCommitPathspecsMatchTheCommitTool(t *testing.T) {
 // kept, so the ref position stays terminated and TestGitLog_PathShapedRefIsNotAPathspecLog's
 // guarantee is untouched.
 func TestGitLog_PathNarrowsAfterTheDoubleDash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: recordGitArgv's fake git is a #!/bin/sh script, which Windows cannot exec; the argv it pins is platform-independent")
+	}
 	t.Parallel()
 	root := t.TempDir()
 

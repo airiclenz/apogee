@@ -296,7 +296,9 @@ NOTES (2026-11-30): grep hits judged not to reach the exec, left unedited: brief
 - grep over the four packages' untagged tests for `"/bin/sh"|"sh", "-c"|#!/bin/sh`, each hit judged by whether its run reaches the exec: each executing test has a skip in its func
 **Commit:** `test: skip POSIX-shell execs on Windows in run, agent, config and cmd`
 
-## 12. Skip POSIX-shell execs on Windows in present and tools
+## 12. Skip POSIX-shell execs on Windows in present and tools — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): the skip sits inline in each of the two tests (not in recordGitArgv and not through posixScriptHost, whose text names hook/driver fixtures), so each executing test carries its own `windows: …` skip; recordGitArgv's other callers already skip through posixScriptHost. Grep hits judged not to reach the exec, left unedited: internal/present clipboard_test.go plantProgram and opener_test.go planted xdg-open/zed (refused by name, never run), internal/tools exec_fence_test.go plantExecutable callers (refused by the fence), file_ops/undo_journal/write_target fixtures (content only); every other hit already skips (GOOS checks in exec_common_test.go and terminal_test.go, skipWithoutPOSIXShell, posixScriptHost).
 
 **What:** Recast at the regression check (2026-11-29).
 **Goal:** every untagged test in `internal/present` and `internal/tools` that execs `/bin/sh` or a shebang script skips on Windows with a reason naming the shell; both packages still compile for Windows.
