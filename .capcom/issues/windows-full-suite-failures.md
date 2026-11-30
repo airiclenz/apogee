@@ -1,0 +1,33 @@
+---
+title: 161 tests fail on the first full Windows CI run
+status: open
+type: bug
+priority: 2
+created: 2026-11-30T15:44:53Z
+---
+
+The first CI run with every package on the Windows runner (run 46445738998, job `windows tests`, commit 7cedd0255, 2026-11-30; plan item 13 of `2026-11-29 - 01 - guard-families-windows-ci-nolint-plan.md`) failed 161 top-level tests in 14 packages (job took 39.5 min):
+
+| package | failing tests | first few |
+|---|---|---|
+| internal/tui | 50 | TestModelApprovalRuleFieldSavesEachRuleOfTheLine, TestFoldActivityClockRunsPerPhrase, TestWatch* (many), TestFooter* |
+| internal/agent | 47 | TestValidateSeed_RefusesAnUnresolvableWorkspaceAsConstructionDoes, TestShellQuote, TestBindPlanInputs |
+| cmd/apogee | 24 | TestE2EAutoDegradationJourneyOnAnIncapableHost, TestDaemonFire*, TestE2EAnnounced*Root* |
+| internal/tools | 13 | TestPythonExec_ConfinementUnavailablePropagates, TestReadScopeLocate, TestGrep_Execute_PathsUnionEachThroughItsOwnFence, TestWriteTargetNotFound, TestViewDiff_HeaderNamesThePathAsPassed |
+| internal/config | 11 | TestKeyResolver* |
+| internal/mcp | 5 | TestConnect_* (repo stdio server pinning) |
+| internal/workflow | 3 | TestFormatFailedMerge, TestFormatPast40ListsOnlyTheNonOKItems |
+| internal/security | 2 | TestResolveProjectProgram, TestSafeOpen_HandleSurvivesRename |
+| cmd/stubllm, internal/daemon, internal/serverstats, internal/snapshot, internal/subprocess | 1 each | |
+| internal/gitconfigkeys | 1 | same git-version drift as on Linux (git-256-program-keys) |
+
+Many look like path-separator spelling (`\` vs `/` in expected strings), POSIX-shell execs and confinement expectations; some may be real Windows defects (the Oct 12 review found most Windows "flakes" were real bugs). Each failure is to be triaged as a product bug (fix) or a Linux-shaped test (skip with a `windows: …` reason). Full log: `gh run view 46445738998 --log-failed`.
+
+## Why
+
+The Windows CI job stays red until they are triaged, so it catches no new Windows defect.
+
+## Acceptance
+
+- Each failing test is fixed or skips with a windows: reason naming why
+- The windows tests CI job is green
