@@ -1,10 +1,12 @@
 ---
 title: A guard fixed for one case misses its sibling cases
-status: open
+status: done
 type: task
 priority: 3
 plan: 2026-11-29 - 01 - guard-families-windows-ci-nolint-plan.md
 created: 2026-11-27T18:35:35Z
+closed: 2026-11-30T08:49:51Z
+reason: "Resolved by plan 2026-11-29 - 01 - guard-families-windows-ci-nolint-plan (archived at 1dcc83730): survey logged (item 2), each surveyed guard reads one declared table with a family test (items 3-9), git tables checked against git help --config (item 5). Open owner call: instaweb.modulepath sits in gitconfigkeys Exempt, a WriteViewSuffix candidate."
 ---
 
 The Sep 26 audit named the pattern: a guard built for one case "never extended to sibling
