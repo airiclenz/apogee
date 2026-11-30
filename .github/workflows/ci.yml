@@ -209,6 +209,8 @@ jobs:
   test-windows:
     name: windows tests
     runs-on: windows-latest
+    # The ceiling over the steps run back to back; see the first test step's comment.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -218,89 +220,68 @@ jobs:
         with:
           go-version-file: go.mod
       - name: go test (race, ConPTY packages)
-        # These eight trees, plus the Windows-tagged tests of `internal/session` and the
-        # junction tests of `internal/config` in the last two steps, rather than `./...`:
-        # the rest of the suite is Linux-shaped (the landlock battery, the PTY drivers),
-        # while the Windows half of the product is the
-        # confinement backend — `internal/platform` carries `winlabel`'s walk — whose tests
-        # label the runner's own disk, throwaway by construction, and the ConPTY Console in
-        # `internal/console`, whose Windows-tagged tests open a pseudoconsole both
-        # unconfined and confined under the restricted token. Until this job existed no
-        # `//go:build windows` test had ever run: `make check` on a Linux or macOS box can
-        # only compile them (`GOOS=windows go vet`).
+        # This job runs every package of `go list ./...`, not an allow list: a package's
+        # untagged tests are taken to be portable, and a test that is Linux- or POSIX-shaped
+        # (the landlock battery, a POSIX mode bit, a `/bin/sh` exec) says so in its own
+        # source — a `//go:build` tag on its file, or a `t.Skip("windows: <why>")` around
+        # only the part that cannot run here. A new package joins this job by existing; a
+        # test that fails here is a Windows defect to fix or a Linux-only test to mark, never
+        # a package to drop from the list. `make check` on a Linux or macOS box can only
+        # compile the Windows build (`GOOS=windows go vet`); this job is where it runs.
         #
-        # `internal/probe` has no Windows-tagged test today and this job claims no coverage
-        # of one; the leg is here so the package's untagged tests also prove themselves on
-        # the Windows toolchain, and so a future tagged test has a home.
+        # The packages run as five steps. `internal/platform` and `internal/console` (the
+        # confinement backend with `winlabel`'s walk, and the ConPTY Console) are the
+        # ConPTY-heavy trees: each runs 50-iteration cmd.exe/conhost loops, and run side by
+        # side they share the runner's 4 vCPU and starve each other's pseudoconsoles, so this
+        # step runs them one at a time (`-p 1`). `internal/tui` and `cmd/apogee` hold most of
+        # the suite's wall time and each gets a step of its own; `internal/session` runs alone
+        # for its `-v`; every other package runs in the last step, from a list derived from
+        # `go list ./...` minus the packages these four steps run.
         #
-        # `internal/auditsplit` is here for the same reason: it is the shipped `/audit`
-        # recipe's split, which must run on a stock Windows box and write the same parts it
-        # writes on POSIX, so its untagged tests prove its path handling on the Windows
-        # toolchain rather than only on Linux.
+        # `-timeout 30m` on the ConPTY, `internal/tui` and `cmd/apogee` steps is the repo's
+        # bound for those test binaries (`TEST_TIMEOUT` in scripts/test-shards.sh): a hung
+        # test panics with its goroutines dumped rather than running into the job's
+        # 60-minute `timeout-minutes`, which bounds the five steps back to back. The job took
+        # 2m07s when it ran eight trees, so one binary spending its whole 30m still leaves
+        # the other steps their time; two hung binaries hit the job ceiling, and the run is
+        # red either way.
         #
-        # `cmd/release` is here because a release may be cut from a Windows host: its tests
-        # prove the release program's paths, archives and rendered manifests on Windows too.
-        #
-        # `internal/projectroot` and `internal/adoption` are here because a Project root and
-        # its Adoption record key resolve through an NTFS junction like a symlink: their
-        # Windows-tagged tests reach the root through a junction and prove the walk and the
-        # record's name come out the same as through the real path.
-        #
-        # `internal/realpath` is here because it is the one resolver those junctions go
-        # through: its Windows-tagged tests resolve a path under a real junction, and its
-        # untagged seam tests prove themselves on the Windows toolchain too.
+        # Every step after this one carries `if: ${{ !cancelled() }}`, so a failure in one
+        # step still reports the others' results in the same run.
         #
         # -race needs cgo, which the runner's MinGW gcc satisfies. Should it ever fail to
-        # link here, drop -race from this one job and say so in this comment — the C-20
-        # race test then rests on its own iteration count alone.
-        #
-        # The eight trees run as two steps; a third runs `internal/session`'s Windows tests,
-        # a fourth `internal/config`'s junction tests and a fifth `internal/security`'s. `internal/platform` and
-        # `internal/console` are the ConPTY-heavy packages: each runs 50-iteration
-        # cmd.exe/conhost loops, and run side by side they share the runner's 4 vCPU and
-        # starve each other's pseudoconsoles. This
-        # step runs them one at a time (`-p 1`), with `-timeout 30m` for the serial wall time.
-        # The six light trees run in the next step, which carries `if: ${{ !cancelled() }}`
-        # so a ConPTY failure here still reports their results in the same run.
+        # link here, drop -race from this job and say so in this comment — the C-20 race
+        # test then rests on its own iteration count alone.
+        shell: bash
         run: go test -race -count=1 -p 1 -timeout 30m ./internal/platform/... ./internal/console/...
-      - name: go test (race, remaining trees)
-        # `internal/probe`, `internal/auditsplit`, `cmd/release`, `internal/projectroot`,
-        # `internal/adoption` and `internal/realpath`: see the step above for why each is
-        # here. `!cancelled()` runs this step even when the ConPTY step failed.
+      - name: go test (race, internal/tui)
         if: ${{ !cancelled() }}
-        run: go test -race -count=1 ./internal/probe/... ./internal/auditsplit/... ./cmd/release/... ./internal/projectroot/... ./internal/adoption/... ./internal/realpath/...
-      - name: go test (race, session Windows tests)
-        # `internal/session`'s `//go:build windows` tests: the record save retrying through a
-        # reader's sharing violation, and the Event journal an owner removes while a watcher
-        # holds it open (ADR 0103's Windows amendment). Only those run — `TestWindows` and
-        # `TestAtomicWriteRetries` — because the rest of `internal/session` has never been
-        # proven on Windows; running all of it here is a follow-up of its own. `-v` keeps the
-        # watcher test's logged `os.Remove` errno in the log on a green run too. `!cancelled()`
-        # runs this step even when an earlier step failed.
+        shell: bash
+        run: go test -race -count=1 -timeout 30m ./internal/tui/
+      - name: go test (race, cmd/apogee)
         if: ${{ !cancelled() }}
-        run: go test -race -count=1 -v -run 'TestWindows|TestAtomicWriteRetries' ./internal/session/
-      - name: go test (race, config junction tests)
-        # `internal/config`'s tests of a Project config read and written under a junctioned
-        # Project root, of the global config written through a junction, and of an exec pin
-        # whose file is named through a junction (one leaving the Project root pins nothing,
-        # one staying inside keeps pinning): every
-        # `//go:build windows` test in the package carries `Junction` in its name, and the
-        # `ProjectWrite` and `ReadProjectLayer` tests beside them skip what POSIX alone
-        # can arrange. Only those run, because the rest of `internal/config` has never been
-        # proven on Windows. A new Windows-tagged test here takes a name this filter
-        # matches. `!cancelled()` runs this step even when an earlier step failed.
+        shell: bash
+        run: go test -race -count=1 -timeout 30m ./cmd/apogee/
+      - name: go test (race, internal/session)
+        # `-v` keeps the logged `os.Remove` errno of `TestWindowsRemoveJournalUnderAWatcher`
+        # (the Event journal an owner removes while a watcher holds it open — ADR 0103's
+        # Windows amendment) in the log on a green run too, so the package runs alone rather
+        # than in the derived list, where `-v` would flood the log with every package's tests.
         if: ${{ !cancelled() }}
-        run: go test -race -count=1 -run 'Junction|ProjectWrite|ReadProjectLayer' ./internal/config/
-      - name: go test (race, security junction tests)
-        # `internal/security`'s path-safety tests under a real junction: a junction leaving the
-        # workspace reads as an escape, one staying inside resolves, a junctioned root contains
-        # its own files, and a root spelled through a subst drive contains a junctioned file
-        # (that last one fails here rather than skips when `subst` maps no drive); and its
-        # Allow-rule tests of a `cd` through a junction (one leaving the workspace no longer
-        # matches a rule, one staying inside keeps matching). Every
-        # `//go:build windows` test in the package carries `Junction` in its name. Only those
-        # run, because the rest of `internal/security` has never been proven on Windows. A new
-        # Windows-tagged test here takes a name this filter matches. `!cancelled()` runs this
-        # step even when an earlier step failed.
+        shell: bash
+        run: go test -race -count=1 -v ./internal/session/
+      - name: go test (race, every other package)
+        # The list is `go list ./...` minus the packages the steps above run, matched by exact
+        # import path so `internal/tuitest` stays in it; a new package lands here by existing.
+        # `"${pkgs[@]}"` rather than an unquoted `$(go list …)`, which shellcheck (SC2046)
+        # refuses in `make actionlint`.
         if: ${{ !cancelled() }}
-        run: go test -race -count=1 -run 'Junction' ./internal/security/
+        shell: bash
+        run: |
+          mod="$(go list -m)"
+          mapfile -t pkgs < <(go list ./... | grep -vxE "${mod}/(internal/tui|cmd/apogee|internal/session|internal/(platform|console)(/.*)?)")
+          if [ "${#pkgs[@]}" -eq 0 ]; then
+            echo "go list ./... derived no packages" >&2
+            exit 1
+          fi
+          go test -race -count=1 "${pkgs[@]}"

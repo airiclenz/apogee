@@ -312,7 +312,14 @@ NOTES (2026-11-30): the skip sits inline in each of the two tests (not in record
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestGitShow_ArgvIsHardenedAndCwdRelative|TestGitLog_PathNarrowsAfterTheDoubleDash' ./internal/tools/` (the two `internal/tools/git_test.go` tests)
 **Commit:** `test: skip POSIX-shell execs on Windows in present and tools`
 
-## 13. Run every package in the Windows CI job
+## 13. Run every package in the Windows CI job — ✅ DONE (2026-11-30)
+
+NOTES (2026-11-30): the derived-list step reads the module path from `go list -m` rather than hard-coding it, and fails the step when the derived list comes out empty (a `go list` failure inside the process substitution would otherwise run `go test` with no packages).
+NOTES (2026-11-30): consequential edit — .capcom/knowledge/decisions/adr-0103/adr-0103-amend-1017.md: made necessary by running all of internal/session (its 2026-11-09 paragraph said only TestWindows|TestAtomicWriteRetries run); added a dated 2026-11-30 blockquote.
+NOTES (2026-11-30): consequential edit — .capcom/knowledge/decisions/adr-0103.md: Status line names the new 2026-11-30 amendment of adr-0103-amend-1017.
+NOTES (2026-11-30): consequential edit — .capcom/knowledge/decisions/adr-0012/adr-0012-amend-1123.md: made necessary by dropping the `-run 'Junction'` filter its Unchanged paragraph names; added a dated 2026-11-30 blockquote.
+NOTES (2026-11-30): consequential edit — .capcom/knowledge/decisions/adr-0012.md: Status line names the new 2026-11-30 amendment of adr-0012-amend-1123.
+NOTES (2026-11-30): `make actionlint` ran without a local shellcheck binary, so SC checks on the new bash step run only in CI's check job; the step's script passed `bash -n` and its filter was run locally against `GOOS=windows go list ./...` (73 packages, 66 derived, internal/tuitest kept).
 
 Depends on items 10, 10b, 11 and 12.
 

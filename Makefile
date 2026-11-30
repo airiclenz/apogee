@@ -317,8 +317,9 @@ check:
 # Plain `go vet ./...` has no step of its own: golangci-lint's standard set (which lint extends
 # with forbidigo's read rule and nolintlint) runs govet everywhere but the pdfparse fork it skips, and lint
 # vets that fork with a plain `go vet ./internal/doctext/pdfparse/`.
-# The Windows vet covers the whole module, not only the trees CI's test-windows job runs: any
-# package's Windows build must still compile, and its Windows-tagged files must vet clean.
+# The Windows vet covers the whole module: CI's test-windows job runs every package, but only
+# after a push, so this is the one local check that every package's Windows build compiles and
+# its Windows-tagged files vet clean.
 	@echo "==> go vet (windows build tag: the whole module's Windows build must still compile)"
 	@GOOS=windows go vet ./...
 	@echo "==> golangci-lint"

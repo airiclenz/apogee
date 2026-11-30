@@ -26,3 +26,7 @@ A Windows defect found by CI on the same push is cheaper than one found as a fla
 - The Windows job runs all packages by default; a package or test left out says why in its own source.
 - The job stays within the CI time budget (record the before/after run time in the log).
 - No new fixed deadline is added to make a Windows test pass.
+
+## Log
+
+- 2026-11-30 Airic Lenz: Item 13 of docs/plans/2026-11-29 - 01 - guard-families-windows-ci-nolint-plan.md: the test-windows job now runs every package of go list ./... with -race (ConPTY trees -p 1, internal/tui, cmd/apogee and internal/session each in a step of their own, the rest from a derived list), timeout-minutes 60, no -run filters. Before: 2m07s for eight trees plus three -run sets (run 46291931697). After: record the first full run's time here. This issue closes after the first green full Windows run, by the owner.
