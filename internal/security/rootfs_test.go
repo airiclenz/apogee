@@ -154,7 +154,7 @@ func readOpenedDir(t *testing.T, files fs.FS, name string) []string {
 	if err != nil {
 		t.Fatalf("Open(%s) = %v", name, err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	dir, ok := file.(fs.ReadDirFile)
 	if !ok {
 		t.Fatalf("Open(%s) = %T; want a folder that lists", name, file)

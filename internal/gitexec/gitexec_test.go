@@ -1338,8 +1338,12 @@ func TestMergeDriver_FixtureRunsTheDriverWithoutTheOverride(t *testing.T) {
 // repository whose own config names a merge driver and nothing else, every read — the two
 // remerge-diff forms among them, which DO run a merge driver — succeeds, the driver never runs,
 // and every launched argv carries the override with the subsection spelled as git lists it.
+// Like the command-config probe, the line-ending read ahead of each call only lists config and
+// runs no merge, so it carries no override (ADR 0012 amendment 2026-12-01); a system config that
+// sets core.autocrlf makes the read's pair ride on every command, whatever the host's own config.
 func TestMergeDriver_ReadVerbsRunWithTheDriverNeutralised(t *testing.T) {
 	root, wrapper, record, marker := mergeDriverRepository(t)
+	isolatedLineEndingConfig(t, "[core]\n\tautocrlf = true\n")
 
 	for _, args := range [][]string{
 		{"status"},
@@ -1366,18 +1370,28 @@ func TestMergeDriver_ReadVerbsRunWithTheDriverNeutralised(t *testing.T) {
 		t.Fatalf("read argv record: %v", err)
 	}
 	override := "-c " + mergeDriverKey + "= "
-	commands := 0
+	commands, reads := 0, 0
 	for _, line := range strings.Split(strings.TrimSpace(string(logged)), "\n") {
-		if strings.Contains(line, " rev-parse --git-path ") || strings.Contains(line, " --show-origin --list -z") {
+		switch {
+		case strings.Contains(line, " rev-parse --git-path ") || strings.Contains(line, " --show-origin --list -z"):
+			continue
+		case isLineEndingRead(line):
+			reads++
 			continue
 		}
 		commands++
 		if !strings.Contains(line, override) {
 			t.Errorf("argv %q lacks the override %q", line, override)
 		}
+		if !strings.Contains(line, "-c core.autocrlf=true ") {
+			t.Errorf("argv %q lacks the system line-ending pair", line)
+		}
 	}
 	if commands != 5 {
 		t.Errorf("recorded %d commands, want 5", commands)
+	}
+	if reads != commands {
+		t.Errorf("recorded %d line-ending reads, want one per command (%d)", reads, commands)
 	}
 }
 

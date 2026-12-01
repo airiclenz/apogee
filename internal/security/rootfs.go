@@ -45,7 +45,7 @@ func (r rootFS) Open(name string) (fs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	return root.FS().Open(name)
 }
 
@@ -55,7 +55,7 @@ func (r rootFS) ReadFile(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	return fs.ReadFile(root.FS(), name)
 }
 
@@ -66,7 +66,7 @@ func (r rootFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	return fs.ReadDir(root.FS(), name)
 }
 
@@ -76,7 +76,7 @@ func (r rootFS) Stat(name string) (fs.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	return fs.Stat(root.FS(), name)
 }
 
@@ -86,7 +86,7 @@ func (r rootFS) Lstat(name string) (fs.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	return fs.Lstat(root.FS(), name)
 }
 
@@ -96,6 +96,6 @@ func (r rootFS) ReadLink(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	return fs.ReadLink(root.FS(), name)
 }
