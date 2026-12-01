@@ -1,6 +1,8 @@
 package stubllm
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -116,7 +118,9 @@ func (m *matcher) unserved() []int {
 
 // expand renders the Turn that answers r: every `{{name}}` in the text and in the tool calls'
 // arguments replaced by what this Turn's captures lift out of the request. A Turn without
-// captures is its own answer. Nothing is written back — the Script is immutable, because a
+// captures is its own answer. The text and its chunks take a value raw; a tool call's arguments
+// are JSON, so there the value is JSON-string-escaped — a Windows path's `\U` or a captured `"`
+// would otherwise make the call malformed. Nothing is written back — the Script is immutable, because a
 // repeating turn answers many requests and each must expand against its own.
 //
 // A capture that finds nothing is an error rather than an empty substitution: a fixture that
@@ -128,12 +132,19 @@ func (t Turn) expand(r Request) (Turn, error) {
 	}
 
 	pairs := make([]string, 0, len(t.Captures)*2)
+	jsonPairs := make([]string, 0, len(t.Captures)*2)
 	for i := range t.Captures {
 		value, err := t.Captures[i].value(r)
 		if err != nil {
 			return Turn{}, err
 		}
-		pairs = append(pairs, placeholder(t.Captures[i].Name), value)
+		escaped, err := jsonStringBody(value)
+		if err != nil {
+			return Turn{}, fmt.Errorf("capture %s: %w", t.Captures[i].Name, err)
+		}
+		name := placeholder(t.Captures[i].Name)
+		pairs = append(pairs, name, value)
+		jsonPairs = append(jsonPairs, name, escaped)
 	}
 	replacer := strings.NewReplacer(pairs...)
 
@@ -148,11 +159,27 @@ func (t Turn) expand(r Request) (Turn, error) {
 	if len(t.ToolCalls) > 0 {
 		expanded.ToolCalls = make([]ToolCall, len(t.ToolCalls))
 		copy(expanded.ToolCalls, t.ToolCalls)
+		jsonReplacer := strings.NewReplacer(jsonPairs...)
 		for i := range expanded.ToolCalls {
-			expanded.ToolCalls[i].Arguments = replacer.Replace(expanded.ToolCalls[i].Arguments)
+			expanded.ToolCalls[i].Arguments = jsonReplacer.Replace(expanded.ToolCalls[i].Arguments)
 		}
 	}
 	return expanded, nil
+}
+
+// jsonStringBody is value spelled as the inside of a JSON string — escaped, without the
+// surrounding quotes — so a placeholder written inside a JSON string in a tool call's arguments
+// stays valid JSON whatever the capture lifted. HTML escaping is off: a captured `<` or `&`
+// reaches the model as the request carried it, not as `<`.
+func jsonStringBody(value string) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(value); err != nil {
+		return "", err
+	}
+	quoted := strings.TrimSuffix(buf.String(), "\n")
+	return quoted[1 : len(quoted)-1], nil
 }
 
 // value is what this Capture lifts out of request r — group 1 of its pattern's first match over

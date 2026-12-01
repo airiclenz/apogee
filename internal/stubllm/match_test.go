@@ -1,6 +1,7 @@
 package stubllm
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -129,5 +130,42 @@ func TestMatchValidationAcceptsSystemAlone(t *testing.T) {
 	if got := err.Error(); !strings.Contains(got, "last_message") ||
 		!strings.Contains(got, "tool_result") || !strings.Contains(got, "system") {
 		t.Errorf("refusal = %q, want it to name all three members", got)
+	}
+}
+
+// TestTurnExpandEscapesCapturesInToolArguments pins where a capture's value is escaped: a tool
+// call's arguments are JSON, so a captured Windows path (`\U` is no JSON escape) or `"` lands
+// JSON-string-escaped there and the arguments still decode to the exact value, while the text
+// and its chunks carry the value raw.
+func TestTurnExpandEscapesCapturesInToolArguments(t *testing.T) {
+	t.Parallel()
+
+	const captured = `C:\Users\x "quoted" <a&b>`
+	turn := Turn{
+		Captures:  []Capture{{Name: "dir", From: captureFromLastMessage, Pattern: `dir=(.+)$`}},
+		Text:      "reading {{dir}}",
+		Chunks:    []string{"in {{dir}}"},
+		ToolCalls: []ToolCall{{Name: "read", Arguments: `{"path":"{{dir}}\\a.txt"}`}},
+	}
+
+	got, err := turn.expand(Request{Messages: []Message{{Role: "user", Content: "dir=" + captured}}})
+	if err != nil {
+		t.Fatalf("expand: %v", err)
+	}
+
+	var args struct {
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal([]byte(got.ToolCalls[0].Arguments), &args); err != nil {
+		t.Fatalf("arguments %q are not valid JSON: %v", got.ToolCalls[0].Arguments, err)
+	}
+	if want := captured + `\a.txt`; args.Path != want {
+		t.Errorf("decoded path = %q, want %q", args.Path, want)
+	}
+	if want := "reading " + captured; got.Text != want {
+		t.Errorf("text = %q, want the raw value %q", got.Text, want)
+	}
+	if want := "in " + captured; got.Chunks[0] != want {
+		t.Errorf("chunk = %q, want the raw value %q", got.Chunks[0], want)
 	}
 }

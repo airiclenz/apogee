@@ -162,7 +162,8 @@ type Turn struct {
 	Await string `yaml:"await,omitempty"`
 	// Captures lift text out of the request this Turn answers, so the reply can echo a path
 	// apogee itself announced rather than one the fixture guessed. Every `{{name}}` in Text and
-	// in the ToolCalls' Arguments is replaced by the matching capture's value.
+	// in the ToolCalls' Arguments is replaced by the matching capture's value: raw in Text and
+	// Chunks, JSON-string-escaped in Arguments, so a placeholder there sits inside a JSON string.
 	Captures []Capture `yaml:"captures,omitempty"`
 	// Text is the assistant content, streamed in ChunkRunes-sized deltas.
 	Text string `yaml:"text,omitempty"`

@@ -270,6 +270,11 @@ announcement changed. `from: system` reads the request's system messages' text c
 wire order with a newline; `from: last_message` reads the same text `when.last_message` matches.
 The value is group 1 of the pattern's first match.
 
+The value lands raw in `text` and `chunks`, but JSON-string-escaped in `tool_calls[].arguments`,
+because those are JSON: a Windows path's `C:\Users\…` or a captured `"` would otherwise make the
+call malformed. So a placeholder in `arguments` sits **inside** a JSON string, as in the example
+above — never as a bare JSON value.
+
 Captures are strict, for the reason the rest of the stub is — a fixture that quietly substituted
 nothing would send `mkdir -p /tmp` and fail far from the missing announcement that caused it:
 

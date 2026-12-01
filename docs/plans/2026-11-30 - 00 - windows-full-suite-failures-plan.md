@@ -386,7 +386,7 @@ NOTES (2026-12-01): bite proven on the Windows host — TestE2ESmokeInProcess an
 - `GOOS=windows go vet ./internal/tuitest/`
 **Commit:** `test(tuitest): match Bubble Tea's newline mapping on Windows`
 
-## 15. stubllm: JSON-escape a capture substituted into tool arguments
+## 15. stubllm: JSON-escape a capture substituted into tool arguments — ✅ DONE (2026-12-01)
 
 **What:** test kit (first half of cmd/apogee cluster F): `internal/stubllm/match.go` — `Turn.expand` substitutes captures raw into tool-call JSON `Arguments`, so a Windows path's `\U` makes the call malformed and the stub falls back to "Nothing else to add.".
 **Regression guard.** `docs/design/test-drivers.md` §Captures and the `Turn.Captures` comment (`internal/stubllm/script.go`) state that a value substituted into `tool_calls[].arguments` is JSON-string-escaped, so its placeholder sits inside a JSON string — as every current fixture's does (`cmd/apogee/testdata/stubllm/*.yaml`, `benchreadiness_test.go`).
