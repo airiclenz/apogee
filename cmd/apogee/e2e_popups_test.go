@@ -15,6 +15,7 @@ package main
 
 import (
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -422,6 +423,38 @@ func TestE2EPopupClickLists(t *testing.T) {
 	}
 }
 
+// assertApprovalRowsWithoutProjectRule asserts the approval pane on a frame where the command
+// offers no project rule: the Allow, session, Deny and Cancel rows are painted, each with its key,
+// and the "Always in this project…" row is not.
+func assertApprovalRowsWithoutProjectRule(t *testing.T, pane tuitest.Frame) {
+	t.Helper()
+	rows := []struct{ label, key string }{
+		{"Allow", "[a]"},
+		{"Always allow this session", "[s]"},
+		{"Deny", "[d]"},
+		{"Cancel", "[esc]"},
+	}
+	for _, row := range rows {
+		if !paneHasRow(pane, row.label, row.key) {
+			t.Errorf("the approval pane paints no %q row keyed %s:\n%s", row.label, row.key, pane)
+		}
+	}
+	if strings.Contains(pane.String(), "Always in this project") {
+		t.Errorf("the approval pane offers a project rule for a command bound for cmd.exe:\n%s", pane)
+	}
+}
+
+// paneHasRow reports whether one row of pane paints label followed by key.
+func paneHasRow(pane tuitest.Frame, label, key string) bool {
+	for _, row := range pane.Rows() {
+		at := strings.Index(row, label)
+		if at >= 0 && strings.Contains(row[at+len(label):], key) {
+			return true
+		}
+	}
+	return false
+}
+
 // TestE2EPopupFramesPrompts records the two decision surfaces: the approval pane, and the ask pane
 // single-select, multi-select with one box ticked, single-select with a custom answer typed, and
 // free-text.
@@ -435,10 +468,17 @@ func TestE2EPopupFramesPrompts(t *testing.T) {
 	// Every ask golden is taken while its Ask User block's star is frozen at either blink phase.
 	askRedactions := append(goldenRedactions(sess), liveStarRedaction("Ask User"))
 
-	// The approval pane.
+	// The approval pane. On Windows the command is bound for cmd.exe, which no terminal Allow rule
+	// answers (ADR 0096 §2), so the pane has no project-rule row and the recorded frame does not
+	// hold there: its rows are asserted instead.
 	typeSubmit(drv, popupApprovalPrompt)
 	pane := awaitApprovalPane(drv)
-	tuitest.Golden(t, "popup-approval", pane, append(goldenRedactions(sess), liveStarRedaction("Terminal"))...)
+	if runtime.GOOS == "windows" {
+		t.Log("windows: the popup-approval golden holds the project-rule row cmd.exe never offers (ADR 0096 §2)")
+		assertApprovalRowsWithoutProjectRule(t, pane)
+	} else {
+		tuitest.Golden(t, "popup-approval", pane, append(goldenRedactions(sess), liveStarRedaction("Terminal"))...)
+	}
 	decide(drv, "a")
 	drv.WaitText("That is what the command had to say.")
 

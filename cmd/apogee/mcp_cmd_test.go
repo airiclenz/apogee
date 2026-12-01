@@ -229,16 +229,18 @@ func loopbackAuthClient(security.URLGuard, func(*http.Request) (*url.URL, error)
 }
 
 // testMCPLoginDeps is a login on a local linux desktop whose terminal reads input and writes out,
-// whose opener is the scripted browser, and whose stdin reports isTerminal.
+// whose opener is the scripted browser found under an absolute directory on every OS, and whose
+// stdin reports isTerminal.
 func testMCPLoginDeps(t *testing.T, input *scriptedInput, out *bytes.Buffer, isTerminal bool) mcpLoginDeps {
 	t.Helper()
+	binDir := t.TempDir()
 	return mcpLoginDeps{
 		terminal: loginTerminal{
 			out:       &syncWriter{buffer: out},
 			openInput: input.open,
 			goos:      "linux",
 			getenv:    func(name string) string { return map[string]string{"DISPLAY": ":0"}[name] },
-			look:      func(name string) (string, error) { return "/usr/bin/" + name, nil },
+			look:      func(name string) (string, error) { return filepath.Join(binDir, name), nil },
 			launch:    browser(),
 		},
 		isTerminal:    func() bool { return isTerminal },
@@ -674,6 +676,15 @@ func startupWiring(t *testing.T, deps mcpLoginDeps, servers ...mcp.ServerConfig)
 	return urlGuardWiringWith(t, config.Options{MCPServers: servers}, rootDeps{mcpLogin: deps})
 }
 
+// loginBudget is the context a startup that logs in runs under: a login whose browser never
+// answers fails the test inside its budget instead of holding the package to its alarm.
+func loginBudget(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(30*time.Second))
+	t.Cleanup(cancel)
+	return ctx
+}
+
 // A startup that finds an `auth: oauth` server with no saved token aborts naming the command that
 // logs in, without reading the terminal, when stdin is not a terminal or the offer is declined.
 func TestStartupMCPLoginAbortsWhenItCannotOrMayNotAsk(t *testing.T) {
@@ -722,7 +733,7 @@ func TestStartupMCPLoginYesLogsInThenConnects(t *testing.T) {
 	var out bytes.Buffer
 	w := startupWiring(t, testMCPLoginDeps(t, input, &out, true), fake.serverConfig("remote"))
 
-	err := w.wireSession(context.Background())
+	err := w.wireSession(loginBudget(t))
 
 	if err != nil {
 		t.Fatalf("wireSession: %v\nterminal:\n%s", err, out.String())
@@ -747,7 +758,7 @@ func TestStartupMCPLoginOffersEveryServerBeforeTheConnect(t *testing.T) {
 	var out bytes.Buffer
 	w := startupWiring(t, testMCPLoginDeps(t, input, &out, true), first.serverConfig("first"), second.serverConfig("second"))
 
-	err := w.wireSession(context.Background())
+	err := w.wireSession(loginBudget(t))
 
 	if err != nil {
 		t.Fatalf("wireSession: %v\nterminal:\n%s", err, out.String())
@@ -783,7 +794,7 @@ func TestStartupMCPLoginRetriesAConnectWhoseRefreshWasRejected(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	err := w.wireSession(context.Background())
+	err := w.wireSession(loginBudget(t))
 
 	if err != nil {
 		t.Fatalf("wireSession: %v\nterminal:\n%s", err, out.String())

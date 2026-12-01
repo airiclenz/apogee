@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -74,16 +75,18 @@ func (r *launchRecord) launch(name string, args ...string) error {
 }
 
 // testLoginTerminal is a login terminal on linux with env as its environment, input as its stdin,
-// a PATH that has every program under /usr/bin, and launches recorded instead of run.
+// a PATH that has every program under one absolute directory outside the workspace on every OS,
+// and launches recorded instead of run.
 func testLoginTerminal(t *testing.T, env map[string]string, input *pipeInput, out *bytes.Buffer) (loginTerminal, *launchRecord) {
 	t.Helper()
 	record := &launchRecord{}
+	binDir := t.TempDir()
 	return loginTerminal{
 		out:       out,
 		openInput: func() (cancelreader.CancelReader, error) { return input, nil },
 		goos:      "linux",
 		getenv:    func(name string) string { return env[name] },
-		look:      func(name string) (string, error) { return "/usr/bin/" + name, nil },
+		look:      func(name string) (string, error) { return filepath.Join(binDir, name), nil },
 		launch:    record.launch,
 		workspace: t.TempDir(),
 	}, record
@@ -436,7 +439,8 @@ func TestMCPLoginFetch_EnterOpensOnlyOnLocalDesktopAndOnlySafeURLs(t *testing.T)
 			}
 			var want [][]string
 			if tc.isOpened {
-				want = [][]string{{"/usr/bin/xdg-open", tc.authorizeURL}}
+				opener, _ := term.look("xdg-open")
+				want = [][]string{{opener, tc.authorizeURL}}
 			}
 			if !slices.EqualFunc(record.calls, want, slices.Equal) {
 				t.Errorf("opener calls = %q, want %q", record.calls, want)

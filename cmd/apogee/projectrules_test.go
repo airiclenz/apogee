@@ -126,6 +126,9 @@ func assertNoReloadedKey(t *testing.T, host configHost) {
 // Adding a project rule writes the file, adopts its text and answers the next identical call
 // without asking; removing it takes both back, and the call asks again.
 func TestProjectRuleAddAnswersTheNextCallAndRemoveTakesItBack(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2)")
+	}
 	t.Parallel()
 	ctx := context.Background()
 	srv := scriptedTerminalModel(t)
@@ -170,6 +173,9 @@ func TestProjectRuleAddAnswersTheNextCallAndRemoveTakesItBack(t *testing.T) {
 // A rejection takes an adopted rule out of force while the file keeps it, and a later adoption
 // brings it back — the adoption pane's two answers over a rule already in the file.
 func TestProjectRuleRejectAndAdoptMoveOnlyTheRecord(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2)")
+	}
 	t.Parallel()
 	ctx := context.Background()
 	srv := scriptedTerminalModel(t)
@@ -204,6 +210,9 @@ func TestProjectRuleRejectAndAdoptMoveOnlyTheRecord(t *testing.T) {
 // A rule written into the Project config behind apogee's back — a teammate's commit, a pull — is
 // what the adoption pane reads as proposed: inert until adopted, and no longer proposed once it is.
 func TestProjectRuleAdoptionReadsWhatTheFileProposes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2)")
+	}
 	t.Parallel()
 	ctx := context.Background()
 	srv := scriptedTerminalModel(t)
@@ -681,6 +690,9 @@ func scriptedDelegatingModel(t *testing.T) *stubllm.Server {
 // mid-flight, the rule lands, and the child's terminal call then runs without asking — the tree's
 // one shared rule set, reached through the engine seam.
 func TestProjectRuleReachesARunningSubAgent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2)")
+	}
 	t.Parallel()
 	srv := scriptedDelegatingModel(t)
 	approver := &e2eApprover{}
@@ -787,6 +799,9 @@ func awaitAndReload(t *testing.T, host configHost, why string) {
 // the session's watcher on that record reports it, and the re-read puts the rule in force with no
 // restart — the next identical call runs without asking.
 func TestProjectRuleCLIAdoptionAppliesLiveWithoutARestart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2)")
+	}
 	t.Parallel()
 	ctx := context.Background()
 	srv := scriptedTerminalModel(t)
@@ -822,6 +837,9 @@ func TestProjectRuleCLIAdoptionAppliesLiveWithoutARestart(t *testing.T) {
 // A global `allow:` entry written into config.yaml by hand applies as soon as the watcher reports
 // the save, and taking it out again — the edit that empties the rule set — puts the gate back.
 func TestProjectRuleHandEditedGlobalAllowAppliesLive(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2)")
+	}
 	t.Parallel()
 	ctx := context.Background()
 	srv := scriptedTerminalModel(t)
