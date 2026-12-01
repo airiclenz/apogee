@@ -249,9 +249,9 @@ type sessionView struct {
 // the chrome, the Event fold and the git status chain with no test of the watch. seatSession and
 // resumeLoaded never write it: the own session's is seated once at construction (newModel) and
 // survives /clear and a restore, since the workspace is fixed at launch; a watch seats its own whole
-// at entry ([Model.startWatch]), moves only its model and window override as the journal names them
-// and its git slot as a status read lands, and carries it over every repaint of that watch
-// ([Model.clearWatchView]). Plain values only, so it
+// at entry ([Model.startWatch]), moves only its model and window override as the journal names them,
+// its git slot as a status read lands and its clock as a journal batch folds, and carries it over
+// every repaint of that watch ([Model.clearWatchView]). Plain values only, so it
 // rides the value-copied Model (ADR 0011).
 type viewBinding struct {
 	// workspace is the session's workspace root: the host's Options.Workspace for the own session,
@@ -282,6 +282,40 @@ type viewBinding struct {
 	// the host's for esc. The status chain's generation and in-flight state, the fetch state and the
 	// action state are the host's and stay on the Model ([gitState]).
 	git gitSlot
+	// clock is the session's clock ([viewClock]): the one every stamp that records when something
+	// happened in the session asks ([Model.sessionNow]). Zero — the wall clock — for the own
+	// session; a watch's maps the folded journal line's time onto the watcher's clock.
+	clock viewClock
+}
+
+// viewClock is when things happen in the session a [sessionView] shows. Its zero value is the wall
+// clock, the own session's. In a watch it is the journal's clock while a line folds: anchorLine is
+// the newest line time of the last batch that carried one and anchorLocal the watcher's wall clock
+// when that batch folded ([Model.anchorWatchClock]); lineAt is the time of the line being folded,
+// set for that one item and cleared after it ([Model.foldWatchItem]), so between items — and for an
+// untimed line — the watched view reads the wall clock too. A journal time never meets the
+// watcher's clock directly, since the owner's may be set to anything, but only through its distance
+// from anchorLine: anchorLocal − (anchorLine − lineAt). Timers of the UI itself — panel linger,
+// blink, debounce, flash — never ask it. Plain time values, so it rides the value-copied Model
+// (ADR 0011).
+type viewClock struct {
+	anchorLine  time.Time
+	anchorLocal time.Time
+	lineAt      time.Time
+}
+
+// now is the view's present, given wall, the watcher's own clock reading: wall itself unless a
+// journal line is folding, when it is that line's time mapped by differences only. wall caps it,
+// so no stamp lies in the future and no clock measured from one reads negative.
+func (c viewClock) now(wall time.Time) time.Time {
+	if c.lineAt.IsZero() || c.anchorLine.IsZero() {
+		return wall
+	}
+	at := c.anchorLocal.Add(-c.anchorLine.Sub(c.lineAt))
+	if at.After(wall) {
+		return wall
+	}
+	return at
 }
 
 // sessionSeed is what a session boundary seats the view from ([Model.seatSession]): a stored

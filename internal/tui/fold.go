@@ -217,12 +217,14 @@ func usageReading(e domain.UsageEvent) domain.Usage {
 // readily as a visible token — because the completion count it is divided by includes the
 // reasoning tokens. A window shorter than throughputWindowFloor is refused rather than divided:
 // a cached or instant completion timed over a millisecond reads in the millions, which is noise
-// wearing a number's clothes.
+// wearing a number's clothes. Both ends of the window are session stamps ([Model.sessionNow]): in a
+// watch they are the journal lines' own times, so a Turn folded in one batch is measured over the
+// generation the owner ran rather than over the instant the batch took to fold.
 func (m Model) foldStats(e domain.Event) Model {
 	switch e := e.(type) {
 	case domain.TokenEvent:
 		if e.Depth == 0 && m.genStart.IsZero() {
-			m.genStart = time.Now()
+			m.genStart = m.sessionNow()
 		}
 	case domain.ReasoningEvent:
 		// Reasoning is generated output like any other: the server counts it in
@@ -231,7 +233,7 @@ func (m Model) foldStats(e domain.Event) Model {
 		// WHOLE completion by the tail of the generation, which is where the absurd readings
 		// came from.
 		if e.Depth == 0 && m.genStart.IsZero() {
-			m.genStart = time.Now()
+			m.genStart = m.sessionNow()
 		}
 	case domain.StreamResetEvent:
 		if e.Depth == 0 {
@@ -282,7 +284,7 @@ func (m Model) foldStats(e domain.Event) Model {
 			m.ctxUsed, m.isEstimateNewer = total, false // the measured fill supersedes any estimate
 		}
 		if !m.genStart.IsZero() && e.CompletionTokens > 0 {
-			if window := time.Since(m.genStart); window >= throughputWindowFloor {
+			if window := m.sessionNow().Sub(m.genStart); window >= throughputWindowFloor {
 				m.tokPerSec = float64(e.CompletionTokens) / window.Seconds()
 			} else {
 				m.tokPerSec = 0 // sub-floor: unmeasured, and the suffix hides itself

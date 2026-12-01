@@ -161,17 +161,6 @@ type watchState struct {
 	hasRunFinished bool
 	// ending is the owner's end once the probe found the hold free; past it nothing is read.
 	ending watchEnding
-	// anchorLine and anchorLocal pin the watched journal's clock to the watcher's: the newest line
-	// time of the last batch that carried one, and the watcher's time.Now() when that batch folded.
-	// A journal time maps onto the watcher's clock only through its distance from anchorLine
-	// ([Model.activityNow]), so an owner clock offset from the watcher's skews neither clock.
-	// Both are zero until a timed batch folds.
-	anchorLine  time.Time
-	anchorLocal time.Time
-	// lineAt is the journal time of the line being folded, set by foldWatchItem for that one item
-	// and cleared after it; zero outside a watch fold and for an untimed item, which is what keeps
-	// the owner's own clocks on time.Now().
-	lineAt time.Time
 }
 
 // journalCursor is where the follower stands in the journal. offset is how many journal bytes have
@@ -795,8 +784,8 @@ func (m Model) foldWatchBatch(msg watchBatchMsg) (tea.Model, tea.Cmd) {
 }
 
 // anchorWatchClock pins the journal's clock to the watcher's for the batch about to fold: its
-// newest line time against the watcher's time.Now() (watchState.anchorLine). A batch with no timed
-// line leaves the anchor as it stands; its items fold on time.Now() anyway.
+// newest line time against the watcher's wall clock (the view's clock, viewClock.anchorLine). A
+// batch with no timed line leaves the anchor as it stands; its items fold on the wall clock anyway.
 func (m *Model) anchorWatchClock(items []watchItem) {
 	var newest time.Time
 	for _, item := range items {
@@ -807,7 +796,9 @@ func (m *Model) anchorWatchClock(items []watchItem) {
 	if newest.IsZero() {
 		return
 	}
-	m.watch.anchorLine, m.watch.anchorLocal = newest, time.Now()
+	// The anchor's local half is the wall clock on purpose: it is the one point where the journal's
+	// clock meets the watcher's, so every mapped line time is a distance back from this reading.
+	m.binding.clock.anchorLine, m.binding.clock.anchorLocal = newest, time.Now()
 }
 
 // noteOwnerEnded ends the follow once the owner has let the session go: the banner it shows says
@@ -836,12 +827,17 @@ func (m Model) isWatchResumable() bool {
 // one as the user block that opens an Exchange, an Interjection as the interjection block — and
 // the watched run shows running from a top-level prompt until a depth-0 Turn closes its Exchange or
 // the journal closes. Prompt text and the frame's title are untrusted and stripped here; every
-// Event's text is stripped by the folds it reaches. The line's own time is the watch's current
-// line time while the item folds, so an activity it opens or moves dates from the line rather than
-// from the read ([Model.activityNow]): the total counts from the prompt's line, and the phrase
-// clock from the line that set the phrase.
+// Event's text is stripped by the folds it reaches. The line's own time is the view's clock while
+// the item folds ([viewClock].lineAt), so every session stamp it takes dates from the line rather
+// than from the read ([Model.sessionNow]): the total counts from the prompt's line, the phrase
+// clock from the line that set the phrase, the quiet clock from the last line that moved one, the
+// tok/s window between the generation's own lines, and an entry it commits from its line too —
+// the transcript is handed that reading as a plain value (transcript.lineAt).
 func (m Model) foldWatchItem(item watchItem) Model {
-	m.watch.lineAt = item.at
+	m.binding.clock.lineAt = item.at
+	if !item.at.IsZero() {
+		m.transcript.lineAt = m.sessionNow().UTC()
+	}
 	switch {
 	case item.start != nil:
 		m.paintWatchStart(*item.start)
@@ -859,7 +855,8 @@ func (m Model) foldWatchItem(item watchItem) Model {
 			m.watchIdle()
 		}
 	}
-	m.watch.lineAt = time.Time{}
+	m.binding.clock.lineAt = time.Time{}
+	m.transcript.lineAt = time.Time{}
 	return m
 }
 

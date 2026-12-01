@@ -136,6 +136,8 @@ func busyAfterFold(next tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd) {
 	if !ok {
 		return next, cmd
 	}
+	// The wall clock, not the session's (Model.sessionNow): a busy wait is the watcher's own
+	// process waiting on its host — a load, a connect — never something the watched session did.
 	m.restampBusy(time.Now())
 	if m.state != stateIdle || m.spin.isLive {
 		return m, cmd

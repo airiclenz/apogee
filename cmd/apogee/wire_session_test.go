@@ -2086,6 +2086,30 @@ func TestSessionE2EWritesALiveEventJournal(t *testing.T) {
 // and the file are released at cleanup.
 func runElsewhere(t *testing.T, store *session.Store, id, title, workspace, raw string) {
 	t.Helper()
+	file := holdElsewhere(t, store, id)
+	if raw != "" {
+		if _, err := file.WriteString(raw); err != nil {
+			t.Fatalf("write journal %s: %v", id, err)
+		}
+		return
+	}
+	eventjson.NewJournal(file, eventjson.JournalOptions{Session: id, Title: title, Workspace: workspace})
+}
+
+// journalElsewhere is runElsewhere for a test that writes the watched run itself: it holds the
+// record and returns the journal, opened with its frame, whose every line is stamped by now — a
+// clock the test sets between appends. Deltas coalesce over an hour-long window, so a delta's line
+// is written (and stamped) by the next non-delta line, never by a timer.
+func journalElsewhere(t *testing.T, store *session.Store, id, title string, now func() time.Time) *eventjson.Journal {
+	t.Helper()
+	file := holdElsewhere(t, store, id)
+	return eventjson.NewJournal(file, eventjson.JournalOptions{Session: id, Title: title, Now: now, Window: time.Hour})
+}
+
+// holdElsewhere holds record id as another instance would and opens its journal; both are released
+// at cleanup.
+func holdElsewhere(t *testing.T, store *session.Store, id string) *os.File {
+	t.Helper()
 	release, err := store.Hold(id)
 	if err != nil {
 		t.Fatalf("Hold %s: %v", id, err)
@@ -2096,13 +2120,7 @@ func runElsewhere(t *testing.T, store *session.Store, id, title, workspace, raw 
 		t.Fatalf("OpenJournal %s: %v", id, err)
 	}
 	t.Cleanup(func() { _ = file.Close() })
-	if raw != "" {
-		if _, err := file.WriteString(raw); err != nil {
-			t.Fatalf("write journal %s: %v", id, err)
-		}
-		return
-	}
-	eventjson.NewJournal(file, eventjson.JournalOptions{Session: id, Title: title, Workspace: workspace})
+	return file
 }
 
 // The host lists every session another instance runs with a journal: a held record with one, and a

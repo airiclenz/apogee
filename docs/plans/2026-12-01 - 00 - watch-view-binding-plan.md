@@ -171,7 +171,13 @@ Depends on item 1.
 - `go test -race -count=1 -run '^TestE2EGitStatusFollowsTheUpstream$' ./cmd/apogee/`
 **Commit:** `refactor(tui): keep the git snapshot slot in the session view`
 
-## 4. Session stamps ask the view's clock
+## 4. Session stamps ask the view's clock — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): `Model.activityNow` is replaced by `Model.sessionNow`, a one-line reader that asks `m.binding.clock.now(wall)` with the Model's `now` hook as the wall reading (time.Now when nil): `viewClock.now` takes the wall reading as a parameter instead of reading time.Now itself, because the stubbable `now` hook is a func value that cannot live in the view (ADR 0011) and `TestFoldActivityClockRunsPerPhrase` advances it between moves.
+NOTES (2026-12-01): the quiet-clock stamps (`slot.lastEvent`, `noteEngineHeard`) and both `genStart` stamps and the tok/s window now read through that same `now` hook (time.Now in production) rather than a direct `time.Now()`; `moveActivity` reads the session clock once and uses it for both `since` and `slot.lastEvent`.
+NOTES (2026-12-01): sidepanel.go — the OQ-1 "why" comment sits on `foldSidePanel`'s `sidepanel.New(time.Now)`, the one in a watch's path; the two resume-path constructors (`rebuildSidePanel`, `seedSidePanelUsage`) are left without one.
+NOTES (2026-12-01): wire_session_test.go — `runElsewhere`'s hold-and-open is extracted into `holdElsewhere`, which the new `journalElsewhere` helper (the record holder returning a `*eventjson.Journal` on a test-set clock) shares.
+NOTES (2026-12-01): `TestWatchStampsAskTheViewsClock` checks the top-level `isStalled` row in its own subtest on a journal with no delegates: with two live delegates the top-level row shows the merged fan-out phrase, which the stall guard never qualifies; the delegate row's `isStalled` is asked on s1's own view.
 
 Depends on item 1.
 

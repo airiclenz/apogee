@@ -474,8 +474,9 @@ type Model struct {
 	// crosses [Options.UI].StallAfter the status line qualifies the running phrase with a bare `quiet`
 	// in front of the activity's own clock — "thinking · quiet · 02:59s" (runningPhrase,
 	// activity.quiet) — and the silence's own length is shown nowhere. Nothing on a timer touches
-	// it: a heartbeat or a spinner frame proves the TUI is alive, not the engine. A plain time.Time,
-	// safe in the value-copied Model (ADR 0011).
+	// it: a heartbeat or a spinner frame proves the TUI is alive, not the engine. It is stamped on the
+	// session's clock ([Model.sessionNow]), so a watched run's is the folded line's own time. A plain
+	// time.Time, safe in the value-copied Model (ADR 0011).
 	lastEvent time.Time
 
 	// transcriptSel is the transcript viewport's screen-space drag-selection (mouse.go), anchored
@@ -515,8 +516,8 @@ type Model struct {
 	// literal, which seals cold.
 	seals *sealMemo
 	// now is the Model's clock: what time a press on the side panel's grip landed, so two of them
-	// close together read as a double-click ([panelDoubleClick], sidepanel.go), and when an
-	// activity that moves now started ([Model.activityNow], activity.go). Seeded time.Now by
+	// close together read as a double-click ([panelDoubleClick], sidepanel.go), and the wall clock
+	// the session's clock reads against ([Model.sessionNow], activity.go). Seeded time.Now by
 	// newModel; a test overwrites it to stub the gap between two presses, or to advance the clock
 	// between two activities. A func value, so it rides the value-copied Model (ADR 0011).
 	now func() time.Time
@@ -639,7 +640,8 @@ type Model struct {
 // top-level (Depth 0) total-token count, driving the context-usage gauge; genStart marks when the
 // current Turn began producing output (set on its first depth-0 token OR reasoning chunk, cleared
 // on a re-stream or once usage lands); tokPerSec is the last completion's throughput — the server's
-// completion tokens, reasoning included, over that whole window, timed against the Update clock.
+// completion tokens, reasoning included, over that whole window, timed on the session's clock
+// ([Model.sessionNow]: the journal lines' own times in a watch).
 // A window shorter than throughputWindowFloor is left unmeasured (tokPerSec 0), so the suffix
 // renders nothing rather than a number scheduling jitter made up. All four are plain values, so
 // the whole group rides the value-copied Model (ADR 0011).
@@ -2132,6 +2134,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.stopWorker()
 			return m, nil
 		}
+		// The UI's own timer, not a session stamp: the esc-again window is the human's, so it runs on
+		// the wall clock even while a watch is folding (sessionNow is for when the session did something).
 		m.lastEsc = time.Now()
 		m.escGen++
 		gen := m.escGen
@@ -5095,6 +5099,8 @@ func (m Model) statusLeftWithin(width int, withTotal bool) string {
 			phrase = m.preboundPhrase()
 		}
 		if phrase == "" {
+			// Paint time, on the wall clock: the busy wait is the watcher's own process waiting, and
+			// a frame reads every session stamp against the present (sessionNow stamps, it never paints).
 			phrase = m.busyPhrase(time.Now())
 		}
 	case stateRunning:
@@ -5138,6 +5144,8 @@ func (m Model) statusLeftWithin(width int, withTotal bool) string {
 // a total (withTotal false, or a top-level slot with no clock) the total's rungs collapse into the
 // ones below them, so the chain reads exactly as it did before the total existed.
 func (m Model) runningForms(withTotal bool) (plain string, richer []string) {
+	// The paint's present stays the wall clock: the clocks it shows are measured FROM session stamps
+	// (Model.sessionNow), which a watch already maps onto this clock, so the row counts up live.
 	now := time.Now()
 	glyph := m.spin.view(m.th, m.opts.UI.Spinner, m.opts.UI.SpinnerColor)
 	spinner, throughput := glyph+m.th.statusBar.Render(" "), m.throughputSuffix()

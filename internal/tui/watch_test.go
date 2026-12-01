@@ -2577,6 +2577,149 @@ func TestWatchInterjectionKeepsTheTotalOrigin(t *testing.T) {
 	}
 }
 
+// watchedGeneration writes a watched Turn whole on a journal whose newest line stands at base: the
+// prompt ten minutes before it, the top-level reply's first token window before, each named
+// delegate thinking a second apart from three seconds before (the first at 3 s, the next at 2 s),
+// and the depth-0 usage reading with 200 completion tokens at base itself. Each delta is followed by a non-delta line under the same stamp,
+// since the journal stamps a delta's line when its coalescing window flushes, not when it arrived.
+func watchedGeneration(t *testing.T, base time.Time, window time.Duration, delegates ...string) *watchFixture {
+	t.Helper()
+	stamp := base
+	f := stampedWatchFixture(t, &stamp)
+	stamp = base.Add(-10 * time.Minute)
+	f.prompt("theirs", false)
+	top := domain.EventBase{Turn: 1}
+	stamp = base.Add(-window)
+	f.emit(domain.TokenEvent{EventBase: top, Text: "hello"},
+		domain.ContextEstimateEvent{EventBase: top, Tokens: 5})
+	for i, spawn := range delegates {
+		delegate := domain.EventBase{Turn: 1, Depth: 1, CallID: spawn}
+		stamp = base.Add(time.Duration(i-3) * time.Second)
+		f.emit(domain.ReasoningEvent{EventBase: delegate, Text: "pondering"},
+			domain.ContextEstimateEvent{EventBase: delegate, Tokens: 1})
+	}
+	stamp = base
+	f.emit(domain.UsageEvent{EventBase: top, PromptTokens: 10, CompletionTokens: 200, TotalTokens: 210})
+	return f
+}
+
+// firstEntryOf is m's first transcript entry of kind; the test fails when there is none.
+func firstEntryOf(t *testing.T, m Model, kind entryKind) entry {
+	t.Helper()
+	at := slices.IndexFunc(m.transcript.entries, func(e entry) bool { return e.kind == kind })
+	if at < 0 {
+		t.Fatalf("no entry of kind %v in the transcript", kind)
+	}
+	return m.transcript.entries[at]
+}
+
+// TestWatchStampsAskTheViewsClock pins the session stamps a watch takes on the view's clock: the
+// generation start the tok/s reading divides by and that reading's window, the top-level and a
+// delegate's quiet clock, and a transcript entry's commit time all date from the folded journal
+// line's own time, mapped onto the watcher's clock by distances between the journal's stamps only —
+// so an owner clock hours off the watcher's changes none of them, and a Turn folded in one batch
+// reads its real throughput.
+func TestWatchStampsAskTheViewsClock(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		offset time.Duration
+	}{
+		{name: "owner on the watcher's clock", offset: 0},
+		{name: "owner three hours ahead", offset: 3 * time.Hour},
+		{name: "owner three hours behind", offset: -3 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := watchedGeneration(t, time.Now().Add(tc.offset), 4*time.Second, "s1", "s2")
+
+			m := enterWatchOn(t, watchEngine(), f)
+
+			// The newest line maps onto the anchor itself, and every other line by its distance back.
+			local := m.binding.clock.anchorLocal
+			if got := m.tokPerSec; got < 49.99 || got > 50.01 {
+				t.Errorf("tokPerSec = %v; want 50 — 200 completion tokens over the journal's 4 s window", got)
+			}
+			if want := local.Add(-2 * time.Second); !m.lastEvent.Equal(want) {
+				t.Errorf("top-level quiet clock = %v; want %v, the last thinking line's time (s2's)", m.lastEvent, want)
+			}
+			delegate := m.acts.at(runRef{depth: 1, spawn: "s1"})
+			if want := local.Add(-3 * time.Second); !delegate.lastEvent.Equal(want) {
+				t.Errorf("s1's quiet clock = %v; want %v, its own thinking line's time", delegate.lastEvent, want)
+			}
+			prompt := firstEntryOf(t, m, entryUser)
+			if want := local.Add(-10 * time.Minute).UTC(); !prompt.at.Equal(want) {
+				t.Errorf("prompt entry's at = %v; want %v, the prompt line's time", prompt.at, want)
+			}
+
+			s1 := runRef{depth: 1, spawn: "s1"}
+			m.opts.UI.StallAfter = time.Second
+			if !m.isStalled(s1, time.Now()) {
+				t.Error("s1 stalled = false; want quiet at once — its thinking line is 3 s old, past a 1 s StallAfter")
+			}
+			m.opts.UI.StallAfter = 90 * time.Second
+			if m.isStalled(s1, time.Now()) {
+				t.Error("s1 stalled = true; want not quiet — its thinking line is 3 s old, inside a 90 s StallAfter")
+			}
+		})
+	}
+
+	t.Run("a top-level line older than StallAfter reads quiet at once", func(t *testing.T) {
+		t.Parallel()
+		f := watchedGeneration(t, time.Now().Add(-3*time.Hour), 2*time.Minute)
+
+		m := enterWatchOn(t, watchEngine(), f)
+
+		if want := m.binding.clock.anchorLocal.Add(-2 * time.Minute); !m.lastEvent.Equal(want) {
+			t.Errorf("top-level quiet clock = %v; want %v, the reply's line time", m.lastEvent, want)
+		}
+		m.opts.UI.StallAfter = 90 * time.Second
+		if !m.isStalled(runRef{}, time.Now()) {
+			t.Error("isStalled = false; want quiet at once — the reply's line is 2 min old, past a 90 s StallAfter")
+		}
+	})
+
+	t.Run("a sub-floor journal window shows no reading", func(t *testing.T) {
+		t.Parallel()
+		f := watchedGeneration(t, time.Now(), 100*time.Millisecond)
+
+		m := enterWatchOn(t, watchEngine(), f)
+
+		if m.tokPerSec != 0 {
+			t.Errorf("tokPerSec = %v; want 0 — a 100 ms journal window is below throughputWindowFloor", m.tokPerSec)
+		}
+	})
+}
+
+// TestWatchOwnerFoldStampsOnTheWallClock pins that the view's clock belongs to the view: an owner
+// Event folded mid-watch folds against the parked view, whose clock is the wall clock, so its stamps
+// are the moment it folded — never a mapped journal time, whatever the watched owner's clock says.
+func TestWatchOwnerFoldStampsOnTheWallClock(t *testing.T) {
+	t.Parallel()
+	f := watchedGeneration(t, time.Now().Add(-3*time.Hour), 4*time.Second)
+	m := enterWatchOn(t, watchEngine(), f)
+
+	before := time.Now()
+	m = step(t, m, eventMsg{Event: domain.TokenEvent{Text: "mine"}})
+	m = step(t, m, eventMsg{Event: domain.MessageEvent{Text: "mine"}})
+	after := time.Now()
+	m = step(t, m, keyEsc())
+
+	if m.watch.isActive {
+		t.Fatal("esc did not leave the watch")
+	}
+	onWall := func(name string, at time.Time) {
+		t.Helper()
+		if at.Before(before) || at.After(after) {
+			t.Errorf("%s = %v; want the wall clock between %v and %v", name, at, before, after)
+		}
+	}
+	onWall("generation start", m.genStart)
+	onWall("quiet clock", m.lastEvent)
+	reply := firstEntryOf(t, m, entryAssistant)
+	onWall("reply entry's at", reply.at)
+}
+
 // TestWatchFoldsMCPServerLines pins that a watch paints the WATCHED process's MCP state: a journal
 // mcp_server line reaches the watched fold, and the owner's own fold is parked untouched.
 func TestWatchFoldsMCPServerLines(t *testing.T) {

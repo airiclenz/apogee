@@ -247,6 +247,10 @@ func (m Model) foldSidePanel(e domain.Event, window int) Model {
 	}
 	next := m.panel.Clone()
 	if next == nil {
+		// The panel keeps the wall clock, in a watch too (the plan's OQ-1 default): this one clock
+		// times the sub-agents section's linger, a UI timer, and dates a delegation row's end and
+		// its start where the phase line names no `at`. Moving those two row stamps onto the
+		// session's clock (Model.sessionNow) needs a second clock on sidepanel.State.
 		next = sidepanel.New(time.Now)
 	}
 	next.SetFallbackWindow(window)

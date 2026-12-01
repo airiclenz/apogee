@@ -137,6 +137,13 @@ type transcript struct {
 	// transcripts in one test can run on two clocks, and it is preserved across reset for ws's
 	// reason: a clock is a fact about the run, not about the conversation.
 	now func() time.Time
+	// lineAt is the session's clock reading handed in for the one journal line a watch is folding
+	// ([Model.foldWatchItem]): that line's time mapped onto the watcher's clock (Model.sessionNow),
+	// UTC and without a monotonic reading. [transcript.stamp] dates an entry the line commits from it
+	// ahead of now, so a watched entry carries when the owner's session did it, not when the watcher
+	// read it. Zero outside a watched fold and for an untimed line; a plain value rather than a
+	// clock func, since the transcript cannot see the view's clock beside it (ADR 0011).
+	lineAt time.Time
 	// generation counts the writes to what [transcript.renderView] reads — entries, pending (with
 	// its streaming and pendingRun halves), root, stage, taskListOpen, toolsOpen, toolsFoldOver,
 	// toolsAutoCollapse and turnLive — save the one write streamGen counts instead. Every
@@ -553,7 +560,8 @@ type entry struct {
 	// reading, by run (applyUsage), whose sum usage holds. View-only and never persisted — the sum
 	// in usage is the record — so a replayed block carries none and folds no later reading.
 	itemSpend runSpend
-	// at is the wall clock at which the entry was committed (UTC, [transcript.stamp]), so the
+	// at is the wall clock at which the entry was committed (UTC, [transcript.stamp]) — in a watch,
+	// the committing journal line's time on the watcher's clock — so the
 	// record can say WHEN each thing happened. It is persisted (session.Entry.At) and never
 	// painted: the list order is run order, which is what the scrollback and every grouping rule
 	// read, and in a fan-out that order is not time order. Zero on an entry replayed from a
@@ -686,12 +694,15 @@ func (t *transcript) placeBehind(e entry, run runRef) {
 // it is. It is the one seat of the clock: place and every direct-append seam (commit) run through
 // it, so no producer decides for itself whether an entry is dated. An entry that already carries a
 // stamp — one replayed from a record — is never restamped, because the record's time is the truth
-// about when that entry happened.
+// about when that entry happened. Otherwise the order is the session's clock reading a watch
+// handed in for the line it folds (lineAt), the now test hook, and the wall clock.
 func (t *transcript) stamp(e entry) entry {
 	if !e.at.IsZero() {
 		return e
 	}
-	if t.now != nil {
+	if !t.lineAt.IsZero() {
+		e.at = t.lineAt
+	} else if t.now != nil {
 		e.at = t.now()
 	} else {
 		e.at = time.Now().UTC()
@@ -1209,8 +1220,9 @@ func (t *transcript) reset() {
 	// render would find index 3 occupied and hand back the previous session's paint (paintcache.go).
 	t.paints.clear()
 	t.touch()
-	// t.debug, t.ws, t.gesture, t.taskListOpen, t.toolsOpen, t.toolsFoldOver, t.toolsAutoCollapse
-	// and t.now are deliberately preserved across a session reset.
+	// t.debug, t.ws, t.gesture, t.taskListOpen, t.toolsOpen, t.toolsFoldOver, t.toolsAutoCollapse,
+	// t.now and t.lineAt are deliberately preserved across a session reset — lineAt because a watch's
+	// repaint resets mid-line (paintWatchStart), and foldWatchItem clears it once the line is folded.
 }
 
 // replay appends already-decoded committed entries after whatever the transcript already holds —

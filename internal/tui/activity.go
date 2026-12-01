@@ -368,7 +368,7 @@ func (m *Model) foldSlot(run runRef, next activity) {
 // either: the phrase's sub-agent prefix changes, but the same work is still in flight.
 //
 // next.since is ignored — callers state what is happening, never when it started. A restarted clock
-// starts at [Model.activityNow]: the moment of the move, or, in a watch, the folded line's own time.
+// starts at [Model.sessionNow]: the moment of the move, or, in a watch, the folded line's own time.
 //
 // It is also the second seat of the QUIET clock, beside the eventMsg case that stamps it on every
 // Event: an activity moves either because an Event moved it (the engine spoke) or because a worker
@@ -381,13 +381,14 @@ func (m *Model) foldSlot(run runRef, next activity) {
 // was — neither claims the engine is working, and the guard says nothing for either — while a move
 // to thinking or responding measures the new claim's silence from now.
 func (m *Model) moveActivity(run runRef, next activity) {
+	now := m.sessionNow()
 	slot := m.acts.at(run)
 	// The slot's key already says whose run this is, so the activity's own copy of that pair is
 	// filled in here rather than by every caller: text() stays a pure function of the slot.
 	next.depth, next.spawn = run.depth, run.spawn
 	next.since = slot.act.since
 	if slot.act.kind != next.kind || slot.act.label != next.label || slot.act.call != next.call {
-		next.since = m.activityNow()
+		next.since = now
 	}
 	slot.act = next
 	// The RUN's own clock starts when its slot opens and never moves again: the merged phrase counts
@@ -396,7 +397,7 @@ func (m *Model) moveActivity(run runRef, next activity) {
 		slot.since = next.since
 	}
 	if next.kind.isQuietWatched() {
-		slot.lastEvent = time.Now()
+		slot.lastEvent = now
 	}
 	m.acts.put(run, slot)
 	if next.kind.isQuietWatched() {
@@ -404,31 +405,28 @@ func (m *Model) moveActivity(run runRef, next activity) {
 	}
 }
 
-// activityNow is when an activity that moves now started, on the watcher's clock: the Model's own
-// clock (Model.now, time.Now outside a test), except while a watch folds a journal line, when it is that line's time. The line's time never
-// meets the watcher's clock directly — the owner's may be set to anything — but only through its
-// distance from the batch's newest line, which stands at the moment the batch folded
-// (watchState.anchorLine): anchorLocal − (anchorLine − lineAt). The Model's clock caps it, so no
-// origin lies in the future and no clock reads negative.
-func (m Model) activityNow() time.Time {
-	now := m.now()
-	w := m.watch
-	if w.lineAt.IsZero() || w.anchorLine.IsZero() {
-		return now
+// sessionNow is when something that happens in the session now happened: the view's clock
+// ([viewClock.now]) read against the Model's own (Model.now, time.Now outside a test and in a bare
+// literal). It is the wall clock for the own session, and in a watch the folded journal line's time
+// mapped onto the watcher's clock by differences only. Every stamp that records when something
+// happened in the session asks it — an activity's start, a run's quiet clock, the generation start
+// the tok/s reading divides by and that reading's window, a transcript entry's commit time
+// ([Model.foldWatchItem] hands the transcript its reading).
+func (m Model) sessionNow() time.Time {
+	wall := time.Now
+	if m.now != nil {
+		wall = m.now
 	}
-	at := w.anchorLocal.Add(-w.anchorLine.Sub(w.lineAt))
-	if at.After(now) {
-		return now
-	}
-	return at
+	return m.binding.clock.now(wall())
 }
 
 // noteEngineHeard restamps the quiet clock: the engine has just been heard from, so the stall guard
-// measures its silence from now (the status line's quiet qualifier — quiet above, runningPhrase in
+// measures its silence from now — the session's now ([Model.sessionNow]), which in a watch is the
+// folded line's own time, so a journal that went silent minutes ago reads quiet at once (the status line's quiet qualifier — quiet above, runningPhrase in
 // model.go). Timers say nothing here: a heartbeat, a spinner frame and an elapsed-clock repaint all
 // prove the TUI is alive, which was never the question the guard asks.
 func (m *Model) noteEngineHeard() {
-	m.lastEvent = time.Now()
+	m.lastEvent = m.sessionNow()
 }
 
 // foldActivity derives the live activity from one engine Event (the third fold foldEvent runs).
