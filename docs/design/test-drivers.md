@@ -691,7 +691,9 @@ Four things about it are decisions rather than details, and each of them was a b
   moves the cursor down with a bare LF *and assumes the column reset to 0*. A raw terminal does no
   such thing, so the driver is the terminal Bubble Tea thinks it is talking to — a line discipline
   with ONLCR. The PTY driver must NOT do this, which is one reason the two drivers' byte counters
-  are not comparable.
+  are not comparable. Nor does the in-process driver on Windows: Bubble Tea's rule is
+  `mapNl := runtime.GOOS != "windows" && p.ttyInput == nil`, so there the renderer assumes no
+  translation and `Driver.Output` hands it the bare screen.
 - **A lone `Esc` is followed by a 70 ms gap.** No terminal can tell the Escape KEY from the start
   of an escape SEQUENCE by looking; every reader resolves it on a timeout (ultraviolet's is 50 ms).
   Press `Esc` and type `/` five milliseconds later and the program is handed one `alt+/`. This is
@@ -833,7 +835,7 @@ paint into one stream would leave `TraceBytes()` answering about neither.
 
 **The settle rule is the same** — no bytes for `settled` (250 ms) means the frame is final —
 because it is a property of the picture, not of how the bytes arrived. The two drivers' **byte counters are not**:
-a real pty in raw mode does no newline translation and the in-process driver's output does, so a
+a real pty in raw mode does no newline translation and the in-process driver's output does (on every OS but Windows), so a
 flicker ceiling is pinned per driver.
 
 **`--tui-trace` is exercised here and nowhere else.** `tui.Build` refuses a trace beside a driver

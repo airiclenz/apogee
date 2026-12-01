@@ -2,6 +2,7 @@ package tuitest
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -334,6 +335,27 @@ func TestDriverPumpsTerminalAnswers(t *testing.T) {
 	}
 	drv.WaitFor(func() bool { return log.count() > before },
 		Awaiting("the terminal's DA1 answer to reach the program"))
+}
+
+// TestDriverOutputMapsNewlinesWhereBubbleTeaAssumesIt: the driver's output translates LF to CR LF
+// exactly where Bubble Tea's renderer assumes a terminal does (every OS but Windows, for a non-tty
+// input) and nowhere else. Asserted on the screen rather than on the writer's type: a bare LF after
+// "ab" lands the next text at column 0 behind the translation and holds column 2 without it.
+func TestDriverOutputMapsNewlinesWhereBubbleTeaAssumesIt(t *testing.T) {
+	const newlineProbe = "ab\ncd"
+	drv := NewDriver(t, Size{W: 20, H: 4})
+
+	if _, err := drv.Output().Write([]byte(newlineProbe)); err != nil {
+		t.Fatalf("Output().Write = %v, want nil", err)
+	}
+
+	want := "cd"
+	if runtime.GOOS == "windows" {
+		want = "  cd"
+	}
+	if got := strings.TrimRight(drv.Screen().Snapshot().Row(1), " "); got != want {
+		t.Errorf("on %s, row 1 after writing %q = %q, want %q", runtime.GOOS, newlineProbe, got, want)
+	}
 }
 
 // TestDriverQuitReturnsTheRunError: Quit hands back what the run returned, and does not hang doing

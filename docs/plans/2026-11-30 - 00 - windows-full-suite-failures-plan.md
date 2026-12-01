@@ -322,7 +322,11 @@ Depends on item 10 (shared watch_test.go).
 - Linux gate: `capcom check`, `make actionlint`
 **Commit:** `test(tui): log the ConPTY child's output and skip when it died before answering`
 
-## 14. tuitest: no LF→CRLF mapping on Windows
+## 14. tuitest: no LF→CRLF mapping on Windows — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): consequential edit — docs/design/test-drivers.md: made necessary by Driver.Output dropping the LF→CR LF translation on Windows (the "output maps LF to CR LF" bullet and the byte-counter paragraph said it translates on every OS)
+NOTES (2026-12-01): the driver test asserts the observable effect (where text after a bare LF lands on the screen) rather than the writer's type, so it pins the wrapper being present exactly when runtime.GOOS != "windows" through the interface; the mapNl mirror is a package const `rendererMapsNewlines`
+NOTES (2026-12-01): bite proven on the Windows host — TestE2ESmokeInProcess and TestE2EPickerTypeToFilter failed before the change and pass after it
 
 **What:** test kit (cmd/apogee cluster E, 12 tests: TestE2EApprovalForcesALookAtTheControlPlane, TestE2ELiveStateFollowsTheRunningSession, TestE2EDelegationStepCap, TestE2ESubAgentView, TestE2EPickerTypeToFilter, TestE2EPopupFramesLists, TestE2EStreamCommitsCompleteAndInOrder, TestE2EToolsUmbrellaFoldsOverThreshold, TestE2EPopupFramesPrompts, TestE2ESmokeInProcess, TestE2EWorkflowStages, TestE2EMCPSlowDialKeepsTheTUILive): Bubble Tea v2 does not map newlines on Windows (`mapNl := runtime.GOOS != "windows" && …`), but the kit's `onlcrWriter` maps LF→CRLF on every OS, so in-process frames drift. Its bite shows only on the Windows CI job.
 **Goal:** the in-process driver's emulated terminal sees exactly the bytes Bubble Tea's renderer assumes on each OS.

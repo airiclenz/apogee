@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -117,18 +118,30 @@ func (d *Driver) ProgramOptions() []tea.ProgramOption {
 	}
 }
 
-// Output is the writer the renderer paints into: the [Screen] behind a newline translation, which
-// is to say the emulator as this program believes it to be. It is an io.Writer because that is what
-// tui.Build takes; [Driver.Screen] hands back the screen itself for the assertions that need more
-// than writing.
-func (d *Driver) Output() io.Writer { return onlcrWriter{w: d.screen} }
+// Output is the writer the renderer paints into: the [Screen] as this program believes it to be —
+// behind a newline translation wherever Bubble Tea assumes one ([rendererMapsNewlines]), and bare
+// on Windows, where it assumes none. It is an io.Writer because that is what tui.Build takes;
+// [Driver.Screen] hands back the screen itself for the assertions that need more than writing.
+func (d *Driver) Output() io.Writer {
+	if !rendererMapsNewlines {
+		return d.screen
+	}
+	return onlcrWriter{w: d.screen}
+}
 
-// onlcrWriter is the driver's output side, and it exists because of one line in bubbletea: with a
-// non-tty INPUT the renderer is put in map-newline mode (tea.go:1075, a workaround for emulated
-// ptys left in cooked mode), and from then on it moves the cursor down with a bare LF while
-// believing the column reset to 0 (ultraviolet/terminal_renderer.go:1382). A raw terminal does no
-// such thing — LF moves down and holds the column — so without this the renderer's model of where
-// it is drifts two columns at the first full-width row and the frame comes apart.
+// rendererMapsNewlines mirrors the one line in bubbletea that decides map-newline mode:
+// `mapNl := runtime.GOOS != "windows" && p.ttyInput == nil` (tea.go:1075, v2.0.8). The driver's
+// input is a pipe, never a tty, so only the OS is left to decide. On Windows the renderer does not
+// assume a bare LF returns the carriage, so a driver that translated it would be a terminal the
+// renderer is not talking to, and the frames would drift there instead.
+const rendererMapsNewlines = runtime.GOOS != "windows"
+
+// onlcrWriter is the driver's output side wherever [rendererMapsNewlines] holds: with a non-tty
+// INPUT the renderer is put in map-newline mode (a workaround for emulated ptys left in cooked
+// mode), and from then on it moves the cursor down with a bare LF while believing the column reset
+// to 0 (ultraviolet/terminal_renderer.go:1382). A raw terminal does no such thing — LF moves down
+// and holds the column — so without this the renderer's model of where it is drifts two columns at
+// the first full-width row and the frame comes apart.
 //
 // The honest fix is to BE the terminal it thinks it is talking to: a line discipline with ONLCR,
 // which maps every LF to CR LF. The PTY driver must not do this — a real pty in raw mode does not
