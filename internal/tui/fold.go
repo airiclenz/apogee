@@ -39,16 +39,14 @@ const throughputWindowFloor = 250 * time.Millisecond
 // foldEvent folds one engine Event into the view: the live token stats, the thinking board, the
 // advice board, the wire and attempt rings, the side panel, then the transcript, then the activity phrase. It mutates the local copy and returns
 // it, like every Update fold; repainting the viewport is the caller's (the eventMsg case's).
-// A sub-agent's reading is measured against the session's own bound window and model (m.opts).
+// A sub-agent's reading is measured against the bound window and model of the run the view shows
+// ([Model.topLevelWindow], [Model.topLevelModel]): the session's own binding (m.opts) for its own
+// Events, the watched run's override on the view ([viewBinding]) for a read-only watch's journal
+// Events ([Model.foldWatchedEvent]). The view answers, not a test of the watch: an owner Event
+// folded mid-watch ([Model.foldForOwner]) folds with the parked view in place, whose override is
+// empty, so it keeps m.opts.
 func (m Model) foldEvent(e domain.Event) Model {
-	return m.foldEventAgainst(e, m.opts.ContextWindow, m.opts.Model)
-}
-
-// foldEventAgainst is foldEvent with the run the Event belongs to named: window and model are that
-// run's bound window and model, which its sub-agent readings are measured against. The session's
-// own Events are its own run's (foldEvent); a read-only watch's journal Events are the watched
-// run's (foldWatchedEvent), which a watch never writes into m.opts.
-func (m Model) foldEventAgainst(e domain.Event, window int, model string) Model {
+	window, model := m.topLevelWindow(), m.topLevelModel()
 	// An MCP server's lifecycle is the composition root's news, not the conversation's (ADR 0111
 	// decision 8): it moves the MCP fold and nothing else — no stats, board, panel section or
 	// activity phrase. Nor a transcript entry here: the one MCP phase the transcript notes, a

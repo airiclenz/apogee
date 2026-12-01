@@ -14,7 +14,7 @@ import (
 // This file holds the pane's content and its verb; everything else about it — the key contract, the
 // scroll, the dismiss and the mouse — is the shared report module's (reportpane.go). The pane keeps no
 // state beyond its reportPane: the rows are derived for the frame that asks for them from the MCP
-// fold ([sessionView.mcpServers], folded from every domain.MCPServerEvent by foldEventAgainst and
+// fold ([sessionView.mcpServers], folded from every domain.MCPServerEvent by foldEvent and
 // seeded at startup by [Model.seedMCP]), so a server changing state while the pane is up repaints
 // on the next frame with nothing to keep in step. Under a watch that fold is the WATCHED process's,
 // built from its journal's mcp_server lines, which is what makes the pane a watch verb (watchVerbs).

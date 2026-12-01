@@ -5439,24 +5439,26 @@ func (m Model) viewedFill() (contextUsage, bool) {
 }
 
 // topLevelWindow is the window the top-level fill is measured against, read by the gauge
-// (contextGauge) and /usage's main row (usageRows) alike so the two never disagree. In a read-only
-// watch it is the watched run's, once a journal usage line or the journal's opening frame has named
-// one (watchState.window); otherwise, and as the watch's fallback, it is the session's own bound
+// (contextGauge) and /usage's main row (usageRows) alike so the two never disagree, and handed to
+// the Event fold ([Model.foldEvent]). It is the view's override where one is set — a read-only
+// watch's, once a journal usage line or the journal's opening frame has named the watched run's
+// window (viewBinding.window) — and otherwise, and as the watch's fallback, the session's own bound
 // window.
 func (m Model) topLevelWindow() int {
-	if m.watch.isActive && m.watch.window > 0 {
-		return m.watch.window
+	if m.binding.window > 0 {
+		return m.binding.window
 	}
 	return m.opts.ContextWindow
 }
 
 // topLevelModel is the model the top-level run is bound to, the yardstick a sub-agent row's model
-// cell is measured against ([transcript.applyUsage]). In a read-only watch it is the watched run's,
-// once a journal usage line, the journal's opening frame or the record has named one
-// (watchState.model); otherwise, and as the watch's fallback, it is the session's own bound model.
+// cell is measured against ([transcript.applyUsage]). It is the view's override where one is set —
+// a read-only watch's, once a journal usage line, the journal's opening frame or the record has
+// named the watched run's model (viewBinding.model) — and otherwise, and as the watch's fallback,
+// the session's own bound model.
 func (m Model) topLevelModel() string {
-	if m.watch.isActive && m.watch.model != "" {
-		return m.watch.model
+	if m.binding.model != "" {
+		return m.binding.model
 	}
 	return m.opts.Model
 }

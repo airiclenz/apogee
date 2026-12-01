@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,39 +322,64 @@ func TestBootResumeSeatsTheLabelByTheOneRule(t *testing.T) {
 // The view's binding: whose session the view shows (viewBinding)
 // ----------------------------------------------------------------------------
 
-// TestSessionViewBindingFollowsTheSwap pins that the chrome and the git chain read the binding of
-// the view in place, with no test of the watch: with no watch active, a swap to a view bound to
-// another workspace moves each fact, and the swap back moves it back. Each row is one fact the
-// view's binding states.
+// TestSessionViewBindingFollowsTheSwap pins that the chrome, the Event fold and the git chain read
+// the binding of the view in place, with no test of the watch: with no watch active, a swap to a
+// view bound to another workspace, model and window moves each fact, and the swap back moves it
+// back. The own view's override is empty, so its model and window read the session's own binding
+// (m.opts). Each row is one fact the view's binding states.
 func TestSessionViewBindingFollowsTheSwap(t *testing.T) {
 	t.Parallel()
 	const ownWorkspace, otherWorkspace, otherWorkdir = "/ws/own", "/ws/other", "~/other"
+	const otherModel, otherWindow = "model-b", 131072
+	opts := testOpts
+	opts.Workspace = ownWorkspace
+	opts.Model = "model-a" // the own binding, with testOpts' 32768 window
 	rows := []struct {
 		name       string
-		read       func(Model) string
+		read       func(*testing.T, Model) string
 		own, other string
 	}{
 		{
 			name:  "the footer's workdir",
-			read:  func(m Model) string { return m.footerLeftText().segment(footerSegWorkdir) },
+			read:  func(_ *testing.T, m Model) string { return m.footerLeftText().segment(footerSegWorkdir) },
 			own:   filepath.FromSlash(ownWorkspace),
 			other: otherWorkdir,
 		},
 		{
 			name: "the git status root",
-			read: func(m Model) string {
+			read: func(_ *testing.T, m Model) string {
 				root, _ := m.gitRoot()
 				return root
 			},
 			own:   ownWorkspace,
 			other: otherWorkspace,
 		},
+		{
+			name: "the gauge's limit",
+			read: func(_ *testing.T, m Model) string {
+				fill, _ := m.viewedFill()
+				return strconv.Itoa(fill.Limit)
+			},
+			own:   strconv.Itoa(opts.ContextWindow),
+			other: strconv.Itoa(otherWindow),
+		},
+		{
+			// A child's reading on model-b is a different model from the own binding's model-a, so
+			// its row names it, and none from a binding that is itself model-b.
+			name: "the yardstick of a sub-agent row's model cell",
+			read: func(t *testing.T, m Model) string {
+				if strings.Contains(subAgentRowOf(foldChildUnder(t, opts, m.binding, otherModel), "scout-one"), otherModel) {
+					return "a model-b cell"
+				}
+				return "no model cell"
+			},
+			own:   "a model-b cell",
+			other: "no model cell",
+		},
 	}
-	opts := testOpts
-	opts.Workspace = ownWorkspace
 	own := newTestModelEng(t, &fakeEngine{}, opts)
 	other := own.sessionView
-	other.binding = viewBinding{workspace: otherWorkspace, workdir: otherWorkdir}
+	other.binding = viewBinding{workspace: otherWorkspace, workdir: otherWorkdir, model: otherModel, window: otherWindow}
 
 	swapped := own
 	parked := swapped.swapSessionView(other)
@@ -362,16 +389,54 @@ func TestSessionViewBindingFollowsTheSwap(t *testing.T) {
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			if got := row.read(own); got != row.own {
+			if got := row.read(t, own); got != row.own {
 				t.Errorf("own view reads %q, want %q", got, row.own)
 			}
-			if got := row.read(swapped); got != row.other {
+			if got := row.read(t, swapped); got != row.other {
 				t.Errorf("after the swap it reads %q, want the swapped-in view's %q", got, row.other)
 			}
-			if got := row.read(back); got != row.own {
+			if got := row.read(t, back); got != row.own {
 				t.Errorf("after the swap back it reads %q, want %q again", got, row.own)
 			}
 		})
+	}
+}
+
+// foldChildUnder folds one delegated child's reading on model into a fresh Model under opts whose
+// view carries binding — a fresh one per call, so parallel reads share no transcript or ring.
+func foldChildUnder(t *testing.T, opts Options, binding viewBinding, model string) Model {
+	t.Helper()
+	m := newTestModelEng(t, &fakeEngine{}, opts)
+	m.binding = binding
+	child := runRef{depth: 1, spawn: "s1", id: "run-s1"}
+	for _, e := range append(delegationEvents(child, "scout-one"), childUsageOn(child, model, 9000)) {
+		m = m.foldEvent(e)
+	}
+	return m
+}
+
+// TestOwnSessionNeverSetsTheBindingOverride pins that the model and window override is a watch's
+// alone: outside a watch, a depth-0 usage line naming a model and a window, and a server switch
+// that rebinds the session, leave the override empty — the own binding lives in m.opts — and the
+// gauge measures against m.opts.ContextWindow.
+func TestOwnSessionNeverSetsTheBindingOverride(t *testing.T) {
+	t.Parallel()
+	opts := testOpts
+	opts.Model = "model-a"
+	m := newTestModelEng(t, &fakeEngine{}, opts)
+
+	m = m.foldEvent(domain.UsageEvent{EventBase: domain.EventBase{Turn: 1}, Model: "model-b",
+		ContextWindow: 131072, PromptTokens: 2000, TotalTokens: 2000,
+		Cumulative: domain.Usage{Calls: 1, PromptTokens: 2000, TotalTokens: 2000}})
+	next, _ := m.foldServerSwitch("test-host", ServerSwitchResult{Endpoint: "http://elsewhere:1", HostAlias: "elsewhere", ContextWindow: 65536}, choiceRecord{})
+	m = next.(Model)
+
+	if m.binding.model != "" || m.binding.window != 0 {
+		t.Errorf("binding override = %q, %d outside a watch; want empty and zero", m.binding.model, m.binding.window)
+	}
+	fill, _ := m.viewedFill()
+	if fill.Limit != m.opts.ContextWindow {
+		t.Errorf("gauge limit = %d; want the session's own bound window %d", fill.Limit, m.opts.ContextWindow)
 	}
 }
 

@@ -118,7 +118,7 @@ type sessionView struct {
 	workflows backgroundWorkflows
 
 	// panel is the side panel's folded state (ADR 0110; internal/sidepanel): every Event the panel
-	// reads, folded by the same foldEventAgainst the transcript is, so live and watch mode paint one
+	// reads, folded by the same foldEvent the transcript is, so live and watch mode paint one
 	// panel from one path. It is nil until the first Event the panel reads, and COPY-ON-WRITE:
 	// [Model.foldSidePanel] folds into a clone and replaces the pointer, never writes through it, so a
 	// discarded Model copy's fold leaves the kept one's panel as it was (ADR 0011). Both session
@@ -143,7 +143,7 @@ type sessionView struct {
 
 	// mcpServers is the process's MCP server state (ADR 0111 decisions 9 and 10; sidepanel.MCPServers),
 	// folded from every domain.MCPServerEvent the view hears — live, from a watched journal, and from
-	// the startup seed ([Model.seedMCP]) — by foldEventAgainst. It belongs to the PROCESS, not the conversation: a
+	// the startup seed ([Model.seedMCP]) — by foldEvent. It belongs to the PROCESS, not the conversation: a
 	// server stays connected across /clear and an in-TUI restore, so neither boundary
 	// (seatSession, resumeLoaded) writes it. It lives here rather than on the Model because a
 	// watch swaps it with the rest of the view: the watched process's own fold, built from its
@@ -246,11 +246,12 @@ type sessionView struct {
 }
 
 // viewBinding is the group of facts that say whose session a [sessionView] shows, read in place by
-// the chrome and the git status chain with no test of the watch. seatSession and resumeLoaded never
-// write it: the own session's is seated once at construction (newModel) and survives /clear and a
-// restore, since the workspace is fixed at launch; a watch seats its own whole at entry
-// ([Model.startWatch]) and carries it over every repaint of that watch ([Model.clearWatchView]).
-// Plain values only, so it rides the value-copied Model (ADR 0011).
+// the chrome, the Event fold and the git status chain with no test of the watch. seatSession and
+// resumeLoaded never write it: the own session's is seated once at construction (newModel) and
+// survives /clear and a restore, since the workspace is fixed at launch; a watch seats its own whole
+// at entry ([Model.startWatch]), moves only its model and window override as the journal names them,
+// and carries it over every repaint of that watch ([Model.clearWatchView]). Plain values only, so it
+// rides the value-copied Model (ADR 0011).
 type viewBinding struct {
 	// workspace is the session's workspace root: the host's Options.Workspace for the own session,
 	// the watched session's (watchSource.workspace) in a watch; "" when unknown, and then the git
@@ -260,6 +261,18 @@ type viewBinding struct {
 	// once as the binding is seated rather than per repaint, since it reads the home directory off
 	// the environment; "" means there is nothing to name and the footer drops the segment.
 	workdir string
+	// model and window are the bound model and context window as an OVERRIDE, the sessionCurrency
+	// posture: "" and 0 for the own session, whose binding is the engine's own in Options (written by
+	// the rebind paths, never here), and set only by a watch, for the watched run. Each comes from the
+	// last depth-0, non-maintenance usage line that named one ([Model.foldWatchedEvent]), else the
+	// journal's opening frame (its model and context_window), else, for the model, the record's
+	// Meta.Model as the opening frame read it ([Model.paintWatchStart]); a frame naming neither leaves
+	// both as they stand. [Model.topLevelModel] and [Model.topLevelWindow] read the override and then
+	// Options, so the watcher's own binding stands in until the watch names one. window is the gauge's
+	// limit; model is the yardstick the run's sub-agent rows' model cells are measured against
+	// ([transcript.applyUsage]).
+	model  string
+	window int
 }
 
 // sessionSeed is what a session boundary seats the view from ([Model.seatSession]): a stored

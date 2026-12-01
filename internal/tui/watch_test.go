@@ -797,13 +797,18 @@ func TestWatchRepaintsOnTruncation(t *testing.T) {
 
 // TestWatchRepaintKeepsTheWatchedBinding pins that a repaint of one watch — a truncation clears the
 // view (clearWatchView) — keeps the binding the watch seated: the footer still names the watched
-// workdir and the git chain the watched root.
+// workdir and the git chain the watched root, and a reopened journal whose frame names no model and
+// no window keeps the watched pair the first frame named.
 func TestWatchRepaintKeepsTheWatchedBinding(t *testing.T) {
 	t.Parallel()
-	const watchedRoot = "/ws/watched"
+	const watchedRoot, watchedModel, watchedWindow = "/ws/watched", "model-b", 131072
 	f := newWatchFixture(t, "watched", nil, 0)
 	f.src.workspace = watchedRoot
+	f.reopenBound("watched", 0, watchedModel, watchedWindow)
 	m := enterWatchOn(t, watchEngine(), f)
+	if got := m.topLevelModel(); got != watchedModel {
+		t.Fatalf("setup: topLevelModel() = %q on entry, want the frame's %q", got, watchedModel)
+	}
 
 	f.reopen("again", 0)
 	f.prompt("after", false)
@@ -817,6 +822,12 @@ func TestWatchRepaintKeepsTheWatchedBinding(t *testing.T) {
 	}
 	if root, ok := m.gitRoot(); root != watchedRoot || !ok {
 		t.Errorf("gitRoot() = %q, %v after the repaint, want the watched %q", root, ok, watchedRoot)
+	}
+	if got := m.topLevelModel(); got != watchedModel {
+		t.Errorf("topLevelModel() = %q after a repaint whose frame names none, want the watched %q", got, watchedModel)
+	}
+	if fill, _ := m.viewedFill(); fill.Limit != watchedWindow {
+		t.Errorf("gauge limit = %d after a repaint whose frame names none, want the watched %d", fill.Limit, watchedWindow)
 	}
 }
 

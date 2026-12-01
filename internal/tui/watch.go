@@ -162,18 +162,6 @@ type watchState struct {
 	hasRunFinished bool
 	// ending is the owner's end once the probe found the hold free; past it nothing is read.
 	ending watchEnding
-	// window is the watched run's context window, from the last depth-0, non-maintenance usage
-	// line that named one, else the journal's opening frame (its context_window); 0 until either
-	// does, the watcher's own window standing in meanwhile ([Model.topLevelWindow]). It is the watched run's, so it lives here and never in m.opts,
-	// and leaveWatch drops it with the rest of the watch.
-	window int
-	// model is the watched run's bound model, the yardstick its sub-agent rows' model cells are
-	// measured against ([transcript.applyUsage]): from the last depth-0, non-maintenance usage line
-	// that named one, else the journal's opening frame (its model), else the record's Meta.Model as
-	// the opening frame read it; "" until one does, the watcher's own model standing in meanwhile
-	// ([Model.topLevelModel]). It is the watched
-	// run's, so it lives here and never in m.opts, and leaveWatch drops it with the rest of the watch.
-	model string
 	// gitSnap is the watched workspace's last good git snapshot, meaningful only when hasGitSnap:
 	// the status chain reads the watched workspace while watching ([Model.gitRoot]) and folds here
 	// ([Model.keepGitSnapshot]), so the host's own snapshot (gitState.snap) stays as its last read
@@ -305,8 +293,10 @@ func (m Model) startWatch(src watchSource) (Model, tea.Cmd) {
 	m.transcript.paints.clear()
 	m.transcript.paints = newPaintCache()
 	m.clearWatchView()
-	// The watch's binding is seated whole, never edited field by field: the owner's group rides
-	// parked, and clearWatchView carries this one over every repaint of the watch.
+	// The watch's binding is seated whole: the owner's group rides parked, and clearWatchView carries
+	// this one over every repaint of the watch. Its model and window override starts empty — the
+	// watcher's own binding stands in — until the opening frame or a usage line names the watched
+	// run's (paintWatchStart, foldWatchedEvent).
 	m.binding = viewBinding{workspace: src.workspace, workdir: watchedWorkdir(src.workspace)}
 	if src.journalPath == "" {
 		gen := m.watch.gen
@@ -888,16 +878,17 @@ func (m Model) foldWatchItem(item watchItem) Model {
 // session is not being resumed. The gauge relights from the record's fill, as a resume relights it
 // (resumeLoaded), until a journal usage line moves it. The frame's window, where it names one, is
 // the gauge's limit, and the frame's model, else the record's, measures the watched sub-agents,
-// each until a journal usage line names another (watchState.window, watchState.model); a frame
-// naming neither leaves both as they stand.
+// each until a journal usage line names another (the view's override, viewBinding.window and
+// viewBinding.model); a frame naming neither leaves both as they stand, since clearWatchView carries
+// the binding over.
 func (m *Model) paintWatchStart(start watchStart) {
 	m.clearWatchView()
 	m.ctxUsed = start.ctxUsed
 	if start.model != "" {
-		m.watch.model = start.model
+		m.binding.model = start.model
 	}
 	if start.window > 0 {
-		m.watch.window = start.window
+		m.binding.window = start.window
 	}
 	m.watch.hasRunFinished = false
 	if title := stripEscapes(start.title); title != "" {
@@ -917,10 +908,11 @@ func (m *Model) paintWatchStart(start watchStart) {
 // What it adds is the watched binding: a usage reading that moves the top-level gauge (depth 0, not
 // maintenance) and names its window makes that window the gauge's limit for the rest of the watch,
 // over the one the opening frame named, and one that names its model makes that model the watched
-// run's, over the frame's or the record's. The conversation fold is handed
-// that pair (topLevelWindow, topLevelModel), so the watched run's sub-agent rows are measured
-// against the run they belong to rather than against the watcher's own binding. Only this routing
-// hands it: an owner Msg folded mid-watch (foldForOwner) reaches foldEvent, which keeps m.opts.
+// run's, over the frame's or the record's. Both land on the view's override ([viewBinding]), which
+// the conversation fold reads (topLevelWindow, topLevelModel), so the watched run's sub-agent rows
+// are measured against the run they belong to rather than against the watcher's own binding. Only
+// this routing writes it: an owner Msg folded mid-watch (foldForOwner) folds with the parked view in
+// place, whose override is empty, so it keeps m.opts.
 // A background workflow child's switch of the session's own seat is noted as the live case notes
 // it, and followed nowhere: the server it names is not this process's.
 func (m Model) foldWatchedEvent(e domain.Event) Model {
@@ -931,13 +923,13 @@ func (m Model) foldWatchedEvent(e domain.Event) Model {
 	}
 	if usage, ok := e.(domain.UsageEvent); ok && usage.Depth == 0 && !usage.Maintenance {
 		if usage.ContextWindow > 0 {
-			m.watch.window = usage.ContextWindow
+			m.binding.window = usage.ContextWindow
 		}
 		if usage.Model != "" {
-			m.watch.model = usage.Model
+			m.binding.model = usage.Model
 		}
 	}
-	return m.foldEventAgainst(e, m.topLevelWindow(), m.topLevelModel())
+	return m.foldEvent(e)
 }
 
 // exchangeEnded reports whether e closes the watched top-level Exchange: a depth-0 Turn that ended

@@ -96,7 +96,12 @@ NOTES (2026-12-01): `TestWatchOwnerGitReadNeverLandsInTheWatchedView` lives in `
 - `go test -race -count=1 -run '^TestSessionViewHoldsEveryFieldTheBoundariesReset$' ./internal/tui/`
 **Commit:** `refactor(tui): seat the workspace binding in the session view`
 
-## 2. The bound model and window are an override on the view
+## 2. The bound model and window are an override on the view — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): TestSessionViewBindingFollowsTheSwap's rows now take a *testing.T, and the sub-agent row's yardstick is read by folding a delegated child into a fresh Model that carries the read view's binding (foldChildUnder), since folding into the swap's own/swapped/back copies would share the view's transcript maps and rings across the parallel subtests.
+NOTES (2026-12-01): viewBinding's doc and startWatch's seat comment now say a watch moves only the model and window override after seating the group whole (paintWatchStart, foldWatchedEvent write those two fields), replacing "never edited field by field".
+NOTES (2026-12-01): the open issue body .capcom/issues/tui-perf-responsiveness/delta-repaints-transcript.md still names `foldEventAgainst` (`internal/tui/fold.go:51`) as a code anchor; left as written (issue text is not this item's to edit) — that path now reads `foldEvent`.
+
 
 Depends on item 1.
 
