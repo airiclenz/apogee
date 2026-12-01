@@ -103,7 +103,7 @@ func TestAdviseCall_AnswersAsAValue(t *testing.T) {
 			a.cfg.SecretEnvVars = []string{"APOGEE_TEST_ADVISE_SECRET"}
 
 			before := len(sink.events)
-			got, err := a.callAdvise(context.Background(), 0, tt.doc, tt.reaction(t))
+			got, err := a.callAdvise(context.Background(), &a.cfg, 0, tt.doc, tt.reaction(t))
 
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("callAdvise error = %v, want error %v", err, tt.wantErr)

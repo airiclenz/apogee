@@ -8,6 +8,7 @@ package agent
 // through New and a real Exchange, as a Driver reaches the lane.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -491,5 +493,137 @@ func TestSessionAdvise_AnMCPEntryFailsOpen(t *testing.T) {
 				t.Errorf("booked %+v, want %d failed firings", fired, tc.wantReports)
 			}
 		})
+	}
+}
+
+// errHeldConfine is what heldConfiner refuses every spawn with once it is released.
+var errHeldConfine = errors.New("held confiner: refused after release")
+
+// heldConfiner is a capable Confiner whose Confine marks arrived and then holds the spawn until
+// release closes — or the run's context ends — and refuses it after: the command never runs, so the
+// test needs no program that runs on the host, only one the exec fence resolves.
+type heldConfiner struct {
+	arrived     chan struct{}
+	release     chan struct{}
+	arrivedOnce sync.Once
+	releaseOnce sync.Once
+}
+
+func newHeldConfiner() *heldConfiner {
+	return &heldConfiner{arrived: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (c *heldConfiner) Capabilities() domain.ConfinementCaps {
+	return domain.ConfinementCaps{FSWrite: true, NetworkEgress: true}
+}
+
+func (c *heldConfiner) Confine(ctx context.Context, _ domain.ConfinementBox, _ *exec.Cmd) error {
+	c.arrivedOnce.Do(func() { close(c.arrived) })
+	select {
+	case <-c.release:
+	case <-ctx.Done():
+	}
+	return errHeldConfine
+}
+
+// free releases the held spawn; a second call is a no-op.
+func (c *heldConfiner) free() {
+	c.releaseOnce.Do(func() { close(c.release) })
+}
+
+// awaitHeld waits until a session-start advise run reached the point that holds it.
+func awaitHeld(t *testing.T, arrived <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-arrived:
+	case <-time.After(testtime.Budget(30 * time.Second)):
+		t.Fatal("the session-start advise run never reached its handler")
+	}
+}
+
+// rebindWhileHeld moves a to another model while its session-start advise run is held: the write
+// to the Agent's Config a run that read the live Config would race.
+func rebindWhileHeld(t *testing.T, a *Agent) {
+	t.Helper()
+	if err := a.Rebind(RebindSpec{Model: "moved-model"}); err != nil {
+		t.Fatalf("Rebind: %v", err)
+	}
+}
+
+// TestSessionAdvise_AWebhookHeldAcrossARebindRunsOnItsOwnConfig — a session-start webhook held at
+// its endpoint while the Agent rebinds reads only the Config copy its run was built with, so the
+// race detector sees no read of the Config Rebind writes, and its advice still lands fenced.
+func TestSessionAdvise_AWebhookHeldAcrossARebindRunsOnItsOwnConfig(t *testing.T) {
+	t.Parallel()
+
+	arrived, release := make(chan struct{}), make(chan struct{})
+	var arrivedOnce, releaseOnce sync.Once
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrivedOnce.Do(func() { close(arrived) })
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		_, _ = io.WriteString(w, sessionAdviceText+"\n")
+	}))
+	t.Cleanup(server.Close)
+	free := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(free)
+	entry := userAdviseWebhook("ci", sessionStarted, domain.WebhookHandler{URL: server.URL})
+	entry.Timeout = testtime.Budget(60 * time.Second)
+	responder := echoResponder(t, "ok")
+	a := sessionAdviseAgent(t, baseConfig(&recordingSink{}), responder, entry)
+
+	awaitHeld(t, arrived)
+	rebindWhileHeld(t, a)
+	free()
+	runExchange(t, a, "first prompt")
+
+	first := lastUserContent(t, responder.requests()[0])
+	if !strings.HasPrefix(first, userFenceFor("ci")) || !strings.Contains(first, "]\n"+sessionAdviceText+"\n") {
+		t.Errorf("first user message = %q, want the held webhook's reply fenced ahead of the prompt", first)
+	}
+}
+
+// TestSessionAdvise_AConfinedCommandHeldAcrossARebindRunsOnItsOwnConfig — a session-start command
+// under confine-to-workspace, held inside its Confiner while the Agent rebinds, read its permit's
+// Confiner and box, its document and its scrub list off the Config copy its run was built with, so
+// the race detector sees no read of the Config Rebind writes. The released spawn is refused, and
+// the run fails open: one report line, and a bare first prompt.
+func TestSessionAdvise_AConfinedCommandHeldAcrossARebindRunsOnItsOwnConfig(t *testing.T) {
+	t.Parallel()
+
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	confiner := newHeldConfiner()
+	t.Cleanup(confiner.free)
+	reports := &reportLines{}
+	cfg := baseConfig(&recordingSink{})
+	cfg.WorkspaceDir = t.TempDir()
+	cfg.Confiner = confiner
+	cfg.Report = reports.report
+	entry := userAdvise("ci", sessionStarted, program)
+	entry.Timeout = testtime.Budget(60 * time.Second)
+	cfg.Reactions = []domain.Reaction{entry}
+	responder := echoResponder(t, "ok")
+	a, err := New(cfg, WithDialer(dialerTo(responder).dial))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+
+	awaitHeld(t, confiner.arrived)
+	rebindWhileHeld(t, a)
+	confiner.free()
+	runExchange(t, a, "first prompt")
+
+	if first := lastUserContent(t, responder.requests()[0]); first != "first prompt" {
+		t.Errorf("first user message = %q, want the bare prompt: the refused command adds nothing", first)
+	}
+	if got := reports.read(); len(got) != 1 || !strings.Contains(got[0], errHeldConfine.Error()) {
+		t.Errorf("reports = %q, want one line naming the held Confiner's refusal", got)
 	}
 }

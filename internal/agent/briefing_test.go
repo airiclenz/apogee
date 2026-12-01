@@ -60,10 +60,16 @@ func (h *briefingHandler) recorded() []briefingCall {
 	return slices.Clone(h.calls)
 }
 
+// callerOf is a briefing's snapshot that hands every event's runs call: the module tests' fakes
+// read no Config, so there is nothing to copy.
+func callerOf(call adviseCaller) func() adviseCaller {
+	return func() adviseCaller { return call }
+}
+
 // newBriefing is a top-level Agent's briefing over handler, closed when the test ends.
 func newBriefing(t *testing.T, handler *briefingHandler) *sessionBriefing {
 	t.Helper()
-	b := &sessionBriefing{call: handler.call}
+	b := &sessionBriefing{snapshot: callerOf(handler.call)}
 	t.Cleanup(b.close)
 	return b
 }
@@ -558,7 +564,7 @@ func TestBriefing_AnInputRacingABoundarySeesItWhole(t *testing.T) {
 	t.Parallel()
 
 	for round := range briefingRaceRounds {
-		briefing := &sessionBriefing{call: silentCall}
+		briefing := &sessionBriefing{snapshot: callerOf(silentCall)}
 		boundary := sessionArmed{advise: []domain.Reaction{briefingAdviseEntry("ci")}}
 		var saw []*sessionAdviseRun
 		var group sync.WaitGroup

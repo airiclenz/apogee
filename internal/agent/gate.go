@@ -168,19 +168,19 @@ func (a *Agent) gateAnswer(
 ) (domain.GateDecision, error) {
 	switch h := r.Handler.(type) {
 	case domain.ArgvHandler:
-		stdout, err := a.runSyncArgv(ctx, turn, r, gateDocument(call))
+		stdout, err := a.runSyncArgv(ctx, &a.cfg, turn, r, gateDocument(call))
 		if err != nil {
 			return domain.GateDecision{}, err
 		}
 		return parseGateAnswer(stdout)
 	case domain.WebhookHandler:
-		reply, err := a.runSyncWebhook(ctx, turn, r, gateDocument(call), gateReplyCap)
+		reply, err := a.runSyncWebhook(ctx, &a.cfg, turn, r, gateDocument(call), gateReplyCap)
 		if err != nil {
 			return domain.GateDecision{}, err
 		}
 		return parseGateAnswer(reply)
 	case domain.MCPHandler:
-		answer, err := a.runSyncMCP(ctx, turn, r, gateDocument(call))
+		answer, err := a.runSyncMCP(ctx, &a.cfg, turn, r, gateDocument(call))
 		if err != nil {
 			return domain.GateDecision{}, err
 		}

@@ -54,8 +54,14 @@ import (
 // already quotes the command's own diagnostics. It passes through VERBATIM — the classes read it
 // differently (a gate escalates to ask, an advise reaction contributes nothing and the Turn goes
 // on) and neither reading belongs to the executor.
+//
+// cfg is the Config the call runs under, and the executor reads no other: the live one (&a.cfg)
+// for a seam on the loop goroutine, or the copy a session advise run was built with
+// (sessionAdviseCaller), whose goroutine must not read the live one a Rebind may be writing.
+// runSyncWebhook and runSyncMCP take it on the same terms.
 func (a *Agent) runSyncArgv(
 	ctx context.Context,
+	cfg *domain.Config,
 	turn int,
 	r domain.Reaction,
 	doc domain.SeamPayload,
@@ -70,17 +76,17 @@ func (a *Agent) runSyncArgv(
 		return "", fmt.Errorf("apogee: reaction %q: run: is empty", r.ID)
 	}
 
-	ctx, err := a.syncPermitCtx(ctx)
+	ctx, err := a.syncPermitCtx(ctx, cfg)
 	if err != nil {
 		return "", err
 	}
 
-	doc, document, err := a.syncDocument(turn, r, doc)
+	doc, document, err := a.syncDocument(cfg, turn, r, doc)
 	if err != nil {
 		return "", err
 	}
 
-	return a.spawnReactionArgv(ctx, r, handler.Argv, doc.Env(), syncTimeout(r), string(document))
+	return a.spawnReactionArgv(ctx, cfg, r, handler.Argv, doc.Env(), syncTimeout(r), string(document))
 }
 
 // RunProjectReaction is the fenced runner an adopted repo reaction's observe-lane `run:` spawns
@@ -96,11 +102,11 @@ func (a *Agent) RunProjectReaction(ctx context.Context, r domain.Reaction, stdin
 	if !ok || len(handler.Argv) == 0 {
 		return fmt.Errorf("apogee: reaction %q: no command to run", r.ID)
 	}
-	ctx, err := a.syncPermitCtx(ctx)
+	ctx, err := a.syncPermitCtx(ctx, &a.cfg)
 	if err != nil {
 		return err
 	}
-	_, err = a.spawnReactionArgv(ctx, r, handler.Argv, env, r.Timeout, stdin)
+	_, err = a.spawnReactionArgv(ctx, &a.cfg, r, handler.Argv, env, r.Timeout, stdin)
 	return err
 }
 
@@ -119,9 +125,11 @@ func (a *Agent) bindProjectRun() {
 // adopted repo reaction (domain.Reaction.Project) is admitted through its pin first
 // (checkProjectPin, which cues the Driver on a refusal), then runs in the admitted launch's
 // directory — the Project root, also the base of a relative argv[0] — and may run a program inside
-// the fence only when it is one of the programs the launch admits (ADR 0104 §4).
+// the fence only when it is one of the programs the launch admits (ADR 0104 §4). The workspace and
+// the secret names to scrub are cfg's, the Config the caller runs under.
 func (a *Agent) spawnReactionArgv(
 	ctx context.Context,
+	cfg *domain.Config,
 	r domain.Reaction,
 	argv []string,
 	env []string,
@@ -131,14 +139,14 @@ func (a *Agent) spawnReactionArgv(
 	dir := ""
 	var opts []tools.HookOption
 	if r.Project {
-		launch, err := a.checkProjectPin(r)
+		launch, err := checkProjectPin(cfg, r)
 		if err != nil {
 			return "", err
 		}
 		dir = launch.Dir
 		opts = append(opts, tools.AdmitProjectPrograms(dir, launch.Programs))
 	}
-	return tools.RunHookSubprocess(ctx, argv, dir, a.cfg.WorkspaceDir, a.cfg.SecretEnvNames(), env, timeout, stdin, opts...)
+	return tools.RunHookSubprocess(ctx, argv, dir, cfg.WorkspaceDir, cfg.SecretEnvNames(), env, timeout, stdin, opts...)
 }
 
 // checkProjectPin is the spawn-time check of an adopted repo reaction (ADR 0104 §4): the launch its
@@ -147,8 +155,9 @@ func (a *Agent) spawnReactionArgv(
 // a command the user said yes to. A *domain.PinMovedError (a moved file, or files that could not be
 // checked) also tells the Driver (Config.PinMoved): the entry's files are no longer what the user
 // adopted, so the config layer now proposes it again and a pane can ask. A missing pin is no moved
-// file — a re-read would find nothing new to ask about.
-func (a *Agent) checkProjectPin(r domain.Reaction) (domain.PinLaunch, error) {
+// file — a re-read would find nothing new to ask about. The cue is cfg's, the Config the caller
+// runs under.
+func checkProjectPin(cfg *domain.Config, r domain.Reaction) (domain.PinLaunch, error) {
 	if r.Pin == nil {
 		return domain.PinLaunch{}, fmt.Errorf(
 			"apogee: reaction %q: refusing to run — a project reaction carries no adoption pin",
@@ -159,16 +168,16 @@ func (a *Agent) checkProjectPin(r domain.Reaction) (domain.PinLaunch, error) {
 	if err != nil {
 		var moved *domain.PinMovedError
 		if errors.As(err, &moved) {
-			a.notePinMoved()
+			notePinMoved(cfg)
 		}
 		return domain.PinLaunch{}, fmt.Errorf("apogee: reaction %q: refusing to run — %w", r.ID, err)
 	}
 	return launch, nil
 }
 
-// notePinMoved hands the Driver its re-ask cue (Config.PinMoved), when it asked for one.
-func (a *Agent) notePinMoved() {
-	if moved := a.cfg.PinMoved; moved != nil {
+// notePinMoved hands the Driver its re-ask cue (cfg.PinMoved), when it asked for one.
+func notePinMoved(cfg *domain.Config) {
+	if moved := cfg.PinMoved; moved != nil {
 		moved()
 	}
 }
@@ -190,6 +199,7 @@ func (a *Agent) notePinMoved() {
 // they read a command's: an advise reaction contributes nothing, a gate escalates to ask.
 func (a *Agent) runSyncWebhook(
 	ctx context.Context,
+	cfg *domain.Config,
 	turn int,
 	r domain.Reaction,
 	doc domain.SeamPayload,
@@ -200,12 +210,12 @@ func (a *Agent) runSyncWebhook(
 		return "", fmt.Errorf("apogee: reaction %q: the sync lane POSTs to a webhook, not a %T", r.ID, r.Handler)
 	}
 
-	_, document, err := a.syncDocument(turn, r, doc)
+	_, document, err := a.syncDocument(cfg, turn, r, doc)
 	if err != nil {
 		return "", err
 	}
 
-	response, err := webhook.Post(ctx, security.NewURLGuard(a.cfg.URLAllowHosts, a.cfg.URLDenyHosts), handler,
+	response, err := webhook.Post(ctx, security.NewURLGuard(cfg.URLAllowHosts, cfg.URLDenyHosts), handler,
 		syncTimeout(r), document)
 	if err != nil {
 		return "", err
@@ -238,6 +248,7 @@ func (a *Agent) runSyncWebhook(
 // resolution — the tool's isError, a timeout, a transport failure — are reported every time.
 func (a *Agent) runSyncMCP(
 	ctx context.Context,
+	cfg *domain.Config,
 	turn int,
 	r domain.Reaction,
 	doc domain.SeamPayload,
@@ -246,12 +257,12 @@ func (a *Agent) runSyncMCP(
 	if !ok {
 		return "", fmt.Errorf("apogee: reaction %q: the sync lane calls an MCP tool, not a %T", r.ID, r.Handler)
 	}
-	resolve := a.cfg.MCP
+	resolve := cfg.MCP
 	if resolve == nil {
 		return "", &mcpUnresolvedError{}
 	}
 	if r.Project {
-		if _, err := a.checkProjectPin(r); err != nil {
+		if _, err := checkProjectPin(cfg, r); err != nil {
 			return "", err
 		}
 	}
@@ -263,7 +274,7 @@ func (a *Agent) runSyncMCP(
 		return "", &mcpUnresolvedError{err: err}
 	}
 
-	_, document, err := a.syncDocument(turn, r, doc)
+	_, document, err := a.syncDocument(cfg, turn, r, doc)
 	if err != nil {
 		return "", err
 	}
@@ -366,15 +377,16 @@ func (s *reportedOnce) first(id string) bool {
 // and renders the JSON every door sends. Those are facts of the firing agent rather than of the
 // Moment, so a seam that forgets one cannot ship a document that misreports the run. The stamped
 // document is returned beside its encoding because a command's environment (SeamPayload.Env) is
-// derived from the same fields.
+// derived from the same fields. The workspace is cfg's, the Config the caller runs under.
 func (a *Agent) syncDocument(
+	cfg *domain.Config,
 	turn int,
 	r domain.Reaction,
 	doc domain.SeamPayload,
 ) (domain.SeamPayload, []byte, error) {
 	doc.Reaction = r.ID
 	doc.Time = a.now().Format(time.RFC3339)
-	doc.Workspace = a.cfg.WorkspaceDir
+	doc.Workspace = cfg.WorkspaceDir
 	doc.Depth = a.depth
 	doc.Turn = turn
 	doc.CallID = a.callID

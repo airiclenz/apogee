@@ -69,11 +69,14 @@ type sessionAdviseLane struct {
 }
 
 // sessionAdviseRun is one entry's background run: the reaction, the seam document it runs with —
-// whose Event is the lane's Moment —, the instant its deadline ends, and — once done is closed —
-// what the handler answered.
+// whose Event is the lane's Moment —, the handler call it makes, the instant its deadline ends,
+// and — once done is closed — what the handler answered.
 type sessionAdviseRun struct {
-	spec     domain.Reaction
-	doc      domain.SeamPayload
+	spec domain.Reaction
+	doc  domain.SeamPayload
+	// call is the handler call the run makes, built with the Config copy taken when the run was
+	// (Agent.sessionAdviseCaller): the run's goroutine reads nothing else of the Agent's Config.
+	call     adviseCaller
 	deadline time.Time
 	timeout  time.Duration
 	done     chan struct{}
@@ -198,15 +201,16 @@ func (a *Agent) sessionAdviseSpecs(m domain.Moment) []domain.Reaction {
 	return specs
 }
 
-// newSessionAdviseRuns builds one not-yet-started run per spec, called with doc, its deadline
-// counted from now.
-func newSessionAdviseRuns(specs []domain.Reaction, doc domain.SeamPayload) []*sessionAdviseRun {
+// newSessionAdviseRuns builds one not-yet-started run per spec, called through call with doc, its
+// deadline counted from now.
+func newSessionAdviseRuns(specs []domain.Reaction, doc domain.SeamPayload, call adviseCaller) []*sessionAdviseRun {
 	runs := make([]*sessionAdviseRun, 0, len(specs))
 	for _, r := range specs {
 		timeout := syncTimeout(r)
 		runs = append(runs, &sessionAdviseRun{
 			spec:     r,
 			doc:      doc,
+			call:     call,
 			deadline: time.Now().Add(timeout),
 			timeout:  timeout,
 			done:     make(chan struct{}),

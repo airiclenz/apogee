@@ -76,6 +76,7 @@ func TestSyncArgvRunsUnfencedAndReturnsStdout(t *testing.T) {
 
 	out, err := a.runSyncArgv(
 		context.Background(),
+		&a.cfg,
 		7,
 		syncReaction(domain.ClassAdvise, 0, "/bin/sh", "-c", `printf '%s' "$APOGEE_REACTION_EVENT"; cat`),
 		domain.SeamPayload{Event: domain.MomentPostToolResult, Tool: "write_file"},
@@ -127,6 +128,7 @@ func TestSyncArgvRunsConfinedWhenTheBoxCanBeBuilt(t *testing.T) {
 
 	out, err := a.runSyncArgv(
 		context.Background(),
+		&a.cfg,
 		1,
 		syncReaction(domain.ClassGate, 0, "/bin/sh", "-c", "echo allow"),
 		domain.SeamPayload{Event: domain.MomentPreToolExec},
@@ -159,6 +161,7 @@ func TestSyncArgvRefusesWhenConfinementIsUnavailable(t *testing.T) {
 
 	out, err := a.runSyncArgv(
 		context.Background(),
+		&a.cfg,
 		1,
 		syncReaction(domain.ClassGate, 0, "/bin/sh", "-c", "touch "+canary),
 		domain.SeamPayload{Event: domain.MomentPreToolExec},
@@ -191,7 +194,7 @@ func TestSyncArgvTimesOutAndTheFailureIsReported(t *testing.T) {
 	a.cfg.Report = func(msg string) { reported = append(reported, msg) }
 
 	r := syncReaction(domain.ClassGate, 150*time.Millisecond, "/bin/sh", "-c", "sleep 30")
-	_, err := a.runSyncArgv(context.Background(), 4, r, domain.SeamPayload{Event: domain.MomentPreToolExec})
+	_, err := a.runSyncArgv(context.Background(), &a.cfg, 4, r, domain.SeamPayload{Event: domain.MomentPreToolExec})
 	if err == nil {
 		t.Fatal("runSyncArgv err = nil, want the deadline to have killed the command")
 	}
@@ -403,7 +406,7 @@ func TestRepoRunRunsInsideTheExecFence(t *testing.T) {
 	var bound domain.ProjectRun
 	a.cfg.BindProjectRun = func(run domain.ProjectRun) { bound = run }
 
-	out, err := a.runSyncArgv(context.Background(), 1, r, domain.SeamPayload{Event: domain.MomentPreToolExec})
+	out, err := a.runSyncArgv(context.Background(), &a.cfg, 1, r, domain.SeamPayload{Event: domain.MomentPreToolExec})
 	a.bindProjectRun()
 	observeErr := bound(context.Background(), r, "{}", nil)
 
@@ -474,7 +477,7 @@ func TestRepoRunRefusesAChangedScript(t *testing.T) {
 			r := repoReaction(t, a.cfg.WorkspaceDir, domain.ClassGate, "touch "+canary, "scripts/fmt.sh")
 			tc.edit(&r)
 
-			out, err := a.runSyncArgv(context.Background(), 1, r, domain.SeamPayload{Event: domain.MomentPreToolExec})
+			out, err := a.runSyncArgv(context.Background(), &a.cfg, 1, r, domain.SeamPayload{Event: domain.MomentPreToolExec})
 
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v (out = %q), want it to say %q", err, out, tc.want)
@@ -520,7 +523,7 @@ func TestRepoRunRefusalPokesPinMoved(t *testing.T) {
 			r := repoReaction(t, a.cfg.WorkspaceDir, domain.ClassGate, "touch "+canary, "scripts/fmt.sh")
 			tc.edit(&r)
 
-			_, syncErr := a.runSyncArgv(context.Background(), 1, r, domain.SeamPayload{Event: domain.MomentPreToolExec})
+			_, syncErr := a.runSyncArgv(context.Background(), &a.cfg, 1, r, domain.SeamPayload{Event: domain.MomentPreToolExec})
 			observeErr := a.RunProjectReaction(context.Background(), r, "{}", nil)
 
 			if syncErr == nil || observeErr == nil {
@@ -588,9 +591,9 @@ func TestSyncLaneReadsTheReloadedScrub(t *testing.T) {
 			`printf '%s' "${APOGEE_TEST_RELOADED_SECRET:-scrubbed}"`)
 		payload := domain.SeamPayload{Event: domain.MomentPreToolExec}
 
-		before, errBefore := a.runSyncArgv(context.Background(), 1, r, payload)
+		before, errBefore := a.runSyncArgv(context.Background(), &a.cfg, 1, r, payload)
 		holder.Widen([]string{"APOGEE_TEST_RELOADED_SECRET"})
-		after, errAfter := a.runSyncArgv(context.Background(), 1, r, payload)
+		after, errAfter := a.runSyncArgv(context.Background(), &a.cfg, 1, r, payload)
 
 		if errBefore != nil || errAfter != nil {
 			t.Fatalf("runSyncArgv: before %v, after %v", errBefore, errAfter)
@@ -687,7 +690,7 @@ func TestSyncMCPSendsArgsAndThePayload(t *testing.T) {
 			stub := &stubMCP{answer: "allow\nloaded"}
 			a.cfg.MCP = stub.resolver()
 
-			answer, err := a.runSyncMCP(context.Background(), 7, mcpSyncReaction(tc.handler, 0), gateDocument(readCallOnly()))
+			answer, err := a.runSyncMCP(context.Background(), &a.cfg, 7, mcpSyncReaction(tc.handler, 0), gateDocument(readCallOnly()))
 
 			if err != nil {
 				t.Fatalf("runSyncMCP err = %v, want the tool's answer", err)
@@ -718,7 +721,7 @@ func TestSyncMCPHonoursTheDeadline(t *testing.T) {
 	a.cfg.MCP = stub.resolver()
 
 	r := mcpSyncReaction(domain.MCPHandler{Server: "llama", Tool: "status"}, 50*time.Millisecond)
-	_, err := a.runSyncMCP(context.Background(), 1, r, gateDocument(readCallOnly()))
+	_, err := a.runSyncMCP(context.Background(), &a.cfg, 1, r, gateDocument(readCallOnly()))
 
 	if err == nil || err.Error() != "timed out after 50ms" {
 		t.Errorf("err = %v, want %q", err, "timed out after 50ms")
@@ -757,7 +760,7 @@ func TestSyncMCPProjectPinIsCheckedFirst(t *testing.T) {
 			r.Project = true
 			r.Pin = tc.pin(a.cfg.WorkspaceDir)
 
-			_, err := a.runSyncMCP(context.Background(), 1, r, gateDocument(readCallOnly()))
+			_, err := a.runSyncMCP(context.Background(), &a.cfg, 1, r, gateDocument(readCallOnly()))
 
 			if pokes != tc.wantPokes {
 				t.Errorf("PinMoved called %d times, want %d", pokes, tc.wantPokes)

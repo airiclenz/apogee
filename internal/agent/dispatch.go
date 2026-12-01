@@ -1025,7 +1025,12 @@ func (a *Agent) wrapUpOutput() string {
 // session boundary (SetScratchDir) and the very next call is fenced to the new session's scratch,
 // exactly as a mode or /confine change lands on the next call.
 func (a *Agent) confinementBox() domain.ConfinementBox {
-	cfg := a.cfg
+	return a.confinementBoxOf(a.cfg)
+}
+
+// confinementBoxOf is confinementBox over cfg — the live Config, or the copy a session advise run
+// was built with (sessionAdviseCaller) — with the same live scratch-dir substitution.
+func (a *Agent) confinementBoxOf(cfg domain.Config) domain.ConfinementBox {
 	cfg.ScratchDir = a.ScratchDir()
 	return cfg.ConfinementBox()
 }
@@ -1039,7 +1044,9 @@ var errConfinementUnavailable = errors.New("workspace confinement is unavailable
 
 // syncPermitCtx returns ctx wrapped with the domain.SubprocessPermit a USER-ORIGIN SYNC reaction —
 // class advise or gate — spawns its command under, or the refusal that stops the spawn
-// (docs/design/confinement-execution-contract.md §10.4). It is the engine's ONE minting site: no
+// (docs/design/confinement-execution-contract.md §10.4). The Confiner and the box's Confine* cells
+// are read off cfg, the Config the caller runs under (runSyncArgv); the confinement flag and the
+// scratch dir are read live, each under its own lock. It is the engine's ONE minting site: no
 // other Moment's reactions carry a permit, so every other spawn stays on the contract's refusal
 // default (the post-response cascade's Auto-only row was retired 2026-09-15 — no shipped Reaction
 // spawns there). The one observe-lane command that spawns under it is an adopted repo reaction's
@@ -1064,14 +1071,14 @@ var errConfinementUnavailable = errors.New("workspace confinement is unavailable
 // halves of the funnel: tools.RunHookSubprocess resolves argv[0] against the box on ctx
 // (ConfinementFromContext) and internal/subprocess confines the cmd from it, while the permit is
 // the authorisation the spawn itself is checked against.
-func (a *Agent) syncPermitCtx(ctx context.Context) (context.Context, error) {
+func (a *Agent) syncPermitCtx(ctx context.Context, cfg *domain.Config) (context.Context, error) {
 	if !a.ConfineToWorkspace() {
 		return domain.WithSubprocessPermit(ctx, domain.SubprocessPermit{}), nil
 	}
-	if !a.fsConfinementAvailable() {
+	if !canConfineFS(cfg.Confiner) {
 		return nil, errConfinementUnavailable
 	}
-	conf := domain.Confinement{Confiner: a.cfg.Confiner, Box: a.confinementBox()}
+	conf := domain.Confinement{Confiner: cfg.Confiner, Box: a.confinementBoxOf(*cfg)}
 	ctx = domain.WithSubprocessPermit(ctx, domain.SubprocessPermit{Confinement: &conf})
 	return domain.WithConfinement(ctx, conf), nil
 }
@@ -1976,7 +1983,13 @@ func (a *Agent) mcpServerGrant(call domain.ToolCall) (alias string, serverGrant 
 // confinement on this host — the caps gate the Resolution checks before choosing to confine a
 // subprocess tool (confinement-execution-contract §4/§5).
 func (a *Agent) fsConfinementAvailable() bool {
-	return a.cfg.Confiner != nil && a.cfg.Confiner.Capabilities().FSWrite
+	return canConfineFS(a.cfg.Confiner)
+}
+
+// canConfineFS reports whether confiner can enforce filesystem confinement on this host: the caps
+// gate fsConfinementAvailable and syncPermitCtx both read. A nil confiner cannot.
+func canConfineFS(confiner domain.Confiner) bool {
+	return confiner != nil && confiner.Capabilities().FSWrite
 }
 
 // pathWithin reports whether abs (an already-resolved real path) is the workspace root or lives

@@ -19,7 +19,8 @@ import (
 // and the Agent closed (close) — and keeps the choice of what to hand it: the isDelegate gate, the
 // specs Bypass leaves on and the observe ids its generation holds, read under genMu before the call,
 // and the landing that turns a joined run into the conversation's advice and the Driver's events.
-// The module never takes genMu, so the lock order stays swapMu → genMu(R) → mu → lane.mu.
+// The module never takes genMu, and it calls snapshot — which takes the rehome's bindMu(R) for an
+// instant — before it takes mu, so the lock order stays swapMu → genMu(R) → mu → lane.mu.
 //
 // The window is the span from a boundary's session-started announcement to the session's first
 // user message (Submit, or the Wake that opens an Exchange without one) or, for a session restored
@@ -58,9 +59,12 @@ type sessionBriefing struct {
 	// opening, or the overflow bridge of a mid-Exchange fold. A boundary and close discard it.
 	compaction sessionAdviseLane
 
-	// call is the handler call every run makes (Agent.callAdvise), injected by the top-level
-	// Agent's seed. A delegate's briefing opens no window and stages no fold, so it never calls it.
-	call adviseCaller
+	// snapshot builds the handler call the runs one event starts all make
+	// (Agent.sessionAdviseCaller: Agent.callAdvise over a copy of the Config taken when it is
+	// called), injected by the top-level Agent's seed. The module calls it on the goroutine that
+	// drives the event, before mu — never on a run's goroutine, which must read no live Config. A
+	// delegate's briefing opens no window and stages no fold, so it never calls it.
+	snapshot func() adviseCaller
 }
 
 // sessionArmed is what a boundary or a live swap hands the briefing, read by the caller: the armed
@@ -75,7 +79,8 @@ type sessionArmed struct {
 
 // adviseCaller calls one run's handler, under ctx, for Turn turn, with doc — the run's seam
 // document — and answers what the handler answered: the Outcome's Inject is the advice, empty is
-// silence. Production's is Agent.callAdvise, the one advise call every advise Moment answers through.
+// silence. Production's is Agent.callAdvise, the one advise call every advise Moment answers
+// through, bound to the Config copy its run was built with (Agent.sessionAdviseCaller).
 type adviseCaller func(ctx context.Context, turn int, doc domain.SeamPayload, r domain.Reaction) (domain.Outcome, error)
 
 // adviceLanding lands one joined run on the user-role message that just entered the request —
@@ -103,8 +108,9 @@ type stagedFold struct {
 // boundary never waits on an advise handler.
 func (b *sessionBriefing) boundaryArmed(start domain.SessionStart, turn int, armed sessionArmed) {
 	b.compaction.stop() // the history the last fold's runs would re-brief is gone with the boundary
+	call := b.callerFor(armed.advise)
 	b.mu.Lock()
-	runs := newSessionAdviseRuns(armed.advise, sessionStartedDoc(start))
+	runs := newSessionAdviseRuns(armed.advise, sessionStartedDoc(start), call)
 	if ctx := b.lane.replace(runs); len(runs) > 0 {
 		b.launch(ctx, turn, runs)
 	}
@@ -128,6 +134,7 @@ func (b *sessionBriefing) boundaryArmed(start domain.SessionStart, turn int, arm
 // waits for it: whatever it puts in place is there before the session's first Step, which reports
 // its input before it joins its opening. It therefore only enqueues.
 func (b *sessionBriefing) liveArmed(armed sessionArmed) {
+	call := b.callerFor(armed.advise)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.open {
@@ -146,7 +153,7 @@ func (b *sessionBriefing) liveArmed(armed sessionArmed) {
 
 	advise := slices.DeleteFunc(armed.advise, func(r domain.Reaction) bool { return !slices.Contains(fresh, r.ID) })
 	if len(advise) > 0 {
-		runs := newSessionAdviseRuns(advise, sessionStartedDoc(b.start))
+		runs := newSessionAdviseRuns(advise, sessionStartedDoc(b.start), call)
 		b.launch(b.lane.extend(runs), b.turn, runs)
 	}
 	observe := slices.DeleteFunc(armed.observe, func(id string) bool { return !slices.Contains(fresh, id) })
@@ -186,9 +193,19 @@ func (b *sessionBriefing) shut() {
 func (b *sessionBriefing) foldBegan(fold domain.CompactionFold, turn int, advise []domain.Reaction, runner domain.ObserveRunner) *stagedFold {
 	staged := &stagedFold{fold: fold, turn: turn, runner: runner}
 	doc := domain.SeamPayload{Event: domain.MomentCompactionFinished, Fold: fold}
-	runs := newSessionAdviseRuns(advise, doc)
+	runs := newSessionAdviseRuns(advise, doc, b.callerFor(advise))
 	b.launch(staged.runs.replace(runs), turn, runs)
 	return staged
+}
+
+// callerFor is the handler call the runs of advise make, built now (snapshot) on the goroutine
+// that drives the event — nil when advise starts no run, so an event with nothing to run copies
+// no Config.
+func (b *sessionBriefing) callerFor(advise []domain.Reaction) adviseCaller {
+	if len(advise) == 0 {
+		return nil
+	}
+	return b.snapshot()
 }
 
 // foldEnded is a fold's end. A fold that RAN hands its staged runs to the compaction lane — the
@@ -250,9 +267,10 @@ func (b *sessionBriefing) launch(ctx context.Context, turn int, runs []*sessionA
 	}
 }
 
-// run is one run's goroutine: the handler called (call) under the run's deadline, its answer
-// recorded for the join. A panic is recovered here — a goroutine's panic would end the process —
-// and recorded for the join to report, since nothing may be emitted off the loop goroutine.
+// run is one run's goroutine: the run's own handler call (built with the run) under the run's
+// deadline, its answer recorded for the join. A panic is recovered here — a goroutine's panic
+// would end the process — and recorded for the join to report, since nothing may be emitted off
+// the loop goroutine.
 func (b *sessionBriefing) run(ctx context.Context, turn int, run *sessionAdviseRun) {
 	defer close(run.done)
 	defer func() {
@@ -262,5 +280,5 @@ func (b *sessionBriefing) run(ctx context.Context, turn int, run *sessionAdviseR
 	}()
 	ctx, cancel := context.WithDeadline(ctx, run.deadline)
 	defer cancel()
-	run.out, run.err = b.call(ctx, turn, run.doc, run.spec)
+	run.out, run.err = run.call(ctx, turn, run.doc, run.spec)
 }

@@ -608,7 +608,7 @@ func (a *Agent) adviseUser(
 	doc domain.SeamPayload,
 	r domain.Reaction,
 ) (domain.Outcome, error) {
-	out, err := a.callAdvise(ctx, turn, doc, r)
+	out, err := a.callAdvise(ctx, &a.cfg, turn, doc, r)
 	if err != nil {
 		a.reportSyncFailure(turn, r, doc.Event, err)
 		return domain.Outcome{}, nil
@@ -622,10 +622,12 @@ func (a *Agent) adviseUser(
 const adviseReplyCap = domain.AdviceCap + 1
 
 // callAdvise is the one advise call: it calls advise Reaction r for Turn turn with doc, the seam
-// document, and answers what the handler answered as a VALUE — the Outcome's Inject is the advice,
-// empty is silence. Every advise Moment reaches its handler through it: the in-loop seams through
-// adviseUser, the session advise lanes as the session briefing's adviseCaller
-// (sessionBriefing.call), on the boundary's background goroutine.
+// document, under cfg, and answers what the handler answered as a VALUE — the Outcome's Inject is
+// the advice, empty is silence. Every advise Moment reaches its handler through it: the in-loop
+// seams through adviseUser, under the live Config, the session advise lanes through the
+// adviseCaller sessionAdviseCaller builds, on a run's background goroutine, under the copy of the
+// Config taken when the run was built — that goroutine reads no live Config cell, which a Rebind
+// between the boundary and the join may be writing.
 //
 // It dispatches on the handler's KIND: a Go handler the lanes know — a SessionStartedFunc, the
 // shape the bench arms — is called directly and its Outcome kept as it answered, Detail and all;
@@ -647,6 +649,7 @@ const adviseReplyCap = domain.AdviceCap + 1
 // truncation, and no more, so a server that streams without end cannot hold the Turn's memory.
 func (a *Agent) callAdvise(
 	ctx context.Context,
+	cfg *domain.Config,
 	turn int,
 	doc domain.SeamPayload,
 	r domain.Reaction,
@@ -661,18 +664,33 @@ func (a *Agent) callAdvise(
 		}
 		return domain.Outcome{Inject: out.Inject, Detail: out.Detail}, ctx.Err()
 	case domain.ArgvHandler:
-		answer, err = a.runSyncArgv(ctx, turn, r, doc)
+		answer, err = a.runSyncArgv(ctx, cfg, turn, r, doc)
 	case domain.WebhookHandler:
-		answer, err = a.runSyncWebhook(ctx, turn, r, doc, adviseReplyCap)
+		answer, err = a.runSyncWebhook(ctx, cfg, turn, r, doc, adviseReplyCap)
 	case domain.MCPHandler:
-		answer, err = a.runSyncMCP(ctx, turn, r, doc)
+		answer, err = a.runSyncMCP(ctx, cfg, turn, r, doc)
 	default:
 		return domain.Outcome{}, wrongHandler(doc.Event, r.Handler)
 	}
 	if err != nil {
 		return domain.Outcome{}, err
 	}
-	return domain.Outcome{Inject: tools.RedactSecrets(answer, a.cfg.SecretEnvNames())}, nil
+	return domain.Outcome{Inject: tools.RedactSecrets(answer, cfg.SecretEnvNames())}, nil
+}
+
+// sessionAdviseCaller builds the adviseCaller the session advise runs one event starts all call
+// (sessionBriefing.snapshot): callAdvise under a copy of the Config taken here, on the goroutine
+// that drives the event — the host's at a boundary or a live swap, the loop's at a fold — and
+// under the rehome's lock (bindMu), since a live swap may arrive while a Step is rehoming the
+// Config. A run's goroutine then reads that copy alone: the live Config is the owning goroutine's,
+// and a Rebind between the boundary and the join writes it whole.
+func (a *Agent) sessionAdviseCaller() adviseCaller {
+	a.bindMu.RLock()
+	cfg := a.cfg
+	a.bindMu.RUnlock()
+	return func(ctx context.Context, turn int, doc domain.SeamPayload, r domain.Reaction) (domain.Outcome, error) {
+		return a.callAdvise(ctx, &cfg, turn, doc, r)
+	}
 }
 
 // hearsCall is the advise lane's file-changed NARROWING — the half that pays for subscribes'
