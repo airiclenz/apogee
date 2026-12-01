@@ -274,7 +274,11 @@ NOTES (2026-12-01): consequential edit — cmd/apogee/wire_boot_test.go: the "Of
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'NoticeKind' ./internal/tui/`
 **Commit:** `fix(cmd/apogee): show the Windows label-walk notice in the transcript`
 
-## 9. Side panel: elide with the separator it cut, and port its tests
+## 9. Side panel: elide with the separator it cut, and port its tests — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): `sidePanelPathElision` is now `…` alone; `trimPathLeft` appends the separator read at the cut before `rest` is re-sliced. The new test is `TestTrimPathLeftLeadsWithTheSeparatorItCut` (slash, backslash, mixed, fits, over-long final component); `TestSidePanelRowsNearTheRoomLimitKeepTheirFacts` now checks `…` plus the host separator.
+NOTES (2026-12-01): `testAbsPath(t, slashPath)` lives in internal/tui/testpath_test.go for item 10 to reuse; `panelResumeWorkspace` became a func over it (was the const `"/w"`), and `panelWrite` marshals its arguments with `json.Marshal`. The guard's `…/` grep also hits footerfit_test.go and mode_test.go, but those pin the footer's workdir elision, not the side panel, and were left alone.
+NOTES (2026-12-01): on this host the Acceptance regex also runs `TestSidePanelCommandIsRefusedWhileWatching`, which failed once (TempDir cleanup: the watch journal still open) and passed on the re-run. Item 11 owns that test and fixes it (the C6 watch-journal flake).
 
 **What:** fix — Windows output defect (internal/tui `TestSidePanelPaintsEachSection/changed files`): `internal/tui/sidepanel.go` — `trimPathLeft` always leads with `"…/"`, painting `…/parse\parser.go`. Plus Linux-shaped tests (tui cluster C3): TestPanelWriteKeyUnderSymlinkedRoot, TestSidePanelResumeThenLiveWriteUnderSymlinkedRootIsOneRow, TestSidePanelResumeRebuildsThroughBothDoors, TestPanelChangedFilesFollowWrites.
 **Regression guard.** Every internal/tui test that pins the "…/" elision — found with `grep -rn '…/' internal/tui/*_test.go` — is updated, not only the named test; `TestSidePanelRowsNearTheRoomLimitKeepTheirFacts`, which checks `sidePanelPathElision`, among them. `docs/layout/side-panel-layout.md`'s changed-file rows paragraph reads "behind `…` and the separator it cut at" (superseding its "behind `…/`" line), and the `sidePanelPathElision` comment in `sidepanel.go` says the same.

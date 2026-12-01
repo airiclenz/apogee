@@ -77,8 +77,9 @@ const (
 	sidePanelEmpty = "nothing live"
 	// sidePanelMore is the bottom row's word when not every shown section's header fits: `+N more`.
 	sidePanelMore = " more"
-	// sidePanelPathElision leads a changed file's path trimmed from the left (`…/parse/parser.go`).
-	sidePanelPathElision = "…/"
+	// sidePanelPathElision leads a changed file's path trimmed from the left, followed by the
+	// separator it cut at (`…/parse/parser.go`, `…\parse\parser.go`) — [trimPathLeft].
+	sidePanelPathElision = "…"
 	// sidePanelPartSeparator parts the facts of one usage row (`prompt 12k · completion 4k`).
 	sidePanelPartSeparator = " · "
 	// subAgentFactsFormat lays out a sub-agent row's right-hand facts — phase, elapsed, fill — at
@@ -1037,8 +1038,9 @@ func (m Model) panelFileRowIn(geometry panelGeometry, row sidepanel.FileRow) str
 	return m.panelRow(geometry, lead, trimPathLeft(m.th, path, room), lipgloss.NewStyle(), right)
 }
 
-// trimPathLeft cuts path from the left, a whole component at a time, behind `…/` until it fits
-// room; a final component too long even alone is clipped from its right with an ellipsis.
+// trimPathLeft cuts path from the left, a whole component at a time, behind `…` and the separator
+// it cut at until it fits room; a final component too long even alone is clipped from its right
+// with an ellipsis.
 func trimPathLeft(th theme, path string, room int) string {
 	if th.measure.Width(path) <= room {
 		return path
@@ -1049,8 +1051,9 @@ func trimPathLeft(th theme, path string, room int) string {
 		if cut < 0 {
 			return truncateToWidth(th, rest, room)
 		}
+		separator := rest[cut : cut+1]
 		rest = rest[cut+1:]
-		if trimmed := sidePanelPathElision + rest; th.measure.Width(trimmed) <= room {
+		if trimmed := sidePanelPathElision + separator + rest; th.measure.Width(trimmed) <= room {
 			return trimmed
 		}
 	}

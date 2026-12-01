@@ -216,8 +216,9 @@ done, so there is no separate in-progress state.
 **Changed-file rows.** One row per path, ordered by the path's first write since it was last
 deleted; several writes to one path merge into its row. A path inside the workspace is shown
 relative to it, one outside it absolute, then trimmed from the left a whole component at a time
-behind `…/`. Only apogee's file tools count — the ones that name the file they write — and a failed
-write is not counted. A successful `delete_file` removes the path's row at every scope, the top
+behind `…` and the separator it cut at (`…/parse/parser.go`; `…\parse\parser.go` on Windows).
+Only apogee's file tools count — the ones that name the file they write — and a failed write is not
+counted. A successful `delete_file` removes the path's row at every scope, the top
 level and Run view alike, whoever wrote it; a later write lists it again, its `+N −M` counted from
 that write on, and a resumed session replays the removal from its stored record. A listed file gone
 from disk any other way — a `terminal` `rm`, a `move_file` source, `/undo` — is hidden until it

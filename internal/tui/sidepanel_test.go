@@ -727,8 +727,8 @@ func TestSidePanelPaintsEachSection(t *testing.T) {
 			},
 			want: []string{
 				"○ Changed files (2)",
-				"    …/parse/parser.go       +12 −4",
-				"  ↳ …/lexer_test.go",
+				filepath.FromSlash("    …/parse/parser.go       +12 −4"),
+				filepath.FromSlash("  ↳ …/lexer_test.go"),
 			},
 		},
 		{
@@ -1700,6 +1700,38 @@ func TestSidePanelBodyTextColumnsAlign(t *testing.T) {
 	}
 }
 
+// TestTrimPathLeftLeadsWithTheSeparatorItCut trims a changed file's path from the left behind `…`
+// and the separator at the cut — a slash, a backslash, or whichever one a mixed path has there —
+// leaves a path that fits whole, and clips a final component too long even alone.
+func TestTrimPathLeftLeadsWithTheSeparatorItCut(t *testing.T) {
+	t.Parallel()
+	th := newTheme(scheme.Default())
+
+	cases := []struct {
+		name string
+		path string
+		room int
+		want string
+	}{
+		{"a slash path", "internal/parse/parser.go", 18, "…/parse/parser.go"},
+		{"a backslash path", `internal\parse\parser.go`, 18, `…\parse\parser.go`},
+		{"a mixed path keeps the separator at its cut", `internal\parse/parser.go`, 12, "…/parser.go"},
+		{"a path that fits", "internal/parse/parser.go", 24, "internal/parse/parser.go"},
+		{"a final component too long alone", `internal\a_very_long_file_name.go`, 10, truncateToWidth(th, "a_very_long_file_name.go", 10)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := trimPathLeft(th, tc.path, tc.room)
+
+			if got != tc.want {
+				t.Errorf("trimPathLeft(%q, %d) = %q, want %q", tc.path, tc.room, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestSidePanelRowsNearTheRoomLimitKeepTheirFacts pins the body lead's cost to a row's room: at the
 // default width a changed file's path too long for its row is trimmed from the left behind its ↳
 // lead and its `+N −M` stays whole at the edge, and an MCP server's name too long for its row is
@@ -1716,7 +1748,7 @@ func TestSidePanelRowsNearTheRoomLimitKeepTheirFacts(t *testing.T) {
 
 	files, _ := m.panelSection(domain.SidePanelChangedFiles)
 	file := ansi.Strip(files.body[0])
-	if !strings.HasPrefix(file, bodyIndent+defaultGlyphs.panelDelegated) || !strings.Contains(file, sidePanelPathElision) ||
+	if !strings.HasPrefix(file, bodyIndent+defaultGlyphs.panelDelegated) || !strings.Contains(file, sidePanelPathElision+string(filepath.Separator)) ||
 		!strings.HasSuffix(file, " +12 −4") || ansi.StringWidth(file) != m.panelContentWidth() {
 		t.Errorf("changed-file row %q: want ↳ …/path, `+12 −4` at the edge, %d cells", file, m.panelContentWidth())
 	}
@@ -2087,9 +2119,14 @@ func panelToolPair(base domain.EventBase, id, tool, args, target string) []domai
 	}
 }
 
-// panelWrite is a finished write_file call by base's run, landing a write to path.
+// panelWrite is a finished write_file call by base's run, landing a write to path. The arguments
+// are marshalled, so a Windows path's backslashes reach the call as valid JSON.
 func panelWrite(base domain.EventBase, id, path string) []domain.Event {
-	return panelToolPair(base, id, "write_file", `{"path":"`+path+`","content":"x\n"}`, path)
+	args, err := json.Marshal(map[string]string{"path": path, "content": "x\n"})
+	if err != nil {
+		panic(fmt.Sprintf("marshal write_file arguments: %v", err))
+	}
+	return panelToolPair(base, id, "write_file", string(args), path)
 }
 
 // panelTaskCard is a finished task_list call at the top level — the card the transcript draws —
@@ -4107,8 +4144,12 @@ func TestSidePanelWidthCommandAppliesWhileWatching(t *testing.T) {
 	}
 }
 
-// panelResumeWorkspace is the workspace the resume tests' writes land in.
-const panelResumeWorkspace = "/w"
+// panelResumeWorkspace is the workspace the resume tests' writes land in: "/w", rooted on the
+// host's volume (testAbsPath).
+func panelResumeWorkspace(t *testing.T) string {
+	t.Helper()
+	return testAbsPath(t, "/w")
+}
 
 // panelResumeUsage is the resumed record's accounting: a fill past the usage section's live rule,
 // and the totals its in/out row states.
@@ -4133,8 +4174,9 @@ func panelTaskListPair(t *testing.T, base domain.EventBase, id string, items ...
 // relative to the workspace.
 func panelResumeRecord(t *testing.T) []byte {
 	t.Helper()
+	workspace := panelResumeWorkspace(t)
 	opts := testOpts
-	opts.Workspace = panelResumeWorkspace
+	opts.Workspace = workspace
 	src := newModel(context.Background(), &fakeEngine{}, opts, nil)
 	failed := domain.ToolResultEvent{Result: domain.ToolResult{CallID: "tl2", Content: "too many tasks", IsError: true}}
 	events := panelEvents(
@@ -4149,8 +4191,8 @@ func panelResumeRecord(t *testing.T) []byte {
 			domain.ToolCallEvent{Call: domain.ToolCall{ID: "tl2", Tool: "task_list", Arguments: []byte(`{"tasks":[]}`)}},
 			failed,
 		},
-		panelWrite(domain.EventBase{}, "w1", panelResumeWorkspace+"/src/a.go"),
-		panelToolPair(domain.EventBase{}, "w2", "write_file", `{"path":"src/b.go","content":"x\n"}`, panelResumeWorkspace+"/src/b.go"),
+		panelWrite(domain.EventBase{}, "w1", filepath.Join(workspace, "src", "a.go")),
+		panelToolPair(domain.EventBase{}, "w2", "write_file", `{"path":"src/b.go","content":"x\n"}`, filepath.Join(workspace, "src", "b.go")),
 	)
 	for _, e := range events {
 		src = src.foldEvent(e)
@@ -4174,14 +4216,15 @@ func assertResumedPanel(t *testing.T, m Model) {
 		t.Errorf("the child's tasks = %+v, want its own one task", child)
 	}
 	files := m.panel.ChangedFiles(sidepanel.RunKey{}).Rows
-	if len(files) != 2 || files[0].Path != "src/a.go" || files[1].Path != "src/b.go" || files[0].CallID != "w1" {
+	if len(files) != 2 || files[0].Path != filepath.FromSlash("src/a.go") || files[1].Path != filepath.FromSlash("src/b.go") ||
+		files[0].CallID != "w1" {
 		t.Errorf("changed files = %+v, want src/a.go (w1) and src/b.go", files)
 	}
 	if view := m.panel.SubAgents(); len(view.Rows) != 0 {
 		t.Errorf("sub-agents = %+v, want it empty after a resume", view.Rows)
 	}
 	column := strings.Join(panelText(t, m), "\n")
-	for _, want := range []string{"Tasks", "write the code", "Changed files", "src/b.go"} {
+	for _, want := range []string{"Tasks", "write the code", "Changed files", filepath.FromSlash("src/b.go")} {
 		if !strings.Contains(column, want) {
 			t.Errorf("the column paints no %q:\n%s", want, column)
 		}
@@ -4197,8 +4240,9 @@ func assertResumedPanel(t *testing.T, m Model) {
 func TestSidePanelResumeRebuildsThroughBothDoors(t *testing.T) {
 	t.Parallel()
 	blob := panelResumeRecord(t)
+	workspace := panelResumeWorkspace(t)
 	opts := testOpts
-	opts.Workspace = panelResumeWorkspace
+	opts.Workspace = workspace
 	opts.UI.SidePanelShow = domain.SidePanelShowAuto
 	inOut := "prompt " + format.Tokens(panelResumeUsage.PromptTokens) + sidePanelPartSeparator +
 		"completion " + format.Tokens(panelResumeUsage.CompletionTokens)
@@ -4215,8 +4259,8 @@ func TestSidePanelResumeRebuildsThroughBothDoors(t *testing.T) {
 			t.Errorf("usage totals = %+v, want the record's", totals)
 		}
 
-		m = m.foldEvent(panelWrite(domain.EventBase{}, "w9", panelResumeWorkspace+"/src/a.go")[0])
-		m = m.foldEvent(panelWrite(domain.EventBase{}, "w9", panelResumeWorkspace+"/src/a.go")[1])
+		m = m.foldEvent(panelWrite(domain.EventBase{}, "w9", filepath.Join(workspace, "src", "a.go"))[0])
+		m = m.foldEvent(panelWrite(domain.EventBase{}, "w9", filepath.Join(workspace, "src", "a.go"))[1])
 		if files := m.panel.ChangedFiles(sidepanel.RunKey{}).Rows; len(files) != 2 || files[0].CallID != "w9" {
 			t.Errorf("after a live rewrite changed files = %+v, want two rows, src/a.go's naming w9", files)
 		}
@@ -4323,13 +4367,13 @@ func TestPanelWriteKeyUnderSymlinkedRoot(t *testing.T) {
 		path      string
 		want      string
 	}{
-		{"relative", link, "src/a.go", "src/a.go"},
-		{"through the symlinked root", link, link + "/src/a.go", "src/a.go"},
-		{"through the real root", link, realRoot + "/src/a.go", "src/a.go"},
-		{"uncleaned through the symlinked root", link, link + "/src/../src/a.go", "src/a.go"},
-		{"outside the workspace", link, outsideDir + "/x.go", outsideDir + "/x.go"},
-		{"no workspace, relative", "", "src/./a.go", "src/a.go"},
-		{"no workspace, absolute", "", "/elsewhere/../x.go", "/x.go"},
+		{"relative", link, "src/a.go", filepath.FromSlash("src/a.go")},
+		{"through the symlinked root", link, link + "/src/a.go", filepath.FromSlash("src/a.go")},
+		{"through the real root", link, realRoot + "/src/a.go", filepath.FromSlash("src/a.go")},
+		{"uncleaned through the symlinked root", link, link + "/src/../src/a.go", filepath.FromSlash("src/a.go")},
+		{"outside the workspace", link, outsideDir + "/x.go", filepath.Join(outsideDir, "x.go")},
+		{"no workspace, relative", "", "src/./a.go", filepath.FromSlash("src/a.go")},
+		{"no workspace, absolute", "", "/elsewhere/../x.go", filepath.FromSlash("/x.go")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -4373,7 +4417,7 @@ func TestSidePanelResumeThenLiveWriteUnderSymlinkedRootIsOneRow(t *testing.T) {
 		m = m.foldEvent(e)
 	}
 
-	if files := m.panel.ChangedFiles(sidepanel.RunKey{}).Rows; len(files) != 1 || files[0].Path != "src/a.go" || files[0].CallID != "w9" {
+	if files := m.panel.ChangedFiles(sidepanel.RunKey{}).Rows; len(files) != 1 || files[0].Path != filepath.FromSlash("src/a.go") || files[0].CallID != "w9" {
 		t.Errorf("changed files = %+v, want one src/a.go row naming w9", files)
 	}
 }
@@ -4771,7 +4815,7 @@ func TestPanelChangedFilesFollowWrites(t *testing.T) {
 			return m.foldEvent(landedEdit(domain.EventBase{}, "src/d.go", 4, 0))
 		}},
 		{"a disk re-check finds a file gone", func(t *testing.T, m Model) Model {
-			m, _ = m.foldPanelGone(panelGoneMsg{gen: m.panelDisk.gen, gone: map[string]bool{"src/a.go": true}})
+			m, _ = m.foldPanelGone(panelGoneMsg{gen: m.panelDisk.gen, gone: map[string]bool{filepath.FromSlash("src/a.go"): true}})
 			return m
 		}},
 		{"the column narrows", func(t *testing.T, m Model) Model {
