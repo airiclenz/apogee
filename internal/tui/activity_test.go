@@ -411,6 +411,13 @@ func TestFoldActivityClockRunsPerPhrase(t *testing.T) {
 	t.Parallel()
 
 	m := newTestModel(t)
+	// A clock that advances on every read: a coarse system clock can read the same instant for two
+	// moves, which would make a restarted clock look kept.
+	clock := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	m.now = func() time.Time {
+		clock = clock.Add(time.Second)
+		return clock
+	}
 
 	m = m.foldEvent(domain.TokenEvent{Text: "one"})
 	started := shownAct(m).since

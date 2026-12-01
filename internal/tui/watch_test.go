@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,14 +73,50 @@ func newWatchFixture(t *testing.T, title string, entries []session.Entry, head i
 	if err := os.WriteFile(recordPath, record, 0o600); err != nil {
 		t.Fatalf("write record: %v", err)
 	}
+	// Registered after t.TempDir, so it runs before the dir is removed (cleanups run last-first).
+	journals := &journalTracker{}
+	t.Cleanup(journals.closeAll)
 	f := &watchFixture{t: t, src: watchSource{
 		id:          watchSessionID,
 		recordPath:  recordPath,
 		journalPath: filepath.Join(dir, watchSessionID+".events.jsonl"),
 		title:       title,
+		openJournal: journals.open,
 	}}
 	f.reopen(title, head)
 	return f
+}
+
+// journalTracker is the fixture's journal opener: it holds every descriptor it hands the watch's
+// follower, so the fixture closes them before its temp dir is removed. The watch closes its own on
+// leaving, but a test that ends mid-watch leaves one to the GC's finalizer, and on Windows an open
+// file cannot be removed: the temp dir's removal races the finalizer. mu guards files, since a
+// follower read may run on a goroutine of its own (m.Init).
+type journalTracker struct {
+	mu    sync.Mutex
+	files []*os.File
+}
+
+// open opens path as os.Open does and keeps the descriptor.
+func (j *journalTracker) open(path string) (*os.File, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.files = append(j.files, file)
+	return file, nil
+}
+
+// closeAll closes every descriptor open handed out. One the watch closed already answers
+// os.ErrClosed, and the rest were only ever read: no close error loses anything.
+func (j *journalTracker) closeAll() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, file := range j.files {
+		_ = file.Close()
+	}
 }
 
 // reopen truncates the journal and writes a fresh frame into it, as an owner reopening the record
@@ -216,6 +253,7 @@ func TestWatchCarriesTheWatchedWorkspace(t *testing.T) {
 					Workspace:   "/ws/watched",
 					RecordPath:  f.src.recordPath,
 					JournalPath: f.src.journalPath,
+					openJournal: f.src.openJournal,
 				}
 				return newTestModelEng(t, watchEngine(), opts)
 			},
@@ -225,7 +263,12 @@ func TestWatchCarriesTheWatchedWorkspace(t *testing.T) {
 			name: "a startup watch whose frame names none stays empty",
 			enter: func(t *testing.T, f *watchFixture) Model {
 				opts := testOpts
-				opts.Watch = &LiveSession{ID: f.src.id, RecordPath: f.src.recordPath, JournalPath: f.src.journalPath}
+				opts.Watch = &LiveSession{
+					ID:          f.src.id,
+					RecordPath:  f.src.recordPath,
+					JournalPath: f.src.journalPath,
+					openJournal: f.src.openJournal,
+				}
 				return newTestModelEng(t, watchEngine(), opts)
 			},
 			want: "",
@@ -765,6 +808,9 @@ func TestWatchRepaintsOnATruncationRegrownPastTheOffset(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.isReplaced && runtime.GOOS == "windows" {
+				t.Skip("windows: the follower holds the journal open without FILE_SHARE_DELETE, so it cannot be removed and replaced while watched (RemoveJournal tolerates that)")
+			}
 			t.Parallel()
 			f := newWatchFixture(t, "watched", nil, 0)
 			m := enterWatchOn(t, watchEngine(), f)
@@ -1051,6 +1097,18 @@ func delegationEvents(run runRef, name string) []domain.Event {
 	}
 }
 
+// startedAt stamps the started phases among events with at, as the engine stamps every phase it
+// emits (domain.SubAgentPhaseEvent.At).
+func startedAt(events []domain.Event, at time.Time) []domain.Event {
+	for i, event := range events {
+		if phase, ok := event.(domain.SubAgentPhaseEvent); ok && phase.Phase == domain.SubAgentStarted {
+			phase.At = at
+			events[i] = phase
+		}
+	}
+	return events
+}
+
 // childUsageOn is run's usage reading: total tokens filled on model, naming no window of its own.
 func childUsageOn(run runRef, model string, total int) domain.UsageEvent {
 	base := stampedBase(run)
@@ -1090,8 +1148,12 @@ func TestWatchShowsWaitingMarks(t *testing.T) {
 			Request: domain.ApprovalRequest{Tool: "write_file", Reason: "it overwrites a tracked file"}}
 	}
 
-	f.emit(delegationEvents(one, "scout-one")...)
-	f.emit(delegationEvents(two, "scout-two")...)
+	// Started a minute ago, so each row shows an elapsed time after `waiting`: on a coarse clock
+	// (Windows) a start folded at the watcher's now and the paint can read one instant, and a zero
+	// elapsed time leaves the row with nothing after the phase word.
+	started := time.Now().Add(-time.Minute)
+	f.emit(startedAt(delegationEvents(one, "scout-one"), started)...)
+	f.emit(startedAt(delegationEvents(two, "scout-two"), started)...)
 	f.emit(gate(one, domain.ApprovalRequested, ""), gate(two, domain.ApprovalRequested, ""))
 	m = pollWatch(t, m)
 
@@ -2269,6 +2331,7 @@ func TestResumeWatchOpensAtStartAndEscLandsFresh(t *testing.T) {
 		ID:          f.src.id,
 		RecordPath:  f.src.recordPath,
 		JournalPath: f.src.journalPath,
+		openJournal: f.src.openJournal,
 	}
 
 	m := newTestModelEng(t, eng, opts)

@@ -309,7 +309,8 @@ func TestWorkflowsViewShowsAnItemByItsShortName(t *testing.T) {
 	items := infos[0].Status.Stages[0].Items
 	items[0].Label, items[0].Name = dir, "find"
 	items[1].Label, items[1].Name = filepath.Join(dir, "part-a"), "part-a"
-	setStageOut(t, dir, "find", "{item}/tools.md")
+	const out = "{item}/tools.md"
+	setStageOut(t, dir, "find", out)
 	eng := &fakeEngine{workflowInfos: infos}
 	m := step(t, newTestModelEng(t, eng, testOpts), tea.WindowSizeMsg{Width: 200, Height: 60})
 	m = openWorkflowsLine(t, m)
@@ -321,19 +322,21 @@ func TestWorkflowsViewShowsAnItemByItsShortName(t *testing.T) {
 		t.Errorf("the detail carries the workflow folder %s:\n%s", dir, painted)
 	}
 	for i, tc := range []struct {
-		title  string
-		output string
+		title string
+		label string
 	}{
-		{"find  #1  find", filepath.Join(dir, "tools.md")},
-		{"find  #2  part-a", filepath.Join(dir, "part-a", "tools.md")},
+		{"find  #1  find", items[0].Label},
+		{"find  #2  part-a", items[1].Label},
 	} {
 		m = workflowsKeyStep(t, m, keyDown())
 		m = workflowsKeyStep(t, m, keyEnter())
 		assertPaneHas(t, m, tc.title)
+		// The `out:` template rendered as the child was handed it: its own "/" stays as written.
+		output := strings.ReplaceAll(out, "{item}", tc.label)
 		if !slices.ContainsFunc(m.workflowsPane.lines, func(line string) bool {
-			return strings.HasPrefix(line, "output: "+tc.output)
+			return strings.HasPrefix(line, "output: "+output)
 		}) {
-			t.Errorf("item #%d's rows %q do not name its output %s", i+1, m.workflowsPane.lines, tc.output)
+			t.Errorf("item #%d's rows %q do not name its output %s", i+1, m.workflowsPane.lines, output)
 		}
 		m = workflowsKeyStep(t, m, keyEsc())
 	}

@@ -101,7 +101,8 @@ var watchVerbs = map[string]bool{
 // ([Model.watchedWorkspace]). isForeign marks a session of a
 // watched home (ADR 0103 decision 7), which is never resumable. probe asks whether the owner still
 // holds the session — the door that opens the watch binds it to Store.ProbeHold, so the TUI keeps
-// no store of its own — and a nil probe never ends the watch.
+// no store of its own — and a nil probe never ends the watch. openJournal opens the journal the
+// follower reads ([followedJournal]); nil is os.Open.
 type watchSource struct {
 	id          string
 	recordPath  string
@@ -110,7 +111,12 @@ type watchSource struct {
 	workspace   string
 	isForeign   bool
 	probe       holdProbe
+	openJournal journalOpener
 }
+
+// journalOpener opens the journal at path for reading. Only a test sets one other than os.Open: to
+// hold every descriptor a watch opens, so it can close them before its temp dir is removed.
+type journalOpener func(path string) (*os.File, error)
 
 // holdProbe reports whether the watched session's owner still holds it. It never holds, writes or
 // creates anything (Store.ProbeHold); an error says nothing either way.
@@ -335,6 +341,7 @@ func watchSourceOf(live LiveSession, title string) watchSource {
 		workspace:   live.Workspace,
 		isForeign:   live.Home != "",
 		probe:       live.Probe,
+		openJournal: live.openJournal,
 	}
 }
 
@@ -585,7 +592,7 @@ func readJournal(src watchSource, gen int, cursor journalCursor, isProbing bool)
 	if isProbing {
 		batch.isOwnerGone = isHoldFree(src.probe)
 	}
-	journal, isReplaced := followedJournal(src.journalPath, cursor.journal)
+	journal, isReplaced := followedJournal(src.journalPath, cursor.journal, src.openJournal)
 	if journal == nil {
 		return batch
 	}
@@ -656,8 +663,9 @@ func isHoldFree(probe holdProbe) bool {
 // names nothing — the owner removed it on release, and the open descriptor is what drains the rest
 // — and otherwise the file now under the path, opened fresh, with isReplaced reporting the switch.
 // It is nil while there is no journal to read yet. The descriptor it replaces is left for Update to
-// close (foldWatchBatch), which owns every descriptor the watch holds.
-func followedJournal(path string, held *os.File) (journal *os.File, isReplaced bool) {
+// close (foldWatchBatch), which owns every descriptor the watch holds. open opens the fresh one; nil
+// is os.Open.
+func followedJournal(path string, held *os.File, open journalOpener) (journal *os.File, isReplaced bool) {
 	current, err := os.Stat(path)
 	switch {
 	case held != nil && (err != nil || isSameFile(held, current)):
@@ -665,7 +673,10 @@ func followedJournal(path string, held *os.File) (journal *os.File, isReplaced b
 	case held == nil && err != nil:
 		return nil, false
 	}
-	fresh, err := os.Open(path)
+	if open == nil {
+		open = os.Open
+	}
+	fresh, err := open(path)
 	if err != nil {
 		return held, false
 	}

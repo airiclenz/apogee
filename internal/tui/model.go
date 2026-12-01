@@ -515,9 +515,10 @@ type Model struct {
 	// literal, which seals cold.
 	seals *sealMemo
 	// now is the Model's clock: what time a press on the side panel's grip landed, so two of them
-	// close together read as a double-click ([panelDoubleClick], sidepanel.go). Seeded time.Now by
-	// newModel; a test overwrites it to stub the gap between two presses. A func value, so it rides
-	// the value-copied Model (ADR 0011).
+	// close together read as a double-click ([panelDoubleClick], sidepanel.go), and when an
+	// activity that moves now started ([Model.activityNow], activity.go). Seeded time.Now by
+	// newModel; a test overwrites it to stub the gap between two presses, or to advance the clock
+	// between two activities. A func value, so it rides the value-copied Model (ADR 0011).
 	now func() time.Time
 	// clickArmed is the row the POINTER itself highlighted on a boxed pane, and the whole of what
 	// lets a click activate one: a pane's click handler latches the row here when it moves the

@@ -833,6 +833,7 @@ func TestWatchReadsGitInTheWatchedWorkspace(t *testing.T) {
 		opts.Workspace, opts.GitStatus = t.TempDir(), host
 		opts.Watch = &LiveSession{
 			ID: f.src.id, RecordPath: f.src.recordPath, JournalPath: f.src.journalPath, Workspace: watchedRoot,
+			openJournal: f.src.openJournal,
 		}
 
 		m := newTestModelEng(t, watchEngine(), opts)
@@ -862,7 +863,10 @@ func TestWatchReadsGitInTheWatchedWorkspace(t *testing.T) {
 		f := newWatchFixture(t, "", recordHeadEntries(), 0)
 		opts := testOpts
 		opts.Workspace, opts.GitStatus = t.TempDir(), host
-		opts.Watch = &LiveSession{ID: f.src.id, RecordPath: f.src.recordPath, JournalPath: f.src.journalPath}
+		opts.Watch = &LiveSession{
+			ID: f.src.id, RecordPath: f.src.recordPath, JournalPath: f.src.journalPath,
+			openJournal: f.src.openJournal,
+		}
 
 		m := newTestModelEng(t, watchEngine(), opts)
 

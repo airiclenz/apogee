@@ -404,14 +404,14 @@ func (m *Model) moveActivity(run runRef, next activity) {
 	}
 }
 
-// activityNow is when an activity that moves now started, on the watcher's clock: time.Now(),
-// except while a watch folds a journal line, when it is that line's time. The line's time never
+// activityNow is when an activity that moves now started, on the watcher's clock: the Model's own
+// clock (Model.now, time.Now outside a test), except while a watch folds a journal line, when it is that line's time. The line's time never
 // meets the watcher's clock directly — the owner's may be set to anything — but only through its
 // distance from the batch's newest line, which stands at the moment the batch folded
-// (watchState.anchorLine): anchorLocal − (anchorLine − lineAt). time.Now() caps it, so no origin
-// lies in the future and no clock reads negative.
+// (watchState.anchorLine): anchorLocal − (anchorLine − lineAt). The Model's clock caps it, so no
+// origin lies in the future and no clock reads negative.
 func (m Model) activityNow() time.Time {
-	now := time.Now()
+	now := m.now()
 	w := m.watch
 	if w.lineAt.IsZero() || w.anchorLine.IsZero() {
 		return now

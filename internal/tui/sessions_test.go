@@ -3142,6 +3142,7 @@ func liveRowWith(f *watchFixture, title, workspace string, at time.Time) LiveSes
 		At:          at,
 		RecordPath:  f.src.recordPath,
 		JournalPath: f.src.journalPath,
+		openJournal: f.src.openJournal,
 	}
 }
 
@@ -3538,11 +3539,13 @@ type fileFacts struct {
 func treeSnapshot(t *testing.T, root string) map[string]fileFacts {
 	t.Helper()
 	tree := map[string]fileFacts{}
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, _ os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		info, err := d.Info()
+		// The file's own facts, not the directory listing's: on Windows a listing can still carry
+		// the size a file had before its open writer last flushed.
+		info, err := os.Lstat(path)
 		if err != nil {
 			return err
 		}

@@ -166,6 +166,9 @@ type LiveSession struct {
 	// Probe asks whether the owner still holds the session, without ever holding it
 	// (session.Store.ProbeHold); nil never ends the watch.
 	Probe func() (isHeld bool, err error)
+	// openJournal opens JournalPath for the watch's follower; nil is os.Open. Unexported: only this
+	// package's tests set it, to close every descriptor a watch opens before its temp dir goes.
+	openJournal journalOpener
 }
 
 // RecallHost is the prompt-recall seam the TUI drives: record an input the human sent
