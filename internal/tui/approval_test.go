@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -598,6 +599,9 @@ func typeIntoPane(t *testing.T, m Model, s string) Model {
 // rule through the host and allows the call that asked — and the menu row the highlight stood on
 // is never what ⏎ resolves.
 func TestModelApprovalAlwaysInThisProjectSavesTheEditedRule(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2), so the approval pane has no project-rule field")
+	}
 	t.Parallel()
 
 	m, reply, saved := projectRulePane(t, terminalGate("go test ./..."), nil)
@@ -638,6 +642,9 @@ func TestModelApprovalAlwaysInThisProjectSavesTheEditedRule(t *testing.T) {
 // Typing in the field edits it: the menu's letters type rather than rule, Backspace deletes, and
 // nothing scrolls the transcript under it. esc goes back to the menu without arming the stop.
 func TestModelApprovalRuleFieldTakesTheKeys(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2), so the approval pane has no project-rule field")
+	}
 	t.Parallel()
 
 	m, reply, saved := projectRulePane(t, terminalGate("go test ./..."), nil)
@@ -676,6 +683,9 @@ func TestModelApprovalRuleFieldTakesTheKeys(t *testing.T) {
 
 // An empty field and a save the host refused are both said inline, and the call stays asked.
 func TestModelApprovalRuleFieldRefusesInline(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2), so the approval pane has no project-rule field")
+	}
 	t.Parallel()
 
 	m, reply, _ := projectRulePane(t, terminalGate("go test ./..."), nil)
@@ -782,6 +792,9 @@ func TestModelApprovalProjectRowForAnMCPServer(t *testing.T) {
 // A line of several simple commands needs one rule per command: the field joins them, and the save
 // writes each.
 func TestModelApprovalRuleFieldSavesEachRuleOfTheLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2), so the approval pane has no project-rule field")
+	}
 	t.Parallel()
 
 	m, _, saved := projectRulePane(t, terminalGate("go build ./... && go vet ./..."), nil)

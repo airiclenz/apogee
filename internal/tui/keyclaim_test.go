@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"runtime"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -63,6 +64,9 @@ func TestPromptKeyClaimIsSoftModal(t *testing.T) {
 	claim := paneSpecs[panePrompt].key
 
 	t.Run("approval", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2), so the approval pane has no project-rule field")
+		}
 		t.Parallel()
 		m, reply, _ := projectRulePane(t, terminalGate("go test ./..."), nil)
 		claims := func(k tea.KeyPressMsg) bool {

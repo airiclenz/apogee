@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -7241,6 +7242,9 @@ func TestStageRowClickOpensBySingleStagePredicate(t *testing.T) {
 // The open rule field's save is ⏎'s alone: a click on the field — first or second — is the pane's
 // and takes nothing, and the wheel walks no menu under it.
 func TestApprovalClickOnTheRuleFieldSavesNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2), so the approval pane has no project-rule field")
+	}
 	t.Parallel()
 
 	m, reply, saved := projectRulePane(t, terminalGate("go test ./..."), nil)

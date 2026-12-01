@@ -2,6 +2,7 @@ package tui
 
 import (
 	"reflect"
+	"runtime"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -174,6 +175,9 @@ func TestFrameChordDropsTheSettingsDragSelection(t *testing.T) {
 // The approval pane's rule field takes every key but the frame chords: ctrl+l repaints and ctrl+c
 // arms the quit, and the field stays open holding what it held.
 func TestFrameChordPassesTheApprovalRuleField(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2), so the approval pane has no project-rule field")
+	}
 	t.Parallel()
 	m, _, _ := projectRulePane(t, terminalGate("go test ./..."), nil)
 	m = step(t, m, keyRune('p'))

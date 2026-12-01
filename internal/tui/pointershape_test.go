@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -394,6 +395,7 @@ func TestPointerShapeAtAnswersThePanes(t *testing.T) {
 // rows, though the rows are drawn.
 func TestPointerShapeAtShowsNoPointerWhereAPaneGateRefusesTheClick(t *testing.T) {
 	t.Parallel()
+	const ruleFieldOpenCase = "approval: the rule field open"
 
 	for _, tc := range []struct {
 		name  string
@@ -444,7 +446,7 @@ func TestPointerShapeAtShowsNoPointerWhereAPaneGateRefusesTheClick(t *testing.T)
 		{"ask: a question offering no choices", panePrompt, func(t *testing.T) Model {
 			return askPaneModel(t, domain.AskRequest{Question: "which way?"})
 		}},
-		{"approval: the rule field open", panePrompt, func(t *testing.T) Model {
+		{ruleFieldOpenCase, panePrompt, func(t *testing.T) Model {
 			m, _, _ := projectRulePane(t, terminalGate("go test ./..."), nil)
 			m = step(t, m, keyRune('p'))
 			if !m.editingProjectRule() {
@@ -454,6 +456,9 @@ func TestPointerShapeAtShowsNoPointerWhereAPaneGateRefusesTheClick(t *testing.T)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == ruleFieldOpenCase && runtime.GOOS == "windows" {
+				t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2), so the approval pane has no project-rule field")
+			}
 			t.Parallel()
 			m := tc.model(t)
 			pre := m.withFrameSpans()

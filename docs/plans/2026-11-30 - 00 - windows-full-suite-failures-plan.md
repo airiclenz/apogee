@@ -332,7 +332,9 @@ Depends on item 10 (shared watch_test.go).
 - `GOOS=windows go vet ./internal/tui/`
 **Commit:** `test(tui): release the watch journal in tests and port the clock and path wants`
 
-## 12. tui: skip the cmd.exe project-rule field and the newline file name
+## 12. tui: skip the cmd.exe project-rule field and the newline file name — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): the two table subtests skip by their own row: the pointer-shape row by its name (a test-local const `ruleFieldOpenCase`, since that table's rows are positional literals), the view_diff row by its path holding a newline; the `existing file` row and every other pointer-shape and key-claim subtest keep running on Windows. Proven on the host: before the change exactly the plan's nine tests and two subtests failed; after it they skip and `go test -count=1 -run 'Approval|RuleField|TextWalk|FrameChord|PointerShape|KeyClaim|ViewDiffHeader' ./internal/tui/` is ok; `go vet ./internal/tui/` clean on windows and GOOS=linux. The `-race` Linux run is left to the Linux gate.
 
 **What:** test-only. C5 — on Windows the approval pane offers no project-rule row (ADR 0096 §2: a terminal Allow rule never answers cmd.exe), so `p` opens no field: TestModelApprovalAlwaysInThisProjectSavesTheEditedRule, TestModelApprovalRuleFieldTakesTheKeys, TestModelApprovalRuleFieldRefusesInline, TestModelApprovalRuleFieldSavesEachRuleOfTheLine, TestTextWalkLandsAPasteInTheApprovalRuleField, TestApprovalClickOnTheRuleFieldSavesNothing, TestFrameChordPassesTheApprovalRuleField, TestPointerShapeAtShowsNoPointerWhereAPaneGateRefusesTheClick/`approval: the rule field open`, TestPromptKeyClaimIsSoftModal/`approval`. C10 — TestViewDiffHeaderNeverPaintsThroughThePresenter (a Windows file name cannot hold a newline).
 **Regression guard.** C10 skips only the `absent path holding a newline` subtest of `TestViewDiffHeaderNeverPaintsThroughThePresenter`, inside its `t.Run` before `t.Parallel`; the `existing file` case passes on Windows today and keeps running.

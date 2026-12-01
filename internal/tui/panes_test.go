@@ -3,6 +3,7 @@ package tui
 import (
 	"math"
 	"path/filepath"
+	"runtime"
 	"runtime/metrics"
 	"slices"
 	"strings"
@@ -487,6 +488,9 @@ func TestNoModalPaneLetsAPasteReachTheDraftAskAttachesAnImagePath(t *testing.T) 
 // The approval's rule field is reached by the text walk: a paste and a ctrl+v's clipboard text both
 // land in the open field, folded onto its line, and neither reaches the draft.
 func TestTextWalkLandsAPasteInTheApprovalRuleField(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a terminal Allow rule never answers a line bound for cmd.exe (ADR 0096 §2), so the approval pane has no project-rule field")
+	}
 	t.Parallel()
 	for _, probe := range pasteProbes(" ./...") {
 		m, _, _ := projectRulePane(t, terminalGate("go test ./..."), nil)

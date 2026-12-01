@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -238,6 +239,9 @@ func TestViewDiffHeaderNeverPaintsThroughThePresenter(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if strings.Contains(tc.path, "\n") && runtime.GOOS == "windows" {
+				t.Skip("windows: a file name cannot hold a newline")
+			}
 			t.Parallel()
 
 			root := t.TempDir()
