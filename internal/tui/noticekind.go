@@ -40,6 +40,10 @@ const (
 	NoticeTrustedHint
 	// NoticeRosterUnapplied: the bound model's profile roster was refused by the swap door.
 	NoticeRosterUnapplied
+	// NoticeLabelWalk: a line of the Windows label walk's start-up progress — the "please wait"
+	// record of the one-time Low-label pass over the workspace (ADR 0020 §2), routine because the
+	// wait it explains is already over by the time the transcript shows it.
+	NoticeLabelWalk
 
 	// kindContextLoaded: the plain record of which context files loaded.
 	kindContextLoaded
@@ -128,6 +132,7 @@ var noticeKinds = map[NoticeKind]noticeKindRow{
 	NoticeModelBinding:     {class: classRoutine, source: sourceBeat},
 	NoticeTrustedHint:      {class: classRoutine, source: sourceBeat},
 	NoticeRosterUnapplied:  {class: classLoud, source: sourceBeat},
+	NoticeLabelWalk:        {class: classRoutine, source: sourceBoundary},
 	kindContextLoaded:      {class: classRoutine, source: sourceAmbient},
 	kindContextAnomaly:     {class: classLoud, source: sourceAmbient},
 	kindColorScheme:        {class: classLoud, source: sourceAmbient},

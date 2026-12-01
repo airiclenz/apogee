@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -555,7 +556,8 @@ func TestRunRootConfinementStartupNotices(t *testing.T) {
 
 			// The transcript half (apogee-2sj): whatever went to stderr is handed to the TUI,
 			// verbatim and in print order, and nothing else is — a silent cell hands over nil.
-			// Off Windows the label pre-warm prints nothing, so the two surfaces are equal.
+			// The label pre-warm's lines, where it prints any, speak through the same announce, so the
+			// two surfaces are equal on every host.
 			var wantNotices string
 			if len(rec.opts.StartupNotices) > 0 {
 				wantNotices = strings.Join(noticeTexts(rec.opts.StartupNotices), "\n") + "\n"
@@ -588,6 +590,70 @@ func TestRunRootConfinementStartupNotices(t *testing.T) {
 				assertResidualLogWording(t, rec.opts, stderr, tt.caps)
 			}
 		})
+	}
+}
+
+// The label walk's progress is a startup notice like every other (ADR 0020 §2): each line it prints
+// is announced the moment its newline arrives — on stderr before the wait it explains, never held
+// until the walk returns — and handed to the TUI with its own routine kind; a last line the walk left
+// without a newline is announced once it returns. Before this, the composition root handed the walk
+// raw os.Stderr, so on Windows its line reached the shell scrollback and never the transcript.
+//
+// The seam is what lets it bite off Windows, where the real walk is an empty function. The fake's
+// stderr marker stands for the walk's wait: whatever reaches stderr mid-walk lands after an announced
+// first line and before a buffered one. Its own test, never a row of
+// TestRunRootConfinementStartupNotices, whose loop wants every non-residual notice loud.
+func TestRunRootAnnouncesTheLabelWalkPrewarmAsItPrints(t *testing.T) {
+	// Deliberately NOT parallel: it swaps the prewarmLabelWalk package seam, and captureStderr swaps
+	// the process-global os.Stderr.
+	const (
+		firstLine     = "apogee: labelling the workspace"
+		midWalkMarker = "the walk is still running"
+		secondLine    = "apogee: the label walk's last line, with no newline"
+	)
+	prev := prewarmLabelWalk
+	prewarmLabelWalk = func(_ apogee.Confiner, _ string, out io.Writer) {
+		_, _ = io.WriteString(out, firstLine+"\n")
+		_, _ = fmt.Fprintln(os.Stderr, midWalkMarker)
+		_, _ = io.WriteString(out, secondLine)
+	}
+	t.Cleanup(func() { prewarmLabelWalk = prev })
+
+	fenced := apogee.ConfinementCaps{FSWrite: true}
+	deps := rootDeps{confiner: func() apogee.Confiner { return fakeConfiner{caps: fenced} }}
+	rec := &recordingLauncher{}
+	opts := config.Options{
+		Endpoint:           "http://127.0.0.1:1111",
+		Model:              "fake",
+		StartupEntry:       config.ServerEntry{Endpoint: "http://127.0.0.1:1111", Model: "fake"},
+		Mode:               "auto",
+		Workspace:          t.TempDir(),
+		ConfineToWorkspace: true,
+	}
+
+	var runErr error
+	stderr := captureStderr(t, func() {
+		runErr = runRootWith(context.Background(), opts, config.ProjectOffer{}, rec.launch, deps)
+	})
+
+	if runErr != nil {
+		t.Fatalf("runRoot: %v", runErr)
+	}
+	if want := firstLine + "\n" + midWalkMarker + "\n" + secondLine + "\n"; stderr != want {
+		t.Errorf("stderr = %q; want %q — the first line announced before the walk went on, the "+
+			"last flushed once it returned", stderr, want)
+	}
+	gotTexts := noticeTexts(rec.opts.StartupNotices)
+	if want := []string{firstLine, secondLine}; !slices.Equal(gotTexts, want) {
+		t.Errorf("tui.Options.StartupNotices texts = %q; want %q", gotTexts, want)
+	}
+	for _, n := range rec.opts.StartupNotices {
+		if n.Kind != tui.NoticeLabelWalk {
+			t.Errorf("startup notice %q has kind %d; want tui.NoticeLabelWalk", n.Text, n.Kind)
+		}
+		if n.Loud() {
+			t.Errorf("startup notice %q is loud; the label walk's progress is a routine record", n.Text)
+		}
 	}
 }
 

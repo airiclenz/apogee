@@ -608,8 +608,8 @@ func TestHeadlessAutoDisclosesTheFenceResidual(t *testing.T) {
 // (internal/platform/prewarm_other.go), so a test that only watched the output would pass
 // byte-for-byte against a tree that never calls it at all. Swapping prewarmLabelWalk is what turns
 // "reached it" into an observable fact; the seam also carries the one deliberate difference from
-// the launch path, which writes its progress notice to raw os.Stderr while this command writes to
-// its own cobra stream, where the suite can see it.
+// the launch path, which announces each progress line as a startup notice (stderr and the
+// transcript) while this command writes to its own cobra stream, where the suite can see it.
 //
 // The gate's own truth table is not re-tested here: TestShouldPrewarmLabelWalk owns it, and the
 // FSWrite-false cell is unreachable through this command — probe.AutoUnattendedBlocked refuses

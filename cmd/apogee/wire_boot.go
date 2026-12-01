@@ -9,9 +9,11 @@ package main
 // place to write.
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"sync/atomic"
 
 	"github.com/airiclenz/apogee"
@@ -403,15 +405,19 @@ func (w *rootWiring) announceConfinement() {
 	// large .git or node_modules costs ~1 ms/object; a FIRST confined command that silently blocks
 	// for seconds mid-session is the click-through-frustration trap Auto was built to avoid. Under
 	// Auto+confine a confined command is effectively certain, so the walk is hoisted to startup —
-	// pre-alt-screen, behind WindowsLabelProgressNotice — where a raw stderr write is safe and the
-	// first in-session Confine then hits the memo and no-ops. This moves only the TIMING of the
+	// pre-alt-screen, behind WindowsLabelProgressNotice — and the first in-session Confine then hits
+	// the memo and no-ops. Every line the walk prints is a startup notice of its own kind, announced
+	// as it arrives: on stderr BEFORE the wait it explains (a buffered line would print after it),
+	// and kept for the transcript like every other sentence here. This moves only the TIMING of the
 	// already-ratified label pass, never WHAT is labelled (Close still reverts at shutdown),
 	// consistent with the owner's "keep semantics". It is a genuine no-op on every other host:
 	// PrewarmLabelWalk is empty off Windows, and the Windows backend refuses when FSWrite is false —
 	// the same host the degradation notice above speaks for. It runs through the Driver host's
 	// prewarmLabelWalk seam (driverhost.go), so a test can prove a confined-Auto boot reaches it.
 	if posture.prewarm {
-		w.boot.prewarm(w.roots.workspace, os.Stderr)
+		progress := &noticeLineWriter{announce: w.announce, kind: tui.NoticeLabelWalk}
+		w.boot.prewarm(w.roots.workspace, progress)
+		progress.flush()
 	}
 }
 
@@ -424,4 +430,45 @@ func (w *rootWiring) announceConfinement() {
 func (w *rootWiring) announce(notice tui.Notice) {
 	fmt.Fprintln(os.Stderr, notice.Text)
 	w.startupNotices = append(w.startupNotices, notice)
+}
+
+// noticeLineWriter is the writer a start-up step that prints its own progress is handed in place of
+// stderr, so every line it prints speaks through announce like any other start-up notice: each
+// complete line is announced the moment its newline arrives — never held until the step returns,
+// which would print a "please wait" line after the wait — with the writer's kind. A line with no
+// newline yet is held until the next write completes it, or until flush. Not safe for concurrent
+// writers: the step it is handed to prints from the one goroutine that boots.
+type noticeLineWriter struct {
+	announce func(tui.Notice)
+	kind     tui.NoticeKind
+	pending  []byte
+}
+
+// Write announces every line p completes and holds what follows the last newline. It never fails.
+func (n *noticeLineWriter) Write(p []byte) (int, error) {
+	n.pending = append(n.pending, p...)
+	for {
+		end := bytes.IndexByte(n.pending, '\n')
+		if end < 0 {
+			return len(p), nil
+		}
+		n.emit(n.pending[:end])
+		n.pending = n.pending[end+1:]
+	}
+}
+
+// flush announces a trailing line the step left without a newline; the caller calls it once the
+// step has returned.
+func (n *noticeLineWriter) flush() {
+	if len(n.pending) == 0 {
+		return
+	}
+	n.emit(n.pending)
+	n.pending = nil
+}
+
+// emit announces one line as a notice of the writer's kind, a CRLF line's carriage return dropped
+// along with its newline.
+func (n *noticeLineWriter) emit(line []byte) {
+	n.announce(tui.Notice{Text: strings.TrimSuffix(string(line), "\r"), Kind: n.kind})
 }

@@ -27,6 +27,7 @@ func TestNoticeKindClasses(t *testing.T) {
 		{"model binding", NoticeModelBinding, classRoutine, sourceBeat},
 		{"trusted hint", NoticeTrustedHint, classRoutine, sourceBeat},
 		{"roster unapplied", NoticeRosterUnapplied, classLoud, sourceBeat},
+		{"label walk", NoticeLabelWalk, classRoutine, sourceBoundary},
 		{"context loaded", kindContextLoaded, classRoutine, sourceAmbient},
 		{"context anomaly", kindContextAnomaly, classLoud, sourceAmbient},
 		{"colour scheme", kindColorScheme, classLoud, sourceAmbient},
