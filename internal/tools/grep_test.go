@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -834,7 +835,7 @@ func TestGrep_Execute_MissingPathSuggestsSiblings(t *testing.T) {
 			name: "a prefix names its sibling",
 			path: "docs/adr/0025",
 			want: "path not found: docs/adr/0025 — did you mean: " +
-				filepath.Join("docs", "adr", "0025-interjections.md"),
+				"docs/adr/0025-interjections.md",
 		},
 		{
 			name: "a missing parent offers nothing",
@@ -1154,6 +1155,69 @@ func TestGrep_Execute_PathAndPathsAreSearchedTogether(t *testing.T) {
 		"top.txt:1:alpha"
 	if result.Content != want {
 		t.Errorf("content = %q, want %q", result.Content, want)
+	}
+}
+
+// TestGrep_Execute_PathsRowsKeepTheSpelledPrefix pins that a multi-path row carries its path
+// exactly as the header names it: a "./src" path is reported as "./src/…", never cleaned to "src/…",
+// and a path spelled with a trailing separator gains no second one.
+func TestGrep_Execute_PathsRowsKeepTheSpelledPrefix(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	seedTree(t, root)
+
+	result, err := NewGrep(root, ReadMounts{}).Execute(context.Background(), callWith(t, "c1", map[string]any{
+		"pattern": "^package ", "paths": []string{"./src", "src/inner/"},
+	}))
+
+	if err != nil {
+		t.Fatalf("Execute returned a Go error: %v", err)
+	}
+	if result.IsError {
+		t.Fatalf("unexpected tool error: %q", result.Content)
+	}
+	want := "[3 total matches in ./src, src/inner/, showing 1-3]\n" +
+		"./src/a.go:1:package a\n" +
+		"./src/inner/b.go:1:package b\n" +
+		"src/inner/b.go:1:package b"
+	if result.Content != want {
+		t.Errorf("content = %q, want %q", result.Content, want)
+	}
+}
+
+// TestSpelledRow pins how a walked name is appended to the spelled path it was found under: the
+// prefix verbatim, joined — and the name's own separators written — with the last separator the
+// prefix used. The backslash rows are Windows-only: elsewhere a backslash is a name byte.
+func TestSpelledRow(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		prefix      string
+		rel         string
+		want        string
+		windowsOnly bool
+	}{
+		{name: "slash prefix", prefix: "src", rel: "inner/b.go", want: "src/inner/b.go"},
+		{name: "./ prefix is kept", prefix: "./src", rel: "a.go", want: "./src/a.go"},
+		{name: "trailing separator is not doubled", prefix: "src/", rel: "a.go", want: "src/a.go"},
+		{name: "backslash prefix", prefix: `C:\work\src`, rel: "inner/b.go", want: `C:\work\src\inner\b.go`, windowsOnly: true},
+		{name: "mixed prefix uses its last separator", prefix: `C:\work/src`, rel: "inner/b.go", want: `C:\work/src/inner/b.go`, windowsOnly: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if tc.windowsOnly && runtime.GOOS != "windows" {
+				t.Skip("a backslash is a separator only on Windows; elsewhere it is a name byte")
+			}
+
+			if got := spelledRow(tc.prefix, tc.rel); got != tc.want {
+				t.Errorf("spelledRow(%q, %q) = %q, want %q", tc.prefix, tc.rel, got, tc.want)
+			}
+		})
 	}
 }
 

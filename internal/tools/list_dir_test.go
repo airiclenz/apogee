@@ -461,7 +461,7 @@ func TestListDir_Execute_MissingDirectorySuggestsSiblings(t *testing.T) {
 			name: "a prefix names its sibling",
 			path: "docs/adr/0025",
 			want: "directory not found: docs/adr/0025 — did you mean: " +
-				filepath.Join("docs", "adr", "0025-interjections") + "/",
+				"docs/adr/0025-interjections/",
 		},
 		{
 			name: "a missing parent offers nothing",

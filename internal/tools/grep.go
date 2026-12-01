@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -291,6 +291,30 @@ func clampContextLines(n int) int {
 	return n
 }
 
+// spelledRow answers the name a multi-path search reports a walked file under: the spelled path
+// prefix exactly as the model wrote it — the spelling its header names (searchScopeAll), never
+// re-spelled or cleaned — followed by rel, the walk's slash-separated name relative to it. The
+// separator that joins them, and the one rel's own separators are written in, is the last one
+// the prefix used (os.IsPathSeparator), so a "C:\work\src" row reads "C:\work\src\sub\a.go"
+// and a "./src" row reads "./src/sub/a.go"; a prefix with no separator joins with "/", and a
+// prefix that already ends in one is not given a second.
+func spelledRow(prefix, rel string) string {
+	separator := "/"
+	for i := len(prefix) - 1; i >= 0; i-- {
+		if os.IsPathSeparator(prefix[i]) {
+			separator = prefix[i : i+1]
+			break
+		}
+	}
+	if separator != "/" {
+		rel = strings.ReplaceAll(rel, "/", separator)
+	}
+	if prefix != "" && os.IsPathSeparator(prefix[len(prefix)-1]) {
+		return prefix + rel
+	}
+	return prefix + separator + rel
+}
+
 // search appends to matches the matches from a single file or from walking a directory, and hands
 // the grown slice back. target carries the tree to enumerate and the opener every file is read
 // through (searchTarget, path_read.go): the tree is used to ENUMERATE names only — a name is opened
@@ -304,7 +328,7 @@ func (t *Grep) search(ctx context.Context, target *searchTarget, prefix string, 
 		}
 		display := target.rel
 		if prefix != "" {
-			display = filepath.ToSlash(prefix)
+			display = prefix
 		}
 		t.searchFile(target, target.rel, display, re, &matches)
 		return matches, nil
@@ -328,7 +352,7 @@ func (t *Grep) search(ctx context.Context, target *searchTarget, prefix string, 
 		}
 		display := rel
 		if prefix != "" {
-			display = path.Join(filepath.ToSlash(prefix), rel)
+			display = spelledRow(prefix, rel)
 		}
 		t.searchFile(target, target.openName(rel), display, re, &matches)
 		if len(matches) >= maxGrepMatches {

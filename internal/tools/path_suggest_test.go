@@ -25,8 +25,9 @@ const (
 // seedSuggestTree creates the read-only tree the suggestSiblings cases share: a directory of
 // seven files sharing one prefix, a mixed-case name, a directory and a file that differ only in
 // case, a sibling that is a symlink out of the root, a parent that is a symlink out of it, and a
-// sibling whose name carries a row break. The row-break entry lives in a directory of its own so
-// the cap-at-five and sort expectations of the other cases are untouched by it.
+// sibling whose name carries a row break (off Windows, where a name cannot hold one). The
+// row-break entry lives in a directory of its own so the cap-at-five and sort expectations of the
+// other cases are untouched by it.
 func seedSuggestTree(t *testing.T, root, outside string) {
 	t.Helper()
 
@@ -55,8 +56,10 @@ func seedSuggestTree(t *testing.T, root, outside string) {
 		filepath.Join("docs", "case", "ReadMe.md"),
 		filepath.Join("docs", "dirs", "bundle.txt"),
 		filepath.Join("docs", "link", "0025-plain.md"),
-		filepath.Join("docs", "rows", rowBreakSibling),
 		"top.txt",
+	}
+	if runtime.GOOS != "windows" { // windows: a file name cannot hold a newline
+		files = append(files, filepath.Join("docs", "rows", rowBreakSibling))
 	}
 	for _, name := range files {
 		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644); err != nil {
@@ -88,6 +91,7 @@ func TestSuggestSiblings(t *testing.T) {
 		given         string
 		want          []string
 		skipOnWindows bool
+		windowsOnly   bool
 	}{
 		{
 			name:  "prefix hits are sorted and capped at five",
@@ -124,6 +128,38 @@ func TestSuggestSiblings(t *testing.T) {
 			rel:   filepath.Join("docs", "adr", "0026"),
 			given: filepath.Join(root, "docs", "adr", "0026"),
 			want:  []string{filepath.Join(root, "docs", "adr", "0026-unrelated.md")},
+		},
+		{
+			name:  "a ./-spelled parent keeps its ./",
+			rel:   filepath.Join("docs", "case", "readme"),
+			given: "./docs/case/readme",
+			want:  []string{"./docs/case/ReadMe.md"},
+		},
+		{
+			name:  "a trailing separator on the missing name is not part of the parent",
+			rel:   filepath.Join("docs", "case", "readme"),
+			given: "docs/case/readme/",
+			want:  []string{"docs/case/ReadMe.md"},
+		},
+		{
+			name:  "a bare name with no parent is answered bare",
+			rel:   "top",
+			given: "top",
+			want:  []string{"top.txt"},
+		},
+		{
+			name:        "a backslash-spelled parent keeps its backslashes",
+			rel:         filepath.Join("docs", "dirs", "bun"),
+			given:       `docs\dirs\bun`,
+			want:        []string{`docs\dirs\Bundle/`, `docs\dirs\bundle.txt`},
+			windowsOnly: true,
+		},
+		{
+			name:        "a mixed-spelled parent keeps each separator as written",
+			rel:         filepath.Join("docs", "dirs", "bun"),
+			given:       `docs/dirs\bun`,
+			want:        []string{`docs/dirs\Bundle/`, `docs/dirs\bundle.txt`},
+			windowsOnly: true,
 		},
 		{
 			name:  "no entry shares the prefix",
@@ -170,6 +206,9 @@ func TestSuggestSiblings(t *testing.T) {
 
 			if tc.skipOnWindows && runtime.GOOS == "windows" {
 				t.Skip("the fixture entry's name holds a newline; Windows has no such files")
+			}
+			if tc.windowsOnly && runtime.GOOS != "windows" {
+				t.Skip("a backslash is a separator only on Windows; elsewhere it is a name byte")
 			}
 
 			got := suggestSiblings(root, tc.rel, tc.given)
@@ -252,8 +291,7 @@ func TestNotFoundRefusalsRouteThroughSuggestions(t *testing.T) {
 	writeFixtureFile(t, filepath.Join(root, "docs", "adr", "0025-interjections.md"), "adr body")
 	writeFixtureFile(t, filepath.Join(root, "pkg", "main.go.bak"), "package pkg\n")
 	writeFixtureFile(t, filepath.Join(root, "go.mod"), "module example.com/fixture\n")
-	sibling := filepath.Join("docs", "adr", "0025-interjections.md")
-	suggested := "file not found: docs/adr/0025 — did you mean: " + sibling
+	suggested := "file not found: docs/adr/0025 — did you mean: docs/adr/0025-interjections.md"
 
 	cases := []struct {
 		name string
@@ -301,7 +339,7 @@ func TestNotFoundRefusalsRouteThroughSuggestions(t *testing.T) {
 			name: "diagnostics",
 			tool: NewDiagnostics(root),
 			args: map[string]any{"path": "pkg/main.go", "vet": false},
-			want: "file not found: pkg/main.go — did you mean: " + filepath.Join("pkg", "main.go.bak"),
+			want: "file not found: pkg/main.go — did you mean: pkg/main.go.bak",
 		},
 		{
 			name: "present_document",
@@ -313,7 +351,7 @@ func TestNotFoundRefusalsRouteThroughSuggestions(t *testing.T) {
 			name: "run_tests path",
 			tool: NewRunTests(root, nil),
 			args: map[string]any{"path": "docs/ad"},
-			want: "path not found: docs/ad — did you mean: " + filepath.Join("docs", "adr") + "/",
+			want: "path not found: docs/ad — did you mean: docs/adr/",
 		},
 		{
 			name: "a virtual-mount miss keeps its wording",

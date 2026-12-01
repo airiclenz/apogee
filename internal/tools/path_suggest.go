@@ -24,9 +24,11 @@ const maxPathSuggestions = 5
 // rel is the missing path relative to that root in NATIVE separator form (workspaceRelative,
 // i.e. filepath.Rel, which is backslash-spelled on Windows), so it is split with filepath and
 // handed to the fence in the same spelling; and given is the model's OWN spelling of the path,
-// which is what the results are spelled in — each entry is joined onto given's parent, so every
-// suggestion is a path the model can hand straight back. (root, rel) alone never carries that
-// spelling, which is why given is a parameter rather than derived.
+// which is what the results are spelled in — each entry is appended to given's parent prefix
+// exactly as the model wrote it (spelledParent), never re-joined with filepath, so a slash-spelled
+// path keeps its slashes on Windows and a "./docs" keeps its "./" on Linux: every suggestion is a
+// path the model can hand straight back. (root, rel) alone never carries that spelling, which is
+// why given is a parameter rather than derived.
 //
 // Matching is case-insensitive, results are sorted by name, and at most maxPathSuggestions are
 // returned; a directory entry carries a trailing "/" as list_dir renders one. The parent is
@@ -61,7 +63,7 @@ func suggestSiblings(root, rel, given string) []string {
 	slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 
 	prefix := strings.ToLower(base)
-	givenParent := filepath.Dir(given)
+	givenParent := spelledParent(given)
 	suggestions := make([]string, 0, maxPathSuggestions)
 	for _, entry := range entries {
 		if len(suggestions) >= maxPathSuggestions {
@@ -72,7 +74,7 @@ func suggestSiblings(root, rel, given string) []string {
 			continue
 		}
 
-		suggestion := filepath.Join(givenParent, name)
+		suggestion := givenParent + name
 		if entry.IsDir() {
 			suggestion += "/"
 		}
@@ -82,6 +84,27 @@ func suggestSiblings(root, rel, given string) []string {
 		return nil
 	}
 	return suggestions
+}
+
+// spelledParent answers the leading part of given that names its parent, up to and including the
+// last separator, exactly as the model spelled it — the prefix a sibling's name is appended to. A
+// separator is whatever the OS accepts as one (os.IsPathSeparator: "/" everywhere, and "\"
+// too on Windows, where a backslash on Linux is a name byte), so a suggestion carries the
+// separator the model used rather than the native one. Trailing separators are dropped first, so
+// "docs/adrx/" answers "docs/" as "docs/adrx" does; a name with no separator has no parent prefix
+// and its siblings are spelled bare, and a volume the model named (Windows "C:name") is kept.
+func spelledParent(given string) string {
+	volume := filepath.VolumeName(given)
+	trimmed := given
+	for len(trimmed) > len(volume)+1 && os.IsPathSeparator(trimmed[len(trimmed)-1]) {
+		trimmed = trimmed[:len(trimmed)-1]
+	}
+	for i := len(trimmed) - 1; i >= len(volume); i-- {
+		if os.IsPathSeparator(trimmed[i]) {
+			return trimmed[:i+1]
+		}
+	}
+	return volume
 }
 
 // notFoundMessage renders a path-not-found refusal for the model: the caller's own wording and

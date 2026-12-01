@@ -190,7 +190,7 @@ func TestWriteTargetNotFound(t *testing.T) {
 	writeFixtureFile(t, filepath.Join(root, "docs", "notes.md"), "n")
 	outside := outsideTarget(t)
 
-	absent := workspaceTarget(t, root, filepath.Join("docs", "note"))
+	absent := workspaceTarget(t, root, "docs/note")
 	_, readErr := absent.read()
 	if got, want := absent.notFound(readErr, "file not found: "), "file not found: docs/note — did you mean: docs/notes.md"; got != want {
 		t.Errorf("notFound on an absence = %q, want %q", got, want)

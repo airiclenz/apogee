@@ -497,7 +497,7 @@ func TestFindFiles_Execute_MissingPathSuggestsSiblings(t *testing.T) {
 			name: "a prefix names its sibling",
 			path: "docs/adr/0025",
 			want: "path not found: docs/adr/0025 — did you mean: " +
-				filepath.Join("docs", "adr", "0025-interjections.md"),
+				"docs/adr/0025-interjections.md",
 		},
 		{
 			name: "a missing parent offers nothing",
