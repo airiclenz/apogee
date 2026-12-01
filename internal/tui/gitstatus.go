@@ -71,11 +71,13 @@ const gitFetchCadence = 5 * time.Minute
 // generation, live only while `ui.git-fetch` is on, the snapshot names an upstream and no watch is
 // active.
 //
-// While a watch is active the one status chain reads the WATCHED session's workspace instead
-// ([Model.gitRoot]): entering and leaving the watch each open a fresh generation at the new root
-// ([Model.retargetGit]), so a read or tick of the other root is inert on arrival, and a watched
-// read folds into the watch's own slot ([watchState].gitSnap), leaving snap — the host's — exactly as
-// the last host read left it. No second chain runs beside it.
+// The one status chain reads the root the session view is bound to ([Model.gitRoot],
+// [viewBinding]) — the host's own workspace, or the WATCHED session's while a watch is active:
+// entering and leaving the watch each open a fresh generation at the new root
+// ([Model.retargetGit]), so a read or tick of the other root is inert on arrival, a landing read at
+// a root the view is no longer bound to stores nothing ([Model.foldGitStatus]), and a watched read
+// folds into the watch's own slot ([watchState].gitSnap), leaving snap — the host's — exactly as the
+// last host read left it. No second chain runs beside it.
 type gitState struct {
 	// snap is the host workspace's last good snapshot; meaningful only when hasSnap. Its entry
 	// lists are nil. A read of a watched workspace never lands here (watchState.gitSnap).
@@ -129,9 +131,10 @@ type gitState struct {
 }
 
 // gitStatusMsg carries one landed status read into the Update loop, stamped with the generation
-// that issued it and how long the read took.
+// that issued it, the root it read and how long the read took.
 type gitStatusMsg struct {
 	gen     int
+	root    string
 	snap    gitstatus.Snapshot
 	inside  bool
 	err     error
@@ -156,15 +159,12 @@ func (m Model) gitWired() bool {
 	return m.opts.GitStatus != nil && m.opts.Workspace != ""
 }
 
-// gitRoot is the root the status chain reads: the watched session's workspace while a watch is
-// active — false when that workspace is unknown, so no read runs at all — and the host's own
-// workspace otherwise. The fetch chain never reads it: it fetches the host workspace only, and only
-// while no watch is active ([Model.gitFetchWanted]).
+// gitRoot is the root the status chain reads: the workspace the session view is bound to
+// ([viewBinding]) — the host's own, or the watched session's while a watch is active — and false
+// when that workspace is unknown, so no read runs at all. The fetch chain never reads it: it fetches
+// the host workspace only, and only while no watch is active ([Model.gitFetchWanted]).
 func (m Model) gitRoot() (root string, ok bool) {
-	if workspace, isWatching := m.watchedWorkspace(); isWatching {
-		return workspace, workspace != ""
-	}
-	return m.opts.Workspace, m.opts.Workspace != ""
+	return m.binding.workspace, m.binding.workspace != ""
 }
 
 // gitSnapshot is the footer's reading of the workspace's git state: the last good snapshot, and
@@ -190,7 +190,7 @@ func (m Model) gitStatusCmd() tea.Cmd {
 	return func() tea.Msg {
 		start := time.Now()
 		snap, inside, err := host.Status(ctx, root)
-		return gitStatusMsg{gen: gen, snap: snap, inside: inside, err: err, elapsed: time.Since(start)}
+		return gitStatusMsg{gen: gen, root: root, snap: snap, inside: inside, err: err, elapsed: time.Since(start)}
 	}
 }
 
@@ -282,11 +282,22 @@ func (m Model) gitFetchInterval() time.Duration {
 // tree clears both. A refused read of the host workspace also posts the refusal's one note
 // ([Model.noteGitRefusal]). All three wait out [gitStatusBackoff] rather than the cadence. A Turn
 // end that arrived meanwhile turns the wait into one read at once.
+//
+// A landing read at a root the view is no longer bound to stores nothing: an owner's fold during a
+// watch ([Model.foldForOwner]) reads the host root on the live generation, and its landing folds
+// under the watched binding. It issues one read of the current root at once instead — none while
+// that root is unknown, which leaves the chain idle.
 func (m Model) foldGitStatus(msg gitStatusMsg) (tea.Model, tea.Cmd) {
 	if !m.gitWired() || msg.gen != m.git.gen {
 		return m, nil
 	}
 	m.git.inFlight = false
+	if root, _ := m.gitRoot(); msg.root != root {
+		m.git.dirty = false
+		read := m.gitStatusCmd()
+		m.git.inFlight = read != nil
+		return m, read
+	}
 	wait := gitStatusWait(m.gitStatusInterval(), msg.elapsed)
 	var refused GitRefusedError
 	switch {

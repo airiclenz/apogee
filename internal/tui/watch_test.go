@@ -207,7 +207,7 @@ func recordHeadEntries() []session.Entry {
 }
 
 // Every door into a watch carries the watched session's workspace root — the journal frame's, else
-// the record's, "" when neither names one — and leaving the watch drops it.
+// the record's, "" when neither names one — and leaving the watch puts the host's back.
 func TestWatchCarriesTheWatchedWorkspace(t *testing.T) {
 	t.Parallel()
 	const browserWorkspace = "/ws/a"
@@ -283,15 +283,20 @@ func TestWatchCarriesTheWatchedWorkspace(t *testing.T) {
 			if m.sessionBrowser.open {
 				m = step(t, m, keyEnter())
 			}
-			workspace, isWatching := m.watchedWorkspace()
+			workspace, isWatching := m.binding.workspace, m.watch.isActive
 			left := step(t, m, keyEsc())
-			leftWorkspace, isStillWatching := left.watchedWorkspace()
+			hostWorkspace := left.opts.Workspace
+			leftRoot, hasLeftRoot := left.gitRoot()
 
 			if !isWatching || workspace != tc.want {
-				t.Errorf("watchedWorkspace() = %q, %v; want %q, true", workspace, isWatching, tc.want)
+				t.Errorf("binding.workspace = %q, watching %v; want %q, true", workspace, isWatching, tc.want)
 			}
-			if isStillWatching || leftWorkspace != "" {
-				t.Errorf("after esc watchedWorkspace() = %q, %v; want \"\", false", leftWorkspace, isStillWatching)
+			if left.watch.isActive || left.binding.workspace != hostWorkspace {
+				t.Errorf("after esc binding.workspace = %q, watching %v; want the host's %q, false",
+					left.binding.workspace, left.watch.isActive, hostWorkspace)
+			}
+			if leftRoot != hostWorkspace || hasLeftRoot != (hostWorkspace != "") {
+				t.Errorf("after esc gitRoot() = %q, %v; want the host's %q", leftRoot, hasLeftRoot, hostWorkspace)
 			}
 		})
 	}
@@ -787,6 +792,31 @@ func TestWatchRepaintsOnTruncation(t *testing.T) {
 	}
 	if got := m.legend(); !strings.Contains(got, "watching again") {
 		t.Errorf("legend = %q; want the reopened journal's title", got)
+	}
+}
+
+// TestWatchRepaintKeepsTheWatchedBinding pins that a repaint of one watch — a truncation clears the
+// view (clearWatchView) — keeps the binding the watch seated: the footer still names the watched
+// workdir and the git chain the watched root.
+func TestWatchRepaintKeepsTheWatchedBinding(t *testing.T) {
+	t.Parallel()
+	const watchedRoot = "/ws/watched"
+	f := newWatchFixture(t, "watched", nil, 0)
+	f.src.workspace = watchedRoot
+	m := enterWatchOn(t, watchEngine(), f)
+
+	f.reopen("again", 0)
+	f.prompt("after", false)
+	m = pollWatch(t, m)
+
+	if got := entryTexts(m, entryUser); !slices.Equal(got, []string{"after"}) {
+		t.Fatalf("setup: user entries = %q; want the truncation repainted", got)
+	}
+	if got, want := m.footerLeftText().segment(footerSegWorkdir), watchedWorkdir(watchedRoot); got != want {
+		t.Errorf("footer workdir = %q after the repaint, want the watched %q", got, want)
+	}
+	if root, ok := m.gitRoot(); root != watchedRoot || !ok {
+		t.Errorf("gitRoot() = %q, %v after the repaint, want the watched %q", root, ok, watchedRoot)
 	}
 }
 

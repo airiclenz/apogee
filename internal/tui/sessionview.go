@@ -15,7 +15,8 @@ import (
 // workflows, the per-run activity board and the lifecycle state — and beside it the rest of what a
 // session boundary resets and a watch must keep apart: the open run views and the scroll and
 // keyboard pointers over the paint, the flash note, the suggestion band's spent set, the session's
-// naming and its cached engine boundary.
+// naming and its cached engine boundary — and the binding that says whose session it is
+// ([viewBinding]), which no session boundary resets.
 //
 // It is the unit a watch swaps: watch mode parks the owner's sessionView whole (watchState.parked,
 // watch.go) and paints the watched run's in its place, and every swap goes through one method
@@ -238,6 +239,27 @@ type sessionView struct {
 	// value-copied Model like the usage readings above (ADR 0011).
 	boundary    domain.Session
 	hasBoundary bool
+
+	// binding says whose session the view shows ([viewBinding]): the own session's, seated once
+	// at construction, or a watched one's, seated whole when the watch starts.
+	binding viewBinding
+}
+
+// viewBinding is the group of facts that say whose session a [sessionView] shows, read in place by
+// the chrome and the git status chain with no test of the watch. seatSession and resumeLoaded never
+// write it: the own session's is seated once at construction (newModel) and survives /clear and a
+// restore, since the workspace is fixed at launch; a watch seats its own whole at entry
+// ([Model.startWatch]) and carries it over every repaint of that watch ([Model.clearWatchView]).
+// Plain values only, so it rides the value-copied Model (ADR 0011).
+type viewBinding struct {
+	// workspace is the session's workspace root: the host's Options.Workspace for the own session,
+	// the watched session's (watchSource.workspace) in a watch; "" when unknown, and then the git
+	// status chain reads nothing ([Model.gitRoot]).
+	workspace string
+	// workdir is the footer's spelling of workspace ([workdirDisplay], escape-stripped), resolved
+	// once as the binding is seated rather than per repaint, since it reads the home directory off
+	// the environment; "" means there is nothing to name and the footer drops the segment.
+	workdir string
 }
 
 // sessionSeed is what a session boundary seats the view from ([Model.seatSession]): a stored

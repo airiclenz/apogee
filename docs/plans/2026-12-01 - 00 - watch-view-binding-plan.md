@@ -60,7 +60,10 @@
 - Other readers of `m.opts.Workspace` (clipboard, `@` listing, panel write keys, git fetch and actions) keep the host root.
 - Reaches the sweep's two tables do not drive: Recall's `AppendPrompt` for `/version` and `/panel width`, the skills reload on typing `/`, the transcript fold preferences (`ui.task-list-open`, `ui.tools-open`).
 
-## 1. The session view carries the workspace it is bound to
+## 1. The session view carries the workspace it is bound to — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): `TestWatchOwnerGitReadNeverLandsInTheWatchedView` lives in `gitstatus_test.go` beside `TestWatchReadsGitInTheWatchedWorkspace`, with a small `foldStatusReads` helper there; a root-mismatched landing also drops the chain's dirty mark, since the read it issues at once already is the follow-up.
+
 
 **What:**
 **Goal:** `sessionView` holds one binding group that says whose session the view shows; it states the session's workspace root and the footer's spelling of it. The footer's workdir segment and the git status chain's root are read from the view in place, with no test of the watch. The own session's group is seated once at construction and survives `/clear` and a restore; a watch's group is seated whole at entry and survives every repaint of that watch. A git status read never stores a snapshot in a view bound to another root. Rendered output is byte-identical inside and outside a watch.

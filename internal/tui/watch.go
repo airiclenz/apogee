@@ -98,7 +98,7 @@ var watchVerbs = map[string]bool{
 // watchSource names the session a watch follows: its id, the record it paints from, the journal it
 // follows, the title the box shows until the journal names one, and the watched session's
 // workspace root — the journal frame's, else the record's, "" when neither names one
-// ([Model.watchedWorkspace]). isForeign marks a session of a
+// (the watch's [viewBinding], seated from it at entry). isForeign marks a session of a
 // watched home (ADR 0103 decision 7), which is never resumable. probe asks whether the owner still
 // holds the session — the door that opens the watch binds it to Store.ProbeHold, so the TUI keeps
 // no store of its own — and a nil probe never ends the watch. openJournal opens the journal the
@@ -184,10 +184,6 @@ type watchState struct {
 	// is for the host's ([Model.keepGitSnapshot]); "" while none is. leaveWatch drops it with the
 	// rest of the watch.
 	gitRefusal string
-	// workdir is the watched workspace as the footer spells it ([workdirDisplay], escape-stripped),
-	// resolved once at entry as newModel resolves m.workdir; "" when the watched workspace is
-	// unknown. leaveWatch drops it with the rest of the watch.
-	workdir string
 	// anchorLine and anchorLocal pin the watched journal's clock to the watcher's: the newest line
 	// time of the last batch that carried one, and the watcher's time.Now() when that batch folded.
 	// A journal time maps onto the watcher's clock only through its distance from anchorLine
@@ -299,7 +295,6 @@ func (m Model) startWatch(src watchSource) (Model, tea.Cmd) {
 		owner:         m.eng,
 		ownerSessions: m.sessions,
 		parked:        m.sessionView,
-		workdir:       watchedWorkdir(src.workspace),
 	}
 	m.eng, m.sessions = inert, nil
 	// The block-paint cache is keyed by entry index (paintcache.go). The parked transcript's is
@@ -310,6 +305,9 @@ func (m Model) startWatch(src watchSource) (Model, tea.Cmd) {
 	m.transcript.paints.clear()
 	m.transcript.paints = newPaintCache()
 	m.clearWatchView()
+	// The watch's binding is seated whole, never edited field by field: the owner's group rides
+	// parked, and clearWatchView carries this one over every repaint of the watch.
+	m.binding = viewBinding{workspace: src.workspace, workdir: watchedWorkdir(src.workspace)}
 	if src.journalPath == "" {
 		gen := m.watch.gen
 		return m, func() tea.Msg { return readRecordOnly(src, gen) }
@@ -523,6 +521,10 @@ func (m Model) foldWhileWatching(msg tea.Msg) (next tea.Model, cmd tea.Cmd, isOw
 //
 // The watch stays active throughout, so the engine holds it takes (holdWatching) still keep a wake,
 // a resume and every waiting pane for after the watch, both inside this fold and in Update's tail.
+//
+// A status read the fold asks for (a Turn end, a landed git action) reads the parked view's root —
+// the host's — on the live generation; its landing folds as the view's, under the watched binding,
+// and [Model.foldGitStatus] drops it for the root it no longer matches.
 func (m Model) foldForOwner(msg tea.Msg) (tea.Model, tea.Cmd) {
 	inert := m.eng
 	m.eng, m.sessions = m.watch.owner, m.watch.ownerSessions
@@ -540,14 +542,15 @@ func (m Model) foldForOwner(msg tea.Msg) (tea.Model, tea.Cmd) {
 // clearWatchView empties the view for a (re)paint of the watched session: an empty transcript under
 // the same display preferences (transcript.reset keeps them), empty boards and accounting, and the
 // watched run idle until its journal says otherwise; every other field of the view starts at its
-// zero value. The parked copy is untouched — every reset below replaces a slice or map rather than
-// editing it in place.
+// zero value but the binding, which is carried over: a repaint of one watch (paintWatchStart, a
+// truncation) still shows the same watched session. The parked copy is untouched — every reset
+// below replaces a slice or map rather than editing it in place.
 func (m *Model) clearWatchView() {
 	fresh := m.transcript
 	fresh.reset()
 	boards := m.thinking
 	boards.reset()
-	m.swapSessionView(sessionView{transcript: fresh, thinking: boards, state: stateIdle})
+	m.swapSessionView(sessionView{transcript: fresh, thinking: boards, state: stateIdle, binding: m.binding})
 	m.reroot()
 }
 

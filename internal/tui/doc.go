@@ -31,7 +31,8 @@
 // `<branch> NΔ N↓ N↑`, [gitFooterSpans] — while a snapshot is held, the session's spend once a
 // call was priced, plus an `✦ offline` marker while the upstream is unreachable), then the mode
 // behind its own symbol ("◐ ask before", [modeMarker]) — the workspace written with the home
-// directory as `~`, [workdirDisplay], resolved once at construction. The row is composed TO the
+// directory as `~`, [workdirDisplay], resolved once as the session view's binding is seated
+// ([viewBinding]). The row is composed TO the
 // window by ONE priority fit ([footerFit], footerfit.go): the workdir and then the branch
 // middle-elide before anything drops ([elidePath], [elideMiddle]), then the spend is given up, then the
 // git segment, then the effort word, then the workdir, then the host, while the model, the offline
@@ -668,10 +669,12 @@
 // follow-up. A read the host refused ([GitRefusedError]) clears the snapshot and records the
 // refusal sentence; any other failed read keeps the last snapshot and the recorded sentence; one
 // that found no work tree clears both; all three wait out a long backoff, never the 5 s cadence.
-// While a watch is active the same one chain reads the WATCHED session's workspace
-// ([Model.gitRoot]) — entering and leaving each open a fresh generation at the new root ([Model.retargetGit]), leaving re-reads the host at once, a watch of an unknown
-// workspace reads nothing — and a watched read folds into the watch's own slot, never the host's
-// snapshot. The fetch chain is a second generation, live only while `ui.git-fetch` is on, the host
+// The chain reads the root the session view is bound to ([Model.gitRoot], [viewBinding]), so
+// while a watch is active the same one chain reads the WATCHED session's workspace — entering and
+// leaving each open a fresh generation at the new root ([Model.retargetGit]), leaving re-reads the
+// host at once, a watch of an unknown workspace reads nothing, and a read that lands at a root the
+// view is no longer bound to stores nothing ([Model.foldGitStatus]) — and a watched read folds into
+// the watch's own slot, never the host's snapshot. The fetch chain is a second generation, live only while `ui.git-fetch` is on, the host
 // snapshot names an upstream and no watch is active — armed by a landed read or the pref switched
 // on, retired at its own next step when any of that goes away — and a fetch that lands asks for a
 // status read. Every call runs under the program context [Build] derives and its cleanup

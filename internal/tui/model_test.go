@@ -8763,11 +8763,11 @@ func TestFooterWorkdirIsEscapeStripped(t *testing.T) {
 	// The field is read directly, so the CSI fixture stands: the sequence goes whole and the name
 	// around it is what is left.
 	const want = "projRED"
-	if strings.ContainsRune(m.workdir, 0x1b) {
-		t.Errorf("m.workdir keeps the ESC: %q", m.workdir)
+	if strings.ContainsRune(m.binding.workdir, 0x1b) {
+		t.Errorf("m.binding.workdir keeps the ESC: %q", m.binding.workdir)
 	}
-	if !strings.HasSuffix(m.workdir, want) {
-		t.Errorf("m.workdir = %q, want it to end %q — the sequence gone, its text kept", m.workdir, want)
+	if !strings.HasSuffix(m.binding.workdir, want) {
+		t.Errorf("m.binding.workdir = %q, want it to end %q — the sequence gone, its text kept", m.binding.workdir, want)
 	}
 	// The painted row is read through ansiPattern, which would eat an unstripped CSI along with the
 	// styling, so its half of the claim is an OSC form of the same name.

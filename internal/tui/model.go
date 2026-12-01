@@ -577,19 +577,6 @@ type Model struct {
 	sessionView
 
 	// Content & layout.
-	// workdir is the footer's workspace fact: Options.Workspace respelled for display
-	// (workdirDisplay), resolved ONCE at construction rather than per repaint because it reads the
-	// home directory off the environment and neither input can change while the session runs — the
-	// workspace is fixed at launch and /clear opens the next session in the same one. A plain
-	// string, so it rides the value-copied Model (ADR 0011); "" means there is nothing to name and
-	// the footer drops the segment.
-	//
-	// It is escape-stripped as it is resolved, on the same seam the footer's other segments cross
-	// ([Model.footerLeftText]): a directory NAME is filesystem-authored text like any other, and a
-	// workspace root called "ws\x1b[31mRED" would otherwise hand the terminal a colour the theme
-	// never chose. Stripping here rather than at paint time keeps the field's one-resolution
-	// promise — every reader of m.workdir gets the sanitized spelling, once.
-	workdir       string
 	th            theme // the palette and reusable styles; rebuilt whenever the colour scheme changes (ADR 0040)
 	width, height int
 	ready         bool // a WindowSizeMsg has sized the layout at least once
@@ -900,15 +887,23 @@ func newModel(parent context.Context, eng Engine, opts Options, notify func(tea.
 	// And the frame its seal memo (boxdraw.go), for the same reason and built the same once.
 	m.seals = newSealMemo()
 
-	// Resolve the footer's spelling of that same workspace once, for the same reason: the home
-	// lookup is an environment read, and neither it nor the workspace changes for the life of the
-	// session. A failed lookup leaves home "", which simply returns the path unrespelled — a footer
-	// that says the long form is right, one that guesses a home is not.
+	// Seat the own session's binding once, before seatSession, which never writes it: the workspace
+	// is fixed at launch and /clear opens the next session in the same one. The footer's spelling is
+	// resolved here rather than per repaint: the home lookup is an environment read, and neither it
+	// nor the workspace changes for the life of the session. A failed lookup
+	// leaves home "", which simply returns the path unrespelled — a footer that says the long form is
+	// right, one that guesses a home is not.
+	//
+	// The spelling is escape-stripped as it is resolved, on the same seam the footer's other segments
+	// cross ([Model.footerLeftText]): a directory NAME is filesystem-authored text like any other, and
+	// a workspace root called "ws\x1b[31mRED" would otherwise hand the terminal a colour the theme
+	// never chose. Stripping here rather than at paint time keeps the one-resolution promise — every
+	// reader of the binding's workdir gets the sanitized spelling, once.
 	home, err := os.UserHomeDir()
 	if err != nil {
 		home = ""
 	}
-	m.workdir = stripEscapes(workdirDisplay(opts.Workspace, home))
+	m.binding = viewBinding{workspace: opts.Workspace, workdir: stripEscapes(workdirDisplay(opts.Workspace, home))}
 
 	// Seat the session the Model opens on (seatSession): a fresh start's zero seed, or the record a
 	// --resume start resolved (resumedSeed), through the one operation /clear and a /sessions restore
@@ -4628,10 +4623,10 @@ func (m Model) footerRow(row, w int) footerLayout {
 // It is present only once some call was priced (spendText): a session on servers with no `price:`
 // shows no segment at all rather than a zero no server charged.
 //
-// While a watch is active the workdir is the WATCHED session's ([watchState.workdir]), led by the
-// `watching` marker ([footerSegWatching]) that says so, and the git segment reads the watched
-// snapshot ([Model.footerGitSegment]); a watch of an unknown workspace shows the marker alone. The
-// host, model and effort stay the watcher's own.
+// The workdir is the session view's own ([viewBinding]): while a watch is active that is the
+// WATCHED session's, led by the `watching` marker ([footerSegWatching]) that says so, and the git
+// segment reads the watched snapshot ([Model.footerGitSegment]); a watch of an unknown workspace
+// shows the marker alone. The host, model and effort stay the watcher's own.
 func (m Model) footerLeftText() footerInput {
 	var effort string
 	override, profile := m.eng.ThinkingEffort()
@@ -4639,9 +4634,9 @@ func (m Model) footerLeftText() footerInput {
 	if label, show := footerEffortLabel(override, profile, stripEscapes(support.Default), support.Supported); show {
 		effort = label
 	}
-	workdir, watching := m.workdir, ""
+	watching := ""
 	if m.watch.isActive {
-		workdir, watching = m.watch.workdir, watchingLabel
+		watching = watchingLabel
 	}
 	in := footerInput{
 		segments: []footerSegment{
@@ -4649,7 +4644,7 @@ func (m Model) footerLeftText() footerInput {
 			{id: footerSegModel, text: footerRun(m.th.glyphs, m.upstreamSegments()...)},
 			{id: footerSegEffort, text: effort},
 			{id: footerSegWatching, text: watching},
-			{id: footerSegWorkdir, text: workdir},
+			{id: footerSegWorkdir, text: m.binding.workdir},
 			m.footerGitSegment(),
 			{id: footerSegSpend, text: spendText(domain.Sum(m.usage, m.delegateUsageTotal()), m.currency())},
 		},
@@ -5464,13 +5459,6 @@ func (m Model) topLevelModel() string {
 		return m.watch.model
 	}
 	return m.opts.Model
-}
-
-// watchedWorkspace is the workspace root of the session a read-only watch follows — the journal
-// frame's, else the record's, "" when neither names one — and whether a watch is active at all, so
-// a watch of an unknown workspace is told apart from no watch. Leaving the watch clears it.
-func (m Model) watchedWorkspace() (workspace string, isWatching bool) {
-	return m.watch.source.workspace, m.watch.isActive
 }
 
 // contextUsage is the live context-window gauge's data: tokens Used out of the window Limit, and

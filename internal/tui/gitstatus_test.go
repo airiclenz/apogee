@@ -925,3 +925,77 @@ func TestWatchReadsGitInTheWatchedWorkspace(t *testing.T) {
 		}
 	})
 }
+
+// TestWatchOwnerGitReadNeverLandsInTheWatchedView pins the root check on a landing status read. An
+// owner Msg folded during a watch (foldForOwner) asks for a read with the parked view in place, so
+// it reads the HOST root on the live generation, and its landing folds under the watched binding.
+// It must store nothing there: the chain reads the watched root at once instead, so the footer's git
+// segment stays the watched session's, and after esc it is the host's again.
+func TestWatchOwnerGitReadNeverLandsInTheWatchedView(t *testing.T) {
+	t.Parallel()
+	const hostBranch, watchedBranch = "main", "theirs"
+	cases := []struct {
+		name         string
+		startsAction bool
+		msg          tea.Msg
+	}{
+		{"a git action begun before the watch lands", true, gitActionDoneMsg{action: gitActionPull, result: "pull: already up to date"}},
+		{"a cancelled Exchange ends the owner's Turn", false, cancelledMsg{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, host := gitActionsModelWith(t, tracked(), &fakeGitActionsHost{}, func(opts *Options) { opts.UI.GitFetch = false })
+			watchedRoot := t.TempDir()
+			host.set(func(f *fakeGitHost) {
+				f.byRoot = map[string]gitstatus.Snapshot{watchedRoot: {Branch: watchedBranch}}
+			})
+			if tc.startsAction {
+				// The hold is taken and the action's Cmd is left unlanded: tc.msg is its landing.
+				started, _ := m.startGitAction(gitActionPull)
+				m = started.(Model)
+			}
+			m, cmd := m.enterWatch(watchWithWorkspace(t, watchedRoot).src)
+			if !m.watch.isActive {
+				t.Fatal("setup: enterWatch did not enter watch mode")
+			}
+			m = foldAll(t, m, expandBatch(cmd))
+			if got := m.footerGitSegment().text; !strings.Contains(got, watchedBranch) {
+				t.Fatalf("setup: git segment = %q; want the watched branch %q", got, watchedBranch)
+			}
+
+			m, cmd = stepCmd(t, m, tc.msg)
+			reads := statusReads(gitMsgs(cmd, shortWindow))
+			if tc.startsAction && len(reads) == 0 {
+				t.Error("the landed git action asked for no status read")
+			}
+			m = foldStatusReads(t, m, reads)
+
+			if got := m.footerGitSegment().text; !strings.Contains(got, watchedBranch) || strings.Contains(got, hostBranch) {
+				t.Errorf("git segment = %q while watching; want the watched branch %q, never the host's %q",
+					got, watchedBranch, hostBranch)
+			}
+			m, cmd = stepCmd(t, m, keyEsc())
+			m = foldStatusReads(t, m, statusReads(gitMsgs(cmd, shortWindow)))
+			if got := m.footerGitSegment().text; !strings.Contains(got, hostBranch) {
+				t.Errorf("git segment = %q after esc; want the host branch %q", got, hostBranch)
+			}
+		})
+	}
+}
+
+// foldStatusReads folds reads into m and goes on with the status reads those folds issue until
+// none does — every read of the chain run, its ticks left unfired.
+func foldStatusReads(t *testing.T, m Model, reads []gitStatusMsg) Model {
+	t.Helper()
+	for len(reads) > 0 {
+		var next []gitStatusMsg
+		for _, read := range reads {
+			var folded tea.Cmd
+			m, folded = stepCmd(t, m, read)
+			next = append(next, statusReads(gitMsgs(folded, shortWindow))...)
+		}
+		reads = next
+	}
+	return m
+}

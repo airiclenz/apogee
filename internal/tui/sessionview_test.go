@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -310,6 +311,103 @@ func TestBootResumeSeatsTheLabelByTheOneRule(t *testing.T) {
 
 			if got := m.currency(); got != tc.want {
 				t.Errorf("currency() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// ----------------------------------------------------------------------------
+// The view's binding: whose session the view shows (viewBinding)
+// ----------------------------------------------------------------------------
+
+// TestSessionViewBindingFollowsTheSwap pins that the chrome and the git chain read the binding of
+// the view in place, with no test of the watch: with no watch active, a swap to a view bound to
+// another workspace moves each fact, and the swap back moves it back. Each row is one fact the
+// view's binding states.
+func TestSessionViewBindingFollowsTheSwap(t *testing.T) {
+	t.Parallel()
+	const ownWorkspace, otherWorkspace, otherWorkdir = "/ws/own", "/ws/other", "~/other"
+	rows := []struct {
+		name       string
+		read       func(Model) string
+		own, other string
+	}{
+		{
+			name:  "the footer's workdir",
+			read:  func(m Model) string { return m.footerLeftText().segment(footerSegWorkdir) },
+			own:   filepath.FromSlash(ownWorkspace),
+			other: otherWorkdir,
+		},
+		{
+			name: "the git status root",
+			read: func(m Model) string {
+				root, _ := m.gitRoot()
+				return root
+			},
+			own:   ownWorkspace,
+			other: otherWorkspace,
+		},
+	}
+	opts := testOpts
+	opts.Workspace = ownWorkspace
+	own := newTestModelEng(t, &fakeEngine{}, opts)
+	other := own.sessionView
+	other.binding = viewBinding{workspace: otherWorkspace, workdir: otherWorkdir}
+
+	swapped := own
+	parked := swapped.swapSessionView(other)
+	back := swapped
+	back.swapSessionView(parked)
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			if got := row.read(own); got != row.own {
+				t.Errorf("own view reads %q, want %q", got, row.own)
+			}
+			if got := row.read(swapped); got != row.other {
+				t.Errorf("after the swap it reads %q, want the swapped-in view's %q", got, row.other)
+			}
+			if got := row.read(back); got != row.own {
+				t.Errorf("after the swap back it reads %q, want %q again", got, row.own)
+			}
+		})
+	}
+}
+
+// TestSeatSessionLeavesTheBindingAlone pins that a session boundary never writes the view's
+// binding: the workspace is fixed at launch, so /clear and a restore keep the one construction
+// seated, whatever seed they seat.
+func TestSeatSessionLeavesTheBindingAlone(t *testing.T) {
+	t.Parallel()
+	bound := viewBinding{workspace: "/ws/bound", workdir: "~/bound"}
+	record := func(t *testing.T) session.Record {
+		t.Helper()
+		stored := newTestModel(t)
+		stored.transcript.addUser("a stored question", nil)
+		blob, err := encodeTranscript(&stored.transcript)
+		if err != nil {
+			t.Fatalf("encodeTranscript: %v", err)
+		}
+		return session.Record{Meta: session.Meta{ID: "sess-1", Title: "prior work"}, Transcript: blob}
+	}
+	cases := []struct {
+		name string
+		seed func(t *testing.T) sessionSeed
+	}{
+		{"a zero seed", func(*testing.T) sessionSeed { return sessionSeed{} }},
+		{"a record seed", func(t *testing.T) sessionSeed { return recordSeed(record(t), false) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := spentSessionModel(t)
+			m.binding = bound
+
+			m.seatSession(tc.seed(t))
+
+			if m.binding != bound {
+				t.Errorf("binding = %+v after the seat, want %+v left alone", m.binding, bound)
 			}
 		})
 	}
