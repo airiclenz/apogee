@@ -2026,8 +2026,8 @@ func TestWatchRefusesTheGitActionsPicker(t *testing.T) {
 		t.Fatal("setup: enterWatch did not enter watch mode")
 	}
 	m = foldAll(t, m, expandBatch(cmd))
-	if !m.watch.hasGitSnap || m.watch.gitSnap.Branch != untracked().Branch {
-		t.Fatalf("setup: the watched git read did not land (%+v), so the footer shows no watched git segment", m.watch.gitSnap)
+	if !m.binding.git.hasSnap || m.binding.git.snap.Branch != untracked().Branch {
+		t.Fatalf("setup: the watched git read did not land (%+v), so the footer shows no watched git segment", m.binding.git.snap)
 	}
 
 	y, first, _ := footerGitCells(t, m)

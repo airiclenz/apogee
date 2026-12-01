@@ -189,7 +189,7 @@ func TestFooterStatesTheSessionSpend(t *testing.T) {
 // withGitSnapshot hands the footer a held git snapshot, as a landed status read leaves it
 // (gitstatus.go) — the footer reads the Model's state, not the poll that filled it.
 func withGitSnapshot(m Model, snap gitstatus.Snapshot) Model {
-	m.git.snap, m.git.hasSnap = snap, true
+	m.binding.git.snap, m.binding.git.hasSnap = snap, true
 	return m
 }
 
@@ -233,7 +233,7 @@ func TestFooterStatesTheGitSegment(t *testing.T) {
 			if tc.snap != nil {
 				m = withGitSnapshot(m, *tc.snap)
 			}
-			m.git.refusal = tc.refusal
+			m.binding.git.refusal = tc.refusal
 			if got := footerLeftRun(t, m, 160); got != tc.want {
 				t.Errorf("footer's left run = %q, want %q", got, tc.want)
 			}
@@ -495,7 +495,7 @@ func TestFooterTonesTheGitRefusedMarker(t *testing.T) {
 	t.Parallel()
 
 	m := footerFactsModel(t)
-	m.git.refusal = testRefusal.Sentence
+	m.binding.git.refusal = testRefusal.Sentence
 	tones := footerToneOpeners(t, m)
 
 	footer := m.footerContent(160)

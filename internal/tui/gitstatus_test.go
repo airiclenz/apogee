@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/parser"
 	"go/token"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -282,47 +283,48 @@ func TestGitStatusRefusalClearsTheSnapshotAndRecordsTheSentence(t *testing.T) {
 	}
 
 	m = landWith(m, func(f *fakeGitHost) { f.err = fmt.Errorf("git rev-parse: %w", testRefusal) })
-	if m.git.hasSnap || m.git.refusal != testRefusal.Sentence {
+	if m.binding.git.hasSnap || m.binding.git.refusal != testRefusal.Sentence {
 		t.Fatalf("after a refused read hasSnap %v, refusal %q; want the snapshot cleared and %q recorded",
-			m.git.hasSnap, m.git.refusal, testRefusal.Sentence)
+			m.binding.git.hasSnap, m.binding.git.refusal, testRefusal.Sentence)
 	}
 
 	m = landWith(m, func(f *fakeGitHost) { f.err = errors.New("git rev-parse: timed out") })
-	if m.git.refusal != testRefusal.Sentence {
-		t.Errorf("after a failed read refusal %q; want the recorded sentence kept", m.git.refusal)
+	if m.binding.git.refusal != testRefusal.Sentence {
+		t.Errorf("after a failed read refusal %q; want the recorded sentence kept", m.binding.git.refusal)
 	}
 
 	m = landWith(m, func(f *fakeGitHost) { f.err = nil })
-	if !m.git.hasSnap || m.git.refusal != "" {
+	if !m.binding.git.hasSnap || m.binding.git.refusal != "" {
 		t.Errorf("after a good read hasSnap %v, refusal %q; want the snapshot back and the sentence cleared",
-			m.git.hasSnap, m.git.refusal)
+			m.binding.git.hasSnap, m.binding.git.refusal)
 	}
 
 	m = landWith(m, func(f *fakeGitHost) { f.err = testRefusal })
 	m = landWith(m, func(f *fakeGitHost) { f.err, f.inside = nil, false })
-	if m.git.hasSnap || m.git.refusal != "" {
-		t.Errorf("after a not-inside read hasSnap %v, refusal %q; want both cleared", m.git.hasSnap, m.git.refusal)
+	if m.binding.git.hasSnap || m.binding.git.refusal != "" {
+		t.Errorf("after a not-inside read hasSnap %v, refusal %q; want both cleared", m.binding.git.hasSnap, m.binding.git.refusal)
 	}
 }
 
 // TestGitStatusWatchedRefusalLandsInTheWatchSlot pins a refused read of the watched workspace to
-// the watch's own slot: the host's snapshot and refusal stay as its last read left them.
+// the git slot of the watch's view: the parked view's slot — the host's — stays exactly as its last
+// read left it.
 func TestGitStatusWatchedRefusalLandsInTheWatchSlot(t *testing.T) {
 	t.Parallel()
 
 	host := newFakeGitHost(tracked())
 	m, _ := land(t, gitModel(t, host, false))
+	hostSlot := m.binding.git
 	host.set(func(f *fakeGitHost) { f.err = testRefusal })
 
 	m, cmd := m.enterWatch(watchWithWorkspace(t, t.TempDir()).src)
 	m = foldAll(t, m, expandBatch(cmd))
-	if m.watch.hasGitSnap || m.watch.gitRefusal != testRefusal.Sentence {
-		t.Errorf("watched slot hasGitSnap %v, refusal %q; want the refusal %q recorded there",
-			m.watch.hasGitSnap, m.watch.gitRefusal, testRefusal.Sentence)
+	if m.binding.git.hasSnap || m.binding.git.refusal != testRefusal.Sentence {
+		t.Errorf("watched slot hasSnap %v, refusal %q; want the refusal %q recorded there",
+			m.binding.git.hasSnap, m.binding.git.refusal, testRefusal.Sentence)
 	}
-	if !m.git.hasSnap || m.git.refusal != "" {
-		t.Errorf("host slot hasSnap %v, refusal %q; want the host's last good read untouched",
-			m.git.hasSnap, m.git.refusal)
+	if parked := m.watch.parked.binding.git; !hostSlot.hasSnap || !reflect.DeepEqual(parked, hostSlot) {
+		t.Errorf("parked slot = %+v; want the host's last good read %+v untouched", parked, hostSlot)
 	}
 	if !strings.Contains(footerPlain(m), gitRefusedLabel) {
 		t.Errorf("the watched refusal shows no %q on the footer: %q", gitRefusedLabel, footerPlain(m))
@@ -715,6 +717,37 @@ func watchWithWorkspace(t *testing.T, workspace string) *watchFixture {
 	return f
 }
 
+// TestWatchLeavesTheHostGitSnapshotParked pins that the host's git snapshot rides the parked view
+// through a watch: the host's read stands on the footer, a watched read lands the watched
+// workspace's in the watch's view, and right after esc — before the host re-read esc issues has
+// landed — the footer shows the host's snapshot again, from the view swapped back in.
+func TestWatchLeavesTheHostGitSnapshotParked(t *testing.T) {
+	t.Parallel()
+	const hostBranch, watchedBranch = "host-branch", "watched-branch"
+
+	host := newFakeGitHost(gitstatus.Snapshot{Branch: hostBranch})
+	m, _ := land(t, gitModel(t, host, false))
+	if footer := footerPlain(m); !strings.Contains(footer, hostBranch) {
+		t.Fatalf("setup: the host read shows no %q on the footer: %q", hostBranch, footer)
+	}
+	host.set(func(f *fakeGitHost) { f.snap = gitstatus.Snapshot{Branch: watchedBranch} })
+
+	m, cmd := m.enterWatch(watchWithWorkspace(t, t.TempDir()).src)
+	m = foldAll(t, m, expandBatch(cmd))
+	if footer := footerPlain(m); !strings.Contains(footer, watchedBranch) || strings.Contains(footer, hostBranch) {
+		t.Fatalf("watching, the footer = %q; want the watched %q and not the host's %q", footer, watchedBranch, hostBranch)
+	}
+
+	m, _ = stepCmd(t, m, keyEsc())
+	if m.watch.isActive || !m.git.inFlight {
+		t.Fatalf("after esc watching %v, inFlight %v; want the watch left and the host re-read in flight",
+			m.watch.isActive, m.git.inFlight)
+	}
+	if footer := footerPlain(m); !strings.Contains(footer, hostBranch) || strings.Contains(footer, watchedBranch) {
+		t.Errorf("right after esc the footer = %q; want the host's %q back and not the watched %q", footer, hostBranch, watchedBranch)
+	}
+}
+
 // TestWatchReadsGitInTheWatchedWorkspace pins the one status chain's root across a watch: it reads
 // the watched workspace while watching, keeps that snapshot apart from the host's, runs no fetch,
 // reads nothing where the watch names no workspace, and reads the host again at once on leaving —
@@ -743,11 +776,11 @@ func TestWatchReadsGitInTheWatchedWorkspace(t *testing.T) {
 		if status, _ := host.roots(); !slices.Equal(status, []string{hostRoot, watchedRoot}) {
 			t.Errorf("status roots = %q; want the host's, then the watched workspace's", status)
 		}
-		if !m.git.hasSnap || m.git.snap.Branch != "main" {
-			t.Errorf("host snapshot = %+v (%v); want the host's last read untouched", m.git.snap, m.git.hasSnap)
+		if parked := m.watch.parked.binding.git; !parked.hasSnap || parked.snap.Branch != "main" {
+			t.Errorf("host snapshot = %+v (%v); want the host's last read untouched", parked.snap, parked.hasSnap)
 		}
-		if !m.watch.hasGitSnap || m.watch.gitSnap.Branch != "theirs" {
-			t.Errorf("watched snapshot = %+v (%v); want the watched read", m.watch.gitSnap, m.watch.hasGitSnap)
+		if !m.binding.git.hasSnap || m.binding.git.snap.Branch != "theirs" {
+			t.Errorf("watched snapshot = %+v (%v); want the watched read", m.binding.git.snap, m.binding.git.hasSnap)
 		}
 
 		// The fetch in flight at entry lands: the chain retires and no further fetch runs. Its
@@ -783,8 +816,8 @@ func TestWatchReadsGitInTheWatchedWorkspace(t *testing.T) {
 			t.Errorf("status roots = %q; want the host's read last, on leaving", status)
 		}
 		m = step(t, m, late[0])
-		if !m.git.inFlight || m.git.snap.Branch != "main" {
-			t.Errorf("a late watched read folded after the watch: snapshot %+v, inFlight %v", m.git.snap, m.git.inFlight)
+		if !m.git.inFlight || m.binding.git.snap.Branch != "main" {
+			t.Errorf("a late watched read folded after the watch: snapshot %+v, inFlight %v", m.binding.git.snap, m.git.inFlight)
 		}
 		m = foldAll(t, m, leaving)
 		if m.git.inFlight || !m.git.fetchLive {
@@ -851,9 +884,9 @@ func TestWatchReadsGitInTheWatchedWorkspace(t *testing.T) {
 			t.Errorf("Init read generation %d at %q; want one read, generation 1, at the watched root", read.gen, status)
 		}
 		m = step(t, m, read)
-		if !m.watch.hasGitSnap || m.git.hasSnap {
+		if !m.binding.git.hasSnap || m.watch.parked.binding.git.hasSnap {
 			t.Errorf("watched snapshot held %v, host snapshot held %v; want the read in the watch's slot only",
-				m.watch.hasGitSnap, m.git.hasSnap)
+				m.binding.git.hasSnap, m.watch.parked.binding.git.hasSnap)
 		}
 	})
 

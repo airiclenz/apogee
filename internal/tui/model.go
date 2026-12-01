@@ -4660,15 +4660,12 @@ func (m Model) footerLeftText() footerInput {
 // [gitRefusedLabel] marker alone, in the error tone, while the slot holds a refusal sentence
 // ([GitRefusedError]) — so a refused repository never reads as no repository — or an empty one —
 // the segment absent WITH its separator — while no snapshot is held: unwired, not yet landed, or a
-// workspace outside any work tree. While a watch is active it is the WATCHED workspace's slot
-// ([watchState.gitSnap], [watchState.gitRefusal]), never the host's, so a watch of an unknown
-// workspace — which reads none — shows no git segment at all.
+// workspace outside any work tree. The slot is the git slot of the view in place
+// ([viewBinding].git): while a watch is active that is the WATCHED workspace's, never the host's, so
+// a watch of an unknown workspace — which reads none — shows no git segment at all.
 func (m Model) footerGitSegment() footerSegment {
 	snap, ok := m.gitSnapshot()
-	refusal := m.git.refusal
-	if m.watch.isActive {
-		snap, ok, refusal = m.watch.gitSnap, m.watch.hasGitSnap, m.watch.gitRefusal
-	}
+	refusal := m.binding.git.refusal
 	switch {
 	case refusal != "":
 		return gitFooterSegment([]footerSpan{{text: gitRefusedLabel, tone: footerToneError}})

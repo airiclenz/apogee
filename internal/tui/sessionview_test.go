@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/gitstatus"
 	"github.com/airiclenz/apogee/internal/session"
 	"github.com/airiclenz/apogee/internal/sidepanel"
 )
@@ -324,13 +325,14 @@ func TestBootResumeSeatsTheLabelByTheOneRule(t *testing.T) {
 
 // TestSessionViewBindingFollowsTheSwap pins that the chrome, the Event fold and the git chain read
 // the binding of the view in place, with no test of the watch: with no watch active, a swap to a
-// view bound to another workspace, model and window moves each fact, and the swap back moves it
-// back. The own view's override is empty, so its model and window read the session's own binding
+// view bound to another workspace, model, window and git snapshot moves each fact, and the swap back
+// moves it back. The own view's override is empty, so its model and window read the session's own binding
 // (m.opts). Each row is one fact the view's binding states.
 func TestSessionViewBindingFollowsTheSwap(t *testing.T) {
 	t.Parallel()
 	const ownWorkspace, otherWorkspace, otherWorkdir = "/ws/own", "/ws/other", "~/other"
 	const otherModel, otherWindow = "model-b", 131072
+	const ownBranch, otherBranch = "own-branch", "other-branch"
 	opts := testOpts
 	opts.Workspace = ownWorkspace
 	opts.Model = "model-a" // the own binding, with testOpts' 32768 window
@@ -376,10 +378,26 @@ func TestSessionViewBindingFollowsTheSwap(t *testing.T) {
 			own:   "a model-b cell",
 			other: "no model cell",
 		},
+		{
+			name: "the footer's git segment",
+			read: func(_ *testing.T, m Model) string {
+				segment := m.footerLeftText().segment(footerSegGit)
+				for _, branch := range []string{ownBranch, otherBranch} {
+					if strings.Contains(segment, branch) {
+						return branch
+					}
+				}
+				return segment
+			},
+			own:   ownBranch,
+			other: otherBranch,
+		},
 	}
 	own := newTestModelEng(t, &fakeEngine{}, opts)
+	own.binding.git = gitSlot{snap: gitstatus.Snapshot{Branch: ownBranch}, hasSnap: true}
 	other := own.sessionView
-	other.binding = viewBinding{workspace: otherWorkspace, workdir: otherWorkdir, model: otherModel, window: otherWindow}
+	other.binding = viewBinding{workspace: otherWorkspace, workdir: otherWorkdir, model: otherModel, window: otherWindow,
+		git: gitSlot{snap: gitstatus.Snapshot{Branch: otherBranch}, hasSnap: true}}
 
 	swapped := own
 	parked := swapped.swapSessionView(other)
@@ -442,10 +460,12 @@ func TestOwnSessionNeverSetsTheBindingOverride(t *testing.T) {
 
 // TestSeatSessionLeavesTheBindingAlone pins that a session boundary never writes the view's
 // binding: the workspace is fixed at launch, so /clear and a restore keep the one construction
-// seated, whatever seed they seat.
+// seated, whatever seed they seat — its git slot included, so the footer's git segment stands.
 func TestSeatSessionLeavesTheBindingAlone(t *testing.T) {
 	t.Parallel()
-	bound := viewBinding{workspace: "/ws/bound", workdir: "~/bound"}
+	const branch = "bound-branch"
+	bound := viewBinding{workspace: "/ws/bound", workdir: "~/bound",
+		git: gitSlot{snap: gitstatus.Snapshot{Branch: branch}, hasSnap: true}}
 	record := func(t *testing.T) session.Record {
 		t.Helper()
 		stored := newTestModel(t)
@@ -471,8 +491,11 @@ func TestSeatSessionLeavesTheBindingAlone(t *testing.T) {
 
 			m.seatSession(tc.seed(t))
 
-			if m.binding != bound {
+			if !reflect.DeepEqual(m.binding, bound) {
 				t.Errorf("binding = %+v after the seat, want %+v left alone", m.binding, bound)
+			}
+			if segment := m.footerLeftText().segment(footerSegGit); !strings.Contains(segment, branch) {
+				t.Errorf("footer's git segment = %q after the seat, want it still naming %q", segment, branch)
 			}
 		})
 	}

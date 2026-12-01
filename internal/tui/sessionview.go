@@ -249,8 +249,9 @@ type sessionView struct {
 // the chrome, the Event fold and the git status chain with no test of the watch. seatSession and
 // resumeLoaded never write it: the own session's is seated once at construction (newModel) and
 // survives /clear and a restore, since the workspace is fixed at launch; a watch seats its own whole
-// at entry ([Model.startWatch]), moves only its model and window override as the journal names them,
-// and carries it over every repaint of that watch ([Model.clearWatchView]). Plain values only, so it
+// at entry ([Model.startWatch]), moves only its model and window override as the journal names them
+// and its git slot as a status read lands, and carries it over every repaint of that watch
+// ([Model.clearWatchView]). Plain values only, so it
 // rides the value-copied Model (ADR 0011).
 type viewBinding struct {
 	// workspace is the session's workspace root: the host's Options.Workspace for the own session,
@@ -273,6 +274,14 @@ type viewBinding struct {
 	// ([transcript.applyUsage]).
 	model  string
 	window int
+	// git is the git status slot of workspace ([gitSlot]): its last good snapshot, has-snapshot
+	// flag and refusal sentence, which [Model.keepGitSnapshot] stores in the view in place and the
+	// footer's git segment, the git actions gate and the fetch chain read in place. It starts zero
+	// for both kinds of seat — the own one at construction, a watch's at entry — and fills when the
+	// first read at workspace lands; a repaint of one watch carries it, and the parked view keeps
+	// the host's for esc. The status chain's generation and in-flight state, the fetch state and the
+	// action state are the host's and stay on the Model ([gitState]).
+	git gitSlot
 }
 
 // sessionSeed is what a session boundary seats the view from ([Model.seatSession]): a stored

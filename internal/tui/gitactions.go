@@ -121,14 +121,16 @@ func (m Model) gitActionsWired() bool {
 // with instead of the picker, and false where the picker may open. In a repository the host
 // refused it answers with the refusal sentence the status read recorded ([GitRefusedError]), the
 // one that names the key; with no git to act on it says so; while a Turn runs or a decision is
-// pending, and while a git action is still running, the actions wait.
+// pending, and while a git action is still running, the actions wait. It reads the git slot of the
+// view in place ([viewBinding].git), which is the host's wherever it is asked: the opener refuses a
+// watch before it asks, and an owner fold has the parked view in place.
 func (m Model) gitActionsRefusal() (string, bool) {
 	switch {
 	case !m.gitActionsWired():
 		return noGitActionsNote, true
-	case m.git.refusal != "":
-		return m.git.refusal, true
-	case !m.git.hasSnap:
+	case m.binding.git.refusal != "":
+		return m.binding.git.refusal, true
+	case !m.binding.git.hasSnap:
 		return noGitActionsNote, true
 	case m.busy():
 		return gitActionsBusyNote, true
@@ -174,8 +176,8 @@ type gitActionRow struct {
 // branch. It is derived per frame and re-derived at accept, so a snapshot that lands under the open
 // pane moves the rows and the accept reads the same list it drew.
 func (m Model) gitActionsOffered() []gitActionRow {
-	upstream := stripEscapes(m.git.snap.Upstream)
-	hasUpstream := m.git.hasSnap && upstream != ""
+	upstream := stripEscapes(m.binding.git.snap.Upstream)
+	hasUpstream := m.binding.git.hasSnap && upstream != ""
 	push := gitActionRow{gitActionPush, "push", "push to origin and track it — never forced"}
 	if hasUpstream {
 		push.gloss = "push to " + upstream + " — never forced"
@@ -208,7 +210,7 @@ func (m Model) gitActionRows() []popupRow {
 // gitActionsPickerTitle names the picker: "git actions", and the branch HEAD is on where it is on
 // one. The branch is the repository's text, so it is stripped like every other footer fact.
 func (m Model) gitActionsPickerTitle() string {
-	if branch := stripEscapes(m.git.snap.Branch); m.git.hasSnap && branch != "" {
+	if branch := stripEscapes(m.binding.git.snap.Branch); m.binding.git.hasSnap && branch != "" {
 		return gitActionsTitle + " — " + branch
 	}
 	return gitActionsTitle
@@ -257,8 +259,8 @@ func (m Model) startGitBranches() (tea.Model, tea.Cmd) {
 // ([gitBranchRows]).
 func (m Model) offerGitBranches(names []string) Model {
 	current := ""
-	if m.git.hasSnap {
-		current = m.git.snap.Branch
+	if m.binding.git.hasSnap {
+		current = m.binding.git.snap.Branch
 	}
 	offered := make([]string, 0, len(names))
 	for _, name := range names {
@@ -294,7 +296,7 @@ func (m Model) gitBranchRows() []popupRow {
 // gitBranchPickerTitle names the branch picker: "switch branch", and the branch it switches from
 // where HEAD is on one.
 func (m Model) gitBranchPickerTitle() string {
-	if branch := stripEscapes(m.git.snap.Branch); m.git.hasSnap && branch != "" {
+	if branch := stripEscapes(m.binding.git.snap.Branch); m.binding.git.hasSnap && branch != "" {
 		return gitBranchTitle + " — from " + branch
 	}
 	return gitBranchTitle
@@ -335,7 +337,7 @@ func (m *Model) raiseGitRebaseConfirm() tea.Cmd {
 // gitRebaseRows is the rebase confirm's offering, in answer order: rebase, then cancel.
 func (m Model) gitRebaseRows() []popupRow {
 	onto := "its upstream"
-	if upstream := stripEscapes(m.git.snap.Upstream); m.git.hasSnap && upstream != "" {
+	if upstream := stripEscapes(m.binding.git.snap.Upstream); m.binding.git.hasSnap && upstream != "" {
 		onto = upstream
 	}
 	return []popupRow{
@@ -346,7 +348,7 @@ func (m Model) gitRebaseRows() []popupRow {
 
 // gitRebasePickerTitle asks the confirm's question, naming the branch where HEAD is on one.
 func (m Model) gitRebasePickerTitle() string {
-	if branch := stripEscapes(m.git.snap.Branch); m.git.hasSnap && branch != "" {
+	if branch := stripEscapes(m.binding.git.snap.Branch); m.binding.git.hasSnap && branch != "" {
 		return "rebase " + branch + " onto its upstream?"
 	}
 	return "rebase onto the upstream?"

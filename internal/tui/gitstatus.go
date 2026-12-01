@@ -59,9 +59,29 @@ const gitStatusBackoff = time.Minute
 // gitFetchCadence is the fetch chain's cadence: how long after a fetch lands the next one runs.
 const gitFetchCadence = 5 * time.Minute
 
-// gitState is the Model's view of the workspace's git state and of the two chains that keep it
-// current. It holds plain values only — the snapshot with its entry lists dropped — so it copies
-// safely with the Model (ADR 0011).
+// gitSlot is the git state of the workspace a session view is bound to, as the last status read
+// left it: part of the view's binding ([viewBinding].git), so it is swapped with the view. The own
+// session's view holds the host workspace's, a watch's view the watched workspace's, and while a
+// watch runs the parked view keeps the host's last read for esc. [Model.keepGitSnapshot] is its one
+// writer. Plain values only — the snapshot with its entry lists dropped — so it copies safely with
+// the Model (ADR 0011).
+type gitSlot struct {
+	// snap is the workspace's last good snapshot; meaningful only when hasSnap. Its entry lists
+	// are nil.
+	snap gitstatus.Snapshot
+	// hasSnap reports that the workspace was inside a work tree at the last good read. A read
+	// that failed for any reason but a refusal keeps it (and snap); a read that found no work tree
+	// or was refused clears it.
+	hasSnap bool
+	// refusal is the refusal sentence ([GitRefusedError]) from the last read that was refused; ""
+	// while none is recorded. A refused read records it, a good read or one that found no work tree
+	// clears it, and any other failed read keeps it, as it keeps snap.
+	refusal string
+}
+
+// gitState is the Model's state of the two chains that keep the view's git slot ([gitSlot])
+// current — the host's own, not the view's, so no swap moves it. It holds plain values only, so it
+// copies safely with the Model (ADR 0011).
 //
 // The status chain is ONE live generation, like the heartbeat's: a read is issued, its landing
 // folds the snapshot and arms the next read one wait later, so two reads never overlap. A Turn end
@@ -75,22 +95,11 @@ const gitFetchCadence = 5 * time.Minute
 // [viewBinding]) — the host's own workspace, or the WATCHED session's while a watch is active:
 // entering and leaving the watch each open a fresh generation at the new root
 // ([Model.retargetGit]), so a read or tick of the other root is inert on arrival, a landing read at
-// a root the view is no longer bound to stores nothing ([Model.foldGitStatus]), and a watched read
-// folds into the watch's own slot ([watchState].gitSnap), leaving snap — the host's — exactly as the
-// last host read left it. No second chain runs beside it.
+// a root the view is no longer bound to stores nothing ([Model.foldGitStatus]), and a read folds
+// into the git slot of the view in place ([viewBinding].git): a watched read into the watch's view,
+// leaving the parked view's slot — the host's — exactly as the last host read left it. No second
+// chain runs beside it.
 type gitState struct {
-	// snap is the host workspace's last good snapshot; meaningful only when hasSnap. Its entry
-	// lists are nil. A read of a watched workspace never lands here (watchState.gitSnap).
-	snap gitstatus.Snapshot
-	// hasSnap reports that the workspace was inside a work tree at the last good read. A read
-	// that failed for any reason but a refusal keeps it (and snap); a read that found no work tree
-	// or was refused clears it.
-	hasSnap bool
-	// refusal is the host's refusal sentence ([GitRefusedError]) from the last read that was
-	// refused; "" while none is recorded. A refused read records it, a good read or one that found
-	// no work tree clears it, and any other failed read keeps it, as it keeps snap. A read of a
-	// watched workspace never lands here (watchState.gitRefusal).
-	refusal string
 	// notedRefusal is the last refusal sentence a host read posted its one note for
 	// ([Model.noteGitRefusal]); "" until one has. A refused landing whose sentence matches it posts
 	// nothing, so a refusal that stands is noted once rather than every backoff.
@@ -167,10 +176,11 @@ func (m Model) gitRoot() (root string, ok bool) {
 	return m.binding.workspace, m.binding.workspace != ""
 }
 
-// gitSnapshot is the footer's reading of the workspace's git state: the last good snapshot, and
-// false when there is none to show (unwired, not yet landed, not inside a work tree, or refused).
+// gitSnapshot is the footer's reading of the workspace's git state, from the git slot of the view in
+// place ([viewBinding].git): the last good snapshot, and false when there is none to show
+// (unwired, not yet landed, not inside a work tree, or refused).
 func (m Model) gitSnapshot() (gitstatus.Snapshot, bool) {
-	return m.git.snap, m.git.hasSnap
+	return m.binding.git.snap, m.binding.git.hasSnap
 }
 
 // gitStatusCmd runs one status read off the Update loop and reports it stamped with the CURRENT
@@ -275,8 +285,8 @@ func (m Model) gitFetchInterval() time.Duration {
 }
 
 // foldGitStatus folds one landed read and re-arms the chain from HERE, so reads never overlap. The
-// snapshot and the refusal sentence land in the slot of the root it was read at
-// ([Model.keepGitSnapshot]). A refused read ([GitRefusedError]) clears the snapshot and records
+// snapshot and the refusal sentence land in the git slot of the view bound to the root it was read
+// at ([Model.keepGitSnapshot]). A refused read ([GitRefusedError]) clears the snapshot and records
 // its sentence; any other failed read keeps the last snapshot and the recorded sentence — a
 // timed-out read on a slow box is no reason to blank the segment — and a read that found no work
 // tree clears both. A refused read of the host workspace also posts the refusal's one note
@@ -342,16 +352,13 @@ func (m Model) foldGitStatusTick(msg gitStatusTickMsg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(read, recheck)
 }
 
-// keepGitSnapshot stores a landed read's snapshot and refusal sentence ("" for none) in the slot of
-// the root it was read at: the watch's own while a watch is active, the host's otherwise. The
-// generation bump at each watch boundary ([Model.retargetGit]) is what guarantees a read lands only
-// while its root is current.
+// keepGitSnapshot stores a landed read's snapshot and refusal sentence ("" for none) in the git slot
+// of the view in place ([viewBinding].git), which is the view bound to the root it was read at: the
+// watch's view while a watch is active, the own session's otherwise. The generation bump at each
+// watch boundary ([Model.retargetGit]) is what guarantees a read lands only while its root is
+// current.
 func (m *Model) keepGitSnapshot(snap gitstatus.Snapshot, inside bool, refusal string) {
-	if m.watch.isActive {
-		m.watch.gitSnap, m.watch.hasGitSnap, m.watch.gitRefusal = snap, inside, refusal
-		return
-	}
-	m.git.snap, m.git.hasSnap, m.git.refusal = snap, inside, refusal
+	m.binding.git = gitSlot{snap: snap, hasSnap: inside, refusal: refusal}
 }
 
 // The words a refused repository ([GitRefusedError]) is stated in beside its own sentence.
@@ -384,12 +391,13 @@ func countsOnly(s gitstatus.Snapshot) gitstatus.Snapshot {
 	return s
 }
 
-// gitFetchWanted reports whether the fetch chain should run: `ui.git-fetch` is on, the host's last
-// good snapshot names an upstream to fetch from, and no watch is active — the watch reads another
-// workspace's status and fetches nothing, so a chain running at entry retires at its next step, and
-// the host read on leaving arms it again.
+// gitFetchWanted reports whether the fetch chain should run: `ui.git-fetch` is on, the last good
+// snapshot in the view's git slot ([viewBinding].git) — the host's, since no watch is active — names
+// an upstream to fetch from, and no watch is active — the watch reads another workspace's status and
+// fetches nothing, so a chain running at entry retires at its next step, and the host read on
+// leaving arms it again.
 func (m Model) gitFetchWanted() bool {
-	return m.gitWired() && m.opts.UI.GitFetch && !m.watch.isActive && m.git.hasSnap && m.git.snap.Upstream != ""
+	return m.gitWired() && m.opts.UI.GitFetch && !m.watch.isActive && m.binding.git.hasSnap && m.binding.git.snap.Upstream != ""
 }
 
 // armGitFetch opens the fetch chain when it is wanted and none runs, and issues its first fetch at

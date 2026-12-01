@@ -659,8 +659,8 @@
 // The footer's git state is the package's THIRD tick chain, on the heartbeat's shape. [GitStatusHost]
 // is the seam the binary backs with its hardened git runner — this package imports internal/gitstatus
 // for the Snapshot value and neither internal/gitexec nor internal/subprocess, so no git child is
-// ever started here, and none on the render path: Update and View read only the [gitState] the
-// folds keep. [Model.Init] issues the first status read on the generation newModel armed, and the
+// ever started here, and none on the render path: Update and View read only the git slot the folds
+// keep in the session view ([gitSlot], [viewBinding]). [Model.Init] issues the first status read on the generation newModel armed, and the
 // landing re-arms from HERE, max(5 s, 4 × the read's own duration) later, so reads never overlap
 // and a slow repository is read less often rather than back to back. ONE LIVE CHAIN is the
 // invariant, kept the armBeat way: a Turn end ([gitAfterTurn]) asks for a read now through
@@ -673,9 +673,11 @@
 // while a watch is active the same one chain reads the WATCHED session's workspace — entering and
 // leaving each open a fresh generation at the new root ([Model.retargetGit]), leaving re-reads the
 // host at once, a watch of an unknown workspace reads nothing, and a read that lands at a root the
-// view is no longer bound to stores nothing ([Model.foldGitStatus]) — and a watched read folds into
-// the watch's own slot, never the host's snapshot. The fetch chain is a second generation, live only while `ui.git-fetch` is on, the host
-// snapshot names an upstream and no watch is active — armed by a landed read or the pref switched
+// view is no longer bound to stores nothing ([Model.foldGitStatus]) — and a read folds into the git
+// slot of the view in place, so a watched read lands in the watch's view and the parked view keeps
+// the host's snapshot for esc. The chain's own state — generation, in-flight, fetch and action — is
+// the host's and stays on the Model ([gitState]). The fetch chain is a second generation, live only
+// while `ui.git-fetch` is on, the host snapshot names an upstream and no watch is active — armed by a landed read or the pref switched
 // on, retired at its own next step when any of that goes away — and a fetch that lands asks for a
 // status read. Every call runs under the program context [Build] derives and its cleanup
 // cancels, so a git child still blocked at exit is cancelled with it. An unwired seam arms nothing.
@@ -1024,7 +1026,8 @@
 // [Model.observeBinding], [Model.applyRebind], [Model.applyPendingRebind]) and the
 // [Model.blockedUpstream] refusal the offline state is spent on (the Model still owns the
 // [heartbeatState] field itself); gitstatus.go the footer's git poll — the [GitStatusHost] seam,
-// the [gitState] the Model keeps, and the status and fetch chains that keep it current
+// the chain state the Model keeps ([gitState]), the git slot the session view holds ([gitSlot]), and
+// the status and fetch chains that keep it current
 // ([Model.refreshGit], [Model.armGitFetch], [Model.foldGitStatus], [Model.foldGitFetch]); gitactions.go
 // the [GitActionsHost] seam the user's own fetch, pull, push, sync, switch and rebase run through (ADR 0108),
 // and the git actions picker /git and a click on the footer's git segment open ([Model.openGitActions]):

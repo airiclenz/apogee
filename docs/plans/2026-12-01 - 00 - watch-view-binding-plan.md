@@ -134,7 +134,11 @@ Depends on item 1.
 - `grep -c 'foldEventAgainst' internal/tui/*.go` prints only `:0` lines
 **Commit:** `refactor(tui): read the watched model and window from the view's override`
 
-## 3. The git snapshot slot lives in the view
+## 3. The git snapshot slot lives in the view — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): the slot is a named type `gitSlot` (snap, hasSnap, refusal) held as `viewBinding.git`; `gitSlot` is declared in gitstatus.go beside `gitState`, which keeps the chain, fetch, action and noted-refusal state.
+NOTES (2026-12-01): `viewBinding` is no longer comparable (`gitstatus.Snapshot` carries entry slices), so `TestSeatSessionLeavesTheBindingAlone` compares with `reflect.DeepEqual`; it asserts the footer's git segment in both seed cases, the zero seed included.
+NOTES (2026-12-01): prose re-worded beyond the plan's grep, by meaning — `gitSnapshot`, `gitFetchWanted`, `foldGitStatus` and `gitActionsRefusal` docs (gitstatus.go, gitactions.go) and `doc.go`'s file-map line for gitstatus.go, all in Files already.
 
 Depends on item 1.
 

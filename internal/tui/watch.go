@@ -19,7 +19,6 @@ import (
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/eventjson"
-	"github.com/airiclenz/apogee/internal/gitstatus"
 	"github.com/airiclenz/apogee/internal/session"
 	"github.com/airiclenz/apogee/internal/undo"
 	"github.com/airiclenz/apogee/internal/workflow"
@@ -162,16 +161,6 @@ type watchState struct {
 	hasRunFinished bool
 	// ending is the owner's end once the probe found the hold free; past it nothing is read.
 	ending watchEnding
-	// gitSnap is the watched workspace's last good git snapshot, meaningful only when hasGitSnap:
-	// the status chain reads the watched workspace while watching ([Model.gitRoot]) and folds here
-	// ([Model.keepGitSnapshot]), so the host's own snapshot (gitState.snap) stays as its last read
-	// left it. Its entry lists are nil, and leaveWatch drops it with the rest of the watch.
-	gitSnap    gitstatus.Snapshot
-	hasGitSnap bool
-	// gitRefusal is the watched workspace's recorded refusal sentence, kept as gitState.refusal
-	// is for the host's ([Model.keepGitSnapshot]); "" while none is. leaveWatch drops it with the
-	// rest of the watch.
-	gitRefusal string
 	// anchorLine and anchorLocal pin the watched journal's clock to the watcher's: the newest line
 	// time of the last batch that carried one, and the watcher's time.Now() when that batch folded.
 	// A journal time maps onto the watcher's clock only through its distance from anchorLine
@@ -454,7 +443,8 @@ const (
 // landed opens the branch picker over the view, so it waits for the watch like any other surface.
 //
 // The git status chain's Msgs fold as the view's: while watching, the chain reads the watched
-// workspace and its fold keeps that snapshot in the watch's own slot ([Model.keepGitSnapshot]); a
+// workspace and its fold keeps that snapshot in the git slot of the watch's view
+// ([Model.keepGitSnapshot], [viewBinding].git), leaving the parked view's — the host's — alone; a
 // read of the host root issued before the watch carries a retired generation and is inert.
 func watchRouteOf(msg tea.Msg) watchRoute {
 	switch msg := msg.(type) {
