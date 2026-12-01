@@ -235,13 +235,12 @@ func TestResolveOptionsRecordsTheFilesItRead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			globalPath, projectRoot := layerFixture(t, tt.global, "workflow-retries: 6\n")
-			wantRoot, err := filepath.EvalSymlinks(projectRoot)
-			if err != nil {
-				t.Fatalf("resolve %s: %v", projectRoot, err)
-			}
+			// The workspace is its own project root, which projectroot.Resolve hands back as given:
+			// never symlink-resolved, so never an 8.3 temp name expanded either.
+			wantRoot := projectRoot
 			opts := Options{ConfigDir: filepath.Dir(globalPath), Workspace: projectRoot}
 
-			_, err = ApplyConfigOffer(&opts, func(string) bool { return false },
+			_, err := ApplyConfigOffer(&opts, func(string) bool { return false },
 				func(string) string { return "" }, os.ReadFile, noNotify)
 
 			if (err != nil) != tt.wantErr {

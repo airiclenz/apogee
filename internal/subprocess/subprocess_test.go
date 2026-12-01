@@ -766,7 +766,11 @@ func TestRunSubprocessReportsAStartFailure(t *testing.T) {
 			if res.ExitCode == 0 {
 				t.Errorf("ExitCode = 0 for a command that never started")
 			}
-			if !strings.Contains(res.CombinedOutput, "could not be started") || !strings.Contains(res.CombinedOutput, tc.wantCause) {
+			// The cause names the path raw (Linux's fork/exec, any chdir failure) or %q-quoted (exec's
+			// PATH lookup on Windows), so either spelling counts.
+			named := strings.Contains(res.CombinedOutput, tc.wantCause) ||
+				strings.Contains(res.CombinedOutput, strconv.Quote(tc.wantCause))
+			if !strings.Contains(res.CombinedOutput, "could not be started") || !named {
 				t.Errorf("CombinedOutput = %q, want the start failure naming %q", res.CombinedOutput, tc.wantCause)
 			}
 		})

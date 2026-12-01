@@ -709,6 +709,9 @@ func TestEveryConfigKeyReachesTheOptions(t *testing.T) {
 // is a function rather than a literal at its call site so the exhaustive file has one home as the
 // suites that want it come and go.
 func everyKeyFileConfig() fileConfig {
+	// bob's home is absolute on this OS: "/home/bob/.apogee" on Linux, a volume-rooted twin on
+	// Windows, where a path with a bare leading separator is not absolute and watch-homes refuses it.
+	bobHome := filepath.Join(filepath.VolumeName(os.TempDir())+string(filepath.Separator), "home", "bob", ".apogee")
 	return fileConfig{
 		Mode: "auto", Bypass: boolptr(true), Server: "the-box", Editor: "hx",
 		SubAgentsServer:    "the-box",
@@ -773,7 +776,7 @@ func everyKeyFileConfig() fileConfig {
 				{Section: domain.SidePanelTasks, Mode: domain.SidePanelModeHidden},
 			}}},
 		Sessions: &sessionsConfig{MaxAge: strptr("720h"), MaxCount: countptr(50),
-			WatchHomes: watchHomesConfig{{Label: "bob", Path: "/home/bob/.apogee"}},
+			WatchHomes: watchHomesConfig{{Label: "bob", Path: bobHome}},
 			ShareGroup: "apogee-watch"},
 	}
 }

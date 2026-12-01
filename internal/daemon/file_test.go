@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -276,7 +277,7 @@ func TestLoadNamesEveryDefect(t *testing.T) {
 		{
 			name:  "a workspace that is a file",
 			yaml:  entry("      workspace: " + notADirectory + "\n"),
-			wants: []string{"is a file", notADirectory},
+			wants: []string{"is a file", fmt.Sprintf("%q", notADirectory)},
 		},
 		{
 			name:   "a leading ~ with no home to expand against",

@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -185,8 +186,8 @@ func TestEditRefusalsWriteNothing(t *testing.T) {
 			if !strings.Contains(err.Error(), tt.wantMsg) {
 				t.Errorf("refusal = %v, want it to mention %q", err, tt.wantMsg)
 			}
-			// A file-shape refusal is about a file, so it names the one it is about.
-			if !strings.Contains(err.Error(), path) {
+			// A file-shape refusal is about a file, so it names the one it is about, %q-quoted.
+			if !strings.Contains(err.Error(), fmt.Sprintf("%q", path)) {
 				t.Errorf("refusal = %v, want it to name the config %q", err, path)
 			}
 			if got := readTestConfig(t, path); got != editTestConfig {
@@ -436,7 +437,7 @@ func TestEditRefusesAConfigTheParserCannotRead(t *testing.T) {
 	if err == nil {
 		t.Fatal("a config that does not parse was confirmed; want a refusal")
 	}
-	if !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "cannot unmarshal") {
+	if !strings.Contains(err.Error(), fmt.Sprintf("%q", path)) || !strings.Contains(err.Error(), "cannot unmarshal") {
 		t.Errorf("refusal = %v, want it to name the config and the decoder's error", err)
 	}
 	if got := readTestConfig(t, path); got != content {

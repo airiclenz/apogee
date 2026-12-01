@@ -134,7 +134,9 @@ func fixtureCommandAt(program string, args ...string) string {
 // lets a refusal test prove the program never ran.
 //
 // It is a hard link first and a copy only where the link fails (a temp dir on another volume than
-// the build cache). A hard link is the file itself under the new path — EvalRealPath resolves
+// the build cache) or on Windows, where a hard link to the running test binary cannot be unlinked
+// while it runs, so the test's TempDir cleanup fails with "Access is denied". Windows has no fork,
+// so the copy's ETXTBSY window below does not open there. A hard link is the file itself under the new path — EvalRealPath resolves
 // nothing — and, unlike a copy, it opens nothing for writing. That matters because the tests here
 // run in parallel and fork: a copy holds the new file open for writing while it streams several
 // megabytes of race-enabled binary, and a neighbour that forks in that window hands the fd to its
@@ -155,8 +157,10 @@ func plantKeyCommand(t *testing.T, dir, name string) string {
 		t.Fatalf("making the planted command's directory: %v", err)
 	}
 	path := filepath.Join(dir, name)
-	if err := os.Link(exe, path); err == nil {
-		return path
+	if runtime.GOOS != "windows" {
+		if err := os.Link(exe, path); err == nil {
+			return path
+		}
 	}
 	data, err := os.ReadFile(exe)
 	if err != nil {
