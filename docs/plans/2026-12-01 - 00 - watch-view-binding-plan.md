@@ -291,7 +291,12 @@ Depends on items 3 and 5.
 - `grep -n 'watchRefusedFlash' internal/tui/*.go | grep -v '_test.go' | grep -v 'internal/tui/watch.go:'` prints nothing
 **Commit:** `refactor(tui): ask one read-only question at every door a watch refuses`
 
-## 7. A sweep proves no command or picker reaches a host while watching
+## 7. A sweep proves no command or picker reaches a host while watching — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): bite results — with acceptPicker's watchRefusal() check removed, the sweep fails naming seams on seven picker kinds (ServerHost.RecordChoice, LauncherHost.Load, Scheduler.Add, Scheduler.Stop, ConfigHost.MigrateKey, DelegationHost.Retarget+RecordChoice, ConfigHost.AdoptRules) and the fork kind's act panics on the watch's nil session host (reported by name); with watchRefuses made to answer false it fails naming verbs (/color-scheme, /model, /panel off, /schedule-stop, /server, /stop-server, /sub-agents-server, /unload-model). The tree was restored after each; no production code changed.
+NOTES (2026-12-01): the recorders wrap the existing fakes in the new file alone (a named inner seam, not an embedded one, so a method added to an interface fails the build there); none of the other listed test files needed an edit.
+NOTES (2026-12-01): /panel sends three argument lines, not one — `width 40` and `width reset` (each must log exactly its SettingsHost Write/Reset of ui.side-panel.width) and `off` (refused); the dropdown accept is swept at idle and while running, as the typed line is.
+NOTES (2026-12-01): an act's Cmds run concurrently on their own goroutines and their Msgs are dropped (ticks not followed), every act's Cmds launched before one shared testtime budget is waited on, so the flash's 2 s tick is paid once rather than per act; an act that panics fails by name with what it logged (sweepStep) so it cannot hide the other rows' reaches.
 
 Depends on item 6.
 
