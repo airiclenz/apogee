@@ -219,7 +219,7 @@ type readScope struct {
 // The host's slice is never appended to in place: a func that hands back its own backing array
 // must not find the scratch root written into its spare capacity.
 func (s readScope) extraRoots(input string) []string {
-	if !filepath.IsAbs(input) {
+	if !filepath.IsAbs(security.OnRootVolume(input, s.root)) {
 		return nil
 	}
 	var roots []string
@@ -281,8 +281,8 @@ func (s readScope) missingMountRoot(input string) (string, bool) {
 			candidates = append(slices.Clip(candidates), announced)
 		}
 	}
-	cleaned := filepath.Clean(input)
 	for _, candidate := range candidates {
+		cleaned := filepath.Clean(security.OnRootVolume(input, candidate))
 		if candidate == "" || !lexicallyWithin(cleaned, filepath.Clean(candidate)) {
 			continue
 		}

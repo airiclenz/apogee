@@ -129,13 +129,15 @@ func openPermittedRoot(f Fence, input string) (*os.Root, string, error) {
 
 // permittedName renders input as the absolute path the permit is judged against (Fence.Governs):
 // a relative argument joins the workspace root exactly as every other mutation resolves it, an
-// absolute one stands as given. Cleaning is left to EvalRealPath, which does it on the way to the
-// real path.
+// absolute one stands as given, and a rooted one without a volume takes the root's (OnRootVolume),
+// as the write classifier resolves it. Cleaning is left to EvalRealPath, which does it on the way
+// to the real path.
 func permittedName(root, input string) string {
-	if filepath.IsAbs(input) {
-		return input
+	name := OnRootVolume(input, root)
+	if filepath.IsAbs(name) {
+		return name
 	}
-	return filepath.Join(root, input)
+	return filepath.Join(root, name)
 }
 
 // deepestExistingDir returns the deepest EXISTING directory at or above path — the anchor an

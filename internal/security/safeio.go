@@ -487,11 +487,12 @@ func copyAndClose(dst *os.File, src io.Reader, mode os.FileMode) error {
 // ErrPathEscape) so the caller gets the uniform "outside the workspace" error before any
 // fd is opened; os.Root then enforces the symlink-component half of the fence at use time.
 func rootRelative(input, root string) (string, error) {
+	name := OnRootVolume(input, root)
 	var abs string
-	if filepath.IsAbs(input) {
-		abs = filepath.Clean(input)
+	if filepath.IsAbs(name) {
+		abs = filepath.Clean(name)
 	} else {
-		abs = filepath.Join(root, input)
+		abs = filepath.Join(root, name)
 	}
 	cleanRoot := filepath.Clean(root)
 

@@ -3,6 +3,7 @@ package security
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -37,11 +38,12 @@ var ErrRootInaccessible = errors.New("security: workspace root is not accessible
 // the per-tool copies here means one symlink-aware, traversal-rejecting boundary every
 // guarded tool inherits, in every mode.
 func ResolveInRoot(input, root string) (string, error) {
+	name := OnRootVolume(input, root)
 	var resolved string
-	if filepath.IsAbs(input) {
-		resolved = filepath.Clean(input)
+	if filepath.IsAbs(name) {
+		resolved = filepath.Clean(name)
 	} else {
-		resolved = filepath.Join(root, input)
+		resolved = filepath.Join(root, name)
 	}
 
 	realResolved := EvalRealPath(resolved)
@@ -54,6 +56,24 @@ func ResolveInRoot(input, root string) (string, error) {
 		return realResolved, nil
 	}
 	return "", fmt.Errorf("%w: %q", ErrPathEscape, input)
+}
+
+// OnRootVolume returns input anchored on root's volume when input is rooted but names no volume:
+// `\x` or `/x` on Windows, which filepath.IsAbs reports as relative, so a plain Join would land
+// it INSIDE root (`C:\ws\x`) rather than at the `C:\x` the caller named. Such an input becomes
+// root's volume followed by the cleaned input, and the containment check that follows judges the
+// place the path really denotes — outside the workspace, as the same path is on POSIX. Every
+// other input comes back unchanged: an absolute path, a relative one, a drive-relative `C:x`, and
+// on POSIX (where every rooted path is already absolute) every input.
+//
+// Every gate that branches on filepath.IsAbs for a model-supplied path passes the path through
+// here first, so the write classifier, the write permit and the fence resolve one argument to one
+// name.
+func OnRootVolume(input, root string) string {
+	if input == "" || filepath.IsAbs(input) || filepath.VolumeName(input) != "" || !os.IsPathSeparator(input[0]) {
+		return input
+	}
+	return filepath.VolumeName(root) + filepath.Clean(input)
 }
 
 // WorkspaceRelative renders an already-resolved absolute path in its workspace-relative

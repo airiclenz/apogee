@@ -227,6 +227,7 @@ func resolveTargetUnbounded(input, root string) (writeTarget, bool) {
 	if input == "" {
 		return writeTarget{}, false
 	}
+	input = security.OnRootVolume(input, root)
 	named := filepath.Clean(input)
 	if !filepath.IsAbs(input) {
 		named = filepath.Join(root, input)

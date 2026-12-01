@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/security"
 )
 
 // TestMarkerAccessors_NonMarkerTool proves the marker accessors report a non-marker tool
@@ -299,4 +300,27 @@ func propertyNames(properties map[string]map[string]any) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// TestRootedTargetClassifiesWhereTheFenceWrites pins the write classifier and the write permit to
+// one reading of a rooted path that names no volume (`/x`): both put it on the workspace's volume,
+// outside the workspace, so the approval pane names the place the approved write then lands, and
+// the permit that approval stamps governs that very argument. Were either to join it under the
+// root instead (`C:\ws\x`), the pane would name a path inside the workspace and the approved
+// escape would be refused. On POSIX `/x` is plainly absolute; the row bites on Windows.
+func TestRootedTargetClassifiesWhereTheFenceWrites(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	input := "/apogee-rooted-probe/out.txt"
+	want := filepath.VolumeName(root) + filepath.Clean(input)
+
+	target, ok := resolveTargetUnbounded(input, root)
+	if !ok || target.Named != want {
+		t.Fatalf("resolveTargetUnbounded(%q) = (%q, %v), want (%q, true): outside the workspace, on its volume", input, target.Named, ok, want)
+	}
+	fence := security.Fence{Root: root, Permit: domain.WriteEscapePermit{Real: target.Real}}
+	if !fence.Governs(input) {
+		t.Errorf("a permit for the classified %q does not govern the argument %q", target.Real, input)
+	}
 }

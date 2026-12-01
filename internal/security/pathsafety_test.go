@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -24,6 +25,7 @@ func TestResolveInRoot_StaysWithinRoot_Resolves(t *testing.T) {
 		{"relative nested not-yet-existing", "sub/dir/new.txt"},
 		{"the root itself", "."},
 		{"absolute inside root", filepath.Join(root, "file.txt")},
+		{"rooted without a volume inside root", rootedWithoutVolume(filepath.Join(root, "file.txt"))},
 	}
 
 	for _, tc := range cases {
@@ -55,6 +57,8 @@ func TestResolveInRoot_EscapesRoot_ReturnsErrPathEscape(t *testing.T) {
 		{"parent traversal", "../escape.txt"},
 		{"deep traversal", "a/b/../../../escape.txt"},
 		{"absolute outside root", filepath.Dir(root)},
+		{"rooted without a volume outside root", rootedWithoutVolume(filepath.Dir(root))},
+		{"rooted without a volume at the volume root", string(filepath.Separator) + "nowhere"},
 	}
 
 	for _, tc := range cases {
@@ -68,6 +72,76 @@ func TestResolveInRoot_EscapesRoot_ReturnsErrPathEscape(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestOnRootVolume pins the rule every filepath.IsAbs gate on a model-supplied path shares: a
+// rooted path that names no volume takes the root's, and every other input is left as it is. The
+// rows that spell a volume run only on Windows, the one OS that has volumes; on POSIX every rooted
+// path is already absolute, so the helper is the identity there, which the POSIX row pins.
+func TestOnRootVolume(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		input string
+		root  string
+		want  string
+		goos  string // "" runs everywhere, "windows" only there, "posix" everywhere else
+	}{
+		{name: "empty input", input: "", root: "/ws", want: ""},
+		{name: "relative input", input: "a/b", root: "/ws", want: "a/b"},
+		{name: "POSIX absolute input", input: "/x/../y", root: "/ws", want: "/x/../y", goos: "posix"},
+		{name: "backslash rooted", input: `\x\y`, root: `C:\ws`, want: `C:\x\y`, goos: "windows"},
+		{name: "slash rooted is cleaned", input: "/x/../y", root: `C:\ws`, want: `C:\y`, goos: "windows"},
+		{name: "rooted inside the root", input: `\ws\a`, root: `C:\ws`, want: `C:\ws\a`, goos: "windows"},
+		{name: "UNC root", input: `\x`, root: `\\host\share\ws`, want: `\\host\share\x`, goos: "windows"},
+		{name: "verbatim root", input: `\x`, root: `\\?\C:\ws`, want: `\\?\C:\x`, goos: "windows"},
+		{name: "absolute input stands", input: `D:\x`, root: `C:\ws`, want: `D:\x`, goos: "windows"},
+		{name: "drive-relative input stands", input: `D:x`, root: `C:\ws`, want: `D:x`, goos: "windows"},
+		{name: "UNC input stands", input: `\\host\share\x`, root: `C:\ws`, want: `\\host\share\x`, goos: "windows"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.goos == "windows" && runtime.GOOS != "windows" {
+				t.Skip("volumes exist only on Windows")
+			}
+			if tc.goos == "posix" && runtime.GOOS == "windows" {
+				t.Skip("windows: a slash-rooted path names no volume there, so it takes the root's")
+			}
+			t.Parallel()
+
+			got := OnRootVolume(tc.input, tc.root)
+
+			if got != tc.want {
+				t.Errorf("OnRootVolume(%q, %q) = %q, want %q", tc.input, tc.root, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestRootRelative_RootedWithoutVolume pins the os.Root half of the fence to the same reading as
+// ResolveInRoot: a rooted path without a volume is measured on the root's volume, so one inside
+// the root comes back root-relative and one outside it is refused, never joined under the root.
+func TestRootRelative_RootedWithoutVolume(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+
+	rel, err := rootRelative(rootedWithoutVolume(filepath.Join(root, "sub", "f.txt")), root)
+	if err != nil || rel != filepath.Join("sub", "f.txt") {
+		t.Errorf("rootRelative(inside) = (%q, %v), want (%q, nil)", rel, err, filepath.Join("sub", "f.txt"))
+	}
+	outside := rootedWithoutVolume(filepath.Join(filepath.Dir(root), "f.txt"))
+	if _, err := rootRelative(outside, root); !errors.Is(err, ErrPathEscape) {
+		t.Errorf("rootRelative(%q) err = %v, want ErrPathEscape", outside, err)
+	}
+}
+
+// rootedWithoutVolume spells an absolute path without its volume (`C:\ws\a` as `\ws\a`) — on
+// POSIX, which has no volumes, the path itself.
+func rootedWithoutVolume(abs string) string {
+	return strings.TrimPrefix(abs, filepath.VolumeName(abs))
 }
 
 // WorkspaceRelative names an already-resolved path the way a fenced open wants it: relative to the

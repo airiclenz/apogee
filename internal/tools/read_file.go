@@ -149,7 +149,8 @@ func (t *ReadFile) Execute(ctx context.Context, call domain.ToolCall) (domain.To
 	// live roots are evaluated a second time here, which cannot disagree with the read's own
 	// evaluation about anything this note says: a relative path never consults the extra roots
 	// at all (readScope.extraRoots), and for an absolute path the root argument is unused —
-	// resolveTargetUnbounded cleans such a path on its own.
+	// resolveTargetUnbounded cleans such a path on its own. A rooted path without a volume
+	// (`\x` on Windows) reads only the root's volume, the same one that root's read anchored it on.
 	text, span, rangeFailure := renderFile(displayPath, body, args)
 	if rangeFailure != "" {
 		return errorResult(call.ID, rangeFailure), nil

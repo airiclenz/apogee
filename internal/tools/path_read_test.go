@@ -597,14 +597,20 @@ func TestReadScopeReadsAnExtraRootFileBySymlinkSpelling(t *testing.T) {
 // bounded read under the workspace is byte-for-byte what it was before locate existed — and a
 // path no root accepts carries the workspace's own ErrPathEscape, naming the input, with
 // readBounded rendering the refusal the workspace alone would have rendered.
+//
+// A rooted path without a volume (`\ws\in-workspace.txt`, `/nowhere/x` on Windows) resolves on
+// the workspace's volume (security.OnRootVolume), so it is accepted or refused exactly as the
+// same path is on POSIX. The refusal names the input `%q`-quoted, which doubles a Windows
+// backslash, so the name check compares against that form.
 func TestReadScopeLocate(t *testing.T) {
 	t.Parallel()
 
 	workspace, _, scope := scopeFixture(t)
 	outside := tempRoot(t)
 	writeFixtureFile(t, filepath.Join(outside, "secret.txt"), "not yours")
+	inWorkspace := filepath.Join(workspace, "in-workspace.txt")
 
-	for _, input := range []string{"in-workspace.txt", filepath.Join(workspace, "in-workspace.txt")} {
+	for _, input := range []string{"in-workspace.txt", inWorkspace, strings.TrimPrefix(inWorkspace, filepath.VolumeName(inWorkspace))} {
 		root, target, err := scope.locate(input)
 
 		if err != nil {
@@ -624,7 +630,8 @@ func TestReadScopeLocate(t *testing.T) {
 		if !errors.Is(err, ErrPathEscape) {
 			t.Fatalf("locate(%q) error = %v, want ErrPathEscape", input, err)
 		}
-		if !strings.Contains(err.Error(), input) {
+		quoted := fmt.Sprintf("%q", input)
+		if !strings.Contains(err.Error(), quoted[1:len(quoted)-1]) {
 			t.Errorf("locate(%q) error %q does not name the input", input, err)
 		}
 		if root != "" || target != "" {
