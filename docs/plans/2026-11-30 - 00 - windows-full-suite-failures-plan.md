@@ -399,7 +399,10 @@ NOTES (2026-12-01): bite proven on the Windows host — TestE2ESmokeInProcess an
 - `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/stubllm/`
 **Commit:** `test(stubllm): escape captures substituted into tool-call arguments`
 
-## 16. cmd/apogee: read announced paths and event lines through JSON
+## 16. cmd/apogee: read announced paths and event lines through JSON — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): the scratch-write capture moved into a shared `announcedScratchWriteDir` helper (decoded `path` argument; `announcedScratchWritePath` now anchors on that value) used by both `assertAnnouncedScratchDirIsWritableIn` and `TestHeadlessPlanRunWritesItsOwnScratchDir`, in place of two copies of the raw-JSON regex loop.
+NOTES (2026-12-01): on the host, TestE2EAnnouncedScratchDirRunsUnpromptedInAuto (`export` is a POSIX command cmd.exe rejects), TestE2EAnnouncedScratchDirHoldsTheToolchainCaches and TestE2EAnnouncedWorkspaceThroughASymlink (its `cat` terminal turn hits an Approval pane) still fail after this item, only on their POSIX terminal fixtures — owned by item 17 (Windows twins of the POSIX terminal fixtures); every path assertion this item owns now passes.
 
 **What:** test-only (rest of cluster F, and N): assertions regex the raw JSON arguments and compare against the 8.3 `t.TempDir` spelling; the event-lines golden redacts only the raw workspace path. Tests: TestE2EAnnouncedSkillsRootIsPresentable, TestE2EAnnouncedToolchainRootsAreReadable, TestE2EAnnouncedScratchDirRunsUnpromptedInAuto, TestE2EAnnouncedScratchDirIsWritableByTheNativeWriters, …IsWritableInPlan, …IsWritableInAskBefore, …IsReadableByTheReadTools, TestE2EAnnouncedWorkspaceThroughASymlink, TestE2EAnnouncedSkillPathsUnderASymlinkedHome, TestHeadlessPlanRunWritesItsOwnScratchDir, TestE2EEventLinesGolden.
 **Regression guard.** `assertEveryToolCallNames` cannot compare one path field — the workspace run's `terminal` call holds the path inside `command`, `copy_file` a relative `destination`, grep a `pattern` — so it `json.Unmarshal`s Arguments into `map[string]any` and passes when ANY string value, after `filepath.FromSlash`/`filepath.Clean`, contains `filepath.Clean(want)`; both sides are cleaned because the fixtures append `/a.md`, `/probe.txt` to a backslash capture on Windows.

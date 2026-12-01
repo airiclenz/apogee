@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -127,18 +128,29 @@ func eventLinesGolden(name string) string {
 // This is the set EVERY case takes. A case whose stream carries a value the run itself cannot make
 // repeatable appends its own — the dial's OS error text below, and the standing-prompt token count
 // in the completed run — because a redaction that is not needed everywhere is not shared.
+//
+// The workspace is redacted in its JSON-encoded spelling as well as its raw one: a line carries the
+// path inside a JSON string, where a Windows path's backslashes are doubled and the raw spelling
+// never matches. On a POSIX path the two spellings are the same.
 func eventLinesRedactions(workspace string) []tuitest.Redaction {
 	return []tuitest.Redaction{
 		tuitest.Redact(`"time":"[^"]*"`, `"time":"<time>"`),
 		tuitest.Redact(`"session":"[^"]*"`, `"session":"<session>"`),
 		tuitest.Redact(`"version":"[^"]*"`, `"version":"<version>"`),
 		tuitest.Redact(regexp.QuoteMeta(workspace), "<workspace>"),
+		tuitest.Redact(regexp.QuoteMeta(jsonStringBody(workspace)), "<workspace>"),
 		// An upstream_attempt line carries the attempt's measured clocks, the call's minted request
 		// id and the endpoint of a stub server listening on a port the kernel picked.
 		tuitest.Redact(`"(ttfb|ttft|last|duration)_ms":\d+`, `"${1}_ms":"<ms>"`),
 		tuitest.Redact(`"request_id":"[^"]*"`, `"request_id":"<request>"`),
 		tuitest.Redact(`127\.0\.0\.1:\d+`, `<host:port>`),
 	}
+}
+
+// jsonStringBody is s as it reads inside a JSON string: encoded, without the surrounding quotes.
+func jsonStringBody(s string) string {
+	encoded, _ := json.Marshal(s) // a string always marshals
+	return string(encoded[1 : len(encoded)-1])
 }
 
 // headlessEventLines runs one `apogee headless --format json` in-process — the shape

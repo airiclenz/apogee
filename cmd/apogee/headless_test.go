@@ -1387,12 +1387,7 @@ func TestHeadlessPlanRunWritesItsOwnScratchDir(t *testing.T) {
 
 	// The write the model sent named the announced dir, and that dir is the run's own: the one
 	// under <home>/scratch that carries the record's id.
-	var scratch string
-	for _, call := range toolCalls(stub) {
-		if m := announcedScratchWritePath.FindStringSubmatch(call.Arguments); m != nil {
-			scratch = m[1]
-		}
-	}
+	scratch := announcedScratchWriteDir(t, stub)
 	if scratch == "" {
 		t.Fatal("no write_file call named the announced scratch dir; the capture went unmatched")
 	}

@@ -149,8 +149,13 @@ func TestE2EAnnouncedSkillsRootIsPresentable(t *testing.T) {
 	drv.WaitQuiet(settled)
 
 	// The call named a file under the announced root — the library's resolved real path, which is
-	// what the roots line states — and the capture matched at all.
-	assertEveryToolCallNames(t, stub, filepath.Join(fx.repo, "announced", "prompts", "a.md"))
+	// what the roots line states — and the capture matched at all. The fixture's repo is spelled off
+	// t.TempDir, which on Windows can be the 8.3 short form the resolved root no longer carries.
+	repo, err := filepath.EvalSymlinks(fx.repo)
+	if err != nil {
+		t.Fatalf("resolve the skill library: %v", err)
+	}
+	assertEveryToolCallNames(t, stub, filepath.Join(repo, "announced", "prompts", "a.md"))
 
 	results := toolResults(stub)
 	if len(results) != 1 {
@@ -591,13 +596,16 @@ var announcedScratchExport = regexp.MustCompile(`export TMPDIR=(\S+)/tmp `)
 
 // announcedScratchDir is the scratch path the run's terminal command carried: what the script
 // captured out of the orientation on that request and handed straight back, so reading it here
-// reads what apogee ANNOUNCED rather than what this test could have built for itself.
+// reads what apogee ANNOUNCED rather than what this test could have built for itself. The command
+// is read decoded, so a Windows path comes back with single backslashes rather than JSON's doubled ones.
 func announcedScratchDir(t *testing.T, stub *stubllm.Server) string {
 	t.Helper()
 
 	for _, call := range toolCalls(stub) {
-		if match := announcedScratchExport.FindStringSubmatch(call.Arguments); match != nil {
-			return match[1]
+		for _, value := range toolCallStrings(t, call) {
+			if match := announcedScratchExport.FindStringSubmatch(value); match != nil {
+				return match[1]
+			}
 		}
 	}
 	t.Fatalf("no terminal call exported TMPDIR; the run never used the announced scratch dir")
@@ -614,8 +622,24 @@ const announcedScratchWritePrompt = "Create the probe file in the scratch dir."
 const announcedScratchWriteMarker = "APOGEE-ANNOUNCED-SCRATCH-7e15"
 
 // announcedScratchWritePath lifts the scratch dir back out of the write_file call the model sent:
-// the `path` argument minus the probe file the fixture appended.
-var announcedScratchWritePath = regexp.MustCompile(`"path":"([^"]+)/probe\.txt"`)
+// the decoded `path` argument minus the probe file the fixture appended (announcedScratchWriteDir).
+var announcedScratchWritePath = regexp.MustCompile(`^(.+)/probe\.txt$`)
+
+// announcedScratchWriteDir is the scratch dir the run's write_file call named, read off the
+// decoded `path` argument so a Windows path keeps its single backslashes; empty when no call
+// named the probe file.
+func announcedScratchWriteDir(t *testing.T, stub *stubllm.Server) string {
+	t.Helper()
+
+	var scratch string
+	for _, call := range toolCalls(stub) {
+		path, _ := toolCallArguments(t, call)["path"].(string)
+		if match := announcedScratchWritePath.FindStringSubmatch(path); match != nil {
+			scratch = match[1]
+		}
+	}
+	return scratch
+}
 
 // TestE2EAnnouncedScratchDirIsWritableByTheNativeWriters is the invariant over the orientation
 // block for apogee's OWN write tools: the dir apogee names on its `Scratch dir:` line is writable
@@ -671,12 +695,7 @@ func assertAnnouncedScratchDirIsWritableIn(t *testing.T, mode string) {
 
 	// The path is read back off the call the model SENT — the script captured it out of that
 	// request's own system prompt — so what is checked below is what apogee ANNOUNCED.
-	var scratch string
-	for _, call := range toolCalls(stub) {
-		if match := announcedScratchWritePath.FindStringSubmatch(call.Arguments); match != nil {
-			scratch = match[1]
-		}
-	}
+	scratch := announcedScratchWriteDir(t, stub)
 	if scratch == "" {
 		t.Fatal("no write_file call named the announced scratch dir; the capture went unmatched")
 	}
@@ -1297,8 +1316,13 @@ func toolCalls(stub *stubllm.Server) []stubllm.ToolCall {
 }
 
 // assertEveryToolCallNames fails unless the run issued tool calls at all and every one of them
-// carries want in its arguments — the assertion that the model used the announced path verbatim
-// rather than a path the fixture could have supplied itself.
+// carries want in one of its decoded string arguments — the assertion that the model used the
+// announced path verbatim rather than a path the fixture could have supplied itself.
+//
+// No single field is compared, because the path rides in different ones: a `path`, a copy's
+// `source`, a terminal `command`. Each value is decoded first, so a Windows path is not held in
+// JSON's doubled backslashes, and both sides are cleaned with forward slashes made native, because
+// the fixtures append `/a.md` or `/report.md` to a capture that is backslash-spelled on Windows.
 func assertEveryToolCallNames(t *testing.T, stub *stubllm.Server, want string) {
 	t.Helper()
 
@@ -1306,10 +1330,38 @@ func assertEveryToolCallNames(t *testing.T, stub *stubllm.Server, want string) {
 	if len(calls) == 0 {
 		t.Fatalf("the run issued no tool calls at all; the announced path was never exercised")
 	}
+	want = filepath.Clean(want)
 	for _, call := range calls {
-		if !strings.Contains(call.Arguments, want) {
+		named := slices.ContainsFunc(toolCallStrings(t, call), func(value string) bool {
+			return strings.Contains(filepath.Clean(filepath.FromSlash(value)), want)
+		})
+		if !named {
 			t.Errorf("the %s call reads %s; want the announced path %s",
 				call.Name, call.Arguments, want)
 		}
 	}
+}
+
+// toolCallArguments is a tool call's arguments decoded from the JSON the model sent.
+func toolCallArguments(t *testing.T, call stubllm.ToolCall) map[string]any {
+	t.Helper()
+
+	var args map[string]any
+	if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
+		t.Fatalf("the %s call's arguments %s are not a JSON object: %v", call.Name, call.Arguments, err)
+	}
+	return args
+}
+
+// toolCallStrings is every string value among a tool call's decoded arguments.
+func toolCallStrings(t *testing.T, call stubllm.ToolCall) []string {
+	t.Helper()
+
+	var out []string
+	for _, value := range toolCallArguments(t, call) {
+		if text, ok := value.(string); ok {
+			out = append(out, text)
+		}
+	}
+	return out
 }
