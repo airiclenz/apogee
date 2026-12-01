@@ -506,7 +506,7 @@
 // renders comes from the same open registry toolregistry.go already keys by tool name.
 //
 // The same file carries the STALL GUARD, which answers the half of that question a phrase alone
-// cannot: whether anything is still coming. [Model.lastEvent] is when the engine was last heard
+// cannot: whether anything is still coming. [sessionView.lastEvent] is when the engine was last heard
 // from — every Event stamps it, at any depth and of any variant, and so does an activity move to a
 // kind the guard WATCHES, which is either an Event moving it or a worker just launched
 // (moveActivity, gated by activityKind.isQuietWatched so the restamp can never outgrow what quiet

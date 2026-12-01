@@ -18,7 +18,7 @@ import (
 // delivery into the running Exchange — or, inside a run view, one addressed to the child on screen
 // (ADR 0063). It carries eight things because different consumers need different halves of it:
 //
-//   - id names the row across the two copies of the queue — the Model's display slice and the
+//   - id names the row across the two copies of the queue — the session view's display slice and the
 //     mailbox the worker drains — so the delivery fold can remove exactly the rows that landed
 //     without depending on order or on pointer identity. Ids are minted by the staging side
 //     (the Update goroutine) and are unique within a session, never reused.
@@ -113,7 +113,7 @@ func (m *Model) installBox() {
 }
 
 // push stages it for delivery at the next between-Steps boundary. Called from the Update
-// goroutine. A nil box drops the row silently — see the type doc: the display copy on the Model
+// goroutine. A nil box drops the row silently — see the type doc: the display copy in the session view
 // is what makes that safe, not luck.
 func (b *interjectBox) push(it queuedInterjection) {
 	if b == nil {
@@ -188,7 +188,7 @@ func (b *interjectBox) withdraw(id int) bool {
 // skip the delivery notification entirely.
 //
 // The drain is unconditional: rows leave the mailbox even if a delivery later in the batch fails.
-// That is deliberate — the Model's display copy is the queue of record, and a row that did not
+// That is deliberate — the session view's display copy is the queue of record, and a row that did not
 // land simply stays on it (reported by the delivery Msg naming only what DID land) and goes out at
 // the terminal boundary instead (flushAfterCompletion). A row is never silently lost, and never
 // delivered twice.

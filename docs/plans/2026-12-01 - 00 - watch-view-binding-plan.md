@@ -212,7 +212,13 @@ Fix for `watch-throughput-watcher-clock` (not a regression: these stamps stayed 
 - `grep -n 'time\.Now()' internal/tui/activity.go internal/tui/fold.go internal/tui/transcript.go` — every hit is the view clock's own read, the `now`-hook fallback, or carries the comment this item requires
 **Commit:** `fix(tui): time a watched run's throughput and quiet clock on the journal's clock`
 
-## 5. The quiet clock, the attempt ring and the queued input live in the view
+## 5. The quiet clock, the attempt ring and the queued input live in the view — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): consequential edit — internal/tui/engineholds.go: made necessary by Model.quiescent now asking with the whole parked view in place (the engineHolds.quiescent doc named "the parked session's state")
+NOTES (2026-12-01): internal/tui/watch.go needed no edit — clearWatchView already builds the watch view with every field zero but binding, and foldForOwner's swap carries the moved fields with the parked view; no comment there put the four fields on the Model.
+NOTES (2026-12-01): interjectSeq stays on the Model (as the item says); its doc now says why — a counter parked with the view would mint an id again.
+NOTES (2026-12-01): TestE2EWatchLeavesTheParkedQueueAlone launches on e2eWorkspace and runs the watched session (runElsewhere) in that same workspace, since /sessions lists this workspace only; the backspace-in-watch check types a marker key after it and waits for it in the box, so the absence of `held words` is read after the backspace has folded. Bite confirmed: it fails with the item's production files reverted.
+NOTES (2026-12-01): TestWatchParksTheSessionOwnedQueuesAndClocks asserts all four empty right after enterWatch, before the first journal read: the watched prompt line moves the watched run's activity to thinking, which stamps the watched view's own quiet clock (expected); the owner-Event check then compares the watched clock before and after the owner's Event.
 
 Depends on item 1.
 

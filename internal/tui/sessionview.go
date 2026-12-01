@@ -15,8 +15,10 @@ import (
 // workflows, the per-run activity board and the lifecycle state — and beside it the rest of what a
 // session boundary resets and a watch must keep apart: the open run views and the scroll and
 // keyboard pointers over the paint, the flash note, the suggestion band's spent set, the session's
-// naming and its cached engine boundary — and the binding that says whose session it is
-// ([viewBinding]), which no session boundary resets.
+// naming and its cached engine boundary — the session-owned state no session boundary resets: the
+// quiet clock, the Inspector's attempt ring and the queued input (held interjections and idle-only
+// commands, which survive a boundary by ADR 0025) — and the binding that says whose session it is
+// ([viewBinding]), which no session boundary resets either.
 //
 // It is the unit a watch swaps: watch mode parks the owner's sessionView whole (watchState.parked,
 // watch.go) and paints the watched run's in its place, and every swap goes through one method
@@ -239,6 +241,56 @@ type sessionView struct {
 	// value-copied Model like the usage readings above (ADR 0011).
 	boundary    domain.Session
 	hasBoundary bool
+
+	// lastEvent is when the ENGINE was last heard from: any Event, at any depth, of any variant —
+	// including a ReasoningEvent, since a reasoning stream is life and the stall the guard was built
+	// for (2026-08-14) had NO events at all — plus a move to an activity kind the guard watches, the
+	// launch of a worker whose request is away but unanswered (moveActivity, isQuietWatched). It is
+	// the quiet clock the stall guard reads: once the gap to now crosses [Options.UI].StallAfter the
+	// status line qualifies the running phrase with a bare `quiet` in front of the activity's own
+	// clock — "thinking · quiet · 02:59s" (runningPhrase, activity.quiet) — and the silence's own
+	// length is shown nowhere. Nothing on a timer touches it: a heartbeat or a spinner frame proves
+	// the TUI is alive, not the engine. It is stamped on the session's clock ([Model.sessionNow]), so
+	// a watched run's is the folded line's own time; and it is the view's, so an owner Event folded
+	// mid-watch (foldForOwner) restamps the parked view's clock and never the watched run's. A plain
+	// time.Time (ADR 0011).
+	lastEvent time.Time
+
+	// attempts is the Inspector's second bounded ring: the most recent maxAttemptRecords upstream
+	// HTTP attempts as the fold recorded them (foldAttempt), each with the run (depth, callID and run
+	// id) that made the call and the request id its retries share. Unlike the Model's wire ring it
+	// fills whether or not `ui.inspector` is on — the engine emits every attempt's measurement
+	// (ADR 0085) — and it is the view's, so a watched run's journal attempts fill the watch's ring
+	// and the owner's own land in the parked one. Rebuilt rather than appended into, on the same
+	// value-copy terms (ADR 0011).
+	attempts []attemptRecord
+
+	// pendingInterjections is the interjection queue's display copy and its queue of record — a plain
+	// slice, safe in the copied Model. The other copy is the running Exchange's mailbox
+	// (worker.box), held BY POINTER on the Model because it carries a mutex (doc.go's no-copy
+	// invariant): created fresh per Exchange, handed to that Exchange's worker, and cleared at the
+	// terminal fold. Rows are appended here and pushed to the box together; the worker's
+	// interjectedMsg then removes by id exactly the rows that were COMMITTED, so a row that did not
+	// land stays queued rather than vanishing. What is left when the Exchange ends is ruled on there:
+	// a natural completion flushes it into a new Exchange, a stop or a fault holds it for the next ⏎
+	// (flushAfterCompletion / noteHeldQueue). Rows are session-ephemeral: sessions record what was
+	// committed (ADR 0022), never what is still waiting to be sent. Their ids are minted by the
+	// Model's interjectSeq.
+	//
+	// A held queue deliberately SURVIVES a session boundary (ADR 0025): seatSession and resumeLoaded
+	// never write it, since staged rows are outgoing input the human has not unwritten. A watch
+	// parks it with the rest of the view, so the watched view's band shows no row of the parked
+	// session and backspace on an empty box pops none, and esc brings it back.
+	pendingInterjections []queuedInterjection
+
+	// deferredCommands is the queue of idle-only /commands typed while a worker worked (ADR 0025,
+	// amended 2026-09-14): a plain slice, appended copy-on-write exactly as pendingInterjections is,
+	// and the host's alone — the engine learns nothing of a queued command (ADR 0031). Rows drain
+	// FIFO through the ordinary command path at the next idle (runDeferredCommands), before any held
+	// message is sent, so a queued /clear clears before a queued message lands. Like the staged rows
+	// above they are session-ephemeral — a quit drops them unrun — survive a session boundary, and
+	// are parked by a watch.
+	deferredCommands []parsedInput
 
 	// binding says whose session the view shows ([viewBinding]): the own session's, seated once
 	// at construction, or a watched one's, seated whole when the watch starts.

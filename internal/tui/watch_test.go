@@ -1499,6 +1499,96 @@ func TestWatchIsolatesOwnerEventsInTheParkedSession(t *testing.T) {
 	assertNoRetargets(t, host)
 }
 
+// TestWatchParksTheSessionOwnedQueuesAndClocks pins that the quiet clock, the Inspector's attempt
+// ring and the queued input are the session view's: a watch parks the owner's with the rest of the
+// view and shows its own, empty, so backspace on the empty box pops no parked row, an owner Event
+// folded mid-watch restamps only the parked quiet clock, each session's upstream attempts fill its
+// own ring, a held row of the parked session still holds a due Firing back, and esc brings all four
+// back as they were.
+func TestWatchParksTheSessionOwnedQueuesAndClocks(t *testing.T) {
+	t.Parallel()
+	m := newTestModelEng(t, watchEngine(), testOpts)
+	m = m.foldEvent(attemptEvent("own-seed", 0, 1, 0, "", "ok"))
+	seededAt := time.Now().Add(-time.Hour)
+	m.lastEvent = seededAt
+	held := []queuedInterjection{{id: 1, raw: "held words"}}
+	queued := []parsedInput{{kind: kindCommand, command: "clear"}}
+	m.pendingInterjections, m.deferredCommands = held, queued
+	f := isolationFixture(t)
+
+	m, cmd := m.enterWatch(f.src)
+	if !m.watch.isActive {
+		t.Fatal("setup: enterWatch did not enter watch mode")
+	}
+
+	if len(m.pendingInterjections) != 0 || len(m.deferredCommands) != 0 || len(m.attempts) != 0 || !m.lastEvent.IsZero() {
+		t.Errorf("watch view holds rows %+v, commands %+v, attempts %+v, quiet clock %v; want all four empty",
+			m.pendingInterjections, m.deferredCommands, m.attempts, m.lastEvent)
+	}
+	assertParkedSeeds(t, m.watch.parked, held, queued, seededAt, []string{"own-seed"})
+
+	m = step(t, m, cmd())
+
+	m = step(t, m, keyBackspace())
+
+	if got := m.input.Value(); got != "" {
+		t.Errorf("box = %q after backspace in the watch; want it left empty", got)
+	}
+	assertParkedSeeds(t, m.watch.parked, held, queued, seededAt, []string{"own-seed"})
+
+	f.emit(attemptEvent("watched-1", 0, 1, 0, "", "ok"))
+	m = pollWatch(t, m)
+	watchedHeardAt := m.lastEvent
+	m = step(t, m, eventMsg{Event: attemptEvent("own-1", 0, 1, 0, "", "ok")})
+
+	if got := attemptRequestIDs(m.attempts); !slices.Equal(got, []string{"watched-1"}) {
+		t.Errorf("watched ring = %q; want only the journal's attempt", got)
+	}
+	if !m.lastEvent.Equal(watchedHeardAt) {
+		t.Errorf("watched quiet clock = %v; want the owner's Event to leave it at %v", m.lastEvent, watchedHeardAt)
+	}
+	ownerHeardAt := m.watch.parked.lastEvent
+	if !ownerHeardAt.After(seededAt) {
+		t.Errorf("parked quiet clock = %v; want the owner's Event to restamp it past %v", ownerHeardAt, seededAt)
+	}
+	assertParkedSeeds(t, m.watch.parked, held, queued, ownerHeardAt, []string{"own-seed", "own-1"})
+	if m.quiescent() {
+		t.Error("quiescent() is true while watching with a parked row held; a firing would contend with the next ⏎")
+	}
+
+	m = step(t, m, keyEsc())
+
+	if m.watch.isActive {
+		t.Fatal("esc did not leave the watch")
+	}
+	assertParkedSeeds(t, m.sessionView, held, queued, ownerHeardAt, []string{"own-seed", "own-1"})
+}
+
+// assertParkedSeeds fails when v does not hold the owner's held rows, queued commands, quiet clock
+// and attempt ring (by request id) exactly as given.
+func assertParkedSeeds(t *testing.T, v sessionView, held []queuedInterjection, queued []parsedInput,
+	heardAt time.Time, attempts []string) {
+	t.Helper()
+	if !reflect.DeepEqual(v.pendingInterjections, held) || !reflect.DeepEqual(v.deferredCommands, queued) {
+		t.Errorf("owner's queues = %+v, %+v; want %+v, %+v", v.pendingInterjections, v.deferredCommands, held, queued)
+	}
+	if !v.lastEvent.Equal(heardAt) {
+		t.Errorf("owner's quiet clock = %v; want %v", v.lastEvent, heardAt)
+	}
+	if got := attemptRequestIDs(v.attempts); !slices.Equal(got, attempts) {
+		t.Errorf("owner's attempt ring = %q; want %q", got, attempts)
+	}
+}
+
+// attemptRequestIDs is the request id of each record in ring, in order.
+func attemptRequestIDs(ring []attemptRecord) []string {
+	ids := make([]string, 0, len(ring))
+	for _, rec := range ring {
+		ids = append(ids, rec.requestID)
+	}
+	return ids
+}
+
 func TestWatchIsolatesQuitFromTheWatch(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

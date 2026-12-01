@@ -34,7 +34,7 @@ type worker struct {
 	// box is the running Exchange's mailbox: created fresh per Exchange, handed to that
 	// Exchange's worker goroutine, and dropped at the terminal fold. Non-nil means "a worker is
 	// draining this", nil means there is nothing to deliver into right now (idle, or the /compact
-	// worker, which drives no Exchange). The display copy of the queue is the Model's
+	// worker, which drives no Exchange). The display copy of the queue is the session view's
 	// (pendingInterjections), and the Bridge is told about every change here (Model.installBox).
 	box *interjectBox
 }

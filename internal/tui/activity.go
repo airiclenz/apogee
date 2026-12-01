@@ -82,7 +82,7 @@ type activity struct {
 //
 // lastEvent is this run's own stall clock: a child's silence is measured from ITS last word,
 // because a busy sibling is no evidence the quiet one is alive. The top-level run keeps reading the
-// engine-wide clock instead ([Model.lastEvent], Model.quietClock) — every Event variant refreshes
+// engine-wide clock instead ([sessionView.lastEvent], Model.quietClock) — every Event variant refreshes
 // that one, including the ones no fold acts on.
 //
 // Three plain value fields with no no-copy type, so the board rides the value-copied Model
@@ -264,7 +264,7 @@ func (k activityKind) isQuietWatched() bool {
 }
 
 // quiet is whether the status line owes the human the fact that the ENGINE has gone silent at now.
-// lastEvent is when it was last heard from ([Model.lastEvent]); after is the `ui.stall-after`
+// lastEvent is when it was last heard from ([sessionView.lastEvent]); after is the `ui.stall-after`
 // threshold, where 0 turns the guard off entirely.
 //
 // It answers WHETHER and deliberately not how long. The row spends the fact as a bare `quiet`

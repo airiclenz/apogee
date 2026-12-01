@@ -1912,12 +1912,13 @@ func TestJoinedInterjectionsRebasesSkillSpans(t *testing.T) {
 	held := parseInput("/refocus the docs", known)
 	tail := parseInput("then /code-audit it", known)
 
-	m := Model{pendingInterjections: []queuedInterjection{{
+	var m Model
+	m.pendingInterjections = []queuedInterjection{{
 		id:         1,
 		raw:        "/refocus the docs",
 		input:      domain.UserInput{Text: held.text, SkillIDs: held.skillIDs},
 		skillSpans: held.skillSpans,
-	}}}
+	}}
 
 	in, spans := m.joinedInterjections(tail)
 

@@ -227,12 +227,8 @@ type Model struct {
 	// all.
 	wire []wireRecord
 
-	// attempts is the Inspector's second bounded ring: the most recent maxAttemptRecords upstream
-	// HTTP attempts as the fold recorded them (foldAttempt), each with the run (depth, callID and run
-	// id) that made the call and the request id its retries share. Unlike wire it fills whether or
-	// not `ui.inspector` is on — the engine emits every attempt's measurement (ADR 0085) — and it is
-	// rebuilt rather than appended into, on the same value-copy terms (ADR 0011).
-	attempts []attemptRecord
+	// The Inspector's second ring, the upstream attempts, is the session view's
+	// (sessionView.attempts): each session's attempts fill its own.
 
 	// settingEdits is the journal of every config key this SESSION changed through the settings surface
 	// — the fact behind each row's ` *` marker (ADR 0037 decision 8). It lives here rather than on the
@@ -366,35 +362,16 @@ type Model struct {
 	activityBusy bool
 
 	// The interjection queue — what the human typed while the model worked (ADR 0025). It is
-	// kept in two reconciled copies, which is what lets one goroutine own each half:
+	// kept in two reconciled copies, which is what lets one goroutine own each half: worker.box,
+	// the running Exchange's mailbox the worker drains, and the display copy that is the queue of
+	// record, the session view's (sessionView.pendingInterjections). The view also holds the queued
+	// idle-only commands (sessionView.deferredCommands).
 	//
-	// worker.box is the running Exchange's mailbox, held BY POINTER because it carries a mutex and
-	// the Model is value-copied on every Update (doc.go's no-copy invariant). It is created fresh
-	// per Exchange, handed to that Exchange's worker, and cleared at the terminal fold: non-nil
-	// means "a worker is draining this", nil means there is nothing to deliver into right now
-	// (idle, or the /compact worker, which drives no Exchange).
-	//
-	// pendingInterjections is the display copy and the queue of record — a plain slice, safe in
-	// the copied Model. Rows are appended here and pushed to the box together; the worker's
-	// interjectedMsg then removes by id exactly the rows that were COMMITTED, so a row that did
-	// not land stays queued rather than vanishing. What is left when the Exchange ends is ruled on
-	// there: a natural completion flushes it into a new Exchange, a stop or a fault holds it for
-	// the next ⏎ (flushAfterCompletion / noteHeldQueue). Rows are session-ephemeral: sessions
-	// record what was committed (ADR 0022), never what is still waiting to be sent.
-	//
-	// interjectSeq mints those ids — a plain counter, incremented on the Update goroutine and
-	// never reset, so an id names one row for the life of the session and a delivery report can
-	// never be reconciled against a row that merely reused a number.
-	pendingInterjections []queuedInterjection
-	interjectSeq         int
-
-	// deferredCommands is the queue of idle-only /commands typed while a worker worked (ADR 0025,
-	// amended 2026-09-14): a plain slice, appended copy-on-write exactly as pendingInterjections is,
-	// and the host's alone — the engine learns nothing of a queued command (ADR 0031). Rows drain
-	// FIFO through the ordinary command path at the next idle (runDeferredCommands), before any held
-	// message is sent, so a queued /clear clears before a queued message lands. Like the staged
-	// rows above they are session-ephemeral: a quit drops them unrun.
-	deferredCommands []parsedInput
+	// interjectSeq mints the rows' ids — a plain counter, incremented on the Update goroutine and
+	// never reset, so an id names one row for the life of the process and a delivery report can
+	// never be reconciled against a row that merely reused a number. It stays here rather than in
+	// the view: a watch parks the view, and a counter the swap carried away would mint an id again.
+	interjectSeq int
 
 	// The session's background workflows themselves are the session view's (sessionView.workflows).
 	//
@@ -467,17 +444,7 @@ type Model struct {
 	skillHints   []skills.Suggestion
 	skillHintGen int
 
-	// lastEvent is when the ENGINE was last heard from: any Event, at any depth, of any variant —
-	// including a ReasoningEvent, since a reasoning stream is life and the stall the guard was built
-	// for (2026-08-14) had NO events at all — plus a move to an activity kind the guard watches, the
-	// launch of a worker whose request is away but unanswered (moveActivity, isQuietWatched). It is the quiet clock the stall guard reads: once the gap to now
-	// crosses [Options.UI].StallAfter the status line qualifies the running phrase with a bare `quiet`
-	// in front of the activity's own clock — "thinking · quiet · 02:59s" (runningPhrase,
-	// activity.quiet) — and the silence's own length is shown nowhere. Nothing on a timer touches
-	// it: a heartbeat or a spinner frame proves the TUI is alive, not the engine. It is stamped on the
-	// session's clock ([Model.sessionNow]), so a watched run's is the folded line's own time. A plain
-	// time.Time, safe in the value-copied Model (ADR 0011).
-	lastEvent time.Time
+	// The quiet clock the stall guard reads is the session view's (sessionView.lastEvent).
 
 	// transcriptSel is the transcript viewport's screen-space drag-selection (mouse.go), anchored
 	// in content coordinates into m.lines; the zero value is "no selection". A re-render keeps it
@@ -5225,7 +5192,7 @@ func (m Model) isStalled(view runRef, now time.Time) bool {
 // measures its silence from (activity.quiet).
 //
 // A DELEGATE reads its own slot's stamp, which is what gives each child of a fan-out a silence of
-// its own. The top-level run reads the engine-wide clock ([Model.lastEvent]) instead, because that
+// its own. The top-level run reads the engine-wide clock ([sessionView.lastEvent]) instead, because that
 // one is restamped by EVERY Event variant — usage accounting, an audit record, a fired mechanism —
 // and not only by the ones that move an activity, so the parent's guard keeps exactly the reach it
 // had before the board existed. A delegate slot that has not been stamped yet falls back to the
@@ -5250,7 +5217,7 @@ func (m Model) quietClock(run runRef, slot runActivity) time.Time {
 // guard. Amber and deliberately not the red statusError the errored state keeps for itself: this
 // qualifies a phrase that is still running, it does not announce a fault (theme.go). The qualifier
 // disappears by itself the moment an Event lands, since the clock activity.quiet reads is restamped
-// there (Model.lastEvent).
+// there (sessionView.lastEvent).
 //
 // An activity with no phrase — the defensive case, since every path into stateRunning sets one —
 // degrades to the bare clock rather than to a dangling separator, and can never be the qualified

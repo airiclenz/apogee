@@ -327,7 +327,8 @@ func TestBootResumeSeatsTheLabelByTheOneRule(t *testing.T) {
 // the binding of the view in place, with no test of the watch: with no watch active, a swap to a
 // view bound to another workspace, model, window and git snapshot moves each fact, and the swap back
 // moves it back. The own view's override is empty, so its model and window read the session's own binding
-// (m.opts). Each row is one fact the view's binding states.
+// (m.opts). Each row is one fact the view's binding states, and the last is the queued input the
+// view holds beside it: the band's row count follows the view in place too.
 func TestSessionViewBindingFollowsTheSwap(t *testing.T) {
 	t.Parallel()
 	const ownWorkspace, otherWorkspace, otherWorkdir = "/ws/own", "/ws/other", "~/other"
@@ -392,12 +393,21 @@ func TestSessionViewBindingFollowsTheSwap(t *testing.T) {
 			own:   ownBranch,
 			other: otherBranch,
 		},
+		{
+			name:  "the band's staged row count",
+			read:  func(_ *testing.T, m Model) string { return strconv.Itoa(m.stagedRowCount()) },
+			own:   "2",
+			other: "0",
+		},
 	}
 	own := newTestModelEng(t, &fakeEngine{}, opts)
 	own.binding.git = gitSlot{snap: gitstatus.Snapshot{Branch: ownBranch}, hasSnap: true}
+	own.pendingInterjections = []queuedInterjection{{id: 1, raw: "held words"}}
+	own.deferredCommands = []parsedInput{{kind: kindCommand, command: "clear"}}
 	other := own.sessionView
 	other.binding = viewBinding{workspace: otherWorkspace, workdir: otherWorkdir, model: otherModel, window: otherWindow,
 		git: gitSlot{snap: gitstatus.Snapshot{Branch: otherBranch}, hasSnap: true}}
+	other.pendingInterjections, other.deferredCommands = nil, nil
 
 	swapped := own
 	parked := swapped.swapSessionView(other)
@@ -460,7 +470,9 @@ func TestOwnSessionNeverSetsTheBindingOverride(t *testing.T) {
 
 // TestSeatSessionLeavesTheBindingAlone pins that a session boundary never writes the view's
 // binding: the workspace is fixed at launch, so /clear and a restore keep the one construction
-// seated, whatever seed they seat — its git slot included, so the footer's git segment stands.
+// seated, whatever seed they seat — its git slot included, so the footer's git segment stands. A
+// held message beside it survives the seat as well (ADR 0025): the queue is the view's, and no
+// boundary writes it.
 func TestSeatSessionLeavesTheBindingAlone(t *testing.T) {
 	t.Parallel()
 	const branch = "bound-branch"
@@ -488,11 +500,16 @@ func TestSeatSessionLeavesTheBindingAlone(t *testing.T) {
 			t.Parallel()
 			m := spentSessionModel(t)
 			m.binding = bound
+			held := []queuedInterjection{{id: 1, raw: "held words"}}
+			m.pendingInterjections = held
 
 			m.seatSession(tc.seed(t))
 
 			if !reflect.DeepEqual(m.binding, bound) {
 				t.Errorf("binding = %+v after the seat, want %+v left alone", m.binding, bound)
+			}
+			if !reflect.DeepEqual(m.pendingInterjections, held) {
+				t.Errorf("held rows = %+v after the seat, want %+v kept (ADR 0025)", m.pendingInterjections, held)
 			}
 			if segment := m.footerLeftText().segment(footerSegGit); !strings.Contains(segment, branch) {
 				t.Errorf("footer's git segment = %q after the seat, want it still naming %q", segment, branch)

@@ -311,7 +311,7 @@ func TestActivityQuiet(t *testing.T) {
 }
 
 // TestMoveActivityRestampsOnlyWatchedKinds pins the quiet clock's SECOND seat to the same rule its
-// reporting gate reads (isQuietWatched): a move restamps [Model.lastEvent] only when it moves to a
+// reporting gate reads (isQuietWatched): a move restamps [sessionView.lastEvent] only when it moves to a
 // kind the guard watches. Every move used to restamp, whatever it moved to, so the two seats were
 // coupled only by hand — a kind added to quiet's gate would have inherited a restamp nobody chose.
 // Compacting and stopping are the standing proof: both are silent by design, and a restamp there

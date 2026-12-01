@@ -155,7 +155,7 @@ type parsedInput struct {
 // (TestEveryCommandRowRuns), so a verb cannot be parsed and offered and then do nothing. It stays a
 // field apart from parseArgs because the two run at different moments — the parse when the line is
 // classified, the run only after the gates — and it lives on the row alone: parsedInput carries the
-// verb's name, never its run, because a parsed line can sit on the Model (deferredCommands) and a
+// verb's name, never its run, because a parsed line can sit in the session view (deferredCommands) and a
 // func value there is state the copy-per-Update Model need not hold (ADR 0011).
 type commandSpec struct {
 	name             string
