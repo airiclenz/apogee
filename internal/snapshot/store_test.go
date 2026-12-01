@@ -167,6 +167,30 @@ func TestContentReturnsPreImageBytesAndReportsAnAbsentPath(t *testing.T) {
 	}
 }
 
+// TestStoreRoundTripsACRLFFileByteExactUnderSystemAutocrlf pins that the line-ending keys gitexec
+// carries past GIT_CONFIG_NOSYSTEM never reach the store: its runs redirect GIT_DIR, so a system
+// core.autocrlf=true cannot turn a CRLF file into an LF blob, and /undo restores the bytes the file
+// held. No t.Parallel: GIT_CONFIG_SYSTEM is process-wide.
+func TestStoreRoundTripsACRLFFileByteExactUnderSystemAutocrlf(t *testing.T) {
+	requireGit(t)
+	system := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(system, []byte("[core]\n\tautocrlf = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_SYSTEM", system)
+	store, workspace := newStore(t)
+	const crlf = "one\r\ntwo\r\n"
+	writeFile(t, workspace, "crlf.txt", crlf)
+
+	pre := mustCapture(t, store)
+	writeFile(t, workspace, "crlf.txt", "edited\n")
+
+	data, exists, err := store.Content(pre, "crlf.txt")
+	if err != nil || !exists || string(data) != crlf {
+		t.Fatalf("Content(crlf.txt) = %q, %v, %v; want %q, true, nil", data, exists, err, crlf)
+	}
+}
+
 func TestContentRoundTripsABlobLargerThanTheSubprocessOutputCap(t *testing.T) {
 	requireGit(t)
 	store, workspace := newStore(t)

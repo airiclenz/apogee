@@ -13,8 +13,12 @@
 //     with no git.
 //   - Every invocation carries the global hardening options (an emptied core.hooksPath, a
 //     disabled core.fsmonitor) ahead of its subcommand and GIT_CONFIG_NOSYSTEM in an allowlisted,
-//     PATH-scoped environment ([SafeEnv]). [DiffHardeningArgs] closes the read-path diff drivers
-//     the inspection tools would otherwise execute.
+//     PATH-scoped environment ([SafeEnv]). The system config is dropped whole but for its
+//     line-ending keys (core.autocrlf, core.eol, core.safecrlf — [gitconfigkeys.LineEndingKeys]):
+//     a run whose env redirects no GIT_DIR, in a repository the probe reached, carries their
+//     effective values as `-c` pairs read by one `git config` call, so a CRLF checkout under Git
+//     for Windows' system `core.autocrlf=true` reads as clean. [DiffHardeningArgs] closes the
+//     read-path diff drivers the inspection tools would otherwise execute.
 //   - A repository whose OWN config names a program git would execute — a credential helper, a
 //     filter driver, an sshCommand, a remote helper, a config-defined hook (hook.<name>.command,
 //     which the emptied core.hooksPath does not reach) — is refused ([CommandConfigName],

@@ -456,14 +456,17 @@ func TestCommitSecretsScansPastTheOutputCap(t *testing.T) {
 }
 
 // shadowAnswers scripts the shadow's git for scriptedGit: rev-parse names the index and object
-// directory, the staged diff is empty, and the `--name-only -z` listing is listing. Any other
-// command fails the test — the scan runs no git beyond these.
+// directory, the staged diff is empty, the `--name-only -z` listing is listing, and gitexec's
+// line-ending read finds no key set. Any other command fails the test — the scan runs no git
+// beyond these.
 func shadowAnswers(t *testing.T, listing string) func(command string) subprocess.SubprocessResult {
 	t.Helper()
 	return func(command string) subprocess.SubprocessResult {
 		switch {
 		case command == "rev-parse --git-path index --git-path objects":
 			return subprocess.SubprocessResult{Stdout: ".git/index\n.git/objects\n"}
+		case strings.HasPrefix(command, "config -z --get-regexp "):
+			return subprocess.SubprocessResult{ExitCode: 1}
 		case strings.HasPrefix(command, "diff ") && strings.HasSuffix(command, " --name-only -z"):
 			return subprocess.SubprocessResult{Stdout: listing}
 		case strings.HasPrefix(command, "diff "):

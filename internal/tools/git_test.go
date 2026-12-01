@@ -739,8 +739,8 @@ func TestGitBranch_RunsUnderConfine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute err = %v", err)
 	}
-	if conf.confineCount() != 4 {
-		t.Errorf("Confine called %d times, want 4 (the command-config probe's three processes and the branch list — every git subprocess the tool builds is confined)", conf.confineCount())
+	if conf.confineCount() != 5 {
+		t.Errorf("Confine called %d times, want 5 (the command-config probe's three processes, the line-ending read and the branch list — every git subprocess the tool builds is confined)", conf.confineCount())
 	}
 	if res.IsError {
 		t.Errorf("confined list errored: %q", res.Content)
@@ -2630,7 +2630,8 @@ func TestGitLog_BracketPathIsLiteral(t *testing.T) {
 }
 
 // TestGitBranch_ListMarksRemoteRefs: with a remote-tracking branch present, list still runs ONE
-// branch process (the confine count stays at the probe's three processes plus one) and tags the
+// branch process (the confine count stays at the probe's three processes and the line-ending read
+// plus one) and tags the
 // remote ref " (remote)" while the local names read as before.
 func TestGitBranch_ListMarksRemoteRefs(t *testing.T) {
 	root, _ := gitRepoWithBareRemote(t, "origin")
@@ -2653,8 +2654,8 @@ func TestGitBranch_ListMarksRemoteRefs(t *testing.T) {
 	if !strings.Contains(res.Content, "main *") || strings.Contains(res.Content, "refs/heads/") {
 		t.Errorf("list = %q, want the current local branch as \"main *\" with the refs/heads/ prefix stripped", res.Content)
 	}
-	if conf.confineCount() != 4 {
-		t.Errorf("Confine called %d times, want 4 (the probe's three processes + the one branch process — remotes are marked from that same listing)", conf.confineCount())
+	if conf.confineCount() != 5 {
+		t.Errorf("Confine called %d times, want 5 (the probe's three processes + the line-ending read + the one branch process — remotes are marked from that same listing)", conf.confineCount())
 	}
 }
 

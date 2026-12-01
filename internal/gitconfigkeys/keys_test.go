@@ -463,3 +463,74 @@ func TestNeutraliserArgsIsACopy(t *testing.T) {
 		t.Errorf("writing a returned argv reached the table: now %q", got)
 	}
 }
+
+// TestLineEndingSourceIsPinned pins the line-ending key list as internal/gitexec hands it to git:
+// a key added to what apogee carries past GIT_CONFIG_NOSYSTEM must fail here first.
+func TestLineEndingSourceIsPinned(t *testing.T) {
+	if want := `core\.autocrlf|core\.eol|core\.safecrlf`; gitconfigkeys.LineEndingSource != want {
+		t.Errorf("LineEndingSource = %q, want %q", gitconfigkeys.LineEndingSource, want)
+	}
+	pattern := regexp.MustCompile(gitconfigkeys.Anchored(gitconfigkeys.LineEndingSource))
+	for _, name := range []string{"core.autocrlf", "core.eol", "core.safecrlf"} {
+		if !pattern.MatchString(name) {
+			t.Errorf("LineEndingSource misses %s", name)
+		}
+	}
+	for _, name := range []string{"core.autocrlfx", "xcore.eol", "core_eol", "credential.helper", "core.sshcommand"} {
+		if pattern.MatchString(name) {
+			t.Errorf("LineEndingSource matches %s, want only the line-ending keys", name)
+		}
+	}
+}
+
+// TestLineEndingKeysReachNoProgram pins that every carried key is data: none is a key the probe
+// refuses or the write view names, none is a neutraliser's, and each says why it is safe.
+func TestLineEndingKeysReachNoProgram(t *testing.T) {
+	programKey := regexp.MustCompile(gitconfigkeys.Anchored(gitconfigkeys.WriteViewSource))
+	for _, key := range gitconfigkeys.LineEndingKeys {
+		if programKey.MatchString(key.Name) {
+			t.Errorf("%s is a program key; it must never be carried past GIT_CONFIG_NOSYSTEM", key.Name)
+		}
+		for _, row := range gitconfigkeys.Neutralisers {
+			if slices.ContainsFunc(row.Args, func(arg string) bool { return strings.HasPrefix(strings.ToLower(arg), key.Name+"=") }) {
+				t.Errorf("%s is a Neutralisers row's key; the line-ending table stays separate", key.Name)
+			}
+		}
+		if key.Reason == "" || len(key.Values) == 0 {
+			t.Errorf("%s carries no reason or no documented values", key.Name)
+		}
+	}
+}
+
+// TestLineEndingValueIsDocumented pins the documented value sets: git's booleans and `input` for
+// core.autocrlf, lf/crlf/native for core.eol, git's booleans and `warn` for core.safecrlf, each
+// case-insensitive; anything else, and any key outside the table, is dropped.
+func TestLineEndingValueIsDocumented(t *testing.T) {
+	cases := []struct {
+		name, value string
+		want        bool
+	}{
+		{"core.autocrlf", "true", true},
+		{"core.autocrlf", "TRUE", true},
+		{"core.autocrlf", "input", true},
+		{"core.autocrlf", "off", true},
+		{"core.autocrlf", "0", true},
+		{"core.autocrlf", "", false},
+		{"core.autocrlf", "2", false},
+		{"core.autocrlf", "warn", false},
+		{"core.eol", "lf", true},
+		{"core.eol", "CRLF", true},
+		{"core.eol", "native", true},
+		{"core.eol", "true", false},
+		{"core.eol", "cr", false},
+		{"core.safecrlf", "warn", true},
+		{"core.safecrlf", "false", true},
+		{"core.safecrlf", "input", false},
+		{"credential.helper", "true", false},
+	}
+	for _, c := range cases {
+		if got := gitconfigkeys.LineEndingValueIsDocumented(c.name, c.value); got != c.want {
+			t.Errorf("LineEndingValueIsDocumented(%q, %q) = %v, want %v", c.name, c.value, got, c.want)
+		}
+	}
+}

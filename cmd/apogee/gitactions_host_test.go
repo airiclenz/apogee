@@ -5,12 +5,14 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/airiclenz/apogee/internal/gitconfigkeys"
 	"github.com/airiclenz/apogee/internal/gitexec"
 )
 
@@ -218,8 +220,11 @@ func TestGitActionsHostArgvsCarryTheHardening(t *testing.T) {
 		}
 	}
 
-	// Each argv's head, in order: assertActionArgv ignores it.
-	const actionConfig = "-c core.hooksPath= -c core.fsmonitor=false -c submodule.recurse=false" +
+	// Each argv's head, in order: assertActionArgv ignores it. The line-ending pairs ride right
+	// after gitexec's own options exactly when the effective value is set (a Windows runner's
+	// system core.autocrlf=true).
+	actionConfig := "-c core.hooksPath= -c core.fsmonitor=false" + effectiveLineEndingPairs(t, clone) +
+		" -c submodule.recurse=false" +
 		" -c fetch.writeFetchHead=false -c maintenance.auto=false -c gc.auto=0" +
 		" -c protocol.ext.allow=never -c protocol.git.allow=never"
 	wantHeads := map[string]string{
@@ -234,6 +239,45 @@ func TestGitActionsHostArgvsCarryTheHardening(t *testing.T) {
 			}
 		}
 	}
+}
+
+// effectiveLineEndingPairs returns the ` -c key=value` pairs gitexec carries for dir's effective
+// line-ending values, each with its leading space, or "" when none is set. It asks the host's git
+// itself, as gitexec's read does — the allowlisted environment with the operator's
+// GIT_CONFIG_SYSTEM and no GIT_CONFIG_NOSYSTEM — and keeps the last documented value per key, in
+// the table's order.
+func effectiveLineEndingPairs(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command("git", "config", "-z", "--get-regexp", gitconfigkeys.Anchored(gitconfigkeys.LineEndingSource))
+	cmd.Dir = dir
+	cmd.Env = gitexec.SafeEnv("")
+	if system, ok := os.LookupEnv("GIT_CONFIG_SYSTEM"); ok {
+		cmd.Env = append(cmd.Env, "GIT_CONFIG_SYSTEM="+system)
+	}
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return ""
+	}
+	if err != nil {
+		t.Fatalf("read the effective line-ending keys: %v", err)
+	}
+	entries := strings.Split(string(out), "\x00")
+	effective := map[string]string{}
+	for _, entry := range entries[:len(entries)-1] {
+		key, value, valued := strings.Cut(entry, "\n")
+		if !valued {
+			value = "true"
+		}
+		effective[strings.ToLower(key)] = value
+	}
+	var pairs strings.Builder
+	for _, key := range gitconfigkeys.LineEndingKeys {
+		if value, ok := effective[key.Name]; ok && gitconfigkeys.LineEndingValueIsDocumented(key.Name, value) {
+			pairs.WriteString(" -c " + key.Name + "=" + value)
+		}
+	}
+	return pairs.String()
 }
 
 // assertActionArgv checks one action argv for the -c pairs every action carries, the verb's own

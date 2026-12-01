@@ -536,13 +536,15 @@ type gitAnswer func(argv string) subprocess.SubprocessResult
 
 // cleanRepository answers the command-config probe as a repository with nothing to refuse — the
 // rev-parse reaches it and names no file, and every scope listing passes with a non-zero exit —
-// and every other invocation with command's answer.
+// the line-ending read finds no key set (exit 1), and every other invocation gets command's answer.
 func cleanRepository(command gitAnswer) gitAnswer {
 	return func(argv string) subprocess.SubprocessResult {
 		switch {
 		case strings.Contains(argv, " rev-parse --git-path "):
 			return subprocess.SubprocessResult{}
 		case strings.Contains(argv, " --show-origin --list -z"):
+			return subprocess.SubprocessResult{ExitCode: 1}
+		case isLineEndingRead(argv):
 			return subprocess.SubprocessResult{ExitCode: 1}
 		}
 		return command(argv)
@@ -1796,5 +1798,253 @@ func TestRepoState_ZeroValueIsUnknown(t *testing.T) {
 		if got := kind.String(); got != want {
 			t.Errorf("RepoStateKind(%d).String() = %q, want %q", int(kind), got, want)
 		}
+	}
+}
+
+// ----------------------------------------------------------------------------
+// The line-ending keys carried past GIT_CONFIG_NOSYSTEM
+// ----------------------------------------------------------------------------
+
+// isLineEndingRead reports whether a flattened argv is the line-ending read.
+func isLineEndingRead(argv string) bool {
+	return strings.Contains(argv, " config -z --get-regexp ")
+}
+
+// isolatedLineEndingConfig points git's system config at a temp file holding systemConfig and its
+// global config at an empty home, so only the test's own scopes decide an effective value. It
+// uses t.Setenv, so its caller never runs in parallel.
+func isolatedLineEndingConfig(t *testing.T, systemConfig string) {
+	t.Helper()
+	dir := t.TempDir()
+	system := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(system, []byte(systemConfig), 0o644); err != nil {
+		t.Fatalf("write system config: %v", err)
+	}
+	home := filepath.Join(dir, "home")
+	if err := os.Mkdir(home, 0o755); err != nil {
+		t.Fatalf("mkdir home: %v", err)
+	}
+	t.Setenv("GIT_CONFIG_SYSTEM", system)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+}
+
+// crlfCheckout builds a repository whose crlf.txt is committed with LF endings and checked out
+// with CRLF ones, as Git for Windows' system core.autocrlf=true leaves it. The fixture names that
+// setting itself: runRealGit's SafeEnv strips GIT_CONFIG_SYSTEM. The file's mtime is moved past
+// the index's afterwards, so a status must rehash it rather than trust the stat.
+func crlfCheckout(t *testing.T, gitPath string) string {
+	t.Helper()
+	root := t.TempDir()
+	path := filepath.Join(root, "crlf.txt")
+	runRealGit(t, gitPath, root, "init", "-q")
+	if err := os.WriteFile(path, []byte("one\r\ntwo\r\n"), 0o644); err != nil {
+		t.Fatalf("write crlf.txt: %v", err)
+	}
+	runRealGit(t, gitPath, root, "-c", "core.autocrlf=true", "add", "crlf.txt")
+	runRealGit(t, gitPath, root, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "crlf")
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove crlf.txt: %v", err)
+	}
+	runRealGit(t, gitPath, root, "-c", "core.autocrlf=true", "checkout", "--", "crlf.txt")
+	if data, err := os.ReadFile(path); err != nil || !bytes.Contains(data, []byte("\r\n")) {
+		t.Fatalf("crlf.txt = %q (err %v), want the checkout's CRLF endings", data, err)
+	}
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatalf("bump crlf.txt mtime: %v", err)
+	}
+	return root
+}
+
+// recordingOS returns the OS Host with a launcher that records every argv before it runs it.
+func recordingOS() (gitexec.Host, *[][]string) {
+	argvs := &[][]string{}
+	host := gitexec.OS()
+	host.Spawn = func(ctx context.Context, spec subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+		*argvs = append(*argvs, slices.Clone(spec.Argv))
+		return subprocess.RunSubprocess(ctx, spec)
+	}
+	return host, argvs
+}
+
+// TestCapture_HonoursTheSystemAutocrlf pins the Windows checkout case on any host: with the system
+// config's core.autocrlf=true, a CRLF checkout of an LF blob reads as clean through gitexec, though
+// GIT_CONFIG_NOSYSTEM drops the system file the setting lives in.
+func TestCapture_HonoursTheSystemAutocrlf(t *testing.T) {
+	gitPath := realGit(t)
+	isolatedLineEndingConfig(t, "[core]\n\tautocrlf = true\n")
+	root := crlfCheckout(t, gitPath)
+
+	res := captureStatus(t, gitPath, root)
+	t.Logf("status output: %q", res.CombinedOutput)
+	if res.ExitCode != 0 || strings.Contains(res.CombinedOutput, "M crlf.txt") {
+		t.Errorf("status = %q (exit %d), want a clean tree under the system core.autocrlf=true", res.CombinedOutput, res.ExitCode)
+	}
+}
+
+// TestCapture_AutocrlfFollowsGitsPrecedence pins that the carried pair is the EFFECTIVE value: the
+// system core.autocrlf=true rides alone, and a repository-local core.autocrlf=false wins over it.
+func TestCapture_AutocrlfFollowsGitsPrecedence(t *testing.T) {
+	gitPath := realGit(t)
+	isolatedLineEndingConfig(t, "[core]\n\tautocrlf = true\n")
+	for _, tc := range []struct {
+		name, local, want, never string
+	}{
+		{name: "system alone", want: "core.autocrlf=true"},
+		{name: "repository wins", local: "false", want: "core.autocrlf=false", never: "core.autocrlf=true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			runRealGit(t, gitPath, root, "init", "-q")
+			if tc.local != "" {
+				runRealGit(t, gitPath, root, "config", "core.autocrlf", tc.local)
+			}
+			host, argvs := recordingOS()
+			if _, err := host.Capture(context.Background(), gitPath, root, testTimeout, "status", "--porcelain"); err != nil {
+				t.Fatalf("Capture err = %v", err)
+			}
+			command := (*argvs)[len(*argvs)-1]
+			if !slices.Contains(command, tc.want) || (tc.never != "" && slices.Contains(command, tc.never)) {
+				t.Errorf("command argv = %q, want -c %s and no %q", command, tc.want, tc.never)
+			}
+		})
+	}
+}
+
+// TestCapture_ReadsNoOtherSystemKey pins the boundary of the carry: a credential helper in the same
+// system file as core.autocrlf=true stays dropped, while the line-ending key reaches the command.
+func TestCapture_ReadsNoOtherSystemKey(t *testing.T) {
+	gitPath := realGit(t)
+	isolatedLineEndingConfig(t, "[core]\n\tautocrlf = true\n[credential]\n\thelper = apogee-test-helper\n")
+	root := t.TempDir()
+	runRealGit(t, gitPath, root, "init", "-q")
+
+	helper, err := gitexec.OS().Capture(context.Background(), gitPath, root, testTimeout, "config", "--get", "credential.helper")
+	if err != nil || helper.ExitCode == 0 || strings.Contains(helper.CombinedOutput, "apogee-test-helper") {
+		t.Errorf("config --get credential.helper = %q (exit %d, err %v), want the system helper unseen",
+			helper.CombinedOutput, helper.ExitCode, err)
+	}
+	autocrlf, err := gitexec.OS().Capture(context.Background(), gitPath, root, testTimeout, "config", "--get", "core.autocrlf")
+	if err != nil || strings.TrimSpace(autocrlf.CombinedOutput) != "true" {
+		t.Errorf("config --get core.autocrlf = %q (err %v), want the system true carried", autocrlf.CombinedOutput, err)
+	}
+}
+
+// TestHost_LineEndingReadIsJudgedBeforeItIsCarried pins how the read's listing becomes pairs: the
+// last value per key wins, an undocumented one carries nothing for its key, a bare key is true, the
+// pairs come in table order ahead of the subcommand, and a read with no answer adds nothing while
+// the call still runs.
+func TestHost_LineEndingReadIsJudgedBeforeItIsCarried(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		read  subprocess.SubprocessResult
+		pairs string
+	}{
+		{"system autocrlf", subprocess.SubprocessResult{Stdout: "core.autocrlf\ntrue\x00"}, "-c core.autocrlf=true "},
+		{"last value wins", subprocess.SubprocessResult{Stdout: "core.autocrlf\ntrue\x00core.autocrlf\nfalse\x00"}, "-c core.autocrlf=false "},
+		{"undocumented eol dropped", subprocess.SubprocessResult{Stdout: "core.eol\ncr\x00core.autocrlf\ninput\x00"}, "-c core.autocrlf=input "},
+		{"undocumented last value carries nothing", subprocess.SubprocessResult{Stdout: "core.autocrlf\ntrue\x00core.autocrlf\nmaybe\x00"}, ""},
+		{"bare key is true", subprocess.SubprocessResult{Stdout: "core.safecrlf\x00"}, "-c core.safecrlf=true "},
+		{"table order", subprocess.SubprocessResult{Stdout: "core.safecrlf\nwarn\x00core.eol\nlf\x00core.autocrlf\ntrue\x00"}, "-c core.autocrlf=true -c core.eol=lf -c core.safecrlf=warn "},
+		{"no key set", subprocess.SubprocessResult{ExitCode: 1}, ""},
+		{"timed out", subprocess.SubprocessResult{Stdout: "core.autocrlf\ntrue\x00", TimedOut: true, ExitCode: -1}, ""},
+		{"truncated", subprocess.SubprocessResult{Stdout: "core.autocrlf\ntrue\x00", Truncated: true}, ""},
+	} {
+		gitPath := outsideGit(t)
+		command := cleanRepository(func(string) subprocess.SubprocessResult {
+			return subprocess.SubprocessResult{CombinedOutput: "PAYLOAD"}
+		})
+		host, spawned := fakeHost(gitPath, func(argv string) subprocess.SubprocessResult {
+			if isLineEndingRead(argv) {
+				return tc.read
+			}
+			return command(argv)
+		})
+		res, err := host.Capture(context.Background(), gitPath, t.TempDir(), testTimeout, "status")
+		if err != nil || res.CombinedOutput != "PAYLOAD" {
+			t.Errorf("%s: Capture = %q (err %v), want the command's own outcome", tc.name, res.CombinedOutput, err)
+			continue
+		}
+		want := "-c core.hooksPath= -c core.fsmonitor=false " + tc.pairs + "status"
+		if got := strings.Join((*spawned)[len(*spawned)-1].Argv[1:], " "); got != want {
+			t.Errorf("%s: command argv = %q, want %q", tc.name, got, want)
+		}
+	}
+}
+
+// TestHost_LineEndingReadSkipsAnUnreachedOrRedirectedRun pins where the read never runs: in a
+// directory no repository reaches, and on a run whose env redirects GIT_DIR — the snapshot store's,
+// whose bytes must round-trip exactly. The call itself runs either way, with no pair.
+func TestHost_LineEndingReadSkipsAnUnreachedOrRedirectedRun(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		env      []string
+		reaching bool
+	}{
+		{name: "no repository"},
+		{name: "GIT_DIR redirect", env: []string{"GIT_DIR=/elsewhere"}, reaching: true},
+	} {
+		gitPath := outsideGit(t)
+		command := cleanRepository(func(string) subprocess.SubprocessResult {
+			return subprocess.SubprocessResult{CombinedOutput: "PAYLOAD"}
+		})
+		host, spawned := fakeHost(gitPath, func(argv string) subprocess.SubprocessResult {
+			switch {
+			case strings.Contains(argv, " rev-parse --git-path ") && !tc.reaching:
+				return subprocess.SubprocessResult{ExitCode: 128}
+			case isLineEndingRead(argv):
+				return subprocess.SubprocessResult{Stdout: "core.autocrlf\ntrue\x00"}
+			}
+			return command(argv)
+		})
+		res, err := host.CaptureEnv(context.Background(), gitPath, t.TempDir(), tc.env, gitexec.CaptureOptions{}, testTimeout, "status")
+		if err != nil || res.CombinedOutput != "PAYLOAD" {
+			t.Errorf("%s: CaptureEnv = %q (err %v), want the command's own outcome", tc.name, res.CombinedOutput, err)
+		}
+		for _, spec := range *spawned {
+			if argv := strings.Join(spec.Argv, " "); isLineEndingRead(argv) || strings.Contains(argv, "core.autocrlf") {
+				t.Errorf("%s: launched %q, want no line-ending read and no pair", tc.name, spec.Argv)
+			}
+		}
+	}
+}
+
+// TestHost_LineEndingReadSeesTheSystemScope pins the read's environment: it alone drops
+// GIT_CONFIG_NOSYSTEM and passes the operator's GIT_CONFIG_SYSTEM through, and it still ends with
+// the caller's env; every other launch keeps GIT_CONFIG_NOSYSTEM=1 and no GIT_CONFIG_SYSTEM.
+func TestHost_LineEndingReadSeesTheSystemScope(t *testing.T) {
+	t.Setenv("GIT_CONFIG_SYSTEM", "/operator/gitconfig")
+	gitPath := outsideGit(t)
+	host, spawned := fakeHost(gitPath, cleanRepository(func(string) subprocess.SubprocessResult {
+		return subprocess.SubprocessResult{CombinedOutput: "PAYLOAD"}
+	}))
+	env := []string{"GIT_TERMINAL_PROMPT=0"}
+
+	if _, err := host.CaptureEnv(context.Background(), gitPath, t.TempDir(), env, gitexec.CaptureOptions{}, testTimeout, "status"); err != nil {
+		t.Fatalf("CaptureEnv err = %v", err)
+	}
+	reads := 0
+	for _, spec := range *spawned {
+		if got := spec.Env[len(spec.Env)-len(env):]; !slices.Equal(got, env) {
+			t.Errorf("launch %q ends its env with %q, want the caller's %q last", spec.Argv, got, env)
+		}
+		nosystem := slices.Contains(spec.Env, "GIT_CONFIG_NOSYSTEM=1")
+		system := slices.Contains(spec.Env, "GIT_CONFIG_SYSTEM=/operator/gitconfig")
+		if !isLineEndingRead(strings.Join(spec.Argv, " ")) {
+			if !nosystem || system {
+				t.Errorf("launch %q env = %q, want GIT_CONFIG_NOSYSTEM=1 and no GIT_CONFIG_SYSTEM", spec.Argv, spec.Env)
+			}
+			continue
+		}
+		reads++
+		if nosystem || !system {
+			t.Errorf("line-ending read env = %q, want GIT_CONFIG_SYSTEM passed through and no GIT_CONFIG_NOSYSTEM", spec.Env)
+		}
+	}
+	if reads != 1 {
+		t.Errorf("%d line-ending reads, want exactly one per call", reads)
 	}
 }

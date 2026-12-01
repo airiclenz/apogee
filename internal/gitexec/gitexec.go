@@ -169,7 +169,11 @@ var hardeningOptions = gitconfigkeys.NeutraliserArgs(gitconfigkeys.EveryCall)
 // hardeningEnv is appended to the allowlisted environment of every git subprocess.
 // GIT_CONFIG_NOSYSTEM drops the system config (/etc/gitconfig, and the Git-for-Windows
 // equivalent) from the files git merges, shrinking the set of places a configured hook path,
-// pager, credential helper or diff driver can come from.
+// pager, credential helper or diff driver can come from. Since 2026-12-01 it is dropped whole but
+// for the line-ending keys ([gitconfigkeys.LineEndingKeys]): a run against the workspace's own
+// repository carries their effective values back as `-c` pairs (lineEndingPairs), so Git for
+// Windows' system `core.autocrlf=true` still decides how a checkout's line endings compare, and
+// no other system key — a credential helper among them — is ever read.
 //
 // One residual is deliberate, not an oversight: HOME stays on safeEnvKeys, so the OPERATOR's
 // own ~/.gitconfig still applies — that config is theirs, and the threat model here trusts the
@@ -336,8 +340,8 @@ func (h Host) CaptureUnchecked(ctx context.Context, gitPath, root string, env []
 }
 
 // runSpec builds the subprocess spec for one git invocation in root: hardeningOptions and then
-// the call's overrides — the `-c merge.<x>.driver=` pairs admitCommandConfig computed for this
-// repository, nil for a run the check did not judge — ahead of the subcommand, and the PATH-scoped allowlist environment with hardeningEnv and then the
+// the call's overrides — the line-ending `-c` pairs and the `-c merge.<x>.driver=` pairs
+// admitCommandConfig computed for this repository, nil for a run the check did not judge — ahead of the subcommand, and the PATH-scoped allowlist environment with hardeningEnv and then the
 // caller's own env appended. It is the one place the hardening is composed, so every entry point
 // into the funnel — the git TOOLS through Capture, the engine's own read-side git through Query,
 // the snapshot store's GIT_DIR runs through Run — carries the identical argv and environment and
@@ -815,14 +819,86 @@ func sameChangeTime(then, now os.FileInfo) bool {
 // admitCommandConfig judges one run of args at root under env against the repository it would
 // actually reach: the overrides the run must carry, or the model-facing refusal sentence —
 // [CommandConfigIncompleteRefusal] when the probe could not complete, otherwise
-// judgeCommandConfig's verdict on the names the probe found.
+// judgeCommandConfig's verdict on the names the probe found. An admitted run in a repository the
+// probe reached, whose env redirects no GIT_DIR, also carries the effective line-ending pairs
+// (lineEndingPairs) ahead of the judge's overrides.
 func (h Host) admitCommandConfig(ctx context.Context, gitPath, root string, env, args []string) (overrides []string, refusal string, err error) {
-	names, refusal, err := h.probeCommandConfig(ctx, gitPath, root, env)
+	names, reached, refusal, err := h.probeCommandConfig(ctx, gitPath, root, env)
 	if err != nil || refusal != "" {
 		return nil, refusal, err
 	}
 	overrides, refusal = judgeCommandConfig(names, args)
-	return overrides, refusal, nil
+	if refusal != "" || !reached || redirectsGitDir(env) {
+		return overrides, refusal, nil
+	}
+	return append(h.lineEndingPairs(ctx, gitPath, root, env), overrides...), "", nil
+}
+
+// lineEndingRead is the one git call that reads the effective [gitconfigkeys.LineEndingKeys]
+// values: every scope's entry for each key, lowest precedence first, so the LAST one per key is
+// the value git itself would use. It lists config and executes nothing.
+var lineEndingRead = []string{
+	"config", "-z", "--get-regexp", gitconfigkeys.Anchored(gitconfigkeys.LineEndingSource),
+}
+
+// lineEndingPairs reads the effective line-ending values of the repository the run at root under
+// env reaches — system, global and repository config together, git's own precedence deciding —
+// and returns one `-c key=value` pair per key whose value is documented
+// ([gitconfigkeys.LineEndingValueIsDocumented]), in table order. hardeningEnv drops the system
+// config whole, and with it Git for Windows' `core.autocrlf=true`, so without these pairs a CRLF
+// checkout reads as modified. Carrying the effective value rather than the system one alone keeps a
+// global or repository value winning over it, and no other system key is read.
+//
+// The read runs without GIT_CONFIG_NOSYSTEM and with the operator's GIT_CONFIG_SYSTEM passed
+// through, ahead of the caller's env, which still comes last. It is never memoised: gitexec knows
+// no print of the system and global files to key a memo on. A read that fails, times out, wedges,
+// overruns the cap or exits non-zero (no key set) yields no pairs and never refuses or fails the
+// call.
+func (h Host) lineEndingPairs(ctx context.Context, gitPath, root string, env []string) []string {
+	spec := h.runSpec(gitPath, root, nil, probeTimeout, true, CaptureOptions{}, nil, lineEndingRead...)
+	spec.Env = h.SafeEnv(root)
+	if system, ok := os.LookupEnv("GIT_CONFIG_SYSTEM"); ok {
+		spec.Env = append(spec.Env, "GIT_CONFIG_SYSTEM="+system)
+	}
+	spec.Env = append(spec.Env, env...)
+	res, err := h.spawn(ctx, spec)
+	if err != nil || res.TimedOut || res.DrainWedged || res.Truncated || res.ExitCode != 0 {
+		return nil
+	}
+	return parseLineEndingPairs(res.Stdout)
+}
+
+// parseLineEndingPairs turns a `config -z --get-regexp` listing — <key>\n<value>\0 per entry, or
+// <key>\0 for a bare key, which git reads as boolean true — into the `-c key=value` pairs of the
+// keys whose LAST value is documented. An undocumented last value carries nothing for its key,
+// never an earlier scope's value. The bytes after the final NUL are never an entry.
+func parseLineEndingPairs(listing string) []string {
+	entries := strings.Split(listing, "\x00")
+	effective := make(map[string]string, len(gitconfigkeys.LineEndingKeys))
+	for _, entry := range entries[:len(entries)-1] {
+		key, value, valued := strings.Cut(entry, "\n")
+		if !valued {
+			value = "true"
+		}
+		effective[strings.ToLower(key)] = value
+	}
+	var pairs []string
+	for _, key := range gitconfigkeys.LineEndingKeys {
+		if value, ok := effective[key.Name]; ok && gitconfigkeys.LineEndingValueIsDocumented(key.Name, value) {
+			pairs = append(pairs, "-c", key.Name+"="+value)
+		}
+	}
+	return pairs
+}
+
+// redirectsGitDir reports whether env points the run at another repository through GIT_DIR — the
+// snapshot store's runs — whose bytes must round-trip exactly, so no line-ending pair reaches it.
+// The name is compared case-insensitively, as Windows reads environment names.
+func redirectsGitDir(env []string) bool {
+	return slices.ContainsFunc(env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return strings.EqualFold(name, "GIT_DIR")
+	})
 }
 
 // judgeCommandConfig decides a run of args in a repository whose own config carries the
@@ -907,7 +983,8 @@ func mergeCapableVerb(args []string) (verb string, capable bool) {
 }
 
 // probeCommandConfig answers which command-valued names the repository the run at root under env
-// would actually reach carries in its own config (repoLocalCommandConfig), or the
+// would actually reach carries in its own config (repoLocalCommandConfig) and whether a repository
+// was reached at all (a memoised answer always was), or the
 // [CommandConfigIncompleteRefusal] sentence when the probe could not complete. It goes to git only when
 // the (gitPath, root, env) triple has no memoised answer or a file that decided the memoised one
 // has changed since.
@@ -921,25 +998,25 @@ func mergeCapableVerb(args []string) (verb string, capable bool) {
 //
 // The memo key leaves the Host out on purpose (see Host): the answer describes the repository's
 // files, and the fingerprints are what keep it honest.
-func (h Host) probeCommandConfig(ctx context.Context, gitPath, root string, env []string) (names []string, incompleteRefusal string, err error) {
+func (h Host) probeCommandConfig(ctx context.Context, gitPath, root string, env []string) (names []string, reached bool, incompleteRefusal string, err error) {
 	key := gitPath + "\x00" + root + "\x00" + strings.Join(env, "\x00")
 	if cached, ok := commandConfigProbes.Load(key); ok {
 		if probe := cached.(commandConfigProbe); probe.holds() {
-			return probe.names, "", nil
+			return probe.names, true, "", nil
 		}
 	}
 	probe, err := h.repoLocalCommandConfig(ctx, gitPath, root, env)
 	var incomplete errIncompleteProbe
 	if errors.As(err, &incomplete) {
-		return nil, CommandConfigIncompleteRefusal(incomplete.reason), nil
+		return nil, false, CommandConfigIncompleteRefusal(incomplete.reason), nil
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, false, "", err
 	}
 	if probe.reached {
 		commandConfigProbes.Store(key, probe)
 	}
-	return probe.names, "", nil
+	return probe.names, probe.reached, "", nil
 }
 
 // errIncompleteProbe is the error probeGit returns for a probe call whose answer git did not

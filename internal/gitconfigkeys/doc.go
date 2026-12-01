@@ -26,6 +26,10 @@
 // matches or one [Exempt] clears with its reason. The package's tests read git's list and fail
 // on an unclassified key, so a git that adds a program key fails them until it is classified.
 //
+// One table names keys that reach no program: [LineEndingKeys], the system-scope line-ending
+// settings internal/gitexec carries past GIT_CONFIG_NOSYSTEM as `-c` pairs, each only with a
+// documented value ([LineEndingValueIsDocumented]).
+//
 // The package is a leaf: it imports the standard library and nothing else. internal/gitexec
 // imports internal/security, so neither of them could hold the catalogue for the other.
 package gitconfigkeys

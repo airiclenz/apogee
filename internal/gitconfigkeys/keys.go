@@ -1,6 +1,9 @@
 package gitconfigkeys
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // MergeDriverSource names a merge driver key, merge.<x>.driver. It is a member of [Source] that
 // internal/gitexec answers differently from the rest: a merge driver runs only on a content
@@ -287,4 +290,53 @@ var Supplement = map[string]string{
 	"sendemail.sendmailcmd":           "the sendmail command git send-email runs (git-send-email(1))",
 	"trailer.<key>.cmd":               "the command git interpret-trailers runs for a trailer (git-interpret-trailers(1)); listed by git 2.56, not by 2.47",
 	"trailer.<key>.command":           "the deprecated spelling of trailer.<key>.cmd; listed by git 2.56, not by 2.47",
+}
+
+// LineEndingKey is one key of the system config scope internal/gitexec carries past
+// GIT_CONFIG_NOSYSTEM. The hardening drops the system config whole, which also drops Git for
+// Windows' own `core.autocrlf=true`, so a CRLF checkout made by the operator's git reads as
+// modified to apogee's. The keys carried back are the line-ending ones alone: each names how git
+// converts line endings, a closed set of words, and never a program.
+type LineEndingKey struct {
+	// Name is the key as git lists it, lowered.
+	Name string
+	// Values are the key's documented values, lowered: git reads them case-insensitively. A value
+	// outside them is never carried.
+	Values []string
+	// Reason says why carrying the key reaches no program.
+	Reason string
+}
+
+// lineEndingData is why no [LineEndingKeys] row can reach a program.
+const lineEndingData = "a line-ending conversion setting: its value is one word from a closed set, never a command"
+
+// LineEndingKeys are the system-scope keys internal/gitexec carries as `-c key=value` pairs, in
+// the order it emits them. It is a table of its own, never a [Neutralisers] row: a neutraliser
+// overrides what the repository set, and these pass the effective value through unchanged.
+var LineEndingKeys = []LineEndingKey{
+	{Name: "core.autocrlf", Values: []string{"true", "false", "yes", "no", "on", "off", "1", "0", "input"}, Reason: lineEndingData},
+	{Name: "core.eol", Values: []string{"lf", "crlf", "native"}, Reason: lineEndingData},
+	{Name: "core.safecrlf", Values: []string{"true", "false", "yes", "no", "on", "off", "1", "0", "warn"}, Reason: lineEndingData},
+}
+
+// LineEndingSource matches exactly the [LineEndingKeys] names, POSIX-ERE compatible like [Source]
+// because internal/gitexec hands it to `git config --get-regexp` through [Anchored].
+var LineEndingSource = lineEndingSource(LineEndingKeys)
+
+// lineEndingSource joins keys' names with `|`, each dot escaped.
+func lineEndingSource(keys []LineEndingKey) string {
+	names := make([]string, 0, len(keys))
+	for _, key := range keys {
+		names = append(names, strings.ReplaceAll(key.Name, ".", `\.`))
+	}
+	return strings.Join(names, `|`)
+}
+
+// LineEndingValueIsDocumented reports whether value is one of the documented values of the
+// [LineEndingKeys] key name, compared case-insensitively. A name the table does not hold has none.
+func LineEndingValueIsDocumented(name, value string) bool {
+	row := slices.IndexFunc(LineEndingKeys, func(key LineEndingKey) bool { return key.Name == name })
+	return row >= 0 && slices.ContainsFunc(LineEndingKeys[row].Values, func(documented string) bool {
+		return strings.EqualFold(documented, value)
+	})
 }

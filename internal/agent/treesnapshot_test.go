@@ -555,7 +555,11 @@ func TestTreeSnapshot_GitRunsThroughTheFunnel(t *testing.T) {
 		t.Errorf("argvs = %q, want the snapshots hardened", argvs)
 	}
 	for i, env := range envs {
-		if !slices.Contains(env, "GIT_CONFIG_NOSYSTEM=1") {
+		// The line-ending read alone runs without GIT_CONFIG_NOSYSTEM: it reads the system
+		// scope's core.autocrlf, core.eol and core.safecrlf, and nothing else (gitexec's
+		// lineEndingPairs).
+		lineEndingRead := strings.Contains(argvs[i], " config -z --get-regexp ")
+		if !lineEndingRead && !slices.Contains(env, "GIT_CONFIG_NOSYSTEM=1") {
 			t.Errorf("run %q env lacks GIT_CONFIG_NOSYSTEM=1", argvs[i])
 		}
 		for _, kv := range env {
