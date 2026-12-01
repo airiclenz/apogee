@@ -258,7 +258,12 @@ that anyone is watching, and nothing flows back to it. The design is
   read-only flash, as `/git` does. `esc` puts your own folder back.
   The status line's clocks show how long the watched session has been working, not how long you
   have been watching: the activity clock and `[total …]` count from that session's own times, and
-  right after you open a quiet session they can run a little behind the owner's.
+  right after you open a quiet session they can run a little behind the owner's. The `tok/s`
+  reading and the `quiet` warning are timed from that session's own times too, so a burst of
+  events that reaches you all at once does not read as a fast model, and a session that went
+  silent minutes ago reads `quiet` as soon as you open it.
+  Messages and commands you had queued in your own session are not shown while you watch: they
+  wait with your session, and `esc` brings them back.
   Thinking is shown only in the `/thinking` pop-up, never inline. Opening a delegation's row opens its run
   view read-only, as it would in your own session. If the record cannot be read, the view says
   `the session record could not be read — showing the live events only` and follows the journal

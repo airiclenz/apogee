@@ -321,7 +321,11 @@ Bite: with `acceptPicker`'s refusal removed in the working tree the sweep fails 
 - `go test -race -count=1 -run '^TestEveryCommandRowRuns$' ./internal/tui/`
 **Commit:** `test(tui): sweep every command and picker for a host reach while watching`
 
-## 8. The records say what the code now does
+## 8. The records say what the code now does — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): CLOSES names watch-view-binding, the plan header's **Closes:** issue, since this last item completes the plan's Goal; item 8 has no **Closes:** line of its own — drop it if the closeout collects the header's issue itself.
+NOTES (2026-12-01): the amendment states OQ-2 as "unchanged" (a watch restamps the top-level quiet clock only when an activity moves to thinking or responding), so layout.md says the `quiet` silence counts "from the journal line that last restamped it" rather than from the engine's last line; the ask/approval esc arms are recorded as deleted (item 6's NOTES), not as asking the question.
+NOTES (2026-12-01): the prose-rule sweep also grepped the live docs for the nine deleted `watchState` fields (window, model, gitSnap, hasGitSnap, gitRefusal, workdir, anchorLine, anchorLocal, lineAt) and the four moved Model fields; nothing matched, so no other live document needed an edit.
 
 Depends on items 1–7.
 

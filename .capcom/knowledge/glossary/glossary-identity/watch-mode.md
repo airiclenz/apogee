@@ -20,7 +20,17 @@ a watch parks and swaps. Two guard tests enforce this (`TestWatchIsolatesRoutesE
 `TestSessionViewHoldsEveryFieldTheBoundariesReset`), and choosing the route is a design decision.
 Every view swap goes through `swapSessionView`, which calls `forgetPaintedFrame`, since the parked
 and watched transcripts count generations apart; `TestWatchRepaintsOnEverySessionViewSwap` checks
-that. (2026-10-17, docs/plans/archived/2026-10-17 - 03 - live-session-watch-plan.md; 2026-11-03,
-docs/plans/2026-11-02 - 06 - watch-run-projection-plan.md.)
+that. Any other state the session owns belongs in `sessionView` too (its quiet clock, attempt
+ring, queued interjections and deferred commands live there). A fact that says whose session the
+view shows (workspace, bound model and window override, git status slot, clock) belongs in the
+view's binding group (`viewBinding`), which `seatSession` leaves alone, a watch seats whole, and
+`clearWatchView` carries over every repaint of one watch. A stamp that records when something
+happened in the session asks the view's clock (`sessionNow`): the wall clock for the own session,
+the journal line's time in a watch; a timer of the UI itself stays on the wall clock. A new human
+act that reaches the engine, the session or the host asks the one read-only question
+`watchRefusal()` and is covered by `TestWatchReachesNoHostThroughAnyCommandOrPicker`. (2026-10-17,
+docs/plans/archived/2026-10-17 - 03 - live-session-watch-plan.md; 2026-11-03,
+docs/plans/2026-11-02 - 06 - watch-run-projection-plan.md; 2026-12-01,
+docs/plans/2026-12-01 - 00 - watch-view-binding-plan.md, ADR 0103's `adr-0103-amend-1201`.)
 _Avoid_: "attach" (nothing is shared with the owner and nothing flows back), "spectate",
 "mirror".

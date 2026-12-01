@@ -1968,7 +1968,12 @@ the plain phrase is never dropped or shortened to keep it. In Watch mode both cl
 watched session's own: the total counts from the watched prompt's journal line and the phrase clock
 from the line that set the phrase, read only as distances between the journal's own stamps, so the
 two machines' clocks being set differently skews neither; right after attaching to a quiet session
-both can run a little behind the owner's.
+both can run a little behind the owner's. The throughput readout and the `quiet` qualifier are the
+watched run's on the same terms: the tok/s window runs from that Turn's first output line to the
+usage line that closes it, and the silence the qualifier measures counts from the journal line that
+last restamped it, both read off the journal's own stamps rather than off when the lines reached
+you, so a burst folded at once is not read as a fast run and a journal that went silent minutes ago
+reads `quiet` at once.
 
 ---
 
@@ -2137,7 +2142,9 @@ so a narrowing row elides the path, then drops it, and still says `watching`. A 
 session names no workspace shows the marker alone, with no git segment. The git segment's click
 opens nothing while you watch (below, "And the git state is a control too"). Leaving the watch
 puts your own folder and branch back, unmarked. Beyond the footer, the status line's context gauge
-is the watched run's too (see "The status line's right slot").
+is the watched run's too (see "The status line's right slot"), and the staged band shows none of
+your own queued rows while you watch: they stay parked with your session and come back with it on
+`esc`.
 
 **The spend.** Once any call of the session has been priced (a `servers:` entry with a `price:`,
 ADR 0093), the run gains one more segment at its end, after the workdir and the git state: the
