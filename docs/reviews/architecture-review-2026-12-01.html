@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Architecture review for apogee — 2026-12-01</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+</script>
+<style>
+  .seam { border-left: 2px dashed #64748b; }
+  .seam-b { border-bottom: 2px dashed #64748b; }
+  .seam-t { border-top: 2px dashed #64748b; }
+  .leak { color: #dc2626; }
+  .leakbox { border: 1.5px solid #dc2626; color: #991b1b; background: #fef2f2; }
+  .deep { background: linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; }
+  .faded { color: #94a3b8; }
+  .lbl { font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; }
+  .diagram { min-height: 300px; }
+  .mod { border: 1px solid #94a3b8; background: #fff; border-radius: .375rem; padding: .35rem .6rem; }
+  .chip { display: inline-block; border-radius: 9999px; padding: .05rem .55rem; font-size: .7rem; margin: .1rem; }
+  pre.mermaid { background: transparent; }
+</style>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans">
+<main class="max-w-5xl mx-auto px-4 sm:px-6 py-12 space-y-12">
+
+<header class="space-y-4">
+  <p class="lbl text-slate-500">apogee · architecture review</p>
+  <h1 class="font-serif text-4xl">Deepening opportunities — 2026-12-01</h1>
+  <p class="text-sm text-slate-600 max-w-3xl">Scope: the five-week hot spots — <code>internal/tui</code> (model.go 104 commits, sidepanel.go 58, watch.go 27),
+    <code>cmd/apogee</code> + <code>internal/config</code>, <code>internal/agent</code>, and the guard and tool cluster that last week's fixes touched.
+    Four explorers read them; the counts on each card were re-checked against HEAD <code>ab6cdc2ab</code>. Nothing was built or run, so every
+    "suspected defect" below is from reading only.</p>
+  <div class="flex flex-wrap gap-4 text-xs text-slate-600">
+    <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 border border-slate-400 bg-white"></span>module</span>
+    <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 seam"></span>seam</span>
+    <span class="flex items-center gap-2"><span class="leak font-bold">→</span>leakage</span>
+    <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 deep rounded-sm"></span>deep module</span>
+  </div>
+  <nav class="grid sm:grid-cols-2 gap-1 text-sm pt-2">
+    <a class="hover:underline" href="#c1">1 · The session in view carries its own binding</a>
+    <a class="hover:underline" href="#c2">2 · The session's config files have one keeper</a>
+    <a class="hover:underline" href="#c3">3 · A tool's argument is declared once</a>
+    <a class="hover:underline" href="#c4">4 · A user's Reaction handler is called through one module</a>
+    <a class="hover:underline" href="#c5">5 · A model's shell line is prepared in one module</a>
+    <a class="hover:underline" href="#c6">6 · A Session start is one call</a>
+    <a class="hover:underline" href="#c7">7 · The side panel paints from one stated input</a>
+    <a class="hover:underline" href="#c8">8 · Every model call climbs one fault ladder</a>
+    <a class="hover:underline" href="#c9">9 · A command's invocation resolves once</a>
+    <a class="hover:underline" href="#c10">10 · The list surface owns the pointer as it owns the keys</a>
+    <a class="hover:underline text-slate-500" href="#also">Also seen · still open · suspected defects</a>
+    <a class="hover:underline text-slate-500" href="#top-recommendation">Top recommendation</a>
+  </nav>
+</header>
+
+<section id="candidates" class="space-y-10">
+
+<!-- 1 -->
+<article id="c1" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-semibold">Strong</span>
+    <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs">in-process</span>
+  </div>
+  <h2 class="font-serif text-2xl">1 · The session in view carries its own binding, and "watching" is one question</h2>
+  <p class="font-mono text-sm text-slate-600">internal/tui/sessionview.go:30 (sessionView) · watch.go:134-206 (watchState stand-ins), :912 (foldWatchedEvent), :977 (watchRefuses) · model.go:5450 (topLevelWindow), :5461 (topLevelModel), :5471 (watchedWorkspace), :4634 (footerLeftText) · gitstatus.go:163 (gitRoot), :338 · activity.go:413 (activityNow) · fold.go:43-51 (foldEventAgainst)</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-3">
+      <p class="lbl text-slate-500">Before — the view swaps, its binding does not</p>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div class="mod"><p class="lbl">sessionView</p><p class="text-slate-500">transcript · panel · activity</p><p class="text-slate-400 mt-1">swapped whole on a watch</p></div>
+        <div class="space-y-2">
+          <div class="mod"><p class="lbl">watcher's copies</p><p class="text-slate-500">m.opts · m.workdir · m.git</p></div>
+          <div class="mod"><p class="lbl">watchState stand-ins</p><p class="text-slate-500">window · model · workdir · gitSnap · anchorLine</p></div>
+        </div>
+      </div>
+      <p class="lbl leak">one chooser per fact</p>
+      <div>
+        <span class="chip leakbox">topLevelWindow</span><span class="chip leakbox">topLevelModel</span><span class="chip leakbox">watchedWorkspace</span><span class="chip leakbox">gitRoot</span><span class="chip leakbox">keepGitSnapshot</span><span class="chip leakbox">activityNow</span><span class="chip leakbox">foldEventAgainst(e, window, model)</span>
+      </div>
+      <p class="text-xs text-slate-600"><code>m.watch.isActive</code> read 25× in 12 files outside watch.go · read-only rule restated at 13 refusal sites in 9 files</p>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-3">
+      <p class="lbl text-slate-500">After — the view owns whose session it is</p>
+      <div class="deep rounded-lg p-4 text-xs space-y-2">
+        <p class="lbl">session view</p>
+        <p class="faded">transcript · panel · activity</p>
+        <p class="faded">binding: model · window · workspace + display spelling · git state · clock</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div class="mod">footer · gauge · git segment · fold<p class="text-slate-500">ask the view; no watch test</p></div>
+        <div class="mod">engineholds.go<p class="text-slate-500">one question: may this act reach the engine, session or host?</p></div>
+      </div>
+      <p class="text-xs text-slate-600">Watcher's view seated from Options + heartbeat; watched view from the journal frame.</p>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Watch mode swaps <code>sessionView</code>, but the facts that say whose session it is (bound model, window, workspace, git, clock) live outside it, so each reader picks the right copy through its own accessor. Eight closed issues in five weeks are this family, six after <code>sessionView</code> landed: <code>watch-context-gauge-missing</code>, <code>watch-child-model-mismatch</code>, <code>watch-footer-wrong-workspace</code> (3 commits), <code>watch-total-clock-origin</code>, <code>watch-defers-firings</code>, <code>watched-workflow-switch-unnoted</code>, <code>panel-drag-blocked-watching</code>, focus reports.</p>
+  <p><strong>Solution.</strong> The session view holds its binding and its clock; chrome readers ask the view and stop knowing a watch exists; the read-only rule becomes one named question beside <code>holdWatching</code>.</p>
+  <ul class="grid sm:grid-cols-2 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: watch facts in one value</li>
+    <li>Leverage: every chrome reader, one interface</li>
+    <li>Seven per-fact choosers deleted</li>
+    <li>13 refusals become one gate table</li>
+    <li>Per-fact watch tests become one sweep</li>
+    <li>Two AST guard chores retire</li>
+  </ul>
+  <p class="text-xs text-slate-500">Deletion test: the choosers are pass-throughs once the view holds the facts — delete them today and the choice reappears at every reader. Tests: <code>watch_test.go</code> (2495 lines) per-fact cases become "seat a view with a binding, read the chrome".</p>
+  <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Keeps ADR 0103 D5 (a watch is no Driver; inert Engine) and ADR 0011 (plain values). It is the unbuilt half of archived review 2026-11-02 #4. The footer's mix of watcher host/model with watched workdir/spend is documented as intended (<code>model.go:4630</code>) — an owner call to keep or drop.</div>
+</article>
+
+<!-- 2 -->
+<article id="c2" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-semibold">Strong</span>
+    <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs">local-substitutable</span>
+  </div>
+  <h2 class="font-serif text-2xl">2 · The session's config files have one keeper</h2>
+  <p class="font-mono text-sm text-slate-600">cmd/apogee/settingsedit.go:112 (externalEdit), :160 (fileProjection), :267 (changed), :299 (reloadNeverReports), :330 (refresh) · wire_options.go:564-622 (settingsHost writers) · projectrules.go:256 (refreshBaseline), :342 · wire_settings.go:1939 (fileConfig), :1958 (layeredConfig) · wire_verbs.go:282, :314 · keymigrate.go:317, :356 · internal/project/snapshot.go:18, :71</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <p class="lbl text-slate-500 mb-2">Before — the baseline rule is each writer's to remember</p>
+      <pre class="mermaid">
+flowchart LR
+  W9["9 writers · call refresh()"] --> F[(config files)]
+  W3["3 writers · exempt by key list"] --> F
+  W4["4 writers · neither"] --> F
+  F --> D1["fileProjection · diff per key"]
+  F --> D2["project.Snapshot · diff per kind"]
+  D1 --> A["appliers · each re-reads"]
+  A -. "up to 6 resolutions per save" .-> F
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class W4,A leak
+      </pre>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <p class="lbl text-slate-500 mb-2">After — one keeper writes, reads and diffs</p>
+      <pre class="mermaid">
+flowchart LR
+  W["every writer"] --> K["config keeper: source · last reading · write · diff"]
+  K --> F[(config files)]
+  K --> C["one change value: keys · kinds · notices · reading"]
+  C --> A["appliers take the reading"]
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a;
+  class K deep
+      </pre>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> ADR 0041 decision 8 says apogee's own write must not come back as an external edit; today that is a call each writer must remember (<code>edits.refresh()</code>). Of about 16 config writes in the TUI Driver, four do neither refresh nor exemption — <code>recordModelChoice</code>, <code>recordLaunchProfile</code>, <code>SaveServerKeyCommand</code>, <code>SaveServerPlaintextKeyOK</code>, all inside a <code>servers:</code> entry. One watched save is also resolved up to six times, and "one resolution of the files" exists as two types with two diffs.</p>
+  <p><strong>Solution.</strong> One module owns the config source, its last reading, every write into it and the diff; a write re-takes the baseline itself, and a re-read answers one change value that appliers consume without reopening the files.</p>
+  <ul class="grid sm:grid-cols-2 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: baseline rule in one place</li>
+    <li>Leverage: 16 writers, one door</li>
+    <li>One save, one read</li>
+    <li><code>fileProjection</code> + <code>Snapshot</code> become one reading</li>
+    <li>Per-key exemption list shrinks</li>
+    <li>"Watcher stays silent" is one table test</li>
+  </ul>
+  <p class="text-xs text-slate-500">Deletion test: delete <code>externalEdit.refresh</code> and its rule reappears at every writer — which is today's state. <code>fileConfig</code>/<code>layeredConfig</code> vanish once the reading is handed in (<code>requestMCPFrom</code> already takes one, <code>51ebd828a</code>). Tests absorbed: <code>configwatch_apply_test.go</code>, reload cases in <code>settingsedit_test.go</code>, parts of <code>projectrules_test.go</code>.</p>
+  <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Suspected defect (reading only): a <code>/model</code> pick with <code>remember-model</code> on should come back through the watcher as "config changed on disk — applied: servers" and re-run the servers reload. Same class as the <code>/sub-agents-server</code> bug in archived plan <code>2026-08-31 - 03</code>, fixed then by a per-key exemption. Keeps ADR 0037, 0041 (5, 6, 8), 0096 §4/§6, 0104 §12, 0109.</div>
+</article>
+
+<!-- 3 -->
+<article id="c3" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-semibold">Strong</span>
+    <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs">in-process</span>
+  </div>
+  <h2 class="font-serif text-2xl">3 · A tool's argument is declared once; the fence, the guards, the read cache and the panel read it</h2>
+  <p class="font-mono text-sm text-slate-600">internal/tools/tools.go:33 (toolSpec) · workspace_scoped.go:173 (pathArgWriteTarget), :200 · internal/domain/tools.go:73-147 (ArgRole) · domain/hooks.go:320 (ToolDef) · internal/floor/toolnames.go:16 (wave4WriteTools) · floor/conversation.go:21 (toolCallPathKeys) · floor/readcache.go:20, :25 · internal/tui/sidepanel.go:1886 (panelWriterTargetArgs) · internal/security/dangerous.go:468</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-3">
+      <p class="lbl text-slate-500">Before — the seven writers, four times</p>
+      <div class="grid grid-cols-4 gap-2 text-xs text-center">
+        <div class="mod"><p class="lbl">tools</p><p class="text-slate-500">7 × workspaceWriteTarget</p></div>
+        <div class="mod leakbox"><p class="lbl">floor</p><p>wave4WriteTools</p></div>
+        <div class="mod leakbox"><p class="lbl">tui</p><p>panelWriter­TargetArgs</p></div>
+        <div class="mod leakbox"><p class="lbl">agent test</p><p>write­detection map</p></div>
+      </div>
+      <p class="text-xs text-slate-600">"Which key names the file": schema · struct tag · fence decode · <code>toolCallPathKeys</code> · TUI table.</p>
+      <div class="seam-t pt-2">
+        <p class="lbl leak">held together by 7 drift tests</p>
+        <p class="text-xs text-slate-600">workspace_scoped_test ×2 · argroles_test ×2 · writedetection_test ×2 · sidepanel_test · plus 4 floor accessors exported only for tests</p>
+      </div>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-3">
+      <p class="lbl text-slate-500">After — one declaration, stamped onto the menu</p>
+      <div class="deep rounded-lg p-4 text-xs space-y-1">
+        <p class="lbl">tool argument declaration</p>
+        <p class="faded">key · role · write target · staged paths</p>
+        <p class="faded">travels on domain.ToolDef, like ReadOnly already does (loop.go:2263)</p>
+      </div>
+      <div class="grid grid-cols-4 gap-2 text-xs text-center">
+        <div class="mod">fence</div><div class="mod">guards</div><div class="mod">read cache</div><div class="mod">panel</div>
+      </div>
+      <p class="text-xs text-slate-600">Foreign spellings pinned from apogee-sim stay as the fallback for names the menu does not list.</p>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> The same seven writer tools, and which argument names each one's target, are stated in three production tables and a test map across four packages; a writer added to one and not the others blinds a guard silently. Recent commits of this class: <code>747b0dc7b</code>, <code>eb013faea</code>, <code>8743180af</code>, <code>168ad6cdf</code>, <code>b41c11e6c</code>; the guard survey (issue <code>guard-sibling-cases-missed</code>) names these as list-shaped guards.</p>
+  <p><strong>Solution.</strong> A built-in tool states each argument once (key, role, whether it is the write target); the loop stamps it onto the tool menu and floor, the fence and the panel ask the menu.</p>
+  <ul class="grid sm:grid-cols-2 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: one statement per argument</li>
+    <li>Leverage: four readers, one interface</li>
+    <li>Seven drift tests become one table</li>
+    <li>New writer covered by construction</li>
+    <li>Four test-only exports deleted</li>
+    <li>git_commit's staged paths become a role</li>
+  </ul>
+  <p class="text-xs text-slate-500">Deletion test: delete the apogee half of <code>wave4WriteTools</code> or <code>panelWriterTargetArgs</code> once the menu carries the fact and nothing reappears — they are copies. <code>pathArgWriteTarget</code> earns its keep (five callers) but should read the declared key.</p>
+  <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Keeps floor's no-<code>internal/tools</code> import rule (ADR 0010/0076: the data travels on <code>domain.ToolDef</code>) and ADR 0071 clause (c). The unexported <code>workspaceScopedWriter</code> marker stays the trust signal (ADR 0012 amendment 2026-07-25) — a declared role is never trust. Overlaps the still-open 2026-11-10 #5 for the TUI copy.</div>
+</article>
+
+<!-- 4 -->
+<article id="c4" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-semibold">Strong</span>
+    <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs">ports &amp; adapters (MCP) · local-substitutable</span>
+  </div>
+  <h2 class="font-serif text-2xl">4 · A user's out-of-process Reaction handler is called through one module</h2>
+  <p class="font-mono text-sm text-slate-600">internal/agent/gate.go:163 (gateAnswer) · reactions.go:648 (callAdvise), :806, :838, :896 · syncexec.go:57 (runSyncArgv), :151, :170, :191, :239 (runSyncMCP), :292 (mcpArguments) · internal/reactions/exec.go:71, :110 (mcpCaller.Run), :152, :166, :176 (mcpArguments) · internal/webhook/webhook.go:68 (Post)</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-2">
+      <p class="lbl text-slate-500">Before — class × kind, written per cell</p>
+      <table class="w-full text-xs text-center border-separate" style="border-spacing:.3rem">
+        <tr><th></th><th class="lbl">command</th><th class="lbl">webhook</th><th class="lbl">MCP</th></tr>
+        <tr><th class="lbl text-right">gate</th><td class="mod">runSyncArgv</td><td class="mod">webhook.Post</td><td class="mod leakbox">runSyncMCP</td></tr>
+        <tr><th class="lbl text-right">advise</th><td class="mod">runSyncArgv</td><td class="mod">webhook.Post</td><td class="mod leakbox">runSyncMCP</td></tr>
+        <tr><th class="lbl text-right">observe</th><td class="mod">exec (user posture)</td><td class="mod">webhook.Post</td><td class="mod leakbox">mcpCaller.Run · a copy</td></tr>
+      </table>
+      <p class="text-xs text-slate-600">Kind switch written at 6 sites. <code>mcpArguments</code>, pin admission, the pin-moved cue and "not connected in this run" each exist in both packages.</p>
+      <p class="text-xs leak">The observe copy shipped without the pin-moved cue (fix <code>57bba370d</code>).</p>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-3">
+      <p class="lbl text-slate-500">After — classes keep only what they do with the answer</p>
+      <div class="grid grid-cols-3 gap-2 text-xs text-center">
+        <div class="mod">gate<p class="text-slate-500">parse verdict</p></div>
+        <div class="mod">advise<p class="text-slate-500">redact, fence</p></div>
+        <div class="mod">observe<p class="text-slate-500">discard</p></div>
+      </div>
+      <div class="deep rounded-lg p-4 text-xs space-y-1">
+        <p class="lbl">call this handler with this document → text | typed failure</p>
+        <p class="faded">kind dispatch · MCP leaf: resolver, pin check, resolve, encode, call, timeout</p>
+        <p class="faded">webhook leaf (exists) · command: two adapters on purpose</p>
+      </div>
+      <p class="text-xs text-slate-600">Port: <code>domain.MCPResolver</code>. Adapters: the Driver's dialled set, test fakes.</p>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> The three-way switch over <code>ArgvHandler / WebhookHandler / MCPHandler</code> is written at six sites, and the MCP call is spelled twice, step for step, in <code>internal/agent</code> and <code>internal/reactions</code>. Adding the MCP kind took three feature commits, one per Reaction class (<code>118441a95</code>, <code>9696e57c7</code>, <code>47aa3a8e3</code>), and one copy drifted within two days.</p>
+  <p><strong>Solution.</strong> The MCP call gets the shared leaf the webhook already has, and kind dispatch becomes one function per lane; gate, advise and observe stop naming kinds.</p>
+  <ul class="grid sm:grid-cols-2 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: one MCP call path</li>
+    <li>Leverage: three classes, one interface</li>
+    <li>Failure matrix tested once</li>
+    <li>A fourth kind lands in one place</li>
+    <li>Silent fall-through hazard removed (reactions.go:884)</li>
+  </ul>
+  <p class="text-xs text-slate-500">Deletion test: delete <code>runSyncMCP</code> or <code>mcpCaller.Run</code> and the other already holds the whole behaviour. <code>runSyncArgv</code> and <code>internal/webhook</code> earn their keep. Tests: the per-class MCP cases in <code>gate_test.go</code>, <code>syncexec_test.go</code>, <code>advise_test.go</code>, <code>sessionadvise_user_test.go</code>, <code>reactions/runner_test.go</code> collapse to one table.</p>
+  <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Keeps ADR 0076 (D2, D7, D8), ADR 0073 amendment 1102, ADR 0104 §4/§8, ADR 0031: the observe lane stays Driver-side, the engine still never imports <code>internal/mcp</code>, authorship trust is unchanged.</div>
+</article>
+
+<!-- 5 -->
+<article id="c5" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-semibold">Strong</span>
+    <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs">in-process</span>
+  </div>
+  <h2 class="font-serif text-2xl">5 · A model's shell line is prepared in one module; terminal and console_open only choose how it runs</h2>
+  <p class="font-mono text-sm text-slate-600">internal/tools/terminal.go:210-290 (Execute), :194 (POSIXShell), :318 (preflightCommandLine) · console_open.go:128-176, :222 · exec_host.go:77, :92, :103 · exec_common.go:124 (scrubRuleAnsweredEnv), :194 (resolveWorkdirInRoot) · internal/agent/dispatch.go:1526 · internal/tui/approval.go:1028</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <p class="lbl text-slate-500 mb-2">Before — six steps, composed twice</p>
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div class="space-y-1">
+          <p class="lbl text-center">terminal</p>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">shell.CommandLine</div>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">preflightCommandLine</div>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">resolveWorkdirInRoot</div>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">shellArgv</div>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">subprocessEnvScopedPath</div>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">scrubRuleAnsweredEnv</div>
+        </div>
+        <div class="space-y-1">
+          <p class="lbl text-center">console_open</p>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">shell.CommandLine</div>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">preflightCommandLine</div>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">resolveWorkdirInRoot</div>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">subprocessEnvScopedPath</div>
+          <div class="h-7 border-l-4 border-red-600 bg-red-50 text-red-800 px-2 leading-7">scrub · was missing (37fdad93d)</div>
+          <div class="h-7 border-l-4 border-slate-400 bg-slate-50 px-2 leading-7">shellArgv</div>
+        </div>
+      </div>
+      <p class="text-xs text-slate-600 mt-3">"Is this a POSIX line" derived four ways; <code>{command, workdir}</code> hand-decoded in four places.</p>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-3">
+      <p class="lbl text-slate-500">After — one prepared line, two adapters</p>
+      <div class="deep rounded-lg p-4 text-xs space-y-1">
+        <p class="lbl">prepared shell line</p>
+        <p class="faded">(command, workdir, ctx) → shell class · fenced argv · raw line · directory · scoped + scrubbed env | refusal sentence</p>
+      </div>
+      <div class="seam-t pt-3 grid grid-cols-2 gap-2 text-xs text-center">
+        <div class="mod">one-shot run<p class="text-slate-500">terminal: fail-fast preamble, merged-stdout watch</p></div>
+        <div class="mod">Console open<p class="text-slate-500">console_open: no fail-fast, on purpose</p></div>
+      </div>
+      <p class="text-xs text-slate-600">Two adapters at the seam, so the seam is real.</p>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Each step is a tested pure helper; the bug lived in the composition. The 2026-11-27 audit found <code>console_open</code> skipping the rule-answered env scrub (fix <code>37fdad93d</code>), and the fix added a cross-tool drift test (<code>shellenv_scrub_test.go:24</code>) instead of removing the second composition.</p>
+  <p><strong>Solution.</strong> One module turns a model's command and workdir into a prepared line or a refusal; the two tools differ only in how they launch it.</p>
+  <ul class="grid sm:grid-cols-2 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: step order in one place</li>
+    <li>Leverage: two tools, one interface</li>
+    <li>A third shell tool cannot skip a step</li>
+    <li>Testable without launching anything</li>
+    <li><code>cmdline == ""</code> convention disappears</li>
+  </ul>
+  <p class="text-xs text-slate-500">Deletion test: the five helpers earn their keep; their composition is the missing module. Tests replaced: <code>shellenv_scrub_test.go</code>, the paired rows in <code>console_open_test.go</code> and their terminal twins, <code>exec_fence_test.go:240</code>.</p>
+  <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Keeps ADR 0059 (Console tools split; no fail-fast on console_open), ADR 0056 D2 (merged-stdout watch stays terminal's), ADR 0096 §2 (Allow rules read the line alone).</div>
+</article>
+
+<!-- 6 -->
+<article id="c6" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-semibold">Strong</span>
+    <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs">in-process</span>
+  </div>
+  <h2 class="font-serif text-2xl">6 · A Session start is one call that takes its options</h2>
+  <p class="font-mono text-sm text-slate-600">internal/agent/agent.go:2353 (ClearContext), :2414 (RestoreSession), :2444 (MarkFork) · background.go:419 (ResumeWorkflows), :495 (KeepWorkflows), :506 (takeKeep), :520, :693 · state.go:183, :230, :449 · turn.go:677 · internal/tui/sessions.go:919-925 · tui/commandrun.go:205-217 · cmd/apogee/wire_engine.go:989-1011</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <p class="lbl text-slate-500 mb-2">Before — a call protocol with two one-shot marks</p>
+      <pre class="mermaid">
+sequenceDiagram
+  participant D as Driver
+  participant E as Engine
+  D->>E: AbortExchange (optional)
+  D->>E: KeepWorkflows (mark)
+  D->>E: MarkFork (mark)
+  D->>E: ClearContext or RestoreSession
+  Note over E: two hand-kept step lists, a refused call still eats the marks
+  D->>E: ResumeWorkflows (later)
+      </pre>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <p class="lbl text-slate-500 mb-2">After — the marks are arguments</p>
+      <pre class="mermaid">
+sequenceDiagram
+  participant D as Driver
+  participant E as Engine
+  D->>E: start Session (kind, keep workflows)
+  Note over E: one list: refuse, swap, drop outgoing state, announce
+      </pre>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Ending one Session and starting the next is two hand-kept step lists (<code>ClearContext</code>, <code>RestoreSession</code>) plus a Driver-side order of marks that exist on <code>Agent</code>, <code>lateEngine</code> and the TUI's fake engine. The lists drifted before (<code>turn.go:671</code>: restore left two fold latches standing) and differ today. Each new piece of Session-owned state landed in up to seven places (retained delegations: 3 commits; background workflows: 3; session-started: 3).</p>
+  <p><strong>Solution.</strong> One module owns "the outgoing Session ends, the incoming one starts": the caller states the kind (clear, restore, fork) and whether running workflows are kept.</p>
+  <ul class="grid sm:grid-cols-2 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: one reset list</li>
+    <li>Leverage: three Drivers stop knowing order</li>
+    <li>Two marks deleted from three types</li>
+    <li>A refused call consumes nothing</li>
+    <li>Tests become kind × keep × piece</li>
+  </ul>
+  <p class="text-xs text-slate-500">Deletion test: <code>KeepWorkflows</code>, <code>MarkFork</code>, <code>takeKeep</code> are pass-throughs — callers already hold the fact as a bool (<code>msg.keep</code>, <code>msg.fork</code>). <code>endSessionWorkflows</code> earns its keep as a row of the one list. Tests: <code>restoresession_test.go</code>, <code>sessionstart_test.go</code>, clear/restore cases in <code>state_test.go</code>, <code>background_test.go</code>, <code>console_test.go</code>, <code>fillnotice_test.go</code> each re-drive the sequence to check one reset.</p>
+  <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Suspected defect (reading only): <code>ClearContext</code> re-arms the fill ladder but leaves <code>compactSat</code>, <code>compactSatTokens</code>, <code>compactFailed</code> standing; <code>predictiveFoldDue</code> (<code>loop.go:1582</code>) damps against the stale value. Keeps ADR 0089 D5, ADR 0076 amendment 1019, ADR 0086 D3, ADR 0037 D2 — they fix per-piece behaviour, not the call shape.</div>
+</article>
+
+<!-- 7 -->
+<article id="c7" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-semibold">Strong</span>
+    <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs">in-process</span>
+  </div>
+  <h2 class="font-serif text-2xl">7 · The side panel paints from one stated input, and its tests ask the frame</h2>
+  <p class="font-mono text-sm text-slate-600">internal/tui/panelframe.go:19 (panelGeometryInput), :75, :187 (newPanelFrame), :310 (panelMemo), :322 (panelFilesKey) · sidepanel.go:125-213, :636 (panelSectionsIn), :681 · the X / XIn pairs at :437, :483, :627, :671, :776, :792, :872, :935, :1021 · panelstops.go:45 · blockcursor.go:453</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-2">
+      <p class="lbl text-slate-500">Before — interface as wide as the implementation</p>
+      <div class="rounded-md leakbox p-3 text-xs" style="min-height:150px">
+        <p class="lbl">interface</p>
+        <p>19 Model delegates — 18 with no production caller, about 100 test call sites</p>
+        <p class="mt-1"><code>m.panelGeometry()</code> re-derived at 25 sites</p>
+        <p class="mt-1">section painters are Model methods; their ~12 inputs have no name</p>
+        <p class="mt-1"><code>panelFilesKey</code>: a 10-field key built by hand, palette not in it</p>
+      </div>
+      <div class="rounded-md border border-slate-300 bg-slate-50 p-3 text-xs" style="min-height:70px">
+        <p class="lbl">implementation</p>
+        <p class="text-slate-500">geometry value (pure, since d2e6493a6) · frame · section rows</p>
+      </div>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-2">
+      <p class="lbl text-slate-500">After — small interface, the painter behind it</p>
+      <div class="rounded-md border border-slate-300 bg-white p-3 text-xs" style="min-height:56px">
+        <p class="lbl">interface</p>
+        <p>paint(input, geometry, rows) → frame · the Model only gathers the input</p>
+      </div>
+      <div class="deep rounded-md p-3 text-xs" style="min-height:164px">
+        <p class="lbl">implementation</p>
+        <p class="faded">panel paint input: theme · spinner · panel state · MCP servers · viewed run · fill · workspace root · settings · drag</p>
+        <p class="faded mt-1">section painters · memo = equality on a section's slice of the input</p>
+        <p class="faded mt-1">geometry value · frame</p>
+      </div>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> The 2026-11-10 review made the geometry a pure value, but the ring of one-line Model delegates around it was never deleted: 18 survive only for tests. Section painting still reads a dozen unnamed Model facts, so the one memoised section hand-builds its key and the other four repaint every frame — the architectural cause of open issue <code>panel-sections-repaint</code>.</p>
+  <p><strong>Solution.</strong> One comparable "panel paint input" value (the content twin of <code>panelGeometryInput</code>) and a painter that is a function of it; the Model stops having panel row painters.</p>
+  <ul class="grid sm:grid-cols-2 gap-x-6 text-sm list-disc pl-5">
+    <li>Interface shrinks; 18 delegates deleted</li>
+    <li>Locality: paint inputs named once</li>
+    <li>Leverage: memo any section by equality</li>
+    <li>Tests build an input, not a Model</li>
+    <li>Palette joins the memo key</li>
+  </ul>
+  <p class="text-xs text-slate-500">Deletion test: deleting the delegates removes no behaviour, only test call sites — pass-throughs. <code>panelFilesKey</code> earns its keep but is the hand-rolled form of the missing input. Tests: <code>sidepanel_test.go</code> (4818 lines), <code>sidepaneloverlay_test.go</code>, <code>panelframe_test.go</code>.</p>
+  <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">ADR 0110 (D6, D12) and ADR 0111 (D7, D10) are cited in this code and unaffected. The delegate ring is the undone deletion step of review 2026-11-10 #1; the section input is new.</div>
+</article>
+
+<!-- 8 -->
+<article id="c8" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="rounded-full bg-amber-100 text-amber-800 px-3 py-0.5 text-xs font-semibold">Worth exploring</span>
+    <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs">local-substitutable (stubllm)</span>
+  </div>
+  <h2 class="font-serif text-2xl">8 · Every model call the engine makes climbs one fault ladder</h2>
+  <p class="font-mono text-sm text-slate-600">internal/agent/loop.go:606 (respondAndReview), :620 (faultedOnRetiredUpstream), :658 (consultFallback), :1172 (streamResponse) · compact.go:647 (compactCompleter.Complete), :685-703 · collect.go:68 (collectCompletion) · wire.go:72 (SkipLoadingWait)</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <p class="lbl text-slate-500 mb-2">Before — two ladders, one missing rungs</p>
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div class="space-y-1">
+          <p class="lbl text-center">a Turn's request</p>
+          <div class="mod">cancel wins</div>
+          <div class="mod">re-stream: budget + hold-off</div>
+          <div class="mod">retired Upstream → resend</div>
+          <div class="mod">consult the fallback resolver</div>
+          <div class="mod">attempt + loading events</div>
+          <div class="mod">usage booking</div>
+        </div>
+        <div class="space-y-1">
+          <p class="lbl text-center">a summary's request</p>
+          <div class="mod">cancel wins <span class="text-slate-400">(copy)</span></div>
+          <div class="mod">re-stream <span class="text-slate-400">(copy)</span></div>
+          <div class="mod leakbox border-dashed">— no resend</div>
+          <div class="mod leakbox border-dashed">— no consult, yet sends SkipLoadingWait</div>
+          <div class="mod">events <span class="text-slate-400">(copy)</span></div>
+          <div class="mod">usage <span class="text-slate-400">(copy)</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-3">
+      <p class="lbl text-slate-500">After — callers add only what is theirs</p>
+      <div class="grid grid-cols-2 gap-2 text-xs text-center">
+        <div class="mod">Turn<p class="text-slate-500">live tokens · calibration · cap retry · Moment</p></div>
+        <div class="mod">summarizer<p class="text-slate-500">sampling · capped-summary reading</p></div>
+      </div>
+      <div class="deep rounded-lg p-4 text-xs space-y-1">
+        <p class="lbl">send this request → completion | classified ending</p>
+        <p class="faded">done · cancelled · overflowed · switched · failed</p>
+        <p class="faded">re-stream budget · retired-holder resend · resolver consult · events · usage</p>
+        <p class="faded">collectCompletion (exists, well-shaped)</p>
+      </div>
+      <p class="text-xs text-slate-600">"May a fold trigger a fallover?" becomes one stated row.</p>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> <code>collectCompletion</code> has two callers, and each wraps it in its own copy of the fault handling. Four features in a row were written into both (<code>3bb1ccc64</code>, <code>f99b61434</code>, <code>974ccbfae</code>, <code>dfc777c8d</code>) — the first was a bug of exactly this shape — and the copies have diverged again on Server fallback.</p>
+  <p><strong>Solution.</strong> One module is "send this request and get a completion or a classified ending"; the Turn and the summarizer add only their own parts.</p>
+  <ul class="grid sm:grid-cols-2 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: fault handling in one place</li>
+    <li>Leverage: every model call, one interface</li>
+    <li>Ladder testable without a whole Turn</li>
+    <li>Fold-on-retired-holder rows become writable</li>
+  </ul>
+  <p class="text-xs text-slate-500">Deletion test: delete the loop at <code>compact.go:685-703</code> and it reappears as <code>loop.go:612-668</code> minus three arms — a partial copy. Tests: the re-stream cases in <code>loop_test.go</code> and <code>compact_test.go</code> assert the same ladder twice.</p>
+  <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Suspected defect (reading only): on a server with a fallback list, a fold gives up the provider's own loading wait for a resolver nobody on that path consults. ADR 0105 lists fallover triggers for a Turn's request and is silent on a fold's own call — that row is an owner call and may want an amendment.</div>
+</article>
+
+<!-- 9 -->
+<article id="c9" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="rounded-full bg-amber-100 text-amber-800 px-3 py-0.5 text-xs font-semibold">Worth exploring</span>
+    <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs">local-substitutable</span>
+  </div>
+  <h2 class="font-serif text-2xl">9 · A command's invocation resolves once</h2>
+  <p class="font-mono text-sm text-slate-600">internal/config/config.go:4244 (ApplyConfig), :4254 (ApplyConfigOffer), :4554 (StartupUndetermined), :4611 (ApogeeHome), :4640 (resolveConfigDir) · cmd/apogee/wire.go:531 (resolveRoots), :593 (sessionRoots) · root.go:93 · headless.go:814 · daemon.go:187 · probe.go:87 · probemodel.go:103 · probecontext.go:105 · mcp_cmd.go:182, :370 · project_cmd.go:151 · undo.go:175 · probeconfig.go:70</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <p class="lbl text-slate-500 mb-2">Before — nine callers, five unwritten rules</p>
+      <pre class="mermaid">
+flowchart TB
+  C["9 call sites: root · headless · daemon · probe x3 · mcp x2 · project"]
+  A["ApplyConfig(opts, changed, getenv, readFile, notify)"]
+  R["3 different roots calls"]
+  H["ApogeeHome · ignores APOGEE_CONFIG"]
+  C --> A
+  C -. "hold StartupUndetermined by hand · 5 sites" .-> A
+  C -. "set GlobalConfigOnly first" .-> A
+  C --> R
+  C -. "re-spell the home precedence · 2 sites" .-> H
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class R,H leak
+      </pre>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <p class="lbl text-slate-500 mb-2">After — the command states its need</p>
+      <pre class="mermaid">
+flowchart TB
+  C["command: server needed? · migrating? · Project config?"]
+  I["invocation: home · config source · roots · Options · offer · held refusal"]
+  D["Driver host · opens the facilities (unchanged)"]
+  C --> I --> D
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a;
+  class I deep
+      </pre>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Nine sites pass the same four functions to <code>ApplyConfig*</code>, and each must also know that <code>StartupUndetermined</code> comes back last with opts filled, which roots call applies, and that <code>ApogeeHome("")</code> ignores <code>APOGEE_CONFIG</code>. Three fixes are this family: <code>fd2f2cdba</code> (undo home), <code>a86d90160</code>, <code>945e26efd</code>.</p>
+  <p><strong>Solution.</strong> One module takes the command's flags and its stated need and answers home, config source, roots, Options, offer and the held refusal.</p>
+  <ul class="grid sm:grid-cols-2 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: precedence spelled once</li>
+    <li>Leverage: nine commands, one interface</li>
+    <li>Sentinel protocol leaves the callers</li>
+    <li>One table: command × config state</li>
+  </ul>
+  <p class="text-xs text-slate-500">Deletion test: <code>loadMCPConfig</code> and the head of <code>resolveProjectAdoption</code> are two hand-rolled copies of the same preamble — pass-throughs over an interface that is too wide. Tests: the preamble halves of <code>mcp_cmd_test.go</code>, <code>project_cmd_test.go</code>, <code>undo_test.go</code>, <code>probeconfig_test.go</code>, <code>headless_test.go</code>, <code>daemon_test.go</code>.</p>
+  <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Suspected defect (reading only): <code>loadMCPConfig</code> (<code>mcp_cmd.go:370</code>) does not hold <code>StartupUndetermined</code>, so <code>apogee mcp login|logout</code> should refuse on a config where <code>apogee mcp list</code> works. Sits before the Driver host, so ADR 0083 part 5 and its 1123 amendment are not reopened; keeps ADR 0001, 0036 (3, 7, 8), 0100.</div>
+</article>
+
+<!-- 10 -->
+<article id="c10" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="rounded-full bg-amber-100 text-amber-800 px-3 py-0.5 text-xs font-semibold">Worth exploring</span>
+    <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs">in-process</span>
+  </div>
+  <h2 class="font-serif text-2xl">10 · The list surface owns the pointer as it owns the keys</h2>
+  <p class="font-mono text-sm text-slate-600">internal/tui/mouse.go:1729 (handleBrowserClick), :1799 (handlePickerClick), :1881 (handleAskClick), :1971 (handleApprovalClick), :2054 (handleDropdownClick) · workflows.go:692, :736 · sessions.go:810 · picker.go:1291 · approval.go:465 · autocomplete.go:773 · listsurface.go:214 (seat), :281 (wheel), :308 (listKey) · mouse.go:301 (clickArm) · panes.go:78 (paneSpec)</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-2 text-xs">
+      <p class="lbl text-slate-500">Before — keys are one verdict; the pointer is per pane</p>
+      <div class="mod flex justify-between"><span>keys</span><span class="text-emerald-700">listKey · one (ADR 0053)</span></div>
+      <div class="mod leakbox flex justify-between"><span>click</span><span>6 handlers · same skeleton</span></div>
+      <div class="mod leakbox flex justify-between"><span>wheel</span><span>5 handlers · same skeleton</span></div>
+      <div class="mod leakbox flex justify-between"><span>close</span><span>written twice per pane: esc, outside click</span></div>
+      <p class="text-slate-600 pt-1">Skeleton: hit → <code>clickArmed.holds</code> → clear arm and accept (three also gate on the latch) → else <code>seat</code> and arm.</p>
+      <p class="text-slate-600">The two-click rule is what keeps the approval pane a security surface; a new pane must copy it.</p>
+      <p class="leak">Past drift: ee81f217a · d8b0bd95f · a8f8ec737</p>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram space-y-3 text-xs">
+      <p class="lbl text-slate-500">After — a pane describes itself once</p>
+      <div>
+        <span class="chip bg-slate-100">browser</span><span class="chip bg-slate-100">picker</span><span class="chip bg-slate-100">ask</span><span class="chip bg-slate-100">approval</span><span class="chip bg-slate-100">dropdown</span><span class="chip bg-slate-100">workflows</span>
+      </div>
+      <p class="text-slate-600">each: open gate · placed render · cursor · row count · inner-modal gate · outside-click policy · latch · accept · close</p>
+      <div class="deep rounded-lg p-4 space-y-1">
+        <p class="lbl">list surface</p>
+        <p class="faded">keys · click (arm, two-click, latch order) · wheel · hover</p>
+        <p class="faded">paneHit · popupPaneHit (kept as they are)</p>
+      </div>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Keys go through one <code>listKey</code>; the pointer does not. Six click handlers and five wheel handlers restate one protocol — their own comments say "handleBrowserClick's rule one pane along" — and 53 pane click and wheel tests repeat per pane.</p>
+  <p><strong>Solution.</strong> A list pane states its rows, accept and close once; the list surface answers click, wheel and hover from that description, as it already answers keys.</p>
+  <ul class="grid sm:grid-cols-2 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: two-click rule stated once</li>
+    <li>Leverage: six panes, one interface</li>
+    <li>Protocol tested against a fake pane</li>
+    <li>Sweep: every pane honours its latch</li>
+  </ul>
+  <p class="text-xs text-slate-500">Deletion test: delete one <code>handleXClick</code> and the protocol must be retyped — the complexity is one protocol copied six times. Quiet since October, hence not Strong.</p>
+  <div class="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm">Extends ADR 0053 decisions 2-3 (key contract and verdicts) to the pointer: an amendment, not a reversal. D8 keeps the report panes out; outside-click currencies stay a per-pane parameter.</div>
+</article>
+
+</section>
+
+<section id="also" class="space-y-6">
+  <h2 class="font-serif text-2xl">Also seen</h2>
+  <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm overflow-x-auto">
+    <table class="w-full text-sm">
+      <thead><tr class="text-left lbl text-slate-500"><th class="pb-2 pr-4">Candidate</th><th class="pb-2 pr-4">Evidence</th><th class="pb-2">Why not a card</th></tr></thead>
+      <tbody class="align-top">
+        <tr class="border-t border-slate-100"><td class="py-2 pr-4">A delegation's result is a value of parts, rendered once at commit</td><td class="py-2 pr-4"><code>withBodyNote</code> → <code>splitUserSteeredTrailer</code> parse the engine's own prose back apart (subagent.go:714-751); <code>strings.Contains(report, SeatFallbackNote)</code> at background.go:1319</td><td class="py-2">Worth exploring. Small; no drift bug yet.</td></tr>
+        <tr class="border-t border-slate-100"><td class="py-2 pr-4">An unattended run's ending is one value; each Driver renders it</td><td class="py-2 pr-4">headless walks six ending rungs, the daemon three, the in-session Firing two; the partial-record suffix is appended at 7 sites</td><td class="py-2">Worth exploring. No fix shows it drifting.</td></tr>
+        <tr class="border-t border-slate-100"><td class="py-2 pr-4">A shell line is read once into commands that keep their joiners</td><td class="py-2 pr-4">five readers of shell structure (tokenizer, Allow-rule scanner, rule regexes, terminal's separator scan, shlex); fix <code>2456a4cc7</code> touched 8 files</td><td class="py-2">Collides with ADR 0012 (rules are narrow regex) and ADR 0049 note 0914; cannot delete the regex path.</td></tr>
+        <tr class="border-t border-slate-100"><td class="py-2 pr-4">A dangerous rule names the one view it judges</td><td class="py-2 pr-4">four view flags on <code>Rule</code>, each with one or two users; views join arguments in random map order (<code>dangerous_test.go:189</code> runs 50 times)</td><td class="py-2">Plan 2026-11-28-00 item 5 chose not to touch <code>collectArgs</code> two days earlier.</td></tr>
+        <tr class="border-t border-slate-100"><td class="py-2 pr-4">Where the reader stands is one request the Update tail lands</td><td class="py-2 pr-4"><code>m.detached</code> has 12 writers in 6 files; positioning is welded to repainting (<code>refreshViewportAnchored</code>)</td><td class="py-2">Architectural cause of filed <code>cursor-move-repaints</code>; the perf audit's fix 13 already proposes the narrow split.</td></tr>
+        <tr class="border-t border-slate-100"><td class="py-2 pr-4">A key's reach into a running session is declared beside the key</td><td class="py-2 pr-4">apply class implied by four lists; <code>TestEveryEditableSettingKeyHasAnApply</code> joins them</td><td class="py-2">Speculative. ADR 0037 ("two apply classes and no third") may already rule; the "applied" note for a refused key is documented as intended.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="open" class="font-serif text-2xl">Still open from earlier reviews</h2>
+  <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm text-sm space-y-2">
+    <p><strong>2026-11-10 #5 · The panel's resume rebuild folds domain records, not painted cards.</strong> Unbuilt at HEAD (<code>sidepanel.go:1910-1960</code>). Candidate 3 here removes its <code>panelWriterTargetArgs</code> table from the other side.</p>
+    <p><strong>2026-11-21 #4 · A path's real location has one resolver.</strong> <code>internal/realpath</code> landed; the <code>within(path, root)</code> half did not. About 13 containment helpers remain (<code>security.ResolveInRoot</code>, <code>agent.pathWithin</code>, <code>undo.isInside</code>, <code>snapshot.isInside</code>, <code>config.insideRoot</code>, <code>tools.lexicallyWithin</code>, …). About half are lexical on purpose; no fix churn since.</p>
+  </div>
+
+  <h2 class="font-serif text-2xl">Suspected defects found on the way</h2>
+  <div class="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm space-y-2">
+    <p class="text-xs text-slate-600">Read from code only; each needs one driven test to confirm. Filed in capcom on 2026-12-01 under the ids shown.</p>
+    <ol class="list-decimal pl-5 space-y-1">
+      <li><code>model-pick-reported-external</code> — a <code>/model</code> pick or launch-profile pick writes <code>servers:</code> without re-taking the config watcher's baseline, so it may be reported as an external edit (card 2).</li>
+      <li><code>mcp-login-startup-refusal</code> — <code>apogee mcp login|logout</code> refuses on a config with no startup server, where <code>apogee mcp list</code> works (card 9).</li>
+      <li><code>watch-throughput-watcher-clock</code> — while watching, <code>fold.go:227/236</code> stamps the generation start on the watcher's wall clock, so the watched run's throughput is mistimed; <code>activity.go:399/431</code> and <code>transcript.go:697</code> to check alongside (card 1).</li>
+      <li><code>clear-keeps-fold-latches</code> — <code>/clear</code> leaves <code>compactSat</code>, <code>compactSatTokens</code>, <code>compactFailed</code> standing; it bites only with <code>auto-compact</code> off and no window known (card 6).</li>
+      <li><code>fold-skips-loading-wait</code> — a fold on a server with a fallback list skips the provider's loading wait but never consults the fallback resolver (card 8).</li>
+    </ol>
+    <p class="text-xs text-slate-600">Checked and not a defect: a hand edit of a next-start key is listed in the "config changed on disk — applied:" note while its row carries the refusal. <code>internal/tui/settingswatcher.go:299</code> documents this as intended — the note says what the file moved.</p>
+  </div>
+
+  <h2 class="font-serif text-2xl">Checked and well-shaped</h2>
+  <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm text-sm">
+    <p>Tool dispatch's prepare / run / commit pipeline (<code>dispatch.go:344-387</code>) · the Event codec (pinned both ways by three tests) · child, background and workflow run endings (<code>childEnding</code>, <code>endBackground</code>, <code>workflow.EndingOf</code>) · the git config key catalogue and neutraliser table · the Confiner seam (four adapters) · <code>boundedio</code> · the Exchange openers' hold question · <code>Update</code>'s tail order · <code>apogee.go</code> (a pass-through by design, ADR 0010/0031) · <code>lateEngine</code> (ADR 0083 part 2). Slow-box backstops stay per site: a shared helper would be <code>context.WithTimeout</code> plus a three-way test, which is shallow.</p>
+  </div>
+</section>
+
+<section id="top-recommendation">
+  <div class="rounded-xl deep p-8 space-y-3">
+    <p class="lbl text-slate-300">Top recommendation</p>
+    <h2 class="font-serif text-3xl"><a class="underline" href="#c1">1 · The session in view carries its own binding</a></h2>
+    <p class="text-slate-200">Eight issues in five weeks, six of them after the half-step landed: the facts are still wired one at a time, so the next watch feature repeats the pattern. It is in-process, needs no decision record reopened, and turns the per-fact watch tests into one sweep.</p>
+    <p class="text-slate-300 text-sm">Runner-up: <a class="underline" href="#c2">2 · the config keeper</a> — do it first if suspected defect 1 confirms. Cheapest win: <a class="underline" href="#c5">5 · the prepared shell line</a>.</p>
+  </div>
+</section>
+
+</main>
+</body>
+</html>
