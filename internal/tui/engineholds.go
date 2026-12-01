@@ -244,6 +244,13 @@ func (h engineHolds) canStartMCPDials() bool {
 	return !h.holding(holdQuitting)
 }
 
+// canFetchGit reports whether the automatic git fetch chain may run ([Model.gitFetchWanted]): not
+// while a watch holds the engine parked, since the view then reads another workspace's status and
+// the fetch would reach the host's remote for a repository the footer does not show.
+func (h engineHolds) canFetchGit() bool {
+	return !h.holding(holdWatching)
+}
+
 // canSwapTools reports whether finished MCP dials may be committed now — one rebuild and one tool
 // swap into the engine: nothing takes the Agent, no session load restores it and no record write
 // snapshots it, the program is not exiting, no watch has the real engine parked behind an inert one,

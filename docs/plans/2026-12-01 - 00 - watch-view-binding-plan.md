@@ -253,7 +253,11 @@ Fix (not a regression: these four have been `Model` fields since watch shipped o
 - `go test -race -count=1 -run '^TestE2EWatchLeavesTheParkedQueueAlone$' ./cmd/apogee/`
 **Commit:** `fix(tui): park the quiet clock, the attempt ring and the queued input with the session view`
 
-## 6. Every refused act asks one read-only question
+## 6. Every refused act asks one read-only question — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): the two esc tests (askKey, approvalKey) are deleted, with TestPromptKeyClaimIsSoftModal's synthetic watching case, on this proof of unreachability: the only writers of stateAwaitingApproval/stateAwaitingAsk are foldApprovalRequest and foldAskRequest; their Msg callers (approvalReqMsg, askReqMsg in Model.fold) are watchRouteHeld, so they never fold with the watch view in place; their other caller, openWorkflowPrompt, runs only from offerWaitingPrompt and answerShownWorkflow, both behind canWake, whose holdsBlockingResume includes holdWatching (true inside an owner fold too); finishWorker writes only stateIdle/stateErrored; and the watch view's own state is written only by clearWatchView/watchIdle (idle) and markRunning (running), a watch starting only at idle (canWatch). The doc comments in ask.go, approval.go and handleKey's esc arm now say no decision pane stands in a watch.
+NOTES (2026-12-01): TestEngineHolds_Questions had no watching row; it gains the fetchesGit (canFetchGit) column on every row and a "watching" row (no deferred run, resume, wake, open-wake, tool swap or git fetch; quiescent still yes, asked of the parked view).
+NOTES (2026-12-01): the run view's ctrl+x now hands its viewed head (zero at a stage level) straight to stopRun, which asks watchRefusal() first and returns (Model, tea.Cmd); the navigation ctrl+x arm returns what stopRun answers. TestWatchRefusalAnswersEveryDoor seats the stage level in a real watch by emitting the workflow phase events through the watched journal.
 
 Depends on items 3 and 5.
 

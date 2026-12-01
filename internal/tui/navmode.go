@@ -158,13 +158,9 @@ func (n navigation) key(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 		if !ok {
 			return m, nil, false
 		}
-		if m.watch.isActive {
-			// A watched run's rows stop nothing: the watch is read-only (watch.go).
-			cmd := m.showFlash(watchRefusedFlash)
-			return m, cmd, true
-		}
-		m.stopRun(head)
-		return m, nil, true
+		// A watched run's rows stop nothing: stopRun answers the watch's refusal (watch.go).
+		next, cmd := m.stopRun(head)
+		return next, cmd, true
 	}
 	if msg.Text != "" {
 		// Typing is the way out that needs no key of its own: the human has stopped reading and

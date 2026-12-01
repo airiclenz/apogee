@@ -23,13 +23,14 @@ type engineAnswers struct {
 	swapsTools      bool
 	opensExchange   bool // mayOpenExchange: no refusing hold stands
 	opensWake       bool // canOpenWake
+	fetchesGit      bool // canFetchGit
 }
 
 // atRest is the answer set of a Model nothing holds: every question says yes.
 var atRest = engineAnswers{
 	runsIdleOnly: true, runsReport: true, runsDeferred: true, rebinds: true, beatCounts: true,
 	editsConfig: true, launchesBg: true, isQuiescent: true, resumesWorkflow: true, wakes: true,
-	startsMCPDials: true, swapsTools: true, opensExchange: true, opensWake: true,
+	startsMCPDials: true, swapsTools: true, opensExchange: true, opensWake: true, fetchesGit: true,
 }
 
 // TestEngineHolds_Questions pins the holds × questions table: each row puts the Model under one
@@ -54,12 +55,12 @@ func TestEngineHolds_Questions(t *testing.T) {
 		{
 			name:  "worker running",
 			setup: func(m *Model) { m.state = stateRunning },
-			want:  engineAnswers{runsReport: true, startsMCPDials: true, opensExchange: true},
+			want:  engineAnswers{runsReport: true, startsMCPDials: true, opensExchange: true, fetchesGit: true},
 		},
 		{
 			name:  "worker blocked on an approval",
 			setup: func(m *Model) { m.state = stateAwaitingApproval },
-			want:  engineAnswers{runsReport: true, startsMCPDials: true, opensExchange: true},
+			want:  engineAnswers{runsReport: true, startsMCPDials: true, opensExchange: true, fetchesGit: true},
 		},
 		{
 			name:  "errored counts idle for quiescent, not for wake or resume",
@@ -168,7 +169,16 @@ func TestEngineHolds_Questions(t *testing.T) {
 				m.state = stateRunning
 				m.actuation.inFlight = true
 			},
-			want: engineAnswers{runsReport: true, startsMCPDials: true},
+			want: engineAnswers{runsReport: true, startsMCPDials: true, fetchesGit: true},
+		},
+		{
+			// The parked session is at rest, so quiescent — asked of the parked view — still says yes.
+			name:  "watching",
+			setup: func(m *Model) { m.watch.isActive = true },
+			want: atRestExcept(func(a *engineAnswers) {
+				a.runsDeferred, a.resumesWorkflow, a.wakes, a.opensWake = false, false, false, false
+				a.swapsTools, a.fetchesGit = false, false
+			}),
 		},
 	}
 	for _, tt := range tests {
@@ -193,6 +203,7 @@ func TestEngineHolds_Questions(t *testing.T) {
 				swapsTools:      holds.canSwapTools(),
 				opensExchange:   holds.mayOpenExchange(),
 				opensWake:       holds.canOpenWake(),
+				fetchesGit:      holds.canFetchGit(),
 			}
 			today := engineAnswers{
 				runsIdleOnly:    m.commandRunnable(idleOnly),

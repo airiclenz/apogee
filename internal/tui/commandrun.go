@@ -65,14 +65,11 @@ func (m Model) commandRunnable(parsed parsedInput) bool {
 // note answers it right here, as it would at idle, because deferring it would only defer the same
 // refusal to a moment the human is no longer looking at the line.
 //
-// While watching nothing is queued: a line the watch gate admits — a view-only verb, or a /panel
-// width line — runs now and every other is refused there (watch.go), since the idle it would wait
-// for is the watched run's, not this one's.
+// While watching ([Model.watchRefusal]) nothing is queued: the line goes to runCommand, whose watch
+// gate runs a line it admits — a view-only verb, or a /panel width line — now and refuses every
+// other (watch.go), since the idle it would wait for is the watched run's, not this one's.
 func (m Model) queueCommand(parsed parsedInput) (tea.Model, tea.Cmd) {
-	if m.watch.isActive {
-		if m.watchRefuses(parsed) {
-			return m.refuseWatchInput()
-		}
+	if _, refused := m.watchRefusal(); refused {
 		return m.runCommand(parsed)
 	}
 	if parsed.err != nil {

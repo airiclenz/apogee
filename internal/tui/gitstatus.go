@@ -391,13 +391,14 @@ func countsOnly(s gitstatus.Snapshot) gitstatus.Snapshot {
 	return s
 }
 
-// gitFetchWanted reports whether the fetch chain should run: `ui.git-fetch` is on, the last good
-// snapshot in the view's git slot ([viewBinding].git) — the host's, since no watch is active — names
-// an upstream to fetch from, and no watch is active — the watch reads another workspace's status and
-// fetches nothing, so a chain running at entry retires at its next step, and the host read on
-// leaving arms it again.
+// gitFetchWanted reports whether the fetch chain should run: `ui.git-fetch` is on, the engine holds
+// allow a fetch ([engineHolds.canFetchGit]: no watch is active), and the last good snapshot in the
+// view's git slot ([viewBinding].git) — the host's, since no watch is active — names an upstream to
+// fetch from. The watch reads another workspace's status and fetches nothing, so a chain running at
+// entry retires at its next step, and the host read on leaving arms it again.
 func (m Model) gitFetchWanted() bool {
-	return m.gitWired() && m.opts.UI.GitFetch && !m.watch.isActive && m.binding.git.hasSnap && m.binding.git.snap.Upstream != ""
+	return m.gitWired() && m.opts.UI.GitFetch && m.engineHolds().canFetchGit() &&
+		m.binding.git.hasSnap && m.binding.git.snap.Upstream != ""
 }
 
 // armGitFetch opens the fetch chain when it is wanted and none runs, and issues its first fetch at

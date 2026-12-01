@@ -1456,15 +1456,16 @@ func (m Model) resetPanelWidth() Model {
 //
 // Under a modal pane ([Model.modalPaneOpen]) no target acts: the pane owns the keyboard, and a
 // detail view or a settings write under it would change what the human is answering. And while
-// watching, a pin is refused with the watch flash: the watch is read-only, so the column it shows
-// writes nothing back (ADR 0111). A fold is not: like a task-list card's, it is the viewer's own
-// preference, so it toggles and writes while watching too.
+// watching, a pin is refused with the watch flash ([Model.watchRefusal]): the watch is read-only,
+// so the column it shows writes nothing back (ADR 0111). A fold is not: like a task-list card's, it
+// is the viewer's own preference, so it toggles and writes while watching too.
 func (m Model) followPanelTarget(target panelTarget) (tea.Model, tea.Cmd) {
 	if !m.panelTargetLive(target) {
-		if target.kind != panelTargetPin || !m.watch.isActive || m.modalPaneOpen() {
+		flash, refused := m.watchRefusal()
+		if target.kind != panelTargetPin || !refused || m.modalPaneOpen() {
 			return m, nil
 		}
-		cmd := m.showFlash(watchRefusedFlash)
+		cmd := m.showFlash(flash)
 		return m, cmd
 	}
 	switch target.kind {
@@ -1512,7 +1513,8 @@ func (m Model) panelTargetLive(target panelTarget) bool {
 	case target.kind == panelTargetNone, m.modalPaneOpen():
 		return false
 	case target.kind == panelTargetPin:
-		return !m.watch.isActive
+		_, refused := m.watchRefusal()
+		return !refused
 	default:
 		return true
 	}

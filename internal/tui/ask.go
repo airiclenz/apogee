@@ -64,8 +64,9 @@ func (m Model) foldAskRequest(msg askReqMsg) (tea.Model, tea.Cmd) {
 // Esc is the answer box's own cancel, the one carve-out from the stop double-tap: a human backing
 // out of a question is not aborting a turn they lost track of, so one press stops the worker (the
 // `esc cancel` hint). A background workflow's question has no worker behind it, so one press sends
-// it back to the engine's queue unanswered instead ([Model.dismissWorkflowPrompt]). While watching
-// esc is declined: it leaves the watch first (handleKey).
+// it back to the engine's queue unanswered instead ([Model.dismissWorkflowPrompt]). No ask pane
+// stands in a watch: the request that opens one waits for the watch's end (watchRouteHeld), and the
+// idle offer of a background question asks a hold that includes the watch (canWake).
 func (m Model) askKey(msg tea.KeyPressMsg) (bool, tea.Model, tea.Cmd) {
 	if m.pendingAsk == nil {
 		// Unreachable under the state↔payload invariant (model.go); with no question there is
@@ -74,9 +75,6 @@ func (m Model) askKey(msg tea.KeyPressMsg) (bool, tea.Model, tea.Cmd) {
 	}
 	switch msg.String() {
 	case "esc":
-		if m.watch.isActive {
-			return false, m, nil
-		}
 		if m.workflowPromptOrigin() != nil {
 			next, cmd := m.dismissWorkflowPrompt()
 			return true, next, cmd

@@ -473,15 +473,11 @@ func (m Model) runViewKey(msg tea.KeyPressMsg) (bool, tea.Model, tea.Cmd) {
 		if _, onRow := m.navigation().runHead(); onRow {
 			return false, m, nil
 		}
-		if m.watch.isActive {
-			// A watched run is someone else's: the view is read-only and stops nothing (watch.go).
-			next, cmd := m.refuseWatchInput()
-			return true, next, cmd
-		}
-		if head, ok := m.viewedChild(); ok {
-			m.stopRun(head)
-		}
-		return true, m, nil
+		// A stage level views no run, so its zero head stops nothing; stopRun still asks the watch
+		// first, so a watched view flashes with or without a run to stop.
+		head, _ := m.viewedChild()
+		next, cmd := m.stopRun(head)
+		return true, next, cmd
 	}
 	return false, m, nil
 }
@@ -495,19 +491,27 @@ func stoppable(head entry) bool {
 }
 
 // stopRun asks the engine to stop head's run, and does nothing for a head that is not [stoppable].
-// It is called from the Update goroutine, which the seam is written for: StopChild cancels one
-// child's context and returns (tui.go, agent/children.go). The frame changes only when the stopped
-// run reports — its row then says `stopped by you` — so nothing is folded here.
-func (m Model) stopRun(head entry) {
+// It is the one stop door both `^x` keys reach (the run view's and the block cursor's), so it asks
+// the watch's read-only question ([Model.watchRefusal]) before it looks at the head: a watched run
+// is someone else's, and the refusal's flash is what it answers. It is called from the Update
+// goroutine, which the seam is written for: StopChild cancels one child's context and returns
+// (tui.go, agent/children.go). The frame changes only when the stopped run reports — its row then
+// says `stopped by you` — so nothing is folded here.
+func (m Model) stopRun(head entry) (Model, tea.Cmd) {
+	if flash, refused := m.watchRefusal(); refused {
+		cmd := m.showFlash(flash)
+		return m, cmd
+	}
 	if !stoppable(head) {
-		return
+		return m, nil
 	}
 	if err := m.eng.StopChild(head.spawnRunID); err != nil {
 		// A refusal is the race the frame lost: the run finished — or its report is already being
 		// rendered — between the paint that showed it live and this key. Its own finished row is
 		// the whole account of how it ended, so the refusal adds nothing to the frame.
-		return
+		return m, nil
 	}
+	return m, nil
 }
 
 // openStageAt opens what the stage row of the workflow block at entries[index] leads to, reporting

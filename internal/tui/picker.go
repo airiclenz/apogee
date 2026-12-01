@@ -1314,10 +1314,11 @@ func (m Model) pickerWheel(msg tea.MouseWheelMsg) (Model, bool) {
 // While watching, no row is taken: every kind's accept moves the engine, the session or the host
 // (the mode, effort and confinement rungs, a model or server switch, a fork), and the session in
 // view is someone else's — the accept is refused with watch mode's flash, and the overlay stays up
-// for esc to close (watch.go).
+// for esc to close ([Model.watchRefusal]).
 func (m Model) acceptPicker() (tea.Model, tea.Cmd) {
-	if m.watch.isActive {
-		return m.refuseWatchInput()
+	if flash, refused := m.watchRefusal(); refused {
+		cmd := m.showFlash(flash)
+		return m, cmd
 	}
 	offered, ok := m.pickerFilteredView().offeringIndex(m.picker.selected)
 	if !ok {

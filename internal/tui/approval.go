@@ -376,10 +376,11 @@ func isAbandoned(done <-chan struct{}) bool {
 // P2.3), so this renders the prompt's resolution, not the record.
 //
 // Esc is claimed for ONE case: a background workflow's gate, which has no worker behind it, so one
-// press sends it back to the engine's queue unanswered ([Model.dismissWorkflowPrompt]) — except
-// while watching, where esc leaves the watch first. A conversation's approval declines its esc to
-// handleKey's shared one: the double-tap it is everywhere a worker runs (one press arms, a second
-// folded before escStopResetMsg disarms it stops), with the ⏎-Cancel row as its one-press spelling.
+// press sends it back to the engine's queue unanswered ([Model.dismissWorkflowPrompt]); no approval
+// pane stands in a watch, so the watch's own esc never meets it. A conversation's approval declines
+// its esc to handleKey's shared one: the double-tap it is everywhere a worker runs (one press arms,
+// a second folded before escStopResetMsg disarms it stops), with the ⏎-Cancel row as its one-press
+// spelling.
 //
 // The WALK is the package's shared one ([listCursor.move] with listStopsAtEnds, listsurface.go):
 // stopping at the ends is this pane's own answer to "what does ↓ do at the bottom" and it keeps it —
@@ -412,7 +413,7 @@ func (m Model) approvalKey(msg tea.KeyPressMsg) (bool, tea.Model, tea.Cmd) {
 	key := msg.String()
 	switch key {
 	case "esc":
-		if m.watch.isActive || m.workflowPromptOrigin() == nil {
+		if m.workflowPromptOrigin() == nil {
 			return false, m, nil
 		}
 		next, cmd := m.dismissWorkflowPrompt()

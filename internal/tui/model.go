@@ -2078,7 +2078,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		//
 		// While watching there is no worker of the watcher's to cancel: esc leaves the watch and goes
 		// back to the parked session (watch.go). A run view or pane open in the watch claimed it above;
-		// a decision pane declines it to this case, so the watch is left before any pane's own esc.
+		// no decision pane stands in a watch — the requests that open one wait for its end
+		// (watchRouteHeld), and the idle offers ask a hold that includes the watch.
 		if m.watch.isActive {
 			left, redelivered, gitRead := m.leaveWatch()
 			return left, tea.Batch(redelivered, gitRead)
@@ -2171,9 +2172,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// every state (idle, running, awaiting approval/answer): SetMode is goroutine-safe, so the
 		// change can race-free overlap a running Step and takes effect on the next tool call.
 		// While watching, the engine in hand is the inert one and the session is someone else's:
-		// the chord is refused like every other engine setter (watch.go).
-		if m.watch.isActive {
-			return m.refuseWatchInput()
+		// the chord is refused like every other engine setter ([Model.watchRefusal]).
+		if flash, refused := m.watchRefusal(); refused {
+			cmd := m.showFlash(flash)
+			return m, cmd
 		}
 		next := domain.NextMode(m.opts.Mode)
 		m.eng.SetMode(next)

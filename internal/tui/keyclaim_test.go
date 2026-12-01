@@ -57,8 +57,7 @@ func TestKeyClaimOrderMatchesTheDocumentedPrecedence(t *testing.T) {
 // handleKey around it — which keys it takes. It is SOFT-modal: an approval claims its menu (the
 // decision letters, ↑/↓ and ⏎) and declines the keys the frame answers (the page keys, the mode
 // chord, tab, ctrl+g) and any letter that is not a decision; an ask claims ⏎ and esc, and the
-// offering's ↑/↓/␣ only while the answer box is empty, and declines what is typed into that box and
-// the esc that leaves a watch.
+// offering's ↑/↓/␣ only while the answer box is empty, and declines what is typed into that box.
 func TestPromptKeyClaimIsSoftModal(t *testing.T) {
 	t.Parallel()
 	claim := paneSpecs[panePrompt].key
@@ -110,12 +109,6 @@ func TestPromptKeyClaimIsSoftModal(t *testing.T) {
 				t.Errorf("the ask claimed the printable %q; it types the answer", k.String())
 			}
 		}
-		watching := m
-		watching.watch.isActive = true
-		if claims(watching, keyEsc()) {
-			t.Error("the ask claimed esc while watching; that esc leaves the watch")
-		}
-
 		typed, _ := newAskModel(t, domain.AskRequest{Question: "which?", Choices: []string{"left", "right"}, MultiSelect: true})
 		typed.input.SetValue("free text")
 		for _, k := range []tea.KeyPressMsg{keyUp(), keyDown(), keySpace()} {

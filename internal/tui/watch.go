@@ -34,8 +34,9 @@ import (
 // One seam does the isolating: entering swaps m.eng for an [inertEngine] and parks the owner's
 // engine, session host and session view in [watchState]; esc, and every other way out, swaps them
 // back. Every keyed way to act on the session meets one allow-list gate ([Model.watchRefuses]) at
-// the send and command chokepoints, and every engine setter a key reaches (shift+tab, a picker's
-// accept) refuses with the same flash. A Msg of the owner's own session arriving meanwhile folds
+// the send and command chokepoints, and every other act a key or click reaches — an engine setter
+// (shift+tab, a picker's accept), a stop, the git actions, a panel pin — asks the one read-only
+// question ([Model.watchRefusal]) and refuses with its flash. A Msg of the owner's own session arriving meanwhile folds
 // into the parked view with it swapped in, or waits for the way out ([Model.foldWhileWatching]),
 // and the engine holds the watch takes (holdWatching) keep the idle-only work — a wake, a resume, a
 // waiting pane — for after it.
@@ -964,11 +965,24 @@ func (m Model) watchLegend() string {
 	return fmt.Sprintf(watchLegendFormat, m.watch.title)
 }
 
+// watchRefusal is the one read-only question every door a watch refuses asks: while a watch is
+// active it refuses, with the flash the door raises ([watchRefusedFlash]); otherwise it refuses
+// nothing. The doors are the acts that would reach the engine, the session or the host — run or
+// queue a command ([Model.watchRefuses], [Model.queueCommand]), accept a picker row, stop a run
+// ([Model.stopRun]), cycle the mode, open the git actions, pin a panel section. It is shaped like
+// [Model.exchangeRefusal] and [Model.gitActionsRefusal]: the door shows what it answers.
+func (m Model) watchRefusal() (flash string, refused bool) {
+	if m.watch.isActive {
+		return watchRefusedFlash, true
+	}
+	return "", false
+}
+
 // watchRefuses is the one allow-list gate every send and command meets while watching: only a
-// verb of the view-only set, or a /panel width line ([isWatchPanelWidth]), passes. Outside watch
-// mode it refuses nothing.
+// verb of the view-only set, or a /panel width line ([isWatchPanelWidth]), passes. Where
+// [Model.watchRefusal] refuses nothing it refuses nothing.
 func (m Model) watchRefuses(parsed parsedInput) bool {
-	if !m.watch.isActive {
+	if _, refused := m.watchRefusal(); !refused {
 		return false
 	}
 	if parsed.kind != kindCommand {
@@ -990,9 +1004,11 @@ func isWatchPanelWidth(parsed parsedInput) bool {
 	return action == panelSetWidth || action == panelResetWidth
 }
 
-// refuseWatchInput is the gate's answer: a flash, and the box left as the human typed it.
+// refuseWatchInput is the gate's answer: [Model.watchRefusal]'s flash, and the box left as the
+// human typed it.
 func (m Model) refuseWatchInput() (tea.Model, tea.Cmd) {
-	cmd := m.showFlash(watchRefusedFlash)
+	flash, _ := m.watchRefusal()
+	cmd := m.showFlash(flash)
 	return m, cmd
 }
 

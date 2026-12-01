@@ -945,6 +945,190 @@ func TestWatchRefusesTheStopKeyInRunViewsAndTheBlockCursor(t *testing.T) {
 	})
 }
 
+// TestWatchRefusalAnswersEveryDoor pins the one read-only question every refused act asks: outside a
+// watch [Model.watchRefusal] refuses nothing, and inside one each door — the mode chord, a picker's
+// accept, both `^x` stops (a run view with a head and a stage level with none, and the block
+// cursor's run row), the footer's git click, a panel pin and an idle-only verb while the watched run
+// runs — raises exactly the flash it answers, and reaches nothing.
+func TestWatchRefusalAnswersEveryDoor(t *testing.T) {
+	t.Parallel()
+	// refusedFlash is the question's answer inside a watch, asked of a watch entered for it.
+	refusedFlash := func(t *testing.T, m Model) string {
+		t.Helper()
+		flash, refused := m.watchRefusal()
+		if !refused || flash == "" {
+			t.Fatalf("setup: watchRefusal() = (%q, %v) inside a watch; want a flash and a refusal", flash, refused)
+		}
+		return flash
+	}
+	// watchedDelegation is a watch whose watched run has started one delegation, run-s1.
+	watchedDelegation := func(t *testing.T, eng *fakeEngine) Model {
+		t.Helper()
+		f := newWatchFixture(t, "watched", nil, 0)
+		m := enterWatchOn(t, eng, f)
+		f.prompt("survey the repo", false)
+		f.emit(
+			domain.ToolCallEvent{EventBase: domain.EventBase{Turn: 1}, SpawnRunID: "run-s1", Call: domain.ToolCall{
+				ID: "s1", Tool: "sub_agent", Arguments: []byte(`{"task":"work","name":"repo-scout"}`),
+			}},
+			domain.SubAgentPhaseEvent{
+				EventBase: domain.EventBase{Turn: 1, Depth: 1, CallID: "s1", RunID: "run-s1"},
+				Phase:     domain.SubAgentStarted,
+			},
+		)
+		return pollWatch(t, m)
+	}
+	// assertStoppedNothing fails when a stop door reached the watcher's engine or flashed otherwise.
+	assertStoppedNothing := func(t *testing.T, m Model, eng *fakeEngine, want string) {
+		t.Helper()
+		if got := eng.stoppedChildren(); len(got) != 0 {
+			t.Errorf("StopChild calls = %v; want none", got)
+		}
+		if m.flash != want {
+			t.Errorf("flash = %q; want %q", m.flash, want)
+		}
+	}
+
+	t.Run("not watching, it refuses nothing", func(t *testing.T) {
+		t.Parallel()
+		if flash, refused := newTestModel(t).watchRefusal(); refused || flash != "" {
+			t.Errorf("watchRefusal() = (%q, %v) outside a watch; want (\"\", false)", flash, refused)
+		}
+	})
+	t.Run("shift+tab", func(t *testing.T) {
+		t.Parallel()
+		eng := watchEngine()
+		m := enterWatchOn(t, eng, newWatchFixture(t, "watched", nil, 0))
+		want, modeBefore := refusedFlash(t, m), m.opts.Mode
+
+		m = step(t, m, keyShiftTab())
+
+		if m.flash != want || m.opts.Mode != modeBefore || len(eng.modeSet) != 0 {
+			t.Errorf("flash %q, mode %q, SetMode %v; want %q, %q kept and no call", m.flash, m.opts.Mode, eng.modeSet, want, modeBefore)
+		}
+	})
+	t.Run("⏎ on a hand-opened picker", func(t *testing.T) {
+		t.Parallel()
+		eng := watchEngine()
+		m := enterWatchOn(t, eng, newWatchFixture(t, "watched", nil, 0))
+		want := refusedFlash(t, m)
+		m.picker = picker{open: true, kind: pickerMode}
+
+		m = step(t, m, keyEnter())
+
+		if m.flash != want || !m.picker.open || len(eng.modeSet) != 0 {
+			t.Errorf("flash %q, picker open %v, SetMode %v; want %q, the overlay up and no call", m.flash, m.picker.open, eng.modeSet, want)
+		}
+	})
+	t.Run("ctrl+x in a run view with a head", func(t *testing.T) {
+		t.Parallel()
+		eng := watchEngine()
+		m := enterOnLastBlock(t, watchedDelegation(t, eng))
+		if !m.inRunView() {
+			t.Fatal("setup: ⏎ on the watched delegation opened no run view")
+		}
+		want := refusedFlash(t, m)
+
+		m = step(t, m, keyCtrlX())
+
+		assertStoppedNothing(t, m, eng, want)
+	})
+	t.Run("ctrl+x at a stage level with no run", func(t *testing.T) {
+		t.Parallel()
+		eng := watchEngine()
+		f := newWatchFixture(t, "watched", nil, 0)
+		m := enterWatchOn(t, eng, f)
+		started := startedUnder(recipeCall)
+		started.Stages = []string{"plan", "build", "check"}
+		f.prompt("/audit src", false)
+		f.emit(
+			started,
+			stageStarted("build", 1, 2, 0),
+			itemStartedIn("run.a", "build", "alpha", 1, 0, 1),
+			itemStartedIn("run.b", "build", "beta", 1, 1, 1),
+		)
+		m = pollWatch(t, m)
+		m.refreshViewport()
+		m = clickLine(t, m, stageRowLine(t, m, 1))
+		if got := m.viewedStage(); got != (stageLevel{call: recipeCall, place: 2}) {
+			t.Fatalf("setup: the build row opened stage %+v; want the build stage level", got)
+		}
+		want := refusedFlash(t, m)
+
+		m = step(t, m, keyCtrlX())
+
+		assertStoppedNothing(t, m, eng, want)
+	})
+	t.Run("ctrl+x on the block cursor's run row", func(t *testing.T) {
+		t.Parallel()
+		eng := watchEngine()
+		m := cursorOnRun(t, watchedDelegation(t, eng), "run-s1")
+		want := refusedFlash(t, m)
+
+		m = step(t, m, keyCtrlX())
+
+		assertStoppedNothing(t, m, eng, want)
+	})
+	t.Run("a footer git click", func(t *testing.T) {
+		t.Parallel()
+		base, git := gitActionsModelWith(t, tracked(), &fakeGitActionsHost{}, func(*Options) {})
+		git.byRoot = map[string]gitstatus.Snapshot{watchFooterWatchedWorkspace: untracked()}
+		f := newWatchFixture(t, "watched", recordHeadEntries(), 3)
+		f.src.workspace = watchFooterWatchedWorkspace
+		m, cmd := base.enterWatch(f.src)
+		if !m.watch.isActive || cmd == nil {
+			t.Fatal("setup: enterWatch did not enter watch mode")
+		}
+		m = foldAll(t, m, expandBatch(cmd))
+		want := refusedFlash(t, m)
+		y, first, _ := footerGitCells(t, m)
+
+		m = step(t, m, leftClick(first, y))
+
+		if m.flash != want || m.picker.open {
+			t.Errorf("flash %q, picker %+v; want %q and no picker", m.flash, m.picker, want)
+		}
+	})
+	t.Run("a pin click", func(t *testing.T) {
+		t.Parallel()
+		m := enterWatchOn(t, watchEngine(), newWatchFixture(t, "watched", nil, 0))
+		m.opts.UI.SidePanelShow = domain.SidePanelShowAuto
+		m.opts.UI.SidePanelSections = "[tasks: pinned]"
+		spy := &settingsSpy{}
+		m.opts.Settings = spy.host(nil)
+		m = step(t, m, tea.WindowSizeMsg{Width: 140, Height: 30})
+		want := refusedFlash(t, m)
+		before := m.opts.UI
+
+		m = clickCell(t, m, m.panelPinX(), panelRowY(t, m, "Tasks"))
+
+		if m.flash != want || m.opts.UI != before || len(spy.writes) != 0 {
+			t.Errorf("flash %q, settings %+v, writes %v; want %q, %+v kept and nothing written", m.flash, m.opts.UI, spy.writes, want, before)
+		}
+	})
+	t.Run("an idle-only verb while the watched run runs", func(t *testing.T) {
+		t.Parallel()
+		f := newWatchFixture(t, "watched", nil, 0)
+		m := enterWatchOn(t, watchEngine(), f)
+		f.prompt("go", false)
+		m = pollWatch(t, m)
+		if m.state != stateRunning {
+			t.Fatalf("setup: state = %v; want running", m.state)
+		}
+		want := refusedFlash(t, m)
+
+		typed := step(t, typeText(t, m, "/clear"), keyEnter())
+		next, _ := m.queueCommand(parseInput("/clear", nil))
+		queued := next.(Model)
+
+		for name, got := range map[string]Model{"⏎": typed, "queueCommand": queued} {
+			if got.flash != want || len(got.deferredCommands) != 0 {
+				t.Errorf("%s: flash %q, %d commands queued; want %q and nothing queued", name, got.flash, len(got.deferredCommands), want)
+			}
+		}
+	})
+}
+
 // seedRecordCtxUsed rewrites the fixture's record with ctxUsed as its last observed fill
 // (Meta.CtxUsed), leaving the rest of it — and newWatchFixture's own signature — as they are.
 func seedRecordCtxUsed(t *testing.T, f *watchFixture, ctxUsed int) {
