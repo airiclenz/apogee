@@ -3,6 +3,7 @@ title: 161 tests fail on the first full Windows CI run
 status: open
 type: bug
 priority: 2
+plan: 2026-11-30 - 00 - windows-full-suite-failures-plan
 created: 2026-11-30T15:44:53Z
 ---
 
