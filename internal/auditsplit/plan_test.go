@@ -415,9 +415,14 @@ func TestMakePlanListsThroughGit(t *testing.T) {
 }
 
 // gitIn runs one git command in dir with no inherited GIT_* variable and no system or global
-// config, so the fixture's own repository alone answers.
+// config, so the fixture's own repository alone answers. The global config is an empty file of the
+// test's own rather than os.DevNull: Git for Windows cannot open "NUL" as a config file.
 func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, nil, 0o600); err != nil {
+		t.Fatalf("write the empty global config: %v", err)
+	}
 	var env []string
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(entry, "GIT_") {
@@ -426,7 +431,7 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	}
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	cmd.Env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+global)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}

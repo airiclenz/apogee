@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,6 +21,12 @@ import (
 // cancelled dial to return: far past the shrunk sessionCloseTimeout, so only a close that is not
 // bounded at all outlasts it.
 var connectOneWaitBudget = testtime.Budget(30 * time.Second)
+
+// directHost dials the test server through an injected resolver that names no proxy. A nil
+// Host.Proxy is http.ProxyFromEnvironment, which net/http reads once per process: a non-parallel
+// test here that dialled through it would decide what
+// TestVetEndpoint_TheEgressProxyComesFromTheEnvironment sees.
+var directHost = Host{Proxy: func(*http.Request) (*url.URL, error) { return nil, nil }}
 
 // A streamable-http server that takes the dial's requests and never answers any of them — the
 // session's closing DELETE included — no longer holds a cancelled dial: the SDK closes the failed
@@ -52,7 +59,7 @@ func TestConnectOne_CancelledDialOfASilentServerReturns(t *testing.T) {
 
 	returned := make(chan error, 1)
 	go func() {
-		returned <- (&Client{}).connectOne(ctx, Host{}, cfg, security.URLGuard{}, workspace)
+		returned <- (&Client{}).connectOne(ctx, directHost, cfg, security.URLGuard{}, workspace)
 	}()
 	select {
 	case <-dialReached:
@@ -92,7 +99,7 @@ func TestClientClose_AnsweringServerGetsTheSessionDelete(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), connectOneWaitBudget)
 	t.Cleanup(cancel)
 
-	c, err := ConnectWith(ctx, Host{}, []ServerConfig{cfg}, security.URLGuard{}, t.TempDir())
+	c, err := ConnectWith(ctx, directHost, []ServerConfig{cfg}, security.URLGuard{}, t.TempDir())
 	if err != nil {
 		t.Fatalf("ConnectWith: %v", err)
 	}

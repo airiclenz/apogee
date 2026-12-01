@@ -318,11 +318,12 @@ func TestE2ELiveStateSaysWhatTheLoaderNoticed(t *testing.T) {
 	drv.WaitQuiet(settled)
 
 	appendHomeConfig(t, sess.Home(), "bogus-key: 1\n")
-	drv.WaitText(`"bogus-key"`)
+	drv.WaitFor(func() bool { return strings.Contains(unbroken(drv.Frame().String()), `"bogus-key"`) },
+		tuitest.Awaiting(`the loader's notice naming "bogus-key"`))
 	drv.WaitQuiet(settled)
-	noticed := flatten(drv.Frame().String())
+	noticed := unbroken(drv.Frame().String())
 	want := "apogee: config " + filepath.Join(sess.Home(), "config.yaml") + `: unknown key "bogus-key" at line `
-	if !strings.Contains(noticed, want) || !strings.Contains(noticed, "is ignored") {
+	if !strings.Contains(noticed, unbroken(want)) || !strings.Contains(noticed, unbroken("is ignored")) {
 		t.Errorf("the transcript does not carry the loader's own sentence %q … %q:\n%s", want, "is ignored", drv.Frame())
 	}
 	if n := rowsContaining(drv.Frame(), appliedNote); n != 0 {
@@ -332,7 +333,7 @@ func TestE2ELiveStateSaysWhatTheLoaderNoticed(t *testing.T) {
 	appendHomeConfig(t, sess.Home(), "auto-compact: false\n")
 	drv.WaitText(appliedNote)
 	drv.WaitQuiet(settled)
-	if n := strings.Count(flatten(drv.Frame().String()), `"bogus-key"`); n != 1 {
+	if n := strings.Count(unbroken(drv.Frame().String()), `"bogus-key"`); n != 1 {
 		t.Errorf("the typo is named %d times after a second save; want the one line the first save earned:\n%s",
 			n, drv.Frame())
 	}
@@ -583,6 +584,12 @@ func settingsValue(t *testing.T, drv *tuitest.Driver, key string) string {
 	}
 	return fields[2]
 }
+
+// unbroken drops every whitespace rune from text, so a token the renderer broke over two rows reads
+// whole again. The loader's notice carries the config's path, and a long temp path (Windows'
+// `C:\Users\…\AppData\Local\Temp\…`) pushes `"bogus-key"` to the margin, where the wrap breaks it
+// at its hyphen; [flatten] would keep that break as a space. Pass a want through it as well.
+func unbroken(text string) string { return strings.Join(strings.Fields(text), "") }
 
 // rowsContaining counts the rows of a frame holding want. It is how "exactly one line" is asserted:
 // the claim is about how many the note is, and a Contains would answer for any number at all.

@@ -168,6 +168,7 @@ const (
 	collidingPrompt     = "Fan out two colliding delegations."
 	collidingSecondTask = "second half of the colliding survey"
 	collidingGate       = "beta-report"
+	collidingWrapUp     = "Both delegates reported."
 
 	// doneMark and doneVerdict are what a FINISHED delegation's row says — the ✓ beside its name, and
 	// the verdict word its outcome slot carries when it quotes no report (internal/tui's
@@ -213,6 +214,12 @@ func TestE2EParallelCollidingChildCallIDsTickNoRowEarly(t *testing.T) {
 	// reaches a request that is still held rather than one the stub has already failed.
 	fanOut.Release(collidingGate)
 
+	// The parent's wrap-up follows beta's report at once, and the wrap-up settles the group, which
+	// the default auto-collapse folds to its header — on a fast box before any frame with both rows
+	// done is sampled. So the wrap-up is waited for and the group opened onto its rows, as the fan-out
+	// journeys do.
+	drv.WaitText(collidingWrapUp)
+	openSubAgentsGroup(t, drv, 2)
 	awaitPane(t, drv, "both delegation rows reading done", func(f tuitest.Frame) bool {
 		return delegationRowDone(f, firstDelegate) && delegationRowDone(f, secondDelegate)
 	})

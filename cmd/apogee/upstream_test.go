@@ -262,6 +262,18 @@ func TestRunRootSwitchServerRepointsTheSession(t *testing.T) {
 	if err := runRoot(context.Background(), opts, rec.launch); err != nil {
 		t.Fatalf("runRoot: %v", err)
 	}
+	// runRoot's teardown has closed the session host, and the Save below holds the record again and
+	// opens its Event journal on it: close the host once more, before configHome's own cleanup, so
+	// the journal's handle is gone when the directory is removed — Windows refuses to delete a file
+	// that is still open.
+	t.Cleanup(func() {
+		closer, ok := rec.opts.Sessions.(interface{ Close() })
+		if !ok {
+			t.Errorf("tui.Options.Sessions is %T; want the session host, which closes", rec.opts.Sessions)
+			return
+		}
+		closer.Close()
+	})
 
 	// The picker's rows: the synthesized startup row first, then the configured entry.
 	wantChoices := []tui.ServerChoice{
@@ -845,6 +857,96 @@ func TestRunRootRememberModelTogglesLive(t *testing.T) {
 		if !strings.Contains(string(data), "launch-profile: gpt-oss-20b") {
 			t.Errorf("config.yaml does not carry `launch-profile: gpt-oss-20b`:\n%s", data)
 		}
+	})
+}
+
+// A remembered pick is apogee's own write, so the config watcher's next re-read reports nothing for
+// it (ADR 0041 decision 8): both recording seams re-take the external-edit baseline after their
+// splice. Without that, the `servers` key the splice changed came back as "config changed on disk —
+// applied: servers", a note about an edit nobody made and a servers reload nobody asked for — and on a
+// box where the note lands mid-turn, a split in the Sub-agents group the turn was building.
+func TestRunRootRememberedPicksAreNotExternalEdits(t *testing.T) {
+	t.Parallel()
+
+	// wire stages a config carrying entry, starts a remembering session on it, and hands back the
+	// renderer's whole seam set and the file the recordings write through.
+	wire := func(t *testing.T, entry config.ServerEntry) (tui.Options, string) {
+		t.Helper()
+		configHome := t.TempDir()
+		configPath := filepath.Join(configHome, "config.yaml")
+		staged := "servers:\n  - name: " + entry.Name + "\n    endpoint: " + entry.Endpoint + "\n"
+		if entry.LlamaLauncher != "" {
+			staged += "    llama-launcher: " + entry.LlamaLauncher + "\n"
+		}
+		if err := os.WriteFile(configPath, []byte(staged), 0o600); err != nil {
+			t.Fatalf("stage the config: %v", err)
+		}
+		rec := &recordingLauncher{}
+		startup := entry
+		startup.Model = "model-a"
+		opts := config.Options{
+			Endpoint:      entry.Endpoint,
+			Model:         "model-a",
+			Mode:          "ask-before",
+			HostAlias:     entry.Name,
+			Workspace:     t.TempDir(),
+			ConfigDir:     configHome,
+			AutoCompact:   true,
+			RememberModel: true,
+			Servers:       []config.ServerEntry{entry},
+			StartupEntry:  startup,
+		}
+		if err := runRoot(context.Background(), opts, rec.launch); err != nil {
+			t.Fatalf("runRoot: %v", err)
+		}
+		if rec.opts.Config == nil || rec.opts.Launcher == nil {
+			t.Fatal("the composition root left the config host or the launcher host unwired")
+		}
+		return rec.opts, configPath
+	}
+
+	// assertNothingReported re-reads the file the way the renderer does when the watcher fires, after
+	// checking the write did land — a seam that skipped would pass the re-read trivially.
+	assertNothingReported := func(t *testing.T, opts tui.Options, configPath, written string) {
+		t.Helper()
+		data, err := os.ReadFile(configPath)
+		if err != nil {
+			t.Fatalf("read the config the recording wrote: %v", err)
+		}
+		if !strings.Contains(string(data), written) {
+			t.Fatalf("config.yaml does not carry %q:\n%s", written, data)
+		}
+		reload, err := opts.Config.ReloadConfig()
+		if err != nil {
+			t.Fatalf("re-read the config: %v", err)
+		}
+		if len(reload.Applied) != 0 || len(reload.Notices) != 0 {
+			t.Errorf("the re-read reported %+v for apogee's own write; want nothing", reload)
+		}
+	}
+
+	t.Run("a model pick", func(t *testing.T) {
+		srv := upstreamServer(t, "model-a", 4096)
+		opts, configPath := wire(t, config.ServerEntry{Name: "workbench", Endpoint: srv.URL})
+
+		if saved, err := opts.Config.RecordModelChoice("model-b"); !saved || err != nil {
+			t.Fatalf("recording the pick = (%v, %v); want (true, nil)", saved, err)
+		}
+		assertNothingReported(t, opts, configPath, "model: model-b")
+	})
+
+	t.Run("a Launch profile load", func(t *testing.T) {
+		srv := upstreamServer(t, "model-a", 4096)
+		opts, configPath := wire(t, config.ServerEntry{
+			Name:          "rig",
+			Endpoint:      srv.URL,
+			LlamaLauncher: filepath.Join(t.TempDir(), "llama-launcher.yaml"),
+		})
+
+		if saved, err := opts.Launcher.RecordProfile("gpt-oss-20b"); !saved || err != nil {
+			t.Fatalf("recording the load = (%v, %v); want (true, nil)", saved, err)
+		}
+		assertNothingReported(t, opts, configPath, "launch-profile: gpt-oss-20b")
 	})
 }
 

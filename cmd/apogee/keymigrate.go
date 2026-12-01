@@ -301,6 +301,7 @@ func (w *rootWiring) keyMigrator() func(string) (string, error) {
 		if err := migrateKey(w.secrets, path, entry, key, w.roots.workspace); err != nil {
 			return "", err
 		}
+		w.refreshBaseline() // apogee's own write, not an edit for the watcher to report (ADR 0041 decision 8)
 		return path, nil
 	}
 }
@@ -317,6 +318,7 @@ func (w *rootWiring) plaintextKeyKeeper() func(string) (string, error) {
 		if err := config.SaveServerPlaintextKeyOK(path, entry); err != nil {
 			return "", err
 		}
+		w.refreshBaseline() // apogee's own write, not an edit for the watcher to report (ADR 0041 decision 8)
 		return path, nil
 	}
 }

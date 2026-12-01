@@ -81,11 +81,18 @@ func TestAttemptPrecedesTerminalDelta(t *testing.T) {
 	}
 }
 
+// The server holds its first keep-alive back a short pause after the headers, so a recorded TTFB
+// sits at least that pause after send: a coarse clock (Windows) can read an immediate first byte
+// as 0, so 0 never stands for "unrecorded" here.
 func TestAttemptKeepalivesAdvanceTTFBNotTTFT(t *testing.T) {
 	t.Parallel()
+	pause := testtime.Fixed(50 * time.Millisecond)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
 		flusher, _ := w.(http.Flusher)
+		flusher.Flush()
+		time.Sleep(pause)
 		for range 4 {
 			_, _ = io.WriteString(w, ": keepalive\n\n")
 			flusher.Flush()
@@ -100,7 +107,7 @@ func TestAttemptKeepalivesAdvanceTTFBNotTTFT(t *testing.T) {
 		t.Fatalf("attempts = %d, want 1", len(attempts))
 	}
 	a := attempts[0]
-	if a.TTFB == 0 || a.TTFT < a.TTFB+time.Second {
+	if a.TTFB < pause*3/4 || a.TTFT < a.TTFB+time.Second {
 		t.Errorf("ttfb %v, ttft %v: want ttfb well before ttft", a.TTFB, a.TTFT)
 	}
 }
@@ -120,7 +127,7 @@ func TestAttemptLastFollowsTTFTAndCarriesUsage(t *testing.T) {
 
 	attempts, _ := attemptsOf(collectStream(identified(srv), Request{}))
 	a := attempts[0]
-	if a.TTFT == 0 || a.Last <= a.TTFT || a.Duration < a.Last {
+	if a.Last <= a.TTFT || a.Duration < a.Last {
 		t.Errorf("ttft %v, last %v, duration %v: want ttft < last ≤ duration", a.TTFT, a.Last, a.Duration)
 	}
 	if a.OutputTokens != 7 {
@@ -173,14 +180,26 @@ func TestAttemptCancelledMidStream(t *testing.T) {
 	}
 }
 
+// TTFB is recorded with the idle cut off. The server holds its first byte back a pause after
+// the headers, so a recorded TTFB sits at least that pause after send: a coarse clock (Windows)
+// can read an immediate first byte as 0, so 0 never stands for "unrecorded" here.
 func TestAttemptTTFBWithoutIdleCut(t *testing.T) {
 	t.Parallel()
-	srv := sseServer(roundTripSSE)
+	pause := testtime.Fixed(50 * time.Millisecond)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		flusher, _ := w.(http.Flusher)
+		flusher.Flush()
+		time.Sleep(pause)
+		_, _ = io.WriteString(w, roundTripSSE)
+		flusher.Flush()
+	}))
 	defer srv.Close()
 
 	attempts, _ := attemptsOf(collectStream(identified(srv, WithStreamIdleTimeout(0)), Request{}))
-	if len(attempts) != 1 || attempts[0].TTFB == 0 {
-		t.Fatalf("attempts = %+v, want one with ttfb recorded", attempts)
+	if len(attempts) != 1 || attempts[0].TTFB < pause*3/4 {
+		t.Fatalf("attempts = %+v, want one with ttfb recorded a pause after send", attempts)
 	}
 }
 
@@ -395,7 +414,7 @@ func TestAttemptToolCallOnlyReplyClockedByFragments(t *testing.T) {
 				t.Fatalf("kinds = %v, want %v", kinds, want)
 			}
 			a := attempts[0]
-			if a.TTFT == 0 || a.Last-a.TTFT < pause*3/4 {
+			if a.Last-a.TTFT < pause*3/4 {
 				t.Errorf("ttft %v, last %v: want ttft at the first fragment, a pause before last", a.TTFT, a.Last)
 			}
 			if a.Duration-a.Last < pause*3/4 {

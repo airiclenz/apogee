@@ -33,10 +33,12 @@ type Attempt struct {
 	// many times it re-sent, timed from its first POST to the reply that ended it.
 	Index int
 	// TTFB is send → the first body byte of any kind, an SSE keep-alive comment included; 0 when
-	// no byte was read through the stream (an attempt abandoned for retry, a transport fault).
+	// no byte was read through the stream (an attempt abandoned for retry, a transport fault), and
+	// also when a coarse clock put the first byte in the send's own tick.
 	TTFB time.Duration
 	// TTFT is send → the first model delta of any kind — reasoning, content or a tool call; a
-	// keep-alive comment never advances it. 0 when the attempt produced none.
+	// keep-alive comment never advances it. 0 when the attempt produced none, and also when a
+	// coarse clock put the first delta in the send's own tick.
 	TTFT time.Duration
 	// Last is send → the last model delta, so output tokens ÷ (Last − TTFT) is the generation
 	// rate. 0 when the attempt produced none.
@@ -144,14 +146,15 @@ type attemptRecorder struct {
 	opened int // how many attempts begin has opened: the next one's index
 
 	// The attempt in flight.
-	index     int
-	start     time.Time
-	body      *firstByteBody
-	idle      *idleBody
-	ttft      time.Duration
-	last      time.Duration
-	served    string
-	outTokens int
+	index       int
+	start       time.Time
+	body        *firstByteBody
+	idle        *idleBody
+	ttft        time.Duration
+	ttftStamped bool // ttft is stamped: a coarse clock can read a genuine first delta as 0
+	last        time.Duration
+	served      string
+	outTokens   int
 }
 
 // newAttemptRecorder arms a recorder for one Stream call, or returns nil when the Client carries
@@ -183,7 +186,7 @@ func (r *attemptRecorder) begin(start time.Time) {
 	r.index, r.start = r.opened, start
 	r.opened++
 	r.body, r.idle = nil, nil
-	r.ttft, r.last, r.served, r.outTokens = 0, 0, "", 0
+	r.ttft, r.ttftStamped, r.last, r.served, r.outTokens = 0, false, 0, "", 0
 }
 
 // abandon ends an attempt send gave up on before handing a response back: a transport fault
@@ -303,11 +306,13 @@ func (r *attemptRecorder) toolFragment() func() {
 	return r.mark
 }
 
-// mark advances the model-delta clocks: TTFT once, Last every time.
+// mark advances the model-delta clocks: TTFT once, Last every time. The first stamp is kept even
+// when it reads 0 — a coarse clock (Windows' ticks can be 15.6ms apart) can put a fast first
+// delta in the send's own tick, and a later delta must not overwrite it.
 func (r *attemptRecorder) mark() {
 	now := time.Since(r.start)
-	if r.ttft == 0 {
-		r.ttft = now
+	if !r.ttftStamped {
+		r.ttft, r.ttftStamped = now, true
 	}
 	r.last = now
 }
@@ -342,15 +347,17 @@ func statusOutcome(d Delta, status int) string {
 // whether or not the idle cut is armed.
 type firstByteBody struct {
 	io.ReadCloser
-	start time.Time
-	ttfb  time.Duration
+	start   time.Time
+	ttfb    time.Duration
+	stamped bool // ttfb is stamped: a coarse clock can read a genuine first byte as 0
 }
 
-// Read reads from the body and stamps TTFB on the first read that returned bytes.
+// Read reads from the body and stamps TTFB on the first read that returned bytes, keeping that
+// stamp even when it reads 0.
 func (b *firstByteBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
-	if n > 0 && b.ttfb == 0 {
-		b.ttfb = time.Since(b.start)
+	if n > 0 && !b.stamped {
+		b.ttfb, b.stamped = time.Since(b.start), true
 	}
 	return n, err
 }

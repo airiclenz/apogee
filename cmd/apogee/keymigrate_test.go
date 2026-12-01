@@ -497,6 +497,52 @@ func TestKeyMigratorRefusesAnEntryWithNoPlaintextKey(t *testing.T) {
 	}
 }
 
+// Both answers to the key offer rewrite a `servers:` entry, and that rewrite is apogee's own: the
+// watcher's next re-read must report nothing for it (ADR 0041 decision 8), which is what the
+// baseline re-take inside each seam is for. Without it the answer came back as "config changed on
+// disk — applied: servers", and the servers reload ran for an edit nobody made.
+func TestKeyOfferAnswersAreNotExternalEdits(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		seam    func(w *rootWiring) func(string) (string, error)
+		written string
+	}{
+		{"the move into the store", (*rootWiring).keyMigrator, "api-key-cmd:"},
+		{"the never-for-this-entry marker", (*rootWiring).plaintextKeyKeeper, "plaintext-key-ok: true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			home, path := plaintextConfig(t, onePlaintextServer)
+			w := wiringFor(home, []config.ServerEntry{
+				{Name: "workstation", Endpoint: "http://127.0.0.1:1111", APIKey: "sk-plain-as-day"},
+			})
+			w.opts.ConfigDir = home
+			w.externalEdits = newExternalEdit(w.opts, config.ProjectOffer{}, home, func(string) string { return "" })
+			w.secrets = &fakeStore{t: t, configPath: path}
+
+			if _, err := tc.seam(w)("workstation"); err != nil {
+				t.Fatalf("the answer seam: %v", err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read the rewritten config: %v", err)
+			}
+			if !strings.Contains(string(data), tc.written) {
+				t.Fatalf("the answer did not land %q:\n%s", tc.written, data)
+			}
+			reload, err := w.externalEdits.changed()
+			if err != nil {
+				t.Fatalf("the external-edit watcher: %v", err)
+			}
+			if len(reload.Applied) != 0 {
+				t.Errorf("the watcher reported %+v for apogee's own rewrite", reload.Applied)
+			}
+		})
+	}
+}
+
 // A headless run is TOLD about a plaintext key and never asked about one: the notice reaches
 // stderr, where it cannot contaminate the answer, and the run proceeds exactly as it would have.
 func TestHeadlessNoticesPlaintextKeysAndNeverPrompts(t *testing.T) {

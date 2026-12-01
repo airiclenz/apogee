@@ -270,7 +270,9 @@ func (w *rootWiring) recordSubAgentsServerChoice(name string) (bool, error) {
 //     server remembers its choice as `launch-profile:` instead, through its own seam.
 //
 // Past those, the write goes through the same splice writer every other key uses, so the comments and
-// every sibling entry come back exactly as the human left them.
+// every sibling entry come back exactly as the human left them. The write is apogee's own, so the
+// external-edit baseline is re-taken after it (ADR 0041 decision 8): `servers` is a key the watcher
+// reports, and without the re-take the pick would come back as "config changed on disk".
 func (w *rootWiring) recordModelChoice(model string) (bool, error) {
 	if !w.live.remember() {
 		return false, nil
@@ -283,6 +285,7 @@ func (w *rootWiring) recordModelChoice(model string) (bool, error) {
 		filepath.Join(w.roots.config, "config.yaml"), entry.Name, "model", model); err != nil {
 		return false, err
 	}
+	w.refreshBaseline()
 	return true, nil
 }
 
@@ -303,6 +306,8 @@ func (w *rootWiring) recordModelChoice(model string) (bool, error) {
 // actuating entry to write onto. The second covers a session whose launcher is off, and one whose entry
 // has since left the file: what the list holds NOW is what the splice can address, and a name it no
 // longer carries is nothing to invent an entry for.
+//
+// A write re-takes the external-edit baseline, for recordModelChoice's reason.
 func (w *rootWiring) recordLaunchProfile(profile string) (bool, error) {
 	if !w.live.remember() {
 		return false, nil
@@ -315,6 +320,7 @@ func (w *rootWiring) recordLaunchProfile(profile string) (bool, error) {
 		filepath.Join(w.roots.config, "config.yaml"), name, "launch-profile", profile); err != nil {
 		return false, err
 	}
+	w.refreshBaseline()
 	return true, nil
 }
 
