@@ -881,6 +881,16 @@ func TestHeadlessSendsTheServersEffortDialect(t *testing.T) {
 	}
 }
 
+// refusedDialTail is the last words of a refused dial as the OS words them — the tail the offline
+// refusal ends on after notice.ServerOffline's stem and the dial's address. Pinning it, rather than
+// only the stem, is what fails a refusal that lost the dial's own words.
+func refusedDialTail() string {
+	if runtime.GOOS == "windows" {
+		return "actively refused it."
+	}
+	return "connection refused"
+}
+
 // The offline gate: a server that answered NOTHING refuses the run before a prompt is spent on it.
 // An unattended run has nobody watching it fail, so sending into a dead endpoint costs a session
 // record, a token budget and — on a schedule — a silent gap in the record where an answer was
@@ -896,8 +906,9 @@ func TestHeadlessSendsTheServersEffortDialect(t *testing.T) {
 // helper (notice.ServerOffline): the composer keeps the wording identical, and this pin is what says
 // what that wording IS, so a change to it fails here rather than reaching an operator's stderr
 // unannounced. The middle is the dial's own words — a real Monitor's failure reads
-// `apogee: model discovery: Get "…": dial tcp …: connection refused` — whose OS-specific half a
-// verbatim pin would tie the suite to. The zero Beat, which no server can produce, is pinned where a
+// `apogee: model discovery: Get "…": dial tcp …: connection refused` — whose address and OS call a
+// verbatim pin would tie the suite to; the tail end is the OS's own last words for a refused dial,
+// pinned per OS (refusedDialTail). The zero Beat, which no server can produce, is pinned where a
 // Beat can be dictated (TestRaiseRefusesWhenOffline, wire_firing_test.go); what the command EMITS on
 // each output format is TestHeadlessOfflineRefusalIsOneSentenceOnEveryFormat below.
 func TestHeadlessRefusesAServerThatAnsweredNothing(t *testing.T) {
@@ -915,10 +926,10 @@ func TestHeadlessRefusesAServerThatAnsweredNothing(t *testing.T) {
 	// (SilenceErrors) and main writes it to stderr, so the error's message IS the stderr line and
 	// asserting on it is asserting on what the operator reads.
 	wantLead := "cannot send — server offline (" + srv.URL + "): "
-	if got := err.Error(); !strings.HasPrefix(got, wantLead) || !strings.HasSuffix(got, "connection refused") {
+	if got := err.Error(); !strings.HasPrefix(got, wantLead) || !strings.HasSuffix(got, refusedDialTail()) {
 		t.Errorf("the refusal reads %q; want %q…%q — the wording is the TUI's own "+
 			"(upstreamBlockNote, internal/tui/heartbeat.go) and the two must not drift",
-			got, wantLead, "connection refused")
+			got, wantLead, refusedDialTail())
 	}
 	if code := exitCodeFor(err); code != exitNotStarted {
 		t.Errorf("exit code = %d; want %d — a run that never began is an invocation to fix, "+
@@ -951,7 +962,7 @@ func TestHeadlessOfflineRefusalIsOneSentenceOnEveryFormat(t *testing.T) {
 	srv := headlessBeatServer(t)
 	srv.Close()
 	wantLead := notice.ServerOffline(srv.URL, "") + ": "
-	const wantTail = "connection refused"
+	wantTail := refusedDialTail()
 
 	textStub := &stubRunner{}
 	textOut, textErrOut, textErr := headlessRunOn(t, textStub, srv, fenceableHost,
@@ -968,9 +979,9 @@ func TestHeadlessOfflineRefusalIsOneSentenceOnEveryFormat(t *testing.T) {
 		t.Error("the refused run still reached the runner; the gate exists so no prompt is submitted")
 	}
 	// Text mode: the command returns the sentence and prints nothing of its own (SilenceErrors), so
-	// the error IS the stderr line main writes. Its two ends are the gate's stem and the dial's
-	// words; the middle is the OS's own wording of a refused dial, which no verbatim pin may tie
-	// the suite to.
+	// the error IS the stderr line main writes. Its two ends are the gate's stem and the OS's own
+	// last words for a refused dial (refusedDialTail); the middle is the dial's address and OS
+	// call, which no verbatim pin may tie the suite to.
 	if got := textErr.Error(); !strings.HasPrefix(got, wantLead) || !strings.HasSuffix(got, wantTail) {
 		t.Errorf("text mode refuses with %q; want %q…%q", got, wantLead, wantTail)
 	}

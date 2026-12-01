@@ -430,7 +430,9 @@ func TestDaemonInstallWritesThenReportsUnchangedThenUpdated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the written unit: %v", err)
 	}
-	if !strings.Contains(string(written), "ExecStart="+installFixtureBinary+" daemon --config "+apogeeHome) {
+	// The home is spelled as the unit spells it — systemd-quoted, as a Windows temp path with its
+	// backslashes is — at its argv position (executable, daemon, --config, home).
+	if !strings.Contains(string(written), "ExecStart="+installFixtureBinary+" daemon --config "+systemdQuote(apogeeHome, 3)) {
 		t.Errorf("the written unit does not pin the home passed to install:\n%s", written)
 	}
 

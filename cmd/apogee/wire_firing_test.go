@@ -2162,7 +2162,7 @@ func TestRaiseDecoratesTheSinkAfterTheGate(t *testing.T) {
 func TestRaiseNotStartedIsTyped(t *testing.T) {
 	tests := []struct {
 		name      string
-		shape     func(in *firingInputs)
+		shape     func(t *testing.T, in *firingInputs)
 		beat      heartbeat.Beat
 		wantStage string
 	}{
@@ -2170,7 +2170,7 @@ func TestRaiseNotStartedIsTyped(t *testing.T) {
 			name: "a composition refusal is stageCompose",
 			// The cheapest way into a composition refusal: an unknown placeholder in the system
 			// prompt, which the per-model half of the Config resolves and nothing earlier reads.
-			shape: func(in *firingInputs) {
+			shape: func(_ *testing.T, in *firingInputs) {
 				in.opts.SystemPrompt = config.SystemPromptSettings{Global: config.PromptSource{Text: "hi {{bogus}}"}}
 			},
 			beat:      heartbeat.Beat{Reachable: true, Answered: true},
@@ -2180,9 +2180,11 @@ func TestRaiseNotStartedIsTyped(t *testing.T) {
 			name: "a Reaction Runner this root cannot build is stageCompose",
 			// The Runner resolves the run's workspace before anything else is composed, and a
 			// leading ~ with no home to expand it against is the one way that resolution fails.
-			shape: func(in *firingInputs) {
+			// It skips on the subtest's own t: a Skip on the parent's from inside a subtest is a
+			// Goexit the subtest reports as a FailNow on its parent.
+			shape: func(t *testing.T, in *firingInputs) {
 				if runtime.GOOS == "windows" {
-					t.Skip("the home lookup reads USERPROFILE on Windows; the ~ shape is not portable there")
+					t.Skip("windows: the home lookup reads USERPROFILE; the ~ shape is not portable there")
 				}
 				t.Setenv("HOME", "")
 				in.roots.workspace = "~/nowhere"
@@ -2192,7 +2194,7 @@ func TestRaiseNotStartedIsTyped(t *testing.T) {
 		},
 		{
 			name:      "the gate's refusal is stageOffline",
-			shape:     func(*firingInputs) {},
+			shape:     func(*testing.T, *firingInputs) {},
 			beat:      heartbeat.Beat{Failure: "connection refused"},
 			wantStage: stageOffline,
 		},
@@ -2201,7 +2203,7 @@ func TestRaiseNotStartedIsTyped(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := &stubRunner{}
 			in := raiseInputs(t, stub, tc.beat)
-			tc.shape(&in)
+			tc.shape(t, &in)
 
 			_, _, err := raise(context.Background(), in, "a prompt", nil, nil, nil, nil)
 

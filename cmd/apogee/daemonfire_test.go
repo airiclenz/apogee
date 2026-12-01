@@ -612,7 +612,9 @@ func TestDaemonFireFencesTheKeyCommandInTheEntrysWorkspace(t *testing.T) {
 // keyCommandFor always names os.Executable(), which never sits in a workspace, so a fence test
 // needs the binary INSIDE one. A hard link first (the file itself under a new path, nothing opened
 // for writing — see internal/config's plantKeyCommand for the ETXTBSY reason), a copy only where
-// the link fails.
+// the link fails. On Windows it is always a copy: a hard link to the running test binary is that
+// image, which Windows refuses to delete while it runs, so the TempDir cleanup fails on it — and
+// ETXTBSY, the link's reason, is a Linux one.
 func plantKeyCommand(t *testing.T, dir, name string) string {
 	t.Helper()
 
@@ -627,8 +629,10 @@ func plantKeyCommand(t *testing.T, dir, name string) string {
 		t.Fatalf("making the planted command's directory: %v", err)
 	}
 	path := filepath.Join(dir, name)
-	if err := os.Link(exe, path); err == nil {
-		return path
+	if runtime.GOOS != "windows" {
+		if err := os.Link(exe, path); err == nil {
+			return path
+		}
 	}
 	data, err := os.ReadFile(exe)
 	if err != nil {
@@ -679,8 +683,8 @@ func TestDaemonFireRefusesAnUnadoptedSchedule(t *testing.T) {
 //
 // The nightly server is a scripted upstream per row, beaten for real, so each row dictates what
 // that server answers its model-list probe with — or closes it, so the dial is refused. The refused
-// dial's sentence is pinned as its stem (the endpoint) plus the dial's own last words, since the
-// address in between is the kernel's; the zero Beat — nothing observed and nothing to say — is a
+// dial's sentence is pinned as its stem (the endpoint) plus the dial's own last words as the OS
+// words them (refusedDialTail), since the address in between is the kernel's; the zero Beat — nothing observed and nothing to say — is a
 // verdict no listener can produce and is pinned where the gate is, on raise's own beat seam
 // (TestRaiseRefusesWhenOffline, wire_firing_test.go).
 func TestDaemonFireRefusesOnlyAServerThatAnsweredNothing(t *testing.T) {
@@ -746,8 +750,9 @@ func TestDaemonFireRefusesOnlyAServerThatAnsweredNothing(t *testing.T) {
 				t.Fatal("fire returned nil for a server that answered nothing; want the refusal")
 			}
 			stem := notice.ServerOffline(upstream.URL, "") + ": "
-			if got := err.Error(); !strings.HasPrefix(got, stem) || !strings.HasSuffix(got, "connection refused") {
-				t.Errorf("the refusal reads %q; want the TUI's own sentence — %q, then the refused dial's words", got, stem)
+			if got := err.Error(); !strings.HasPrefix(got, stem) || !strings.HasSuffix(got, refusedDialTail()) {
+				t.Errorf("the refusal reads %q; want the TUI's own sentence — %q, then the refused dial's words …%q",
+					got, stem, refusedDialTail())
 			}
 			// Nothing was sent, so nothing was spent and no record was written — the whole point of
 			// gating before the run rather than reporting after it.

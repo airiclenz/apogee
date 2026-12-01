@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -174,11 +176,15 @@ func TestCaptureCommandRefusesBeforeListening(t *testing.T) {
 		name string
 		args []string
 		want string
+		// is, when set, is the error the refusal must wrap: the OS's own wording of it differs per
+		// platform, so the class is pinned through errors.Is and want names only the cassette.
+		is error
 	}{
 		{
 			name: "the --out directory is missing",
 			args: []string{"--out", filepath.Join(t.TempDir(), "absent", "hero.cassette")},
-			want: "no such file or directory",
+			want: "hero.cassette",
+			is:   fs.ErrNotExist,
 		},
 		{
 			name: "--key-env names an empty variable",
@@ -201,6 +207,9 @@ func TestCaptureCommandRefusesBeforeListening(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), test.want) {
 				t.Errorf("error = %q, want it to say %q", err, test.want)
+			}
+			if test.is != nil && !errors.Is(err, test.is) {
+				t.Errorf("error = %q, want it to wrap %v", err, test.is)
 			}
 			if strings.Contains(out.String(), "listening ") {
 				t.Errorf("output = %q, want no address announced", out.String())

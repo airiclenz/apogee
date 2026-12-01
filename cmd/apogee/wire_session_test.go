@@ -73,6 +73,7 @@ func TestSessionHostRoundTripsThroughResume(t *testing.T) {
 
 	store := session.NewStore(filepath.Join(t.TempDir(), "sessions"))
 	host := newSessionHost(store, nil, t.TempDir(), "fake", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	if err := host.Save(snap, nil, "hi", 1, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -190,6 +191,7 @@ func TestSessionHostMintsIDOnceAndUpdatesInPlace(t *testing.T) {
 	t.Parallel()
 	store := session.NewStore(t.TempDir())
 	host := newSessionHost(store, nil, "/ws", "model-x", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 
 	if host.ActiveID() != "" {
 		t.Errorf("ActiveID before any Save = %q; want empty", host.ActiveID())
@@ -236,6 +238,7 @@ func TestSessionHostSetModelStampsSaves(t *testing.T) {
 	t.Parallel()
 	store := session.NewStore(t.TempDir())
 	host := newSessionHost(store, nil, "/ws", "", nil, "", nil, "", nil) // a cold start: nothing bound yet
+	t.Cleanup(host.Close)
 
 	if err := host.Save(apogee.Session{}, nil, "cold", 1, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("Save before the bind: %v", err)
@@ -265,6 +268,7 @@ func TestSessionHostRotateAndLoadActivate(t *testing.T) {
 	t.Parallel()
 	store := session.NewStore(t.TempDir())
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 
 	if err := host.Save(apogee.Session{}, nil, "A", 1, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("Save A: %v", err)
@@ -313,6 +317,7 @@ func TestSessionHostRenameActiveSticks(t *testing.T) {
 	t.Parallel()
 	store := session.NewStore(t.TempDir())
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	if err := host.Save(apogee.Session{}, nil, "original", 1, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -339,6 +344,7 @@ func TestSessionHostResumeBeginsActive(t *testing.T) {
 	store := session.NewStore(t.TempDir())
 	seed := &session.Record{Meta: session.Meta{ID: "20260724T120000Z-abcd", Title: "kept"}}
 	host := newSessionHost(store, nil, "/ws", "m", seed, "", nil, "", nil)
+	t.Cleanup(host.Close)
 
 	if host.ActiveID() != seed.Meta.ID {
 		t.Errorf("ActiveID of a resumed host = %q; want the resumed id %q", host.ActiveID(), seed.Meta.ID)
@@ -381,6 +387,7 @@ func TestSessionHostForkWritesAChildRecord(t *testing.T) {
 	dir := t.TempDir()
 	store := session.NewStore(dir)
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	if err := host.Save(apogee.Session{}, nil, "parent", 2, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("Save parent: %v", err)
 	}
@@ -448,6 +455,7 @@ func TestForkStampsParentIDFromTheHostIdentity(t *testing.T) {
 	t.Parallel()
 	store := session.NewStore(t.TempDir())
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	preMinted := host.SessionID()
 	if preMinted == "" || host.ActiveID() != "" {
 		t.Fatalf("pre-minted id %q, active %q; want a pre-minted id and no active session", preMinted, host.ActiveID())
@@ -472,6 +480,7 @@ func TestActivateCarriesParentIDIntoLaterSaves(t *testing.T) {
 	t.Parallel()
 	store := session.NewStore(t.TempDir())
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	if err := host.Save(apogee.Session{}, nil, "parent", 1, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("Save parent: %v", err)
 	}
@@ -507,6 +516,7 @@ func TestResumeCarriesParentIDIntoLaterSaves(t *testing.T) {
 		ID: "20260916T120000Z-abcd", Title: "kept", ParentID: "20260916T110000Z-0000",
 	}}
 	host := newSessionHost(store, nil, "/ws", "m", child, "", nil, "", nil)
+	t.Cleanup(host.Close)
 
 	if err := host.Save(apogee.Session{}, nil, "derived", 1, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -570,6 +580,7 @@ func TestResumedSessionKeepsItsPricedCurrency(t *testing.T) {
 			store := session.NewStore(t.TempDir())
 			rec := tc.record
 			host := newSessionHost(store, nil, "/ws", "m", &rec, "", nil, "", nil)
+			t.Cleanup(host.Close)
 			host.currency = "USD"
 			defer host.Close()
 
@@ -586,6 +597,7 @@ func TestResumedSessionKeepsItsPricedCurrency(t *testing.T) {
 				t.Fatalf("seed the record: %v", err)
 			}
 			host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+			t.Cleanup(host.Close)
 			host.currency = "USD"
 			defer host.Close()
 
@@ -606,6 +618,7 @@ func TestRotateReturnsToTheConfiguredCurrency(t *testing.T) {
 	store := session.NewStore(t.TempDir())
 	rec := pricedEURRecord()
 	host := newSessionHost(store, nil, "/ws", "m", &rec, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	host.currency = "USD"
 	defer host.Close()
 
@@ -651,6 +664,7 @@ func TestRotateClearsParentID(t *testing.T) {
 		ID: "20260916T120000Z-abcd", Title: "kept", ParentID: "20260916T110000Z-0000",
 	}}
 	host := newSessionHost(store, nil, "/ws", "m", child, "", nil, "", nil)
+	t.Cleanup(host.Close)
 
 	host.Rotate()
 	if err := host.Save(apogee.Session{}, nil, "fresh", 1, 0, session.Usage{}, session.Usage{}, nil); err != nil {
@@ -736,6 +750,7 @@ func TestResolveResumeByPathRemintsID(t *testing.T) {
 	// The run continues as a NEW session: its autosave lands on its own file and the victim's
 	// record is untouched.
 	host := newSessionHost(store, nil, "/ws", "m", rec, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	if host.ActiveID() != rec.Meta.ID {
 		t.Errorf("host active id = %q; want the re-minted %q", host.ActiveID(), rec.Meta.ID)
 	}
@@ -844,6 +859,7 @@ func damageRecordBody(t *testing.T, path string) {
 func saveAt(t *testing.T, store *session.Store, ws string, when time.Time, title string) string {
 	t.Helper()
 	h := newSessionHost(store, nil, ws, "m", nil, "", nil, "", nil)
+	t.Cleanup(h.Close)
 	h.now = func() time.Time { return when }
 	if err := h.Save(apogee.Session{}, nil, title, 1, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("saveAt %q: %v", title, err)
@@ -877,6 +893,7 @@ func TestSessionHostStoresBothTokenAccountings(t *testing.T) {
 	t.Parallel()
 	store := session.NewStore(t.TempDir())
 	host := newSessionHost(store, nil, "/ws", "model-x", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 
 	main := session.Usage{Calls: 4, PromptTokens: 60000, CachedPromptTokens: 12000, TotalTokens: 64000}
 	delegates := session.Usage{Calls: 300, PromptTokens: 900000, TotalTokens: 936000}
@@ -976,6 +993,7 @@ func TestSessionHostScratchFollowsTheActiveSession(t *testing.T) {
 	store := session.NewStore(filepath.Join(t.TempDir(), "sessions"))
 	var moved []string
 	host := newSessionHost(store, nil, "/ws", "m", nil, root, func(dir string) { moved = append(moved, dir) }, "", nil)
+	t.Cleanup(host.Close)
 
 	bootDir := host.SessionScratchDir()
 	if bootDir == "" {
@@ -1018,6 +1036,7 @@ func TestSessionHostWithoutScratchRootIsInert(t *testing.T) {
 	store := session.NewStore(filepath.Join(t.TempDir(), "sessions"))
 	called := false
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", func(string) { called = true }, "", nil)
+	t.Cleanup(host.Close)
 
 	if dir := host.SessionScratchDir(); dir != "" {
 		t.Errorf("SessionScratchDir = %q on a disabled seam, want \"\"", dir)
@@ -1271,6 +1290,7 @@ func TestSessionHostDeleteRemovesTheSnapshotStore(t *testing.T) {
 	dir := snapshotDirAt(t, root, id, time.Now())
 
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, root, nil)
+	t.Cleanup(host.Close)
 	if err := host.Delete(id); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
@@ -1299,6 +1319,7 @@ func TestSessionHostJournalFollowsTheActiveSession(t *testing.T) {
 	var reopened []string
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil,
 		t.TempDir(), func(id string) { reopened = append(reopened, id) })
+	t.Cleanup(host.Close)
 
 	boot := host.SessionID()
 	if boot == "" {
@@ -1388,6 +1409,7 @@ func TestSessionHostHoldsAtTheFirstSaveAndReleasesOnClose(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "sessions")
 	store := session.NewStore(dir)
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("a host that has not saved created the sessions dir (stat err = %v)", err)
@@ -1424,6 +1446,7 @@ func TestSessionHostRotateReleasesAndActivateReHolds(t *testing.T) {
 	t.Parallel()
 	store := session.NewStore(t.TempDir())
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	if err := host.Save(apogee.Session{}, nil, "A", 1, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("Save A: %v", err)
 	}
@@ -1494,6 +1517,7 @@ func TestResolveResumeProbesAndReleasesForTheHostsHold(t *testing.T) {
 	assertHeld(t, store, id, false)
 
 	host := newSessionHost(store, nil, "/ws", "m", rec, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	assertHeld(t, store, id, true)
 	if err := host.Save(apogee.Session{}, nil, "free", 2, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("Save on the resumed host: %v", err)
@@ -1536,6 +1560,7 @@ func TestSessionHostLoadParksTheHoldForActivate(t *testing.T) {
 	first := saveAt(t, store, "/ws", time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC), "first")
 	third := saveAt(t, store, "/ws", time.Date(2026, 9, 19, 13, 0, 0, 0, time.UTC), "third")
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	if err := host.Save(apogee.Session{}, nil, "second", 1, 0, session.Usage{}, session.Usage{}, nil); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -1820,6 +1845,7 @@ func TestSessionHostEventJournalRecordsPromptsAndEvents(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "sessions")
 	store := session.NewStore(dir)
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	inner := &eventRecorder{}
 	sink := newLiveJournalSink(inner)
 	host.attachEventJournal(sink, firingJournal(store, nil))
@@ -1883,6 +1909,7 @@ func TestSessionHostEventJournalNamesTheBinding(t *testing.T) {
 	t.Parallel()
 	store := session.NewStore(filepath.Join(t.TempDir(), "sessions"))
 	host := newSessionHost(store, nil, "/ws", "", nil, "", nil, "", nil) // a cold start: nothing bound yet
+	t.Cleanup(host.Close)
 	host.attachEventJournal(newLiveJournalSink(nil), firingJournal(store, nil))
 
 	host.SetModel("bound-model", 131072)
@@ -1911,6 +1938,7 @@ func TestSessionHostEventJournalEndsBeforeTheHoldIsReleased(t *testing.T) {
 	store := session.NewStore(filepath.Join(t.TempDir(), "sessions"))
 	stored := recordWithEntries(t, store, "stored", forkPrefix()[:2])
 	host := newSessionHost(store, nil, "/ws", "m", nil, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	log := &journalLog{store: store}
 	host.attachEventJournal(newLiveJournalSink(nil), log.open)
 
@@ -1967,6 +1995,7 @@ func TestSessionHostEventJournalBornAtAttachOnAResumedRecord(t *testing.T) {
 	store := session.NewStore(filepath.Join(t.TempDir(), "sessions"))
 	rec := recordWithEntries(t, store, "resumed", forkPrefix())
 	host := newSessionHost(store, nil, "/ws", "m", &rec, "", nil, "", nil)
+	t.Cleanup(host.Close)
 	host.window = 32768 // the launch window, seeded as wireSession seeds it
 	log := &journalLog{store: store}
 	host.attachEventJournal(newLiveJournalSink(nil), log.open)
@@ -2454,14 +2483,17 @@ type watchedFileFacts struct {
 }
 
 // watchedTreeSnapshot records every name under root with its size, mode and modification time.
+// Each name is read with its own Lstat, never the walk's DirEntry.Info: on Windows that answers from
+// the directory listing, whose NTFS copy of a file's size and times lags the file itself, so two
+// snapshots of an untouched tree could disagree.
 func watchedTreeSnapshot(t *testing.T, root string) map[string]watchedFileFacts {
 	t.Helper()
 	tree := map[string]watchedFileFacts{}
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, _ os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		info, err := d.Info()
+		info, err := os.Lstat(path)
 		if err != nil {
 			return err
 		}
