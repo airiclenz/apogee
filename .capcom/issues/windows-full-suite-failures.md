@@ -1,10 +1,12 @@
 ---
 title: 161 tests fail on the first full Windows CI run
-status: open
+status: done
 type: bug
 priority: 2
 plan: 2026-11-30 - 00 - windows-full-suite-failures-plan
 created: 2026-11-30T15:44:53Z
+closed: 2026-12-01T20:36:59Z
+reason: "CI run 46736130696 (fbe5666b6): the windows tests job is green on the full raced suite."
 ---
 
 The first CI run with every package on the Windows runner (run 46445738998, job `windows tests`, commit 7cedd0255, 2026-11-30; plan item 13 of `2026-11-29 - 01 - guard-families-windows-ci-nolint-plan.md`) failed 161 top-level tests in 14 packages (job took 39.5 min):

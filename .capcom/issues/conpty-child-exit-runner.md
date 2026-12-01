@@ -1,9 +1,11 @@
 ---
 title: The ConPTY test's child exits 1 on GitHub's Windows runner
-status: open
+status: done
 type: bug
 priority: 2
 created: 2026-12-01T15:18:16Z
+closed: 2026-12-01T20:36:59Z
+reason: "Cause read from the runner's log (CI run 46736130696, fbe5666b6): ultraviolet's input-reader race, charmbracelet/ultraviolet#241 — streamData's write at terminal_reader_windows.go:180 against StreamEvents' read at terminal_reader.go:201. The skip is removed; the test tolerates exactly that race and passes on the runner."
 ---
 
 On GitHub's `windows-latest` runner, the pseudoconsole child that `TestConPTYPaintsTheIntendedFrame` (`internal/tui/conpty_windows_test.go`) re-executes exited with status 1 before writing its result: the fixed arm in run 46486972199 (commit 0490dd57f), the unfixed — negative-control — arm in run 46517938540 (commit 6fb3a4fef). Either arm, so the exit is not tied to apogee's fix. The cause is unknown: the parent drained the child's output to `io.Discard`, so nothing it printed survived. On the owner's Windows 11 arm64 host both arms run and the test passes.
