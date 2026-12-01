@@ -66,14 +66,27 @@ func withFakePythonVersion(h execHost, major, minor int, ok bool) execHost {
 	return withFakePythonProbe(h, func(string) subprocess.SubprocessResult { return answer })
 }
 
-// envValue returns the value of key in a "KEY=value" environment, and whether it is present.
+// envValue returns the value of key in a "KEY=value" environment, and whether it is present. On
+// Windows the name is matched case-insensitively, as envPathEntries does: the host resolves Path
+// and PATH as one variable and spells it Path outside an MSYS shell.
 func envValue(env []string, key string) (string, bool) {
 	for _, entry := range env {
-		if name, value, ok := strings.Cut(entry, "="); ok && name == key {
+		name, value, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		if name == key || (runtime.GOOS == "windows" && strings.EqualFold(name, key)) {
 			return value, true
 		}
 	}
 	return "", false
+}
+
+// hostAbs spells a slash-separated fixture path rooted at "/" as an absolute path on this host:
+// unchanged on Linux and macOS, under the temp directory's volume on Windows, where "/usr/bin"
+// has no volume and security.ResolveProgram refuses it as relative. The file need not exist.
+func hostAbs(posixPath string) string {
+	return filepath.Join(filepath.VolumeName(os.TempDir())+string(filepath.Separator), filepath.FromSlash(posixPath))
 }
 
 // envPathEntries returns the PATH entries of a "KEY=value" environment, split under this host's
@@ -212,7 +225,7 @@ func TestPythonExec_RunsUnderConfine(t *testing.T) {
 
 func TestPythonExec_ConfinementUnavailablePropagates(t *testing.T) {
 	t.Parallel()
-	py := newPythonExec(t.TempDir(), nil, fakeLookHost(true, "/usr/bin/python3"))
+	py := newPythonExec(t.TempDir(), nil, fakeLookHost(true, hostAbs("/usr/bin/python3")))
 	conf := &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}, unavailable: true}
 	ctx := domain.WithConfinement(context.Background(), domain.Confinement{
 		Confiner: conf,
@@ -232,7 +245,7 @@ func TestPythonExec_ConfinementUnavailablePropagates(t *testing.T) {
 // the fail-closed direction (an unreadable version is not evidence of a modern interpreter).
 func TestPythonExec_IsolationFollowsTheInterpreterVersion(t *testing.T) {
 	t.Parallel()
-	const interp = "/usr/bin/python3"
+	interp := hostAbs("/usr/bin/python3")
 	cases := []struct {
 		name     string
 		probe    subprocess.SubprocessResult
@@ -376,7 +389,7 @@ func TestPythonExec_DropsApogeeCredentialsFromTheChildEnvironment(t *testing.T) 
 	t.Setenv("APOGEE_API_KEY", "sk-secret-value")
 	t.Setenv("APOGEE_ENDPOINT", "http://192.0.2.1:1111")
 	h, captured := capturedRunHost(t)
-	h.look = fakeLook(true, "/usr/bin/python3")
+	h.look = fakeLook(true, hostAbs("/usr/bin/python3"))
 	h = withFakePythonVersion(h, 3, 12, true)
 
 	if _, err := newPythonExec(t.TempDir(), nil, h).Execute(context.Background(), pythonCall("c1", "print(1)")); err != nil {
@@ -407,7 +420,7 @@ func TestPythonExec_DropsTheConfiguredSecretNamesFromTheChildEnvironment(t *test
 	t.Setenv("APOGEE_TEST_PROVIDER_KEY", "sk-configured-value")
 	t.Setenv("APOGEE_TEST_ENDPOINT", "http://192.0.2.1:1111")
 	h, captured := capturedRunHost(t)
-	h.look = fakeLook(true, "/usr/bin/python3")
+	h.look = fakeLook(true, hostAbs("/usr/bin/python3"))
 	h = withFakePythonVersion(h, 3, 12, true)
 
 	py := newPythonExec(t.TempDir(), domain.NewSecretEnv([]string{"apogee_test_provider_key"}), h)

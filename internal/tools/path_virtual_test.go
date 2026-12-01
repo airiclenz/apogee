@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -158,6 +159,9 @@ func TestVirtualMountRefusesAClimbOut(t *testing.T) {
 // relative name again, resolved against the workspace exactly as it was before any mount existed.
 // That is the byte-identical guarantee the zero ReadMounts carries.
 func TestUnmountedAddressResolvesOnDisk(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip(`windows: "demo:file.md" names an NTFS alternate data stream`)
+	}
 	root := tempRoot(t)
 	if err := os.WriteFile(filepath.Join(root, "demo:file.md"), []byte("on disk"), 0o644); err != nil {
 		t.Skipf("this filesystem rejects a colon in a file name: %v", err)

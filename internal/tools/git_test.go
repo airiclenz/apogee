@@ -749,7 +749,7 @@ func TestGitBranch_RunsUnderConfine(t *testing.T) {
 
 func TestGitCommit_ConfinementUnavailablePropagates(t *testing.T) {
 	t.Parallel()
-	co := newGitCommit(t.TempDir(), fakeLookHost(true, "/usr/bin/git"))
+	co := newGitCommit(t.TempDir(), fakeLookHost(true, hostAbs("/usr/bin/git")))
 	conf := &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}, unavailable: true}
 	ctx := domain.WithConfinement(context.Background(), domain.Confinement{
 		Confiner: conf,

@@ -441,8 +441,15 @@ func TestConfinementDenialLabelsNameTheWritableRoots(t *testing.T) {
 func TestRunHookSubprocessRefusesAProgramInsideTheWorkspace(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	planted := plantExecutable(t, root, "node_modules/.bin/formatter")
+	// tempRoot, not t.TempDir(): the refusal names the real-path-resolved program, which never
+	// carries an 8.3 temp spelling. On Windows the look only finds a program with an executable
+	// extension.
+	root := tempRoot(t)
+	rel := "node_modules/.bin/formatter"
+	if runtime.GOOS == "windows" {
+		rel += ".exe"
+	}
+	planted := plantExecutable(t, root, rel)
 
 	out, err := RunHookSubprocess(
 		unfencedPermitCtx(),

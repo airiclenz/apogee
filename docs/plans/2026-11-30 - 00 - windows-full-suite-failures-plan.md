@@ -529,7 +529,10 @@ NOTES (2026-12-01): C6's `Root.Rename` flip succeeds on this host; the fstat and
 - `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/workflow/`
 **Commit:** `test: port exe suffixes, file IDs and separators to Windows`
 
-## 23. tools: the Linux-shaped tests
+## 23. tools: the Linux-shaped tests — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): C3's fixtures go through a new `hostAbs` helper in python_exec_test.go (`filepath.Join(filepath.VolumeName(os.TempDir())+separator, FromSlash(p))`: `/usr/bin/python3` on Linux, `C:\usr\bin\python3` on the host), the A6 pattern item 20 used; the other `/usr/bin/git` fixtures in git_test.go (lines ~288, 308, 478) already pass on Windows and are left as written.
+NOTES (2026-12-01): `envValue` matches the name with `strings.EqualFold` on Windows only (exact match elsewhere), so every `TestPythonExec_*` lookup — not just PATH — resolves as the host resolves environment names.
 
 **What:** test-only. C3 — POSIX absolute fixtures: TestPythonExec_DropsApogeeCredentialsFromTheChildEnvironment, TestPythonExec_DropsTheConfiguredSecretNamesFromTheChildEnvironment, TestPythonExec_ConfinementUnavailablePropagates, TestPythonExec_IsolationFollowsTheInterpreterVersion, TestGitCommit_ConfinementUnavailablePropagates. C4 — TestRunHookSubprocessRefusesAProgramInsideTheWorkspace (no `.exe`). C13 — TestUnmountedAddressResolvesOnDisk (`demo:file.md` names an NTFS stream). C14 — TestViewDiff_HeaderNamesThePathAsPassed (newline file names).
 **Regression guard.** C4 roots the test at `root := tempRoot(t)` as well as adding `.exe`: the refusal names the real-path-resolved program, which never contains the 8.3 `t.TempDir()` spelling. C14 skips per case — a `skipOnWindows` field on the three control-character rows, checked on the subtest's own `t` (pattern: `path_suggest_test.go`) — so `plain relative path` keeps running on Windows.

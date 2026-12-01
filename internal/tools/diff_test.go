@@ -455,18 +455,22 @@ func TestViewDiff_HeaderNamesThePathAsPassed(t *testing.T) {
 
 	root := t.TempDir()
 	cases := []struct {
-		name        string
-		path        string
-		wantCurrent string
+		name          string
+		path          string
+		wantCurrent   string
+		skipOnWindows bool
 	}{
-		{"plain relative path", "dir/new file.txt", "--- current: dir/new file.txt"},
-		{"newline in the path", "a\nb.txt", `--- current: "a\nb.txt"`},
-		{"carriage return in the path", "a\rb.txt", `--- current: "a\rb.txt"`},
-		{"tab in the path", "a\tb.txt", `--- current: "a\tb.txt"`},
+		{"plain relative path", "dir/new file.txt", "--- current: dir/new file.txt", false},
+		{"newline in the path", "a\nb.txt", `--- current: "a\nb.txt"`, true},
+		{"carriage return in the path", "a\rb.txt", `--- current: "a\rb.txt"`, true},
+		{"tab in the path", "a\tb.txt", `--- current: "a\tb.txt"`, true},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.skipOnWindows && runtime.GOOS == "windows" {
+				t.Skip("windows: a file name cannot hold a newline, carriage return or tab")
+			}
 			t.Parallel()
 
 			result, err := NewViewDiff(root).Execute(context.Background(),
