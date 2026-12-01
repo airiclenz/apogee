@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -109,7 +110,11 @@ func TestE2EApprovalForcesALookAtTheControlPlane(t *testing.T) {
 		tuitest.Awaiting("the denial, with its hint, to reach the model"))
 
 	// Steps 8–9 — a WRITE under the control plane is a look, not a refusal: the same pane, and an
-	// informed yes RUNS the command.
+	// informed yes RUNS the command. Steps 2–7 above have been judged by now; the skip leaves the
+	// session to launchTUI's cleanup.
+	if runtime.GOOS == "windows" {
+		t.Skip(`windows: the probe write is a POSIX "touch ~/…" line; cmd.exe has neither touch nor ~ expansion`)
+	}
 	submit(drv, guardWritePrompt)
 	write := awaitForcedPane(drv)
 	if flat := flatten(write.String()); !strings.Contains(flat, forcedReason) {

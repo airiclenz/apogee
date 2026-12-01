@@ -1,0 +1,32 @@
+# The cmd.exe twin of announced-scratch-caches.yaml, which
+# TestE2EAnnouncedScratchDirHoldsTheToolchainCaches loads on Windows, where the terminal runs its
+# line under `cmd /c`. The conversation and the capture are the POSIX fixture's; only the probe is
+# respelled: `&` where sh has `;`, and `%TMPDIR%` where sh has `$TMPDIR`. cmd.exe expands it from
+# the confined child's own environment, which is the one the scratch seed wrote
+# (subprocess.ScratchEnv), so what it prints is still what the seed made true.
+model: announced-model
+turns:
+    # The session title. apogee asks for one off the first prompt, so this has to be matched BEFORE
+    # the prompt's own turn or it would take it (see smoke.yaml).
+    - when:
+        last_message: The user's first request
+      repeat: true
+      text: Announced scratch caches
+    # The prompt, and the one turn that reads the orientation.
+    - when:
+        last_message: toolchain caches live
+      captures:
+        - {name: scratch, from: system, pattern: 'Scratch dir: (\S+) — writable'}
+      tool_calls:
+        - id: cache-probe
+          name: terminal
+          arguments: '{"command":"go env GOCACHE & echo %TMPDIR%"}'
+    # The wrap-up, once the probe has come back.
+    - when:
+        tool_result: terminal
+      text: Caches answered.
+      token_delay: 1ms
+      chunk_runes: 8
+    # Anything apogee asks on its own account.
+    - repeat: true
+      text: Nothing else to add.

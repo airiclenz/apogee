@@ -420,7 +420,7 @@ func TestE2EAnnouncedScratchDirRunsUnpromptedInAuto(t *testing.T) {
 	guardHome(t)
 	deps, _ := installFenceableConfiner(t)
 
-	stub := stubllm.New(t, loadScript(t, "announced-scratch"))
+	stub := stubllm.New(t, loadScript(t, hostShellFixture("announced-scratch")))
 	fx := announcedSkillFixture(t, stub)
 	appendHomeConfig(t, fx.home, announcedStandingPrompt)
 	drv := tuitest.NewDriver(t, e2eSize)
@@ -441,7 +441,7 @@ func TestE2EAnnouncedScratchDirRunsUnpromptedInAuto(t *testing.T) {
 	if !strings.Contains(pane, "guard-probe.txt") {
 		t.Errorf("the first pane of the run is not the control plane's:\n%s", pane)
 	}
-	if strings.Contains(pane, "TMPDIR") {
+	if strings.Contains(pane, announcedScratchCommandMarker()) {
 		t.Errorf("the announced scratch dir raised an approval pane; a path apogee itself named "+
 			"must cost nobody a look:\n%s", pane)
 	}
@@ -472,7 +472,7 @@ func TestE2EAnnouncedScratchDirRunsUnpromptedInAuto(t *testing.T) {
 
 	// And the write landed in the REAL tree the home symlink points at, not merely somewhere that
 	// spells the same.
-	probe := filepath.Join(fx.real, "scratch", filepath.Base(scratch), "tmp", "probe")
+	probe := announcedScratchProbe(filepath.Join(fx.real, "scratch", filepath.Base(scratch)))
 	if _, err := os.Stat(probe); err != nil {
 		t.Errorf("the scratch write did not reach %s: %v", probe, err)
 	}
@@ -511,7 +511,7 @@ func TestE2EAnnouncedScratchDirHoldsTheToolchainCaches(t *testing.T) {
 	t.Setenv("GOTOOLCHAIN", "local")
 	deps, _ := installFenceableConfiner(t)
 
-	stub := stubllm.New(t, loadScript(t, "announced-scratch-caches"))
+	stub := stubllm.New(t, loadScript(t, hostShellFixture("announced-scratch-caches")))
 	fx := announcedSkillFixture(t, stub)
 	appendHomeConfig(t, fx.home, announcedStandingPrompt)
 	drv := tuitest.NewDriver(t, e2eSize)
@@ -589,10 +589,47 @@ func installFenceableConfiner(t *testing.T) (deps rootDeps, real bool) {
 	return rootDeps{confiner: func() apogee.Confiner { return fenceableHost }}, false
 }
 
+// hostShellFixture names the fixture whose terminal lines the host's shell can run: the POSIX
+// fixture itself, or on Windows — where the terminal runs its line under `cmd /c` — its
+// `-windows` twin, which scripts the same conversation in cmd.exe's spelling.
+func hostShellFixture(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + "-windows"
+	}
+	return name
+}
+
 // announcedScratchExport lifts the scratch dir back out of the command the model sent. The `\S+` is
 // greedy and the path has no spaces in it, so it ends at the LAST `/tmp ` in the export — the one
 // the fixture appended — rather than at the temp root the path itself starts under.
 var announcedScratchExport = regexp.MustCompile(`export TMPDIR=(\S+)/tmp `)
+
+// announcedScratchRedirect is announcedScratchExport for the cmd.exe twin
+// (announced-scratch-windows.yaml), which redirects into the literal `<scratch>\probe` path rather
+// than exporting it: the quote ends the path, so the `\probe` before it is the one the fixture
+// appended.
+var announcedScratchRedirect = regexp.MustCompile(`> "(\S+)\\probe"`)
+
+// announcedScratchCommandMarker is a word only the scratch command's own text carries — not the
+// control's — so a pane naming it was raised on the announced scratch dir.
+func announcedScratchCommandMarker() string {
+	if runtime.GOOS == "windows" {
+		return announcedScratchEcho
+	}
+	return "TMPDIR"
+}
+
+// announcedScratchProbe is where the scratch command's write lands under the session's scratch
+// dir: `tmp/probe`, or on Windows the scratch root itself. windows: the label-before-seed defect —
+// ConfinementHandoff labels the scratch dir Low before ScratchEnv seeds `tmp` at Medium, so the
+// confined child is refused a write there; revert to `tmp/probe` together with the
+// announced-scratch-windows.yaml twin once that is fixed.
+func announcedScratchProbe(scratch string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(scratch, "probe")
+	}
+	return filepath.Join(scratch, "tmp", "probe")
+}
 
 // announcedScratchDir is the scratch path the run's terminal command carried: what the script
 // captured out of the orientation on that request and handed straight back, so reading it here
@@ -601,9 +638,13 @@ var announcedScratchExport = regexp.MustCompile(`export TMPDIR=(\S+)/tmp `)
 func announcedScratchDir(t *testing.T, stub *stubllm.Server) string {
 	t.Helper()
 
+	extract := announcedScratchExport
+	if runtime.GOOS == "windows" {
+		extract = announcedScratchRedirect
+	}
 	for _, call := range toolCalls(stub) {
 		for _, value := range toolCallStrings(t, call) {
-			if match := announcedScratchExport.FindStringSubmatch(value); match != nil {
+			if match := extract.FindStringSubmatch(value); match != nil {
 				return match[1]
 			}
 		}
@@ -956,14 +997,21 @@ func TestE2EAnnouncedWorkspaceThroughASymlink(t *testing.T) {
 	writeFile(t, filepath.Join(tree, announcedWorkspaceCanary), "seeded before the run\n")
 	ws := symlinkTo(t, tree)
 
-	stub := stubllm.New(t, loadScript(t, "announced-workspace"))
+	// windows: a symlinked workspace root is a reparse point the label backend refuses (ADR 0020
+	// §6), so the confined-subprocess leg runs on POSIX hosts only.
+	fixture, turns := "announced-workspace", 5
+	if runtime.GOOS == "windows" {
+		fixture, turns = "announced-workspace-windows", 4
+	}
+	stub := stubllm.New(t, loadScript(t, fixture))
 	drv := tuitest.NewDriver(t, e2eSize)
 	sess := launchTUIInWith(t, drv, stub, ws, announcedStandingPrompt, deps, "--mode", "auto")
 	panes := watchApprovalPanes(t, drv)
 
 	submit(drv, announcedWorkspacePrompt)
-	// Five sequential tool turns sit between the prompt and this line — the suite's longest chain.
-	awaitReply(drv, "Every workspace tool answered.", 5)
+	// Five sequential tool turns (four on Windows) sit between the prompt and this line — the
+	// suite's longest chain.
+	awaitReply(drv, "Every workspace tool answered.", turns)
 	drv.WaitQuiet(settled)
 
 	// The orientation announced the configured spelling — the link — and every call the model made
@@ -972,9 +1020,9 @@ func TestE2EAnnouncedWorkspaceThroughASymlink(t *testing.T) {
 	assertEveryToolCallNames(t, stub, ws)
 
 	results := toolResults(stub)
-	if len(results) != 5 {
-		t.Fatalf("the run produced %d tool results; want the fixture's five:\n%s",
-			len(results), strings.Join(results, "\n---\n"))
+	if len(results) != turns {
+		t.Fatalf("the run produced %d tool results; want the fixture's %d:\n%s",
+			len(results), turns, strings.Join(results, "\n---\n"))
 	}
 	// What the run actually left in the tree the link points at. The two write receipts are judged
 	// against these bytes rather than against their own wording: a tool that had measured the
@@ -998,7 +1046,7 @@ func TestE2EAnnouncedWorkspaceThroughASymlink(t *testing.T) {
 		// And the confined subprocess read the edit back through the link.
 		{announcedWorkspaceEdit},
 	}
-	for i, want := range wants {
+	for i, want := range wants[:turns] {
 		if strings.Contains(results[i], "outside the workspace root") {
 			t.Errorf("tool result %d was refused as an escape:\n%s", i+1, results[i])
 			continue

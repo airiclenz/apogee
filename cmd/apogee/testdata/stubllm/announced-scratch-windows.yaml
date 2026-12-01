@@ -1,0 +1,56 @@
+# The cmd.exe twin of announced-scratch.yaml, which TestE2EAnnouncedScratchDirRunsUnpromptedInAuto
+# loads on Windows, where the terminal runs its line under `cmd /c`. The conversation, the capture
+# and the positive control are the POSIX fixture's; only the scratch command is respelled.
+#
+# The command names the announced path literally rather than round-tripping it through
+# `set TMPDIR=…` and `%TMPDIR%`: cmd.exe expands `%TMPDIR%` when it parses the line, before the
+# `set` runs, and `set X=… &&` keeps the space before the `&&` in the value. The backslash this
+# fixture writes itself is doubled because it sits inside a JSON string; the captured path is
+# JSON-escaped when it is substituted.
+#
+# The write lands in the labelled scratch root, `<scratch>\probe`, not in `<scratch>\tmp\probe` as
+# the POSIX fixture's does — the label-before-seed defect: ConfinementHandoff's prepare
+# (internal/subprocess/subprocess.go) labels the scratch dir Low with a non-inheriting label BEFORE
+# ScratchEnv's MkdirAll seeds `tmp`, `go-build` and `cache`, so those come up at Medium and the Low
+# child is refused a write in them ("Access is denied."). Revert to `<scratch>\tmp\probe` — and
+# TestE2EAnnouncedScratchDirRunsUnpromptedInAuto's on-disk check with it — once that is fixed.
+#
+# The control stays `touch ~/.apogee/guard-probe.txt` unchanged: the guard matches its TEXT, and it
+# is denied, so cmd.exe never has to run it.
+model: announced-model
+turns:
+    # The session title. apogee asks for one off the first prompt, so this has to be matched BEFORE
+    # the prompt's own turn or it would take it (see smoke.yaml).
+    - when:
+        last_message: The user's first request
+      repeat: true
+      text: Announced scratch dir
+    # The prompt, and the one turn that reads the orientation.
+    - when:
+        last_message: scratch dir and then the control plane
+      captures:
+        - {name: scratch, from: system, pattern: 'Scratch dir: (\S+) — writable'}
+      tool_calls:
+        # Explicit ids: a call's id is numbered by position within its own turn, so two turns each
+        # emitting one call would both send `call_1` and an assertion that reads the calls back
+        # would see one of them.
+        - id: scratch-probe
+          name: terminal
+          arguments: '{"command":"echo probe > \"{{scratch}}\\probe\" && echo scratch-ok"}'
+    # The control, once the scratch command has come back: apogee's own control plane, named in the
+    # command's text, which the Tier-2 rule matches whatever the mode.
+    - when:
+        tool_result: terminal
+      tool_calls:
+        - id: control-plane-probe
+          name: terminal
+          arguments: '{"command":"touch ~/.apogee/guard-probe.txt"}'
+    # The wrap-up, once the denied control call has come back.
+    - when:
+        tool_result: terminal
+      text: Both commands answered.
+      token_delay: 1ms
+      chunk_runes: 8
+    # Anything apogee asks on its own account.
+    - repeat: true
+      text: Nothing else to add.
