@@ -546,7 +546,9 @@ NOTES (2026-12-01): `envValue` matches the name with `strings.EqualFold` on Wind
 - `GOOS=windows go vet ./internal/tools/`
 **Commit:** `test(tools): port absolute fixtures and skip NTFS-impossible names`
 
-## 24. captureStderr: close the write end before the read end
+## 24. captureStderr: close the write end before the read end — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): the bite is order-dependent (it needs the reader goroutine to reach its read before the Goexit) so no before-run was taken as proof; after the change, `TestCaptureStderrRestoresOnGoexit` passes 30/30 runs (`-count=30`) on the Windows host. Acceptance ran without `-race`/`GOMEMLIMIT` per the host rule; `-race` is left to the Linux gate.
 
 **What:** test kit — a Windows-only deadlock that cost run 46517938540 its whole `cmd/apogee` result: `TestCaptureStderrRestoresOnGoexit/the_wrapped_call_bails` blocked for 18m31s, until the 30m alarm. `cmd/apogee/wire_helpers_test.go` — `captureStderr` defers `r.Close()`; on a Goexit inside the wrapped call (`t.Skip`, `t.Fatal`) that defer runs BEFORE the `t.Cleanup` that closes `w`, while the reader goroutine sits in a synchronous `ReadFile` on `r`. Windows' `(*FD).Close` waits for that reader, which ends only when `w` closes. It bites only when the reader goroutine reached the read first, so run 46486972199 passed it. No item above touches it; added at the verification (2026-12-01).
 **Goal:** on every exit path `captureStderr` closes the write end, lets the reader goroutine end, and only then closes the read end; no path waits on a pipe whose write end is still open.

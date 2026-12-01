@@ -45,12 +45,14 @@ func captureStderr(t *testing.T, f func()) string {
 	if err != nil {
 		t.Fatalf("os.Pipe: %v", err)
 	}
-	defer func() { _ = r.Close() }()
 	os.Stderr = w
 	// A t.Fatal or t.Skip inside f is a runtime.Goexit, which unwinds past the restore below
 	// exactly as a panic does. This cleanup runs on every exit path: it closes the write end — which
 	// ends the reader goroutine — and puts the process stderr back. It is idempotent with the
 	// happy-path restore, which stays so the captured string is still returned in order.
+	// The read end is never closed here: the reader goroutine owns it and closes it once io.Copy
+	// returns. A deferred close on this frame would run on a Goexit BEFORE the cleanup closes w, and
+	// on Windows that close blocks until the reader's pending read ends — which only w's close does.
 	t.Cleanup(func() {
 		_ = w.Close()
 		os.Stderr = orig
@@ -59,6 +61,7 @@ func captureStderr(t *testing.T, f func()) string {
 	go func() {
 		var buf bytes.Buffer
 		_, _ = io.Copy(&buf, r)
+		_ = r.Close()
 		captured <- buf.String()
 	}()
 
