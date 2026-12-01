@@ -1360,6 +1360,13 @@ handed.
 > own caches are neither read nor made writable, and an unconfined run's environment is byte-
 > identical to the host's. The `Confine` contract (§2) is still unaffected: the seed lands on
 > `cmd.Env` after the backend prepared the command, so the wrapper it interposed inherits it.
+>
+> **Amended 2026-12-01 (Windows full-suite run, follow-up FU1).** The seeded *directories* are now
+> created before `Confine`, in `subprocess.ConfinementHandoff`'s prepare hook; only the
+> *variables* still land on `cmd.Env` after it. The Windows backend labels the scratch root Low
+> by walking what exists, with a non-inheriting label, once per session, so `<scratch>/tmp`,
+> `go-build` and `cache` made after that walk stayed Medium and the Low child was refused a
+> write in its own `TMPDIR` and `GOCACHE`.
 
 ---
 

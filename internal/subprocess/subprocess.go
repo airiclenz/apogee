@@ -459,9 +459,11 @@ func combinedOutput(out *CappedBuffer, spec SubprocessSpec) string {
 //     Confiner" refusal, so the escape surfaces as a truthful demote to Approval instead of a
 //     silent unconfined run (contract §2.2, §4).
 //   - Otherwise prepare is the hook the spawner calls on its assembled *exec.Cmd before the
-//     process starts: it asks the Confiner to wrap the cmd (an ErrConfinementUnavailable from the
-//     backend is propagated wrapped, for the same demote), then — on a box naming a ScratchDir —
-//     seeds the toolchain's temp and cache variables beneath it (ScratchEnv), appended AFTER
+//     process starts: on a box naming a ScratchDir it first creates the toolchain's temp and
+//     cache directories beneath it (ScratchEnv) — before Confine, so a backend that prepares the
+//     box's writable roots by walking them (the Windows label pass) finds them there — then asks
+//     the Confiner to wrap the cmd (an ErrConfinementUnavailable from the backend is propagated
+//     wrapped, for the same demote), and only then appends the seeded variables, AFTER
 //     cmd.Environ() so they win os/exec's last-wins duplicate resolution and after Confine so the
 //     wrapper the backend interposed inherits them too. confined is true and box is the policy the
 //     run executes under, for the spawner's denial labels to name the writable roots from.
@@ -477,16 +479,22 @@ func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec
 			program, domain.ErrConfinementUnavailable)
 	}
 	prepare = func(cmd *exec.Cmd) error {
+		// A confined toolchain is pointed at the scratch dir for its temp and cache files —
+		// /tmp and ~/.cache are outside the fence. The directories are created BEFORE Confine:
+		// the Windows backend labels the scratch root Low by walking what exists, with a
+		// non-inheriting label, so a subdirectory made after that walk stays Medium and the
+		// Low child is refused a write in its own TMPDIR and GOCACHE.
+		var seed []string
+		if handle.Box.ScratchDir != "" {
+			var err error
+			if seed, err = ScratchEnv(handle.Box); err != nil {
+				return fmt.Errorf("seed scratch env for %s: %w", program, err)
+			}
+		}
 		if err := handle.Confiner.Confine(ctx, handle.Box, cmd); err != nil {
 			return fmt.Errorf("confine %s: %w", program, err)
 		}
-		// A confined toolchain is pointed at the scratch dir for its temp and cache files —
-		// /tmp and ~/.cache are outside the fence.
-		if handle.Box.ScratchDir != "" {
-			seed, err := ScratchEnv(handle.Box)
-			if err != nil {
-				return fmt.Errorf("seed scratch env for %s: %w", program, err)
-			}
+		if seed != nil {
 			cmd.Env = append(cmd.Environ(), seed...)
 		}
 		return nil

@@ -472,7 +472,7 @@ func TestE2EAnnouncedScratchDirRunsUnpromptedInAuto(t *testing.T) {
 
 	// And the write landed in the REAL tree the home symlink points at, not merely somewhere that
 	// spells the same.
-	probe := announcedScratchProbe(filepath.Join(fx.real, "scratch", filepath.Base(scratch)))
+	probe := filepath.Join(fx.real, "scratch", filepath.Base(scratch), "tmp", "probe")
 	if _, err := os.Stat(probe); err != nil {
 		t.Errorf("the scratch write did not reach %s: %v", probe, err)
 	}
@@ -605,10 +605,10 @@ func hostShellFixture(name string) string {
 var announcedScratchExport = regexp.MustCompile(`export TMPDIR=(\S+)/tmp `)
 
 // announcedScratchRedirect is announcedScratchExport for the cmd.exe twin
-// (announced-scratch-windows.yaml), which redirects into the literal `<scratch>\probe` path rather
-// than exporting it: the quote ends the path, so the `\probe` before it is the one the fixture
-// appended.
-var announcedScratchRedirect = regexp.MustCompile(`> "(\S+)\\probe"`)
+// (announced-scratch-windows.yaml), which redirects into the literal `<scratch>\tmp\probe` path
+// rather than exporting it: the quote ends the path, so the `\tmp\probe` before it is the one the
+// fixture appended.
+var announcedScratchRedirect = regexp.MustCompile(`> "(\S+)\\tmp\\probe"`)
 
 // announcedScratchCommandMarker is a word only the scratch command's own text carries — not the
 // control's — so a pane naming it was raised on the announced scratch dir.
@@ -617,18 +617,6 @@ func announcedScratchCommandMarker() string {
 		return announcedScratchEcho
 	}
 	return "TMPDIR"
-}
-
-// announcedScratchProbe is where the scratch command's write lands under the session's scratch
-// dir: `tmp/probe`, or on Windows the scratch root itself. windows: the label-before-seed defect —
-// ConfinementHandoff labels the scratch dir Low before ScratchEnv seeds `tmp` at Medium, so the
-// confined child is refused a write there; revert to `tmp/probe` together with the
-// announced-scratch-windows.yaml twin once that is fixed.
-func announcedScratchProbe(scratch string) string {
-	if runtime.GOOS == "windows" {
-		return filepath.Join(scratch, "probe")
-	}
-	return filepath.Join(scratch, "tmp", "probe")
 }
 
 // announcedScratchDir is the scratch path the run's terminal command carried: what the script

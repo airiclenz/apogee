@@ -25,10 +25,12 @@ import (
 // fakeConfiner is a caps-injected Confiner for the core's own tests. It records each Confine
 // call; when unavailable it returns ErrConfinementUnavailable so the demote path is exercisable.
 // Its no-op Confine leaves cmd as the real subprocess so a confined run still executes /bin/sh in
-// these hermetic tests (the dev host has no landlock, contract §6).
+// these hermetic tests (the dev host has no landlock, contract §6). onConfine, when set, sees
+// the box at the moment Confine is asked — what a backend that prepares the disk would find.
 type fakeConfiner struct {
 	caps        domain.ConfinementCaps
 	unavailable bool
+	onConfine   func(domain.ConfinementBox)
 
 	mu       sync.Mutex
 	confined int
@@ -36,9 +38,12 @@ type fakeConfiner struct {
 
 func (c *fakeConfiner) Capabilities() domain.ConfinementCaps { return c.caps }
 
-func (c *fakeConfiner) Confine(_ context.Context, _ domain.ConfinementBox, _ *exec.Cmd) error {
+func (c *fakeConfiner) Confine(_ context.Context, box domain.ConfinementBox, _ *exec.Cmd) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.onConfine != nil {
+		c.onConfine(box)
+	}
 	if c.unavailable {
 		return fmt.Errorf("%w: fake", domain.ErrConfinementUnavailable)
 	}
@@ -136,6 +141,52 @@ func TestConfinementHandoff(t *testing.T) {
 		}
 		if info, err := os.Stat(filepath.Join(scratch, "tmp")); err != nil || !info.IsDir() {
 			t.Errorf("scratch/tmp was not created by the hook: %v", err)
+		}
+	})
+
+	// The Windows backend labels the box's writable roots Low by walking what exists when Confine
+	// runs, with a label that does not inherit, so a scratch subdirectory created after Confine
+	// stays Medium and the Low child is refused a write in its own TMPDIR and GOCACHE. Every dir
+	// the seed names has to be on disk by the time the backend is asked.
+	t.Run("seeded dirs exist before Confine", func(t *testing.T) {
+		t.Parallel()
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		var missing []string
+		confiner := &fakeConfiner{
+			caps: domain.ConfinementCaps{FSWrite: true},
+			onConfine: func(box domain.ConfinementBox) {
+				seen := make(map[string]bool, len(scratchEnvEntries))
+				for _, entry := range scratchEnvEntries {
+					dir := filepath.Join(box.ScratchDir, entry.subdir)
+					if seen[dir] {
+						continue
+					}
+					seen[dir] = true
+					if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+						missing = append(missing, dir)
+					}
+				}
+			},
+		}
+		ctx := domain.WithConfinement(context.Background(), domain.Confinement{
+			Confiner: confiner,
+			Box:      domain.ConfinementBox{WorkspaceRoot: t.TempDir(), ScratchDir: scratch},
+		})
+		prepare, _, _, err := ConfinementHandoff(ctx, "sh")
+		if err != nil {
+			t.Fatalf("ConfinementHandoff err = %v, want nil", err)
+		}
+
+		if err := prepare(exec.Command("sh")); err != nil {
+			t.Fatalf("prepare err = %v, want nil", err)
+		}
+
+		if confiner.confined != 1 {
+			t.Fatalf("Confine called %d times, want 1", confiner.confined)
+		}
+		if len(missing) > 0 {
+			t.Errorf("Confine ran before the scratch seed created %q; a labelling backend would "+
+				"leave them unwritable to the confined child", missing)
 		}
 	})
 

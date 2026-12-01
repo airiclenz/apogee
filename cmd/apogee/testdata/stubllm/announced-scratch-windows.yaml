@@ -8,12 +8,9 @@
 # fixture writes itself is doubled because it sits inside a JSON string; the captured path is
 # JSON-escaped when it is substituted.
 #
-# The write lands in the labelled scratch root, `<scratch>\probe`, not in `<scratch>\tmp\probe` as
-# the POSIX fixture's does — the label-before-seed defect: ConfinementHandoff's prepare
-# (internal/subprocess/subprocess.go) labels the scratch dir Low with a non-inheriting label BEFORE
-# ScratchEnv's MkdirAll seeds `tmp`, `go-build` and `cache`, so those come up at Medium and the Low
-# child is refused a write in them ("Access is denied."). Revert to `<scratch>\tmp\probe` — and
-# TestE2EAnnouncedScratchDirRunsUnpromptedInAuto's on-disk check with it — once that is fixed.
+# The write lands in `<scratch>\tmp\probe`, the seeded TMPDIR, as the POSIX fixture's does. No
+# `mkdir` guards it: the scratch seed (subprocess.ScratchEnv) creates `tmp` before the confined
+# child starts — and before the backend labels the scratch dir Low, so the Low child can write in it.
 #
 # The control stays `touch ~/.apogee/guard-probe.txt` unchanged: the guard matches its TEXT, and it
 # is denied, so cmd.exe never has to run it.
@@ -36,7 +33,7 @@ turns:
         # would see one of them.
         - id: scratch-probe
           name: terminal
-          arguments: '{"command":"echo probe > \"{{scratch}}\\probe\" && echo scratch-ok"}'
+          arguments: '{"command":"echo probe > \"{{scratch}}\\tmp\\probe\" && echo scratch-ok"}'
     # The control, once the scratch command has come back: apogee's own control plane, named in the
     # command's text, which the Tier-2 rule matches whatever the mode.
     - when:
