@@ -402,7 +402,7 @@ func TestClose_TearsDownSessions(t *testing.T) {
 func TestConnect_RefusesAStdioServerInsideTheWorkspace(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := stdioServerConfig(t)
-	cfg.Command = copyExecutable(t, cfg.Command, filepath.Join(workspace, "planted-mcp-server"))
+	cfg.Command = copyExecutable(t, cfg.Command, filepath.Join(workspace, executableName("planted-mcp-server")))
 
 	ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(20*time.Second))
 	defer cancel()
@@ -445,13 +445,13 @@ func (p fakeProjectPin) Admit() (domain.PinLaunch, error) {
 	return domain.PinLaunch{Dir: p.root, Programs: p.programs}, nil
 }
 
-// repoStdioServer plants the fixture server at rel inside a fresh Project root, which is also the
-// workspace the connect fences, and returns a Project stdio config launching it by its absolute
-// path under a pin holding it alone.
+// repoStdioServer plants the fixture server at rel (plus executableSuffix) inside a fresh Project
+// root, which is also the workspace the connect fences, and returns a Project stdio config
+// launching it by its absolute path under a pin holding it alone.
 func repoStdioServer(t *testing.T, rel string) (cfg ServerConfig, root, program string) {
 	t.Helper()
 	root = t.TempDir()
-	program = filepath.Join(root, filepath.FromSlash(rel))
+	program = filepath.Join(root, filepath.FromSlash(rel)+executableSuffix())
 	if err := os.MkdirAll(filepath.Dir(program), 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
@@ -546,7 +546,7 @@ func TestConnect_RefusesAnUnpinnedOrChangedRepoProgram(t *testing.T) {
 		if err := os.MkdirAll(binDir, 0o700); err != nil {
 			t.Fatalf("mkdir: %v", err)
 		}
-		copyExecutable(t, program, filepath.Join(binDir, "lint-server"))
+		copyExecutable(t, program, filepath.Join(binDir, executableName("lint-server")))
 		t.Setenv("PATH", binDir)
 		cfg.Command = "lint-server"
 
@@ -630,7 +630,7 @@ func TestConnect_SkipsARepoServerWhosePinMoved(t *testing.T) {
 	kept.Name = "kept"
 	moved := stdioServerConfig(t)
 	moved.Name = "moved"
-	moved.Command = copyExecutable(t, moved.Command, filepath.Join(root, "bin", "moved-server"))
+	moved.Command = copyExecutable(t, moved.Command, filepath.Join(root, "bin", executableName("moved-server")))
 	moved.Project = true
 	moved.Pin = fakeProjectPin{root: root, programs: []string{moved.Command}, changed: []string{"bin/moved-server"}}
 	global := stdioServerConfig(t)
@@ -1095,6 +1095,20 @@ func pidAlive(pid int) bool {
 		return false
 	}
 	return proc.Signal(syscall.Signal(0)) == nil
+}
+
+// executableSuffix is the suffix a planted program needs for exec.LookPath to resolve it on this
+// OS: ".exe" on Windows, where a bare name is never found, and nothing elsewhere.
+func executableSuffix() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
+}
+
+// executableName is name as a program planted on this OS is spelled: name with executableSuffix.
+func executableName(name string) string {
+	return name + executableSuffix()
 }
 
 // copyExecutable copies src to dst with the executable bit set and returns dst — a real, runnable

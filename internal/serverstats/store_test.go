@@ -261,6 +261,9 @@ func TestAppendAfterAnotherHandlesTrimLandsInRenamedFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
+	// Windows reads a FileInfo's file ID lazily, from the path, on the first SameFile; read it now,
+	// or it would be read after the rename and name the new file.
+	_ = os.SameFile(before, before)
 	Open(path) // a second handle trims by temp+rename
 	after, err := os.Stat(path)
 	if err != nil {

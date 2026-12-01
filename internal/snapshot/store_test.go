@@ -240,7 +240,8 @@ func TestCaptureIgnoresTheOperatorsGlobalExcludesFile(t *testing.T) {
 	requireGit(t)
 	home := t.TempDir()
 	writeFile(t, home, "globalignore", "personal.txt\n")
-	writeFile(t, home, ".gitconfig", "[core]\n\texcludesFile = "+filepath.Join(home, "globalignore")+"\n")
+	// Slash-spelled: git's config parser reads a raw Windows path's backslashes as escapes.
+	writeFile(t, home, ".gitconfig", "[core]\n\texcludesFile = "+filepath.ToSlash(filepath.Join(home, "globalignore"))+"\n")
 	t.Setenv("HOME", home)
 
 	store, workspace := newStore(t)

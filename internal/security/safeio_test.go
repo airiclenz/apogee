@@ -727,8 +727,15 @@ func TestSafeOpen_HandleSurvivesRename(t *testing.T) {
 	}
 	defer func() { _ = f.Close() }()
 
-	// The flip: b.txt takes over a.txt's NAME while the handle is held.
-	if err := os.Rename(filepath.Join(root, "b.txt"), filepath.Join(root, "a.txt")); err != nil {
+	// The flip: b.txt takes over a.txt's NAME while the handle is held. It goes through
+	// os.Root.Rename — the POSIX-semantics rename the product's own writers use — since Windows'
+	// plain os.Rename (MoveFileEx) refuses to replace a file another handle holds open.
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatalf("open root: %v", err)
+	}
+	defer func() { _ = dir.Close() }()
+	if err := dir.Rename("b.txt", "a.txt"); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
 

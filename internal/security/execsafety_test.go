@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -24,6 +25,15 @@ func plantProgram(t *testing.T, dir, name string) string {
 		t.Fatalf("write %s: %v", path, err)
 	}
 	return path
+}
+
+// bareProgramName is name as a program a bare-name PATH lookup finds on this OS: with ".exe" on
+// Windows, where exec.LookPath never resolves an extensionless file, and unchanged elsewhere.
+func bareProgramName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }
 
 // TestRefuseExecFromWritablePathRefusesInsideTheBox pins the rule at its centre: a program the
@@ -246,8 +256,8 @@ func TestResolveProjectProgram(t *testing.T) {
 	projectRoot := t.TempDir()
 	pinned := plantProgram(t, filepath.Join(projectRoot, "scripts"), "fmt.sh")
 	plantProgram(t, filepath.Join(projectRoot, "scripts"), "lint.sh")
-	plantProgram(t, projectRoot, "tool")
-	onPath := plantProgram(t, t.TempDir(), "tool")
+	plantProgram(t, projectRoot, bareProgramName("tool"))
+	onPath := plantProgram(t, t.TempDir(), bareProgramName("tool"))
 
 	t.Run("a relative multi-segment command resolves against the root and a pinned one is admitted", func(t *testing.T) {
 		got, err := ResolveProjectProgram("./scripts/fmt.sh", projectRoot, projectRoot, nil, []string{pinned})

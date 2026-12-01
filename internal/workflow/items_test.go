@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -284,7 +285,10 @@ func TestNewSplitBudgetReadsTheContextLimitLessTheBriefReserve(t *testing.T) {
 func TestItemNameRespellsADerivedLabelForShow(t *testing.T) {
 	t.Parallel()
 	const stage = "find"
-	dir := filepath.Join(string(filepath.Separator), "home", "u", ".apogee", "workflows", "wf-1")
+	// An absolute root on this OS: a bare leading separator carries no volume, so it is not
+	// absolute on Windows.
+	root := filepath.VolumeName(os.TempDir()) + string(filepath.Separator)
+	dir := filepath.Join(root, "home", "u", ".apogee", "workflows", "wf-1")
 	inDir := func(parts ...string) string { return filepath.Join(append([]string{dir}, parts...)...) }
 	derived := func(units ...string) Item { return Item{Label: itemLabel(units), Units: units} }
 	manifest := inDir("stages", "report", "manifest.md")
@@ -299,7 +303,7 @@ func TestItemNameRespellsADerivedLabelForShow(t *testing.T) {
 		{name: "a part inside the folder", item: derived(inDir("part-foo")), want: "part-foo"},
 		{name: "a nested path inside the folder", item: derived(inDir("a", "b")), want: "a/b"},
 		{name: "a sibling sharing the folder's prefix", item: derived(dir + "-other"), want: "wf-1-other"},
-		{name: "an absolute path outside the folder", item: derived(filepath.Join(string(filepath.Separator), "elsewhere", "x.md")), want: "x.md"},
+		{name: "an absolute path outside the folder", item: derived(filepath.Join(root, "elsewhere", "x.md")), want: "x.md"},
 		{name: "a workspace-relative path", item: derived("src/main.go"), want: "src/main.go"},
 		{name: "a literal entry", item: derived("alpha"), want: "alpha"},
 		{name: "several absolute units", item: derived(inDir("part-a"), inDir("part-b"), inDir("part-c")), want: "part-a … part-c (3)"},

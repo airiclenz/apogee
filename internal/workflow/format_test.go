@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -114,7 +115,7 @@ func TestFormatPast40ListsOnlyTheNonOKItems(t *testing.T) {
 		"#7 i07 — partial — half done",
 		"#30 i30 — blocked — no access",
 		"items 41 · ok 39 · partial 1 · blocked 1",
-		"items: <dir>/items.md",
+		"items: " + filepath.Join(dirToken, "items.md"),
 	}, "\n"))
 	listing, err := os.ReadFile(result.Listing)
 	if err != nil {
@@ -162,7 +163,7 @@ func TestFormatFailedMerge(t *testing.T) {
 		"#1 a — ok — audited a issues=3",
 		"#2 b — ok — audited b issues=3",
 		"items 2 · ok 2 · partial 0 · blocked 0",
-		"merge report: no report — the merge child finished ok but wrote no report at <dir>/report.md",
+		"merge report: no report — the merge child finished ok but wrote no report at " + filepath.Join(dirToken, "report.md"),
 	}, "\n"))
 }
 
