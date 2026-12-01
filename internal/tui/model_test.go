@@ -5381,7 +5381,7 @@ func TestModelStatusLine(t *testing.T) {
 
 	got := plain(m.View())
 	// The footer renders the mode as a friendly, spaced label (ask-before → "ask before").
-	for _, want := range []string{"test-host", "test-model", "/ws/proj", "ask before"} {
+	for _, want := range []string{"test-host", "test-model", filepath.FromSlash("/ws/proj"), "ask before"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("status/footer missing %q:\n%s", want, got)
 		}
@@ -8634,6 +8634,14 @@ func footerFactsModel(t *testing.T) Model {
 	t.Helper()
 	return footerFactsModelIn(t, testFooterOneRow, "/ws/proj")
 }
+
+// footerFactsWorkdir is footerFactsModel's workspace as the footer paints it: workdirDisplay cleans
+// the path, which spells it in the host's separator.
+var footerFactsWorkdir = filepath.FromSlash("/ws/proj")
+
+// footerFactsElidedWorkdir is footerFactsWorkdir middle-elided to its last component (elidePath),
+// cut at the separator the path is spelled in.
+var footerFactsElidedWorkdir = filepath.FromSlash("…/proj")
 
 // footerFactsModelIn is footerFactsModel with its footer laid out in rows (`ui.footer.rows`, ""
 // for the unset key) and pointed at workspace.

@@ -806,10 +806,11 @@ func TestTranscriptCodecExcludesExpandedState(t *testing.T) {
 // written before the mark existed replays identically too.
 func TestTranscriptCodecReplaysAPromotedSummaryAsShown(t *testing.T) {
 	t.Parallel()
-	tr := &transcript{ws: newWorkspaceRoot("/home/me/proj")}
+	plan := testAbsPath(t, "/home/me/proj/docs/plan.md")
+	tr := &transcript{ws: newWorkspaceRoot(testAbsPath(t, "/home/me/proj"))}
 	tr.addToolCall(domain.ToolCall{ID: "c1", Tool: "terminal",
-		Arguments: []byte(`{"command":"cat /home/me/proj/paths.txt"}`)}, "", "", runRef{})
-	tr.addToolResult(domain.ToolResult{CallID: "c1", Content: "/home/me/proj/docs/plan.md\n"}, 0, "", runRef{})
+		Arguments: toolArgs(t, map[string]string{"command": "cat " + testAbsPath(t, "/home/me/proj/paths.txt")})}, "", "", runRef{})
+	tr.addToolResult(domain.ToolResult{CallID: "c1", Content: plan + "\n"}, 0, "", runRef{})
 
 	data, err := encodeTranscript(tr)
 	if err != nil {
@@ -822,7 +823,7 @@ func TestTranscriptCodecReplaysAPromotedSummaryAsShown(t *testing.T) {
 	if len(got) != 1 || got[0].kind != entryToolCall {
 		t.Fatalf("decoded %+v; want the one tool call", got)
 	}
-	if want := "/home/me/proj/docs/plan.md"; got[0].tool.Summary.Text != want {
+	if want := plan; got[0].tool.Summary.Text != want {
 		t.Errorf("replayed summary = %q, want %q — the quoted line was respelled on the way back",
 			got[0].tool.Summary.Text, want)
 	}

@@ -91,9 +91,9 @@ func TestFooterDropsSegmentsBeforeTheModeMarker(t *testing.T) {
 		width int
 		want  string
 	}{
-		{120, "test-host ✦ test-model ✦ high ✦ /ws/proj"}, // everything the session knows
-		{80, "test-host ✦ test-model ✦ high ✦ /ws/proj"},
-		{60, "test-host ✦ test-model ✦ /ws/proj"}, // priority 3: the effort word
+		{120, "test-host ✦ test-model ✦ high ✦ " + footerFactsWorkdir}, // everything the session knows
+		{80, "test-host ✦ test-model ✦ high ✦ " + footerFactsWorkdir},
+		{60, "test-host ✦ test-model ✦ " + footerFactsWorkdir}, // priority 3: the effort word
 		{40, "test-model"}, // then the workdir, then the host
 	} {
 		t.Run(fmt.Sprintf("width %d", tc.width), func(t *testing.T) {
@@ -135,8 +135,8 @@ func footerLeftRun(t *testing.T, m Model, w int) string {
 func TestFooterStatesTheSessionSpend(t *testing.T) {
 	t.Parallel()
 
-	const (
-		facts     = "test-host ✦ test-model ✦ high ✦ /ws/proj"
+	var (
+		facts     = "test-host ✦ test-model ✦ high ✦ " + footerFactsWorkdir
 		withSpend = facts + " ✦ ≥ 0.42 EUR"
 	)
 	priced := func(t *testing.T) Model {
@@ -179,7 +179,7 @@ func TestFooterStatesTheSessionSpend(t *testing.T) {
 		t.Parallel()
 
 		m := priced(t)
-		want := []string{withSpend, "test-host ✦ test-model ✦ high ✦ …/proj ✦ ≥ 0.42 EUR", facts}
+		want := []string{withSpend, "test-host ✦ test-model ✦ high ✦ " + footerFactsElidedWorkdir + " ✦ ≥ 0.42 EUR", facts}
 		if got := footerNarrowingRuns(t, m, 120, facts); !slices.Equal(got, want) {
 			t.Errorf("footer's left runs, narrowing from 120 columns = %q, want %q — the workdir shortens before the spend, the first segment to go", got, want)
 		}
@@ -207,7 +207,7 @@ var footerGitTestSnapshot = gitstatus.Snapshot{
 func TestFooterStatesTheGitSegment(t *testing.T) {
 	t.Parallel()
 
-	const facts = "test-host ✦ test-model ✦ high ✦ /ws/proj"
+	facts := "test-host ✦ test-model ✦ high ✦ " + footerFactsWorkdir
 	for _, tc := range []struct {
 		name    string
 		snap    *gitstatus.Snapshot
@@ -249,8 +249,8 @@ func TestFooterStatesTheGitSegment(t *testing.T) {
 		m := withGitSnapshot(footerFactsModel(t), footerLongBranchSnapshot)
 		want := []string{
 			facts + " ✦ feature/long-branch-name 5Δ 0↓ 4↑",
-			"test-host ✦ test-model ✦ high ✦ …/proj ✦ feature/long-branch-name 5Δ 0↓ 4↑",
-			"test-host ✦ test-model ✦ high ✦ …/proj ✦ feature/lon…branch-name 5Δ 0↓ 4↑",
+			"test-host ✦ test-model ✦ high ✦ " + footerFactsElidedWorkdir + " ✦ feature/long-branch-name 5Δ 0↓ 4↑",
+			"test-host ✦ test-model ✦ high ✦ " + footerFactsElidedWorkdir + " ✦ feature/lon…branch-name 5Δ 0↓ 4↑",
 		}
 		got := footerNarrowingRuns(t, m, 160, facts)
 		if len(got) < 4 || !slices.Equal(got[:3], want) {
@@ -260,7 +260,7 @@ func TestFooterStatesTheGitSegment(t *testing.T) {
 		// then does the first segment drop — the git segment, with the full workdir back.
 		var floor string
 		for _, run := range got[2 : len(got)-1] {
-			branch, counts, ok := strings.Cut(strings.TrimPrefix(run, "test-host ✦ test-model ✦ high ✦ …/proj ✦ "), " ")
+			branch, counts, ok := strings.Cut(strings.TrimPrefix(run, "test-host ✦ test-model ✦ high ✦ "+footerFactsElidedWorkdir+" ✦ "), " ")
 			if !ok || counts != "5Δ 0↓ 4↑" || !strings.Contains(branch, "…") {
 				t.Errorf("footer's left run %q, want the branch middle-elided beside its whole counts", run)
 			}
@@ -336,7 +336,7 @@ func TestFooterPaintsEachConfiguredRow(t *testing.T) {
 		if !strings.Contains(upstream, "test-model") || !strings.Contains(upstream, offlineLabel) {
 			t.Errorf("width %d: row 0 %q lacks the model or the offline word", w, upstream)
 		}
-		if !strings.Contains(workspace, "/ws/proj") || !strings.Contains(workspace, "main 5Δ 0↓ 4↑") {
+		if !strings.Contains(workspace, footerFactsWorkdir) || !strings.Contains(workspace, "main 5Δ 0↓ 4↑") {
 			t.Errorf("width %d: row 1 %q lacks the workdir or the git state", w, workspace)
 		}
 		for _, other := range []string{text, offlineLabel, "test-model"} {
@@ -683,7 +683,7 @@ func TestFooterColorsPaintEachSegmentInItsRoleUnderEveryBuiltinScheme(t *testing
 
 			for _, run := range []string{
 				role(s.Success) + "test-host", role(s.Warning) + "test-model", role(s.Error) + "high",
-				role(s.UserText) + "/ws/proj", role(s.Code) + "main", role(s.Warning) + "5Δ",
+				role(s.UserText) + footerFactsWorkdir, role(s.Code) + "main", role(s.Warning) + "5Δ",
 				role(s.Muted) + " 0↓ ", role(s.Success) + "4↑", role(s.ToolHeader) + spend,
 				role(s.Muted) + " ✦ ",
 			} {

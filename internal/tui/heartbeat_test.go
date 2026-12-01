@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -663,7 +664,7 @@ func TestFooterShowsOfflineAndConnecting(t *testing.T) {
 	if !strings.Contains(footer, connectingLabel) {
 		t.Errorf("footer = %q, want %q while no model is bound", footer, connectingLabel)
 	}
-	for _, want := range []string{"test-host", "/ws/proj"} {
+	for _, want := range []string{"test-host", filepath.FromSlash("/ws/proj")} {
 		if !strings.Contains(footer, want) {
 			t.Errorf("footer = %q, want %q kept — %q replaces the model segment alone", footer, want, connectingLabel)
 		}

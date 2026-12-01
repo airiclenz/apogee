@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -109,11 +110,11 @@ func TestFooterShowsTheEffortSegmentOnlyWhenDialled(t *testing.T) {
 				Efforts:   []string{"low", "medium", "high"},
 				Default:   "medium",
 			},
-			wantRun: "test-host ✦ test-model ✦ high ✦ /ws/proj",
+			wantRun: "test-host ✦ test-model ✦ high ✦ " + filepath.FromSlash("/ws/proj"),
 		},
 		{
 			name:    "a model with no dial keeps the run it always had",
-			wantRun: "test-host ✦ test-model ✦ /ws/proj",
+			wantRun: "test-host ✦ test-model ✦ " + filepath.FromSlash("/ws/proj"),
 		},
 	}
 

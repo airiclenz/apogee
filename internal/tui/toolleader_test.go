@@ -338,11 +338,11 @@ func TestDemotedLineKeepsTheSpellingItWasWrittenWith(t *testing.T) {
 	t.Parallel()
 
 	const width = 40
-	ws := newWorkspaceRoot("/home/me/proj")
-	printed := "/home/me/proj/deep/file.txt"
+	ws := newWorkspaceRoot(testAbsPath(t, "/home/me/proj"))
+	printed := testAbsPath(t, "/home/me/proj/deep/file.txt")
 
 	tv := presentToolCall(domain.ToolCall{ID: "1", Tool: "terminal",
-		Arguments: []byte(`{"command":"cat /home/me/proj/notes.md"}`)}, "", ws)
+		Arguments: toolArgs(t, map[string]string{"command": "cat " + testAbsPath(t, "/home/me/proj/notes.md")})}, "", ws)
 	tv.enrichWithResult(domain.ToolResult{CallID: "1", Content: printed + "\n"}, ws)
 
 	th := newTheme(scheme.Default())

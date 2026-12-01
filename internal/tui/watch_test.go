@@ -529,6 +529,13 @@ const (
 	watchFooterWatchedBranch    = "watched-branch"
 )
 
+// The two workspaces as the footer paints them: workdirDisplay cleans a path, which spells it in
+// the host's separator.
+var (
+	watchFooterHostShown    = filepath.FromSlash(watchFooterHostWorkspace)
+	watchFooterWatchedShown = filepath.FromSlash(watchFooterWatchedWorkspace)
+)
+
 // watchFooterOpts is a git-wired Options over the host workspace, its footer laid out in rows (""
 // for the default layout), whose git answers each workspace its own branch.
 func watchFooterOpts(rows domain.FooterRows) Options {
@@ -601,10 +608,10 @@ func TestWatchFooterNamesTheWatchedWorkspace(t *testing.T) {
 		m = foldAll(t, m, expandBatch(cmd))
 
 		footer := plainFooter(m)
-		if want := watchingLabel + sep + watchFooterWatchedWorkspace + sep + watchFooterWatchedBranch; !strings.Contains(footer, want) {
+		if want := watchingLabel + sep + watchFooterWatchedShown + sep + watchFooterWatchedBranch; !strings.Contains(footer, want) {
 			t.Errorf("watched footer lacks %q:\n%s", want, footer)
 		}
-		for _, host := range []string{watchFooterHostWorkspace, watchFooterHostBranch} {
+		for _, host := range []string{watchFooterHostShown, watchFooterHostBranch} {
 			if strings.Contains(footer, host) {
 				t.Errorf("watched footer still names the host's %q:\n%s", host, footer)
 			}
@@ -619,10 +626,10 @@ func TestWatchFooterNamesTheWatchedWorkspace(t *testing.T) {
 		}
 		m = foldAll(t, m, expandBatch(cmd))
 		footer = plainFooter(m)
-		if want := watchFooterHostWorkspace + sep + watchFooterHostBranch; !strings.Contains(footer, want) {
+		if want := watchFooterHostShown + sep + watchFooterHostBranch; !strings.Contains(footer, want) {
 			t.Errorf("footer after esc lacks %q:\n%s", want, footer)
 		}
-		for _, watched := range []string{watchingLabel, watchFooterWatchedWorkspace, watchFooterWatchedBranch} {
+		for _, watched := range []string{watchingLabel, watchFooterWatchedShown, watchFooterWatchedBranch} {
 			if strings.Contains(footer, watched) {
 				t.Errorf("footer after esc still names %q:\n%s", watched, footer)
 			}
@@ -644,7 +651,7 @@ func TestWatchFooterNamesTheWatchedWorkspace(t *testing.T) {
 				if hasMarker && marker.text != watchingLabel {
 					t.Errorf("width %d row %d: the marker reads %q, want %q whole", w, row, marker.text, watchingLabel)
 				}
-				sawElided = sawElided || hasPath && hasMarker && path.text != watchFooterWatchedWorkspace
+				sawElided = sawElided || hasPath && hasMarker && path.text != watchFooterWatchedShown
 				sawMarkerAlone = sawMarkerAlone || hasMarker && !hasPath
 			}
 		}
@@ -662,7 +669,7 @@ func TestWatchFooterNamesTheWatchedWorkspace(t *testing.T) {
 		m := watchFooterInto(t, watchFooterModel(t, opts, 160), watchFooterWatchedWorkspace)
 		sep := " " + m.th.glyphs.assistant + " "
 		rows := strings.Split(plainFooter(m), "\n")
-		if want := bodyIndent + watchingLabel + sep + watchFooterWatchedWorkspace + sep + watchFooterWatchedBranch; !strings.HasPrefix(rows[0], want) {
+		if want := bodyIndent + watchingLabel + sep + watchFooterWatchedShown + sep + watchFooterWatchedBranch; !strings.HasPrefix(rows[0], want) {
 			t.Errorf("row 0 = %q; want it to open with %q", rows[0], want)
 		}
 
@@ -684,7 +691,7 @@ func TestWatchFooterNamesTheWatchedWorkspace(t *testing.T) {
 		if !strings.Contains(footer, watchingLabel) {
 			t.Errorf("footer lacks the marker:\n%s", footer)
 		}
-		for _, other := range []string{watchFooterHostWorkspace, watchFooterHostBranch, watchFooterWatchedBranch} {
+		for _, other := range []string{watchFooterHostShown, watchFooterHostBranch, watchFooterWatchedBranch} {
 			if strings.Contains(footer, other) {
 				t.Errorf("footer names %q while watching an unknown workspace:\n%s", other, footer)
 			}
@@ -706,15 +713,15 @@ func TestWatchFooterNamesTheWatchedWorkspace(t *testing.T) {
 			}
 			m := watchFooterInto(t, host, watchFooterWatchedWorkspace)
 			footer := m.footerContent(m.width)
-			for _, run := range []string{accent + watchingLabel, accent + watchFooterWatchedWorkspace} {
+			for _, run := range []string{accent + watchingLabel, accent + watchFooterWatchedShown} {
 				if !strings.Contains(footer, run) {
 					t.Errorf("watched footer under %q lacks the accent run %q: %q", name, run, footer)
 				}
 			}
-			if strings.Contains(footer, userText+watchFooterWatchedWorkspace) {
+			if strings.Contains(footer, userText+watchFooterWatchedShown) {
 				t.Errorf("the override recoloured the watched path under %q: %q", name, footer)
 			}
-			if unwatched := host.footerContent(host.width); !strings.Contains(unwatched, userText+watchFooterHostWorkspace) {
+			if unwatched := host.footerContent(host.width); !strings.Contains(unwatched, userText+watchFooterHostShown) {
 				t.Errorf("the override no longer paints the host workdir under %q: %q", name, unwatched)
 			}
 		}
