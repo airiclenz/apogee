@@ -114,7 +114,14 @@ var (
 	// order holds at any APOGEE_TEST_TIME_SCALE.
 	conptyChildTimeout     = testtime.Budget(45 * time.Second)
 	conptyChildTestTimeout = testtime.Budget(60 * time.Second)
+	// conptyDrainTimeout is the backstop on the drain of a child that exited non-zero: Release has
+	// ended the pseudoconsole, so the read reaches io.EOF as soon as conhost's final flush is in.
+	conptyDrainTimeout = testtime.Budget(30 * time.Second)
 )
+
+// conptyTailBytes bounds how much of a failed child's output the parent keeps for its log: the
+// end of the stream, where a Go test failure or a panic is printed.
+const conptyTailBytes = 8 << 10
 
 // conptyResult is what one child run measured. It crosses the process boundary as JSON, so every
 // field is plain data and an error is a string.
@@ -243,12 +250,21 @@ func runConPTYChild(t *testing.T, arm string) conptyResult {
 	defer func() { _ = pty.Close() }()
 
 	// A child whose output pipe fills stops writing and never reaches its read-back, so the parent
-	// drains continuously. The bytes themselves are not the measurement — the console's buffer is —
-	// so they are discarded.
-	go func() { _, _ = io.Copy(io.Discard, pty) }()
+	// drains continuously. The bytes are not the measurement — the console's buffer is — but the
+	// tail is kept, and handed back once the drain ends, so a child that dies says why.
+	drained := make(chan []byte, 1)
+	go func() {
+		tail := &conptyTail{max: conptyTailBytes}
+		_, _ = io.Copy(tail, pty)
+		drained <- tail.buf
+	}()
 
-	if err := waitConPTYChild(pty, conptyChildTimeout); err != nil {
+	code, err := waitConPTYChild(pty, conptyChildTimeout)
+	if err != nil {
 		t.Fatalf("child (%s arm): %v", arm, err)
+	}
+	if code != 0 {
+		failedConPTYChild(t, pty, drained, arm, code, resultPath)
 	}
 
 	raw, err := os.ReadFile(resultPath)
@@ -270,11 +286,63 @@ func runConPTYChild(t *testing.T, arm string) conptyResult {
 	return res
 }
 
-// waitConPTYChild blocks until the child exits, and reports an error if it overruns or exits
-// non-zero. A pseudoconsole that misbehaves must not be able to hang the suite, which is what the
-// timeout is for; the caller's deferred Close then kills whatever is left, which also ends the
-// goroutine waiting here.
-func waitConPTYChild(pty *platform.PseudoConsole, timeout time.Duration) error {
+// failedConPTYChild reports a child that exited with a non-zero code, and never returns. It logs
+// the code, the tail of the child's output and the result's Err if a result was written, in the
+// order the PseudoConsole doc prescribes for a reader that wants the final frame: Release, drain to
+// io.EOF, then CloseOutput. A child that wrote a result fails as before; one that died before
+// writing any skips, since that exit is not tied to apogee's fix (issue conpty-child-exit-runner).
+func failedConPTYChild(t *testing.T, pty *platform.PseudoConsole, drained <-chan []byte, arm string, code int, resultPath string) {
+	t.Helper()
+
+	_ = pty.Release()
+	backstop := time.NewTimer(conptyDrainTimeout)
+	defer backstop.Stop()
+	select {
+	case tail := <-drained:
+		t.Logf("child (%s arm) exited with status %d; the last %d byte(s) of its output:\n%q",
+			arm, code, len(tail), tail)
+	case <-backstop.C:
+		t.Logf("child (%s arm) exited with status %d; its output did not reach its end within %v",
+			arm, code, conptyDrainTimeout)
+	}
+
+	raw, readErr := os.ReadFile(resultPath)
+	if readErr == nil {
+		var res conptyResult
+		if err := json.Unmarshal(raw, &res); err != nil {
+			t.Logf("child (%s arm) result: %v", arm, err)
+		} else if res.Err != "" {
+			t.Logf("child (%s arm) result says: %s", arm, res.Err)
+		}
+	}
+	_ = pty.CloseOutput()
+
+	if readErr != nil {
+		t.Skipf("windows: the ConPTY child exited with status %d before writing a result on this host "+
+			"(issue conpty-child-exit-runner); its output is logged above", code)
+	}
+	t.Fatalf("child (%s arm): the child exited with status %d", arm, code)
+}
+
+// conptyTail is an io.Writer that keeps only the last max bytes written to it.
+type conptyTail struct {
+	buf []byte
+	max int
+}
+
+func (w *conptyTail) Write(p []byte) (int, error) {
+	w.buf = append(w.buf, p...)
+	if over := len(w.buf) - w.max; over > 0 {
+		w.buf = w.buf[:copy(w.buf, w.buf[over:])]
+	}
+	return len(p), nil
+}
+
+// waitConPTYChild blocks until the child exits and returns its exit code, or an error if it
+// overruns or its exit cannot be observed. A pseudoconsole that misbehaves must not be able to hang
+// the suite, which is what the timeout is for; the caller's deferred Close then kills whatever is
+// left, which also ends the goroutine waiting here.
+func waitConPTYChild(pty *platform.PseudoConsole, timeout time.Duration) (int, error) {
 	type exit struct {
 		code int
 		err  error
@@ -289,15 +357,9 @@ func waitConPTYChild(pty *platform.PseudoConsole, timeout time.Duration) error {
 	defer timer.Stop()
 	select {
 	case <-timer.C:
-		return errors.New("the child did not finish in time")
+		return 0, errors.New("the child did not finish in time")
 	case got := <-exited:
-		switch {
-		case got.err != nil:
-			return got.err
-		case got.code != 0:
-			return fmt.Errorf("the child exited with status %d", got.code)
-		}
-		return nil
+		return got.code, got.err
 	}
 }
 

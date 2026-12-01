@@ -229,19 +229,20 @@ jobs:
         # a package to drop from the list. `make check` on a Linux or macOS box can only
         # compile the Windows build (`GOOS=windows go vet`); this job is where it runs.
         #
-        # The packages run as five steps. `internal/platform` and `internal/console` (the
+        # The packages run as six steps. `internal/platform` and `internal/console` (the
         # confinement backend with `winlabel`'s walk, and the ConPTY Console) are the
         # ConPTY-heavy trees: each runs 50-iteration cmd.exe/conhost loops, and run side by
         # side they share the runner's 4 vCPU and starve each other's pseudoconsoles, so this
         # step runs them one at a time (`-p 1`). `internal/tui` and `cmd/apogee` hold most of
-        # the suite's wall time and each gets a step of its own; `internal/session` runs alone
-        # for its `-v`; every other package runs in the last step, from a list derived from
-        # `go list ./...` minus the packages these four steps run.
+        # the suite's wall time and each gets a step of its own; the ConPTY tests of
+        # `internal/tui` run again with `-v`, and `internal/session` alone for its `-v`; every
+        # other package runs in the last step, from a list derived from `go list ./...` minus
+        # the packages the steps before it run.
         #
         # `-timeout 30m` on the ConPTY, `internal/tui` and `cmd/apogee` steps is the repo's
         # bound for those test binaries (`TEST_TIMEOUT` in scripts/test-shards.sh): a hung
         # test panics with its goroutines dumped rather than running into the job's
-        # 60-minute `timeout-minutes`, which bounds the five steps back to back. The job took
+        # 60-minute `timeout-minutes`, which bounds the six steps back to back. The job took
         # 2m07s when it ran eight trees, so one binary spending its whole 30m still leaves
         # the other steps their time; two hung binaries hit the job ceiling, and the run is
         # red either way.
@@ -258,6 +259,15 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: go test -race -count=1 -timeout 30m ./internal/tui/
+      - name: go test (race, internal/tui ConPTY, verbose)
+        # `-v` keeps the log of `TestConPTYPaintsTheIntendedFrame` when it skips: a ConPTY child
+        # that exits non-zero before writing its result has its exit status and the tail of its
+        # output logged, then skips (issue conpty-child-exit-runner), and without `-v` a skipped
+        # test's log is not printed. The step before this one already ran these tests; this
+        # one runs only them, so `-v` does not flood the log with the rest of the package.
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: go test -race -count=1 -v -run '^TestConPTY' ./internal/tui/
       - name: go test (race, cmd/apogee)
         if: ${{ !cancelled() }}
         shell: bash

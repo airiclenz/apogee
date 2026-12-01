@@ -347,7 +347,12 @@ NOTES (2026-12-01): the two table subtests skip by their own row: the pointer-sh
 - `GOOS=windows go vet ./internal/tui/`
 **Commit:** `test(tui): skip the project-rule field and newline names on Windows`
 
-## 13. ConPTY: log the child's output, and skip when it died before answering
+## 13. ConPTY: log the child's output, and skip when it died before answering — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): on the execution host TestConPTYPaintsTheIntendedFrame ran both arms and PASSED (the negative control reproduced the LF mechanism); it took neither its existing host-does-not-reproduce skip nor the new skip.
+NOTES (2026-12-01): a throwaway probe (reverted, not in the diff) made the child os.Exit(1) in the unfixed arm: with no result written the test logged the status and the quoted output tail and skipped with the new reason; with a result written it logged the result's Err and failed "the child exited with status 1", as before.
+NOTES (2026-12-01): waitConPTYChild now returns (exit code, error) instead of turning a non-zero exit into an error, so runConPTYChild can tell a non-zero exit from an overrun; the non-zero handling lives in a new helper, failedConPTYChild (Release → drain to io.EOF over a channel with the testtime.Budget backstop conptyDrainTimeout → Logf → CloseOutput → skip or fail). The tail is logged %q-quoted, since the pseudoconsole's output is VT sequences.
+NOTES (2026-12-01): the issue was filed with `capcom create` (the host has capcom), as type bug with a Why section; `capcom check` and `make actionlint` are left to the Linux gate (no actionlint on the host).
 
 **What:** test diagnostics plus the ratified skip (tui C12, cause UNKNOWN): `TestConPTYPaintsTheIntendedFrame` — the regression test for the Windows ghosting bug — saw a child exit 1 on GitHub's runner: the fixed arm in run 46486972199, the unfixed (negative-control) arm in run 46517938540. `runConPTYChild` drains the child's output to `io.Discard`, so the cause is lost, and the exit is not tied to apogee's fix. Ratified call **ConPTY child**.
 **Regression guard.** The tail is read without a data race and after conhost's final flush: on a non-zero exit the test calls `pty.Release()`, the drain goroutine reads to `io.EOF` and hands its buffer back over a channel (generous `testtime` backstop), then `t.Logf`, then `CloseOutput` — the order `internal/platform/conpty_windows.go`'s `PseudoConsole` doc prescribes.
