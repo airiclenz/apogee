@@ -235,7 +235,10 @@ NOTES (2026-12-01): bite proven on the host: on the untouched tree `TestWriteTar
 - `GOOS=windows go vet ./internal/tools/`
 **Commit:** `fix(tools): keep the model's own path spelling in suggestions and grep rows`
 
-## 7. Split exec-pin env lists on both separators
+## 7. Split exec-pin env lists on both separators — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): docs/manual/configuration.md — the "Every project file the entry names" paragraph now says a path list is split on `:` or `;` on every OS (user-facing behaviour of the adoption pin changed; item 6 of the implementer procedure).
+NOTES (2026-12-01): the `;`-list case stands in for the entry "adopted before the change" with a pin built with no Project root (fields alone), which is the text the older Linux search produced for it; it bites on Linux only, since Windows already split on `;`. The quoted-piece case wants `lib/a b.dll` only on Windows (quotes are Windows path-list syntax). ADR 0104 amend-1018 left as written: its "each element of a path list" and its one-time re-proposal already cover the wider split.
 
 **What:** fix — Windows product defect (internal/config `TestExecPinFoldsAFileAnEnvValueNames`): `internal/config/execpin.go` — `nameCandidates` uses `filepath.SplitList`, which splits only on `;` on Windows, so `LD_PRELOAD=lib/a.so:lib/b.so` pins neither file and an adopted repo program's loaded file can change unseen.
 **Regression guard.** In place of the Approach's replacement, keep `filepath.SplitList`'s pieces in the union and add a split on the other separator (`:` on Windows, `;` elsewhere): Windows `SplitList` strips the quotes of `X="lib/a b.dll";lib/c.dll`, a plain split does not. A Linux value with a `;`-joined in-root name (`cd x;./hook.sh`, `EXTRA=a.js;b.js`) now pins one more file, so such an adopted entry is proposed again once after the upgrade: the item's CHANGELOG entry says so, pinned by the `;`-list case adopted before the change. Yields to ADR 0104 amend-1018 (`.capcom/knowledge/decisions/adr-0104/adr-0104-amend-1018.md`): a wider search re-proposes once and the record says so.

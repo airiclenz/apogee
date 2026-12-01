@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -216,6 +217,85 @@ func TestExecPinFoldsAFileAnEnvValueNames(t *testing.T) {
 	}
 	if !strings.Contains(entry.Text, `"NODE_OPTIONS=--require ./hook.js"`) {
 		t.Errorf("the env entry is not pinned in full: %s", entry.Text)
+	}
+}
+
+// A path list in an `env:` value is split on `:` and on `;` on every OS, while the host's own
+// path-list rules still apply: an absolute in-root path keeps its pin though a Windows drive
+// letter's `:` cuts it apart, and on Windows a quoted piece keeps its pin by its unquoted name.
+func TestExecPinSplitsAnEnvListOnEitherSeparator(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		value func(root string) string
+		want  []string
+	}{
+		{
+			name: "absolute pieces with a drive letter",
+			value: func(root string) string {
+				return filepath.Join(root, "lib", "a.so") + ";" + filepath.Join(root, "lib", "b.so")
+			},
+			want: []string{"lib/a.so", "lib/b.so"},
+		},
+		{
+			name:  "a quoted windows piece",
+			value: func(string) string { return `"lib/a b.dll";lib/c.dll` },
+			want:  quotedListPins(),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for _, path := range []string{"lib/a.so", "lib/b.so", "lib/a b.dll", "lib/c.dll"} {
+				writeProjectFile(t, root, path, path)
+			}
+
+			entry := serverPin(t, root, "name: docs\ncommand: node\nenv:\n  - EXTRA="+tc.value(root)+"\n")
+
+			if got := pinnedPaths(t, entry.Text); !slices.Equal(got, tc.want) {
+				t.Errorf("pinned files = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// quotedListPins is what `"lib/a b.dll";lib/c.dll` pins: Windows path-list syntax quotes a piece
+// holding a separator, so there filepath.SplitList names `lib/a b.dll` unquoted; elsewhere the
+// quotes stay part of the name and only `lib/c.dll` names a file.
+func quotedListPins() []string {
+	if runtime.GOOS == "windows" {
+		return []string{"lib/a b.dll", "lib/c.dll"}
+	}
+	return []string{"lib/c.dll"}
+}
+
+// An entry adopted while the search split a path list only on the host's own separator held no
+// file for a `;`-joined list on Linux, since no file is named `lib/a.js;lib/b.js`. The wider
+// search now pins both pieces, so that entry is proposed again — once, naming the two files — and
+// a rebuild after its re-adoption is stable (ADR 0104 amendment of 2026-10-18).
+func TestExecPinReproposesASemicolonListAdoptedBeforeTheWiderSplit(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeProjectFile(t, root, "lib/a.js", "a\n")
+	writeProjectFile(t, root, "lib/b.js", "b\n")
+	const entryYAML = "name: docs\ncommand: node\nenv: [EXTRA=lib/a.js;lib/b.js]\n"
+	adopted := serverPin(t, "", entryYAML) // no project root: the fields alone, as the older search pinned them
+
+	now := serverPin(t, root, entryYAML)
+	rebuilt := serverPin(t, root, entryYAML)
+
+	if got := pinnedPaths(t, now.Text); !slices.Equal(got, []string{"lib/a.js", "lib/b.js"}) {
+		t.Errorf("pinned files = %v, want [lib/a.js lib/b.js]", got)
+	}
+	if adoption.Fingerprint(now) == adoption.Fingerprint(adopted) {
+		t.Errorf("the wider split left the fingerprint unmoved: %s", now.Text)
+	}
+	if got := changedSince(adopted.Text, now.Text); !slices.Equal(got, []string{"lib/a.js", "lib/b.js"}) {
+		t.Errorf("changedSince = %v, want [lib/a.js lib/b.js]", got)
+	}
+	if rebuilt != now {
+		t.Errorf("rebuilding after the re-proposal is unstable:\n%s\n%s", now.Text, rebuilt.Text)
 	}
 }
 

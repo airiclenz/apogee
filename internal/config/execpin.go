@@ -189,9 +189,12 @@ func fileCandidates(fields map[string]any) []string {
 
 // nameCandidates splits an argv element or an `env:` value into the names a launched program may
 // read a file by: the whole text, each whitespace-separated word (`--require ./hook.js`), the part
-// of a word after its first `=` (`--require=./hook.js`), and each element of a path list
-// (`LD_PRELOAD=a.so:b.so`). A candidate that names no in-root file costs nothing, so the split
-// errs toward more of them.
+// of a word after its first `=` (`--require=./hook.js`), and each element of a path list split on
+// either separator, on every OS (`LD_PRELOAD=a.so:b.so`, `EXTRA=a.js;b.js`), since one repo entry
+// serves clones on every OS. The host's own filepath.SplitList pieces stay among them, so a quoted
+// Windows piece (`"lib/a b.dll";lib/c.dll`) keeps its unquoted name. A candidate that names no
+// in-root file costs nothing, so the split errs toward more of them: the two pieces a drive
+// letter's `:` cuts `C:\x` into are harmless.
 func nameCandidates(value string) []string {
 	names := []string{value}
 	for _, word := range strings.Fields(value) {
@@ -202,8 +205,18 @@ func nameCandidates(value string) []string {
 	}
 	for _, name := range slices.Clone(names) {
 		names = append(names, filepath.SplitList(name)...)
+		names = append(names, strings.Split(name, foreignListSeparator())...)
 	}
 	return names
+}
+
+// foreignListSeparator is the path-list separator filepath.SplitList does not split on here: `:`
+// on Windows, `;` everywhere else.
+func foreignListSeparator() string {
+	if filepath.ListSeparator == ';' {
+		return ":"
+	}
+	return ";"
 }
 
 // textsOf reads a pinned field as a list of text: a single string, a []string as the schema

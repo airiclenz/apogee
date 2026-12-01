@@ -476,8 +476,9 @@ lines, counted, before any answer does, and `apogee project adopt` prints it who
   value does.
 - **Every project file the entry names, by content.** Each argv element, the program included, and
   each `env:` value go through one search: the whole text, one of its words, the part after a
-  word's `=`, or one element of a path list — so `--require=./hook.js` names `hook.js` whether it
-  is an argv element or an `env:` value. Each name that is an existing regular file inside the
+  word's `=`, or one element of a path list split on `:` or `;` on every OS — so
+  `--require=./hook.js` names `hook.js` whether it is an argv element or an `env:` value, and
+  `LD_PRELOAD=lib/a.so:lib/b.so` names both files on Windows too. Each name that is an existing regular file inside the
   Project root is pinned by its path and the SHA-256 of its content. A file that changes, goes missing or is newly
   named asks again, whoever changed it, and the pane's first line says which:
   `` `scripts/fmt.sh` changed since you adopted it ``. The files are checked again before every
