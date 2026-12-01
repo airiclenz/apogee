@@ -1,11 +1,13 @@
 ---
 title: A watched session's binding, clock and queued input live outside the session view
-status: open
+status: done
 type: task
 priority: 2
 labels: [tui]
 plan: 2026-12-01 - 00 - watch-view-binding-plan
 created: 2026-12-01T08:25:00Z
+closed: 2026-12-01T22:30:16Z
+reason: Resolved by plan 2026-12-01 - 00 - watch-view-binding-plan (items 1-8, archived at b5b12786a); test-hardening follow-ups filed as watch-live-row-unbounded and watch-sweep-unrecorded-seams
 ---
 
 When the TUI watches another apogee's session it swaps one value, the session view (`sessionView`, internal/tui/sessionview.go), and parks the watcher's own. Several facts that belong to the session in view are not in that value, so the code keeps a second copy for the watch and tests `m.watch.isActive` to choose between the two:

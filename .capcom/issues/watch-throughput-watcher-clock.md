@@ -1,11 +1,13 @@
 ---
 title: A watched session's throughput is timed on the watcher's clock
-status: open
+status: done
 type: bug
 priority: 4
 labels: [tui]
 plan: 2026-12-01 - 00 - watch-view-binding-plan
 created: 2026-12-01T06:11:25Z
+closed: 2026-12-01T22:30:16Z
+reason: "Resolved by plan 2026-12-01 - 00 - watch-view-binding-plan item 4 (archived at b5b12786a): session stamps ask the view's clock, so a watched Turn's tok/s and quiet clock use the journal's times"
 ---
 
 Unconfirmed: found by reading code in the 2026-12-01 architecture review (docs/reviews/architecture-review-2026-12-01.html, card 1); not reproduced.
