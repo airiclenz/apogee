@@ -296,6 +296,11 @@ func Admit(servers []ServerConfig, guard security.URLGuard) (admitted []ServerCo
 // into a job — so connectOne never contains it itself. A handshake that FAILED never yields a
 // session to record, so its already-contained process and the teardown's own handle are reaped
 // here: the rollback below can only reach what was recorded.
+//
+// A streamable-http dial whose initialize fails or whose ctx is cancelled is closed by the SDK
+// inside Connect, with a DELETE sent on a context ctx does not reach; that DELETE is bounded by
+// sessionCloseTimeout (sessionCloseTransport), so a server that never answers delays a cancelled
+// connectOne by at most that backstop rather than holding it for ever.
 func (c *Client) connectOne(ctx context.Context, host Host, cfg ServerConfig, guard security.URLGuard, workspaceRoot string) error {
 	transport, cmd, td, cancel, err := buildTransport(ctx, host, cfg, guard, workspaceRoot)
 	if err != nil {

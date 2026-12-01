@@ -741,7 +741,9 @@ func oauthBinding(
 // never made. Beneath the pin, boundedBodyTransport holds every response body to the message
 // bound, and headerTransport sets the configured Headers / HeadersEnv on every request — beneath
 // the pin, so a header (an auth token above all) only ever reaches the configured origin.
-// HeadersEnv is read here, so each connect and reconnect sends the variable's current value; an
+// Beneath the bound, sessionCloseTransport gives the session-closing DELETE the one deadline the
+// client otherwise lacks (sessionCloseTimeout), because the SDK sends it on a context no caller
+// can cancel. HeadersEnv is read here, so each connect and reconnect sends the variable's current value; an
 // unset variable fails the connect.
 //
 // Every refusal names the server — a reconnect's per-server transcript note and the settings row's
@@ -762,7 +764,7 @@ func vetEndpoint(ctx context.Context, host Host, cfg ServerConfig, guard securit
 		OriginRefusal: fmt.Errorf("mcp: server %q: %w: a request left the configured endpoint's origin",
 			cfg.Name, security.ErrURLBlocked),
 		WrapTransport: func(next http.RoundTripper) http.RoundTripper {
-			var layered http.RoundTripper = &boundedBodyTransport{next: next}
+			var layered http.RoundTripper = &boundedBodyTransport{next: &sessionCloseTransport{next: next}}
 			if len(header) > 0 {
 				layered = &headerTransport{next: layered, header: header}
 			}
@@ -923,6 +925,57 @@ func (t *boundedBodyTransport) RoundTrip(req *http.Request) (*http.Response, err
 		Closer: resp.Body,
 	}
 	return resp, nil
+}
+
+// sessionCloseTimeout is the backstop on the DELETE that closes a streamable-http session: 30
+// seconds, fixed (no config key), sized for a slow local server on a loaded box, since the DELETE
+// is a bodiless request a live server answers at once. It is the longest a close — Client.Close,
+// or the SDK's own close of a dial whose initialize failed or was cancelled — waits on a server
+// that never answers. It is a package var only to give the close test a seam short enough to run
+// in milliseconds (a test that shrinks it must not run in parallel).
+var sessionCloseTimeout = 30 * time.Second
+
+// sessionCloseTransport is the RoundTripper beneath boundedBodyTransport that bounds the DELETE
+// a streamable-http session's close sends. The SDK sends it on the connection's own context,
+// detached from the dial's and cancelled only after the DELETE returns, so a server that never
+// answers would hold the close — and the quit of a session whose dial is stuck — for ever. Every
+// other request passes through untouched: they are bounded by their callers' contexts and the
+// per-call deadline. The SSE transport's close sends no request, so on its client this never
+// fires.
+type sessionCloseTransport struct {
+	next http.RoundTripper
+}
+
+// RoundTrip forwards a DELETE under sessionCloseTimeout, releasing the deadline's timer when the
+// response body is closed (or, for a body the SDK discards unread, when the deadline passes or
+// the connection's context is cancelled), and forwards any other request unchanged.
+func (t *sessionCloseTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodDelete {
+		return t.next.RoundTrip(req)
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), sessionCloseTimeout)
+	resp, err := t.next.RoundTrip(req.WithContext(ctx))
+	if err != nil || resp == nil || resp.Body == nil {
+		cancel()
+		return resp, err
+	}
+	resp.Body = &cancelOnCloseBody{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+// cancelOnCloseBody is a DELETE response's body under sessionCloseTransport: Close closes the
+// real body and then releases the request's deadline, which must outlive RoundTrip because the
+// body is read under it.
+type cancelOnCloseBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+// Close closes the real body, then cancels the deadline's context.
+func (b *cancelOnCloseBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
 
 // boundedBody is the io.ReadCloser a wrapped response carries: reads go through the message bound,

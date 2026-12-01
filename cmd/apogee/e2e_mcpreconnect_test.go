@@ -395,6 +395,9 @@ func TestE2EMCPSlowDialKeepsTheTUILive(t *testing.T) {
 	stub := stubllm.New(t, pingThenDone("slow__ping"))
 	drv := tuitest.NewDriver(t, e2eSize)
 	sess := launchTUI(t, drv, stub)
+	// Registered after launchTUI's cleanup, so it runs first (LIFO): a test that fails before its
+	// own release still frees the held dial before the session is stopped and waited on.
+	t.Cleanup(release)
 	waitIdle(drv)
 
 	appendHomeConfig(t, sess.Home(), "mcp-servers:\n"+mcpServerEntry("slow", slow.Endpoint))
