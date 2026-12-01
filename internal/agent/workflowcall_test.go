@@ -1805,8 +1805,10 @@ func TestWorkflowControl_MessageReachesTheRunningItem(t *testing.T) {
 func TestWorkflowControl_AnItemIsAddressedByItsShortNameOrItsLabel(t *testing.T) {
 	t.Parallel()
 
-	const label, name = "/src/pkg/alpha.go", "alpha.go"
-	const key = "check " + label
+	// An absolute path outside the workspace on this OS: rooted on the temp dir's volume, if any.
+	label := filepath.Join(filepath.VolumeName(os.TempDir())+string(filepath.Separator), "src", "pkg", "alpha.go")
+	const name = "alpha.go"
+	key := "check " + label
 	sink := newLockedSink()
 	cfg := backgroundWorkflowConfig(t, sink)
 	started, release := make(chan struct{}), make(chan struct{})
@@ -1825,9 +1827,16 @@ func TestWorkflowControl_AnItemIsAddressedByItsShortNameOrItsLabel(t *testing.T)
 	}
 	run := running[0].runID
 
+	control := func(args map[string]string) domain.ToolResult {
+		encoded, err := json.Marshal(args)
+		if err != nil {
+			t.Fatalf("marshal %v: %v", args, err)
+		}
+		return controlCall(a, string(encoded))
+	}
 	detail := controlCall(a, `{"action":"status","id":"`+id+`"}`)
-	byName := controlCall(a, `{"action":"message","item":"`+name+`","text":"`+key+`: by name"}`)
-	byLabel := controlCall(a, `{"action":"message","item":"`+label+`","text":"`+key+`: by label"}`)
+	byName := control(map[string]string{"action": "message", "item": name, "text": key + ": by name"})
+	byLabel := control(map[string]string{"action": "message", "item": label, "text": key + ": by label"})
 	close(release)
 	a.background.waitAll()
 

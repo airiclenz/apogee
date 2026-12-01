@@ -61,9 +61,11 @@ func TestValidateSeed_RefusesAReservedSyncIDAsConstructionDoes(t *testing.T) {
 
 // TestValidateSeed_RefusesAnUnresolvableWorkspaceAsConstructionDoes — a sync entry whose
 // `workspace:` cannot be resolved (a leading `~` with no home) is refused by the scope step, with
-// the sentence New and Resume return. Not parallel: it clears HOME.
+// the sentence New and Resume return. Not parallel: it clears HOME, and USERPROFILE, where Windows
+// reads the home.
 func TestValidateSeed_RefusesAnUnresolvableWorkspaceAsConstructionDoes(t *testing.T) {
 	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
 	cfg := baseConfig(&recordingSink{})
 	cfg.WorkspaceDir = t.TempDir()
 	entry := goGate("warden", domain.GateDecision{Verdict: domain.GateAllow})

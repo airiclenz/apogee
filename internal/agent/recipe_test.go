@@ -615,9 +615,12 @@ func TestRecipe_AShippedScriptIsStagedAndRun(t *testing.T) {
 	cfg.Approver = &fakeApprover{decision: domain.ApprovalAllow}
 	var staged string
 	shell := &shellTool{run: func(command string) domain.ToolResult {
-		fields := strings.Fields(command)
-		data, err := os.ReadFile(fields[1])
-		if err != nil || fields[1] != filepath.Join(fields[2], stagedSkillDir, "bin", "count.sh") {
+		// The host shell may quote the paths (cmd quotes a backslash path) and the line joins
+		// {{SKILL_DIR}} to /bin/count.sh, so the words are unquoted and the script path cleaned.
+		fields := strings.Fields(strings.NewReplacer(`"`, "", "'", "").Replace(command))
+		script := filepath.Clean(fields[1])
+		data, err := os.ReadFile(script)
+		if err != nil || script != filepath.Join(fields[2], stagedSkillDir, "bin", "count.sh") {
 			return domain.ToolResult{Content: "not staged: " + command, IsError: true}
 		}
 		staged = string(data)
@@ -695,7 +698,11 @@ func TestRender_TheApogeePlaceholder(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			scripts := &recipeScripts{agent: &Agent{cfg: domain.Config{ApogeeExecutable: tt.executable}}, split: 4096}
+			scripts := &recipeScripts{
+				agent: &Agent{cfg: domain.Config{ApogeeExecutable: tt.executable}},
+				split: 4096,
+				shell: platform.PosixShell(),
+			}
 
 			got, err := scripts.render(workflow.ScriptSpec{Command: tt.command, Dir: t.TempDir()})
 
@@ -842,7 +849,7 @@ func TestBindPlanInputs(t *testing.T) {
 			Over: &workflow.ItemSource{Files: "{scope}/*.go"}},
 	}}}
 
-	plan := bindPlanInputs(recipe, map[string]string{"scope": "internal", "focus": "error handling"}, nil)
+	plan := bindPlanInputs(recipe, map[string]string{"scope": "internal", "focus": "error handling"}, platform.PosixShell())
 
 	if plan.Name != "r" {
 		t.Errorf("plan name = %q, want the recipe id", plan.Name)
@@ -932,7 +939,7 @@ func TestShellQuote(t *testing.T) {
 		{"", "''"},
 		{"$(rm -rf /)", "'$(rm -rf /)'"},
 	} {
-		if got := newRecipeQuoter(nil).quote(tc.in); got != tc.want {
+		if got := newRecipeQuoter(platform.PosixShell()).quote(tc.in); got != tc.want {
 			t.Errorf("quote(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}

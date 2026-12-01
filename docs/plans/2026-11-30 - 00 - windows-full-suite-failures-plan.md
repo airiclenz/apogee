@@ -474,7 +474,11 @@ NOTES (2026-12-01): Host checkout, not code: 944 tracked files in this working t
 - `GOOS=windows go vet ./cmd/apogee/ ./cmd/stubllm/`
 **Commit:** `test(cmd/apogee): port OS wording, handle and path assumptions`
 
-## 20. internal/agent: the Linux-shaped tests
+## 20. internal/agent: the Linux-shaped tests — ✅ DONE (2026-12-01)
+
+NOTES (2026-12-01): A6's label is built as `filepath.Join(filepath.VolumeName(os.TempDir())+separator, "src", "pkg", "alpha.go")` — `/src/pkg/alpha.go` on Linux, `C:\src\pkg\alpha.go` on the host — so it stays absolute and outside the workspace on both; only the two `message` controlCalls go through `json.Marshal` (the `status` call carries only the workflow id, which holds no JSON-special byte).
+NOTES (2026-12-01): A4 strips `"` and `'` from the whole command before splitting (cmd quotes the backslash path mid-word: `"C:\…\skill"/bin/count.sh`), then compares `filepath.Clean(fields[1])` with `filepath.Join(fields[2], …)` and reads the cleaned path.
+NOTES (2026-12-01): the `make check` and `-race` runs are left to the Linux gate; the host ran the Acceptance line without `-race`/`GOMEMLIMIT`, `go vet` on both packages natively and with `GOOS=linux`.
 
 **What:** test-only (agent clusters A2–A7): A2 — `writeescape_test.go` — `writeCall` concatenates JSON (TestDispatchMintsTheWriteEscapePermit, TestDispatch_ScratchDirWriteIsInFence). A3 — tests expect POSIX quoting from the host-shell quoter (TestShellQuote, TestBindPlanInputs, TestRender_TheApogeePlaceholder/`expands_to_the_quoted_executable`). A4 — TestRecipe_AShippedScriptIsStagedAndRun's fake shell. A5 — TestValidateSeed_RefusesAnUnresolvableWorkspaceAsConstructionDoes clears only HOME. A6 — TestWorkflowControl_AnItemIsAddressedByItsShortNameOrItsLabel uses `/src/pkg/alpha.go`. A7 — TestUpstreamAttemptEventIsEmittedForATurnsCall wants `Duration > 0`.
 **Regression guard.** A6's `label` and `key` are spliced raw into two `controlCall` JSON literals, so an OS-absolute `C:\src\pkg\alpha.go` makes both message calls invalid JSON: make them vars and build both `controlCall` arguments with `json.Marshal`, as `backgroundArgsJSON` does.

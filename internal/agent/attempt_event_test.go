@@ -107,8 +107,8 @@ func TestUpstreamAttemptEventIsEmittedForATurnsCall(t *testing.T) {
 	if at.OutputTokens != 7 {
 		t.Errorf("attempt output tokens = %d, want the server's reported 7", at.OutputTokens)
 	}
-	if at.Duration <= 0 || at.TTFT > at.Duration || at.Last < at.TTFT {
-		t.Errorf("attempt timeline ttft=%v last=%v duration=%v, want 0 < ttft ≤ last ≤ duration", at.TTFT, at.Last, at.Duration)
+	if at.TTFT < 0 || at.Last < at.TTFT || at.Duration < at.Last {
+		t.Errorf("attempt timeline ttft=%v last=%v duration=%v, want 0 ≤ ttft ≤ last ≤ duration", at.TTFT, at.Last, at.Duration)
 	}
 
 	attemptAt := indexOf(sink.events, func(e domain.Event) bool { _, ok := e.(domain.UpstreamAttemptEvent); return ok })

@@ -371,7 +371,11 @@ func TestDispatchMintsTheWriteEscapePermit(t *testing.T) {
 
 // writeCall spells one write_file call's arguments for an absolute target.
 func writeCall(target string) string {
-	return `{"path":"` + target + `","content":"hi"}`
+	args, err := json.Marshal(map[string]string{"path": target, "content": "hi"})
+	if err != nil {
+		panic(err) // a map of strings always marshals
+	}
+	return string(args)
 }
 
 // assert pins the probe's two facts together: a tool that never ran cannot have been handed

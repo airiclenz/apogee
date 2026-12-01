@@ -577,6 +577,11 @@ func caretEscape(line string) string {
 // Windows; a Shell needs none.
 func WindowsShell() Shell { return windowsRules() }
 
+// PosixShell returns the POSIX rule set's Shell on every build target, WindowsShell's twin: a
+// caller that pins `sh -c` quoting — the agent's recipe tests — asserts it on a Windows run as
+// well as natively.
+func PosixShell() Shell { return posixRules() }
+
 // IsCmd reports whether shell hands its lines to cmd.exe (`cmd /c`), whose quoting and
 // expansion rules differ from POSIX `sh -c` in ways a caller building a line must follow.
 func IsCmd(shell Shell) bool { return shell.Shell() == "cmd" }
