@@ -260,11 +260,12 @@ jobs:
         shell: bash
         run: go test -race -count=1 -timeout 30m ./internal/tui/
       - name: go test (race, internal/tui ConPTY, verbose)
-        # `-v` keeps the log of `TestConPTYPaintsTheIntendedFrame` when it skips: a ConPTY child
-        # that exits non-zero before writing its result has its exit status and the tail of its
-        # output logged, then skips (issue conpty-child-exit-runner), and without `-v` a skipped
-        # test's log is not printed. The step before this one already ran these tests; this
-        # one runs only them, so `-v` does not flood the log with the rest of the package.
+        # `-v` keeps the log of `TestConPTYPaintsTheIntendedFrame` when it passes: a ConPTY child
+        # that exits non-zero only because the race detector caught ultraviolet's input-reader
+        # race (charmbracelet/ultraviolet#241) has its race report logged and is tolerated, and
+        # without `-v` a passing test's log is not printed. The step before this one already ran
+        # these tests; this one runs only them, so `-v` does not flood the log with the rest of
+        # the package.
         if: ${{ !cancelled() }}
         shell: bash
         run: go test -race -count=1 -v -run '^TestConPTY' ./internal/tui/

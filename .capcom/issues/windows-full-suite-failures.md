@@ -36,3 +36,4 @@ The Windows CI job stays red until they are triaged, so it catches no new Window
 ## Log
 
 - 2026-11-30 Airic Lenz: Run 46486972199 (0490dd57f): same 14 packages fail plus the repo root, where TestBenchReadinessRunsAWorkflow/fan_out failed its TempDir cleanup ("being used by another process") — passed on run 46445738998, so a Windows flake, not new code.
+- 2026-12-01 Airic Lenz: Plan executed and archived (closeout 996af9a58, CI fixes 0ac437b71). CI run 46723335594: every job green except windows tests, which fails only the ConPTY step (TestConPTYPaintsTheIntendedFrame; child race, see conpty-child-exit-runner). Close once that step is green.

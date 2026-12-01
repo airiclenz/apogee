@@ -17,3 +17,8 @@ Plan `2026-11-30 - 00 - windows-full-suite-failures-plan` item 13 makes the pare
 ## Acceptance
 
 - The cause is read from the logged tail and the skip is removed or its reason made exact
+
+## Log
+
+- 2026-12-01 Airic Lenz: CI run 46723335594 (0ac437b71) and 46721925477 (996af9a58): the child now logs why it exits 1 — it writes its result, then the race detector fails TestConPTYChildProcess ('race detected during execution of test'). The racing goroutines are Bubble Tea's input reader in the child: ultraviolet TerminalReader.StreamEvents (terminal_reader.go:149) vs Program.initInputReader (bubbletea v2.0.8 tty.go:79), started from conptyChild (conpty_windows_test.go:450). The 8 KiB tail cuts off the WARNING header and the two access stacks, so the racing field is still unknown; a larger tail (or logging the head of the race report) is the next step. Only blocker left on the windows tests job.
+- 2026-12-01 Airic Lenz: Cause identified: the race is ultraviolet's own, charmbracelet/ultraviolet#241 — streamData sends buf.Bytes() on a channel, then Resets and refills the same buffer while StreamEvents still reads it. Matches the logged goroutines (17 created at terminal_reader.go:149, 15 at tty.go:79); no apogee code in either. The skip is removed: the parent now sets GORACE=log_path for the child, logs the race report from that file, and tolerates a non-zero exit only when every report has ultraviolet TerminalReader frames and no apogee frame in its access stacks (conptyOnlyUpstreamInputRace, with a table test). Product exposure filed as win-input-batch-overwrite. Not yet verified on the runner.

@@ -123,6 +123,17 @@ var (
 // end of the stream, where a Go test failure or a panic is printed.
 const conptyTailBytes = 8 << 10
 
+// The one data race a child may report and still be believed (see conptyOnlyUpstreamInputRace).
+const (
+	// conptyUpstreamRaceFrame is the type both of its accesses run under: ultraviolet's input reader.
+	conptyUpstreamRaceFrame = "github.com/charmbracelet/ultraviolet.(*TerminalReader)."
+	// conptyApogeeFrame marks a stack frame in apogee's own code, which that race never touches.
+	conptyApogeeFrame = "github.com/airiclenz/apogee/"
+	// conptyRaceEnv is the race detector's own options variable; its log_path option sends the
+	// reports to a file, where the pseudoconsole cannot re-wrap them.
+	conptyRaceEnv = "GORACE"
+)
+
 // conptyResult is what one child run measured. It crosses the process boundary as JSON, so every
 // field is plain data and an error is a string.
 type conptyResult struct {
@@ -227,6 +238,7 @@ func runConPTYChild(t *testing.T, arm string) conptyResult {
 		t.Fatalf("locate the test binary: %v", err)
 	}
 	resultPath := filepath.Join(t.TempDir(), "conpty-"+arm+".json")
+	raceLog := filepath.Join(t.TempDir(), "race-"+arm)
 
 	// The parent holds the console's input end open for the whole run: nothing types at it — the
 	// run is scripted by a ticker, not by keys — but a console whose input has hit EOF is not the
@@ -237,7 +249,7 @@ func runConPTYChild(t *testing.T, arm string) conptyResult {
 		CommandLine: windows.ComposeCommandLine([]string{
 			exe, "-test.run=^TestConPTYChildProcess$", "-test.count=1", "-test.timeout=" + conptyChildTestTimeout.String(),
 		}),
-		Env:  append(os.Environ(), conptyResultEnv+"="+resultPath, conptyArmEnv+"="+arm),
+		Env:  conptyChildEnv(os.Environ(), resultPath, arm, raceLog),
 		Cols: conptyCols,
 		Rows: conptyRows,
 	})
@@ -264,7 +276,14 @@ func runConPTYChild(t *testing.T, arm string) conptyResult {
 		t.Fatalf("child (%s arm): %v", arm, err)
 	}
 	if code != 0 {
-		failedConPTYChild(t, pty, drained, arm, code, resultPath)
+		logFailedConPTYChild(t, pty, drained, arm, code, resultPath)
+		reports := conptyRaceReports(t, raceLog)
+		if !conptyOnlyUpstreamInputRace(reports) {
+			t.Fatalf("child (%s arm): the child exited with status %d", arm, code)
+		}
+		t.Logf("child (%s arm): exit status %d tolerated — all %d data race(s) it reported are inside "+
+			"ultraviolet's Windows input reader, with no apogee frame in either access "+
+			"(charmbracelet/ultraviolet#241)", arm, code, len(reports))
 	}
 
 	raw, err := os.ReadFile(resultPath)
@@ -286,12 +305,11 @@ func runConPTYChild(t *testing.T, arm string) conptyResult {
 	return res
 }
 
-// failedConPTYChild reports a child that exited with a non-zero code, and never returns. It logs
-// the code, the tail of the child's output and the result's Err if a result was written, in the
-// order the PseudoConsole doc prescribes for a reader that wants the final frame: Release, drain to
-// io.EOF, then CloseOutput. A child that wrote a result fails as before; one that died before
-// writing any skips, since that exit is not tied to apogee's fix (issue conpty-child-exit-runner).
-func failedConPTYChild(t *testing.T, pty *platform.PseudoConsole, drained <-chan []byte, arm string, code int, resultPath string) {
+// logFailedConPTYChild logs what a child that exited with a non-zero code left behind: the code,
+// the tail of its output and the result's Err if a result was written, in the order the
+// PseudoConsole doc prescribes for a reader that wants the final frame: Release, drain to io.EOF,
+// then CloseOutput. Whether the run can still be believed is the caller's decision.
+func logFailedConPTYChild(t *testing.T, pty *platform.PseudoConsole, drained <-chan []byte, arm string, code int, resultPath string) {
 	t.Helper()
 
 	_ = pty.Release()
@@ -306,8 +324,7 @@ func failedConPTYChild(t *testing.T, pty *platform.PseudoConsole, drained <-chan
 			arm, code, conptyDrainTimeout)
 	}
 
-	raw, readErr := os.ReadFile(resultPath)
-	if readErr == nil {
+	if raw, err := os.ReadFile(resultPath); err == nil {
 		var res conptyResult
 		if err := json.Unmarshal(raw, &res); err != nil {
 			t.Logf("child (%s arm) result: %v", arm, err)
@@ -316,12 +333,81 @@ func failedConPTYChild(t *testing.T, pty *platform.PseudoConsole, drained <-chan
 		}
 	}
 	_ = pty.CloseOutput()
+}
 
-	if readErr != nil {
-		t.Skipf("windows: the ConPTY child exited with status %d before writing a result on this host "+
-			"(issue conpty-child-exit-runner); its output is logged above", code)
+// conptyChildEnv is the child's environment: the parent's, plus the child's contract and a race
+// detector told to write its reports to raceLog.<pid> instead of into the pseudoconsole. A GORACE
+// the parent inherited is dropped, so the log path cannot be lost to a duplicate key.
+func conptyChildEnv(parent []string, resultPath, arm, raceLog string) []string {
+	env := make([]string, 0, len(parent)+3)
+	for _, kv := range parent {
+		key, _, _ := strings.Cut(kv, "=")
+		if !strings.EqualFold(key, conptyRaceEnv) {
+			env = append(env, kv)
+		}
 	}
-	t.Fatalf("child (%s arm): the child exited with status %d", arm, code)
+	return append(env,
+		conptyResultEnv+"="+resultPath,
+		conptyArmEnv+"="+arm,
+		conptyRaceEnv+"=log_path="+raceLog)
+}
+
+// conptyRaceReports logs and returns the data-race reports the child's race detector wrote, one
+// string per report. A child built without -race, or one that raced nowhere, wrote none.
+func conptyRaceReports(t *testing.T, raceLog string) []string {
+	t.Helper()
+
+	paths, err := filepath.Glob(raceLog + ".*")
+	if err != nil {
+		t.Fatalf("race log pattern: %v", err)
+	}
+	var reports []string
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("race log: %v", err)
+		}
+		t.Logf("the child's race detector reported:\n%s", raw)
+		reports = append(reports, splitRaceReports(string(raw))...)
+	}
+	return reports
+}
+
+// splitRaceReports cuts a race detector log into its reports. The detector fences each one with a
+// row of equals signs; text between fences that is not a report is dropped.
+func splitRaceReports(log string) []string {
+	var reports []string
+	for _, block := range strings.Split(log, "==================") {
+		if strings.Contains(block, "WARNING: DATA RACE") {
+			reports = append(reports, block)
+		}
+	}
+	return reports
+}
+
+// conptyOnlyUpstreamInputRace reports whether reports is non-empty and every report in it is the
+// one race this harness cannot avoid: ultraviolet's Windows input reader sends a buffer to its
+// consumer and then reuses it for the next batch of console input, so the consumer's read and the
+// reader's next write race (charmbracelet/ultraviolet#241, open as of 2026-12-01). GitHub's runner
+// hits it whenever the console delivers two input batches back to back at start-up. The Go test
+// framework then fails the child — after it has written its result, which the race cannot have
+// touched: the measurement is of the console's output.
+//
+// The match is on the two ACCESS stacks only, the part of a report before its first "created at:".
+// Both must be free of apogee frames and run under ultraviolet's TerminalReader; apogee's own
+// frames legitimately appear below that, in the stack that created the goroutines. Any other race
+// — one apogee's code takes part in — still fails the test.
+func conptyOnlyUpstreamInputRace(reports []string) bool {
+	if len(reports) == 0 {
+		return false
+	}
+	for _, report := range reports {
+		accesses, _, _ := strings.Cut(report, " created at:")
+		if !strings.Contains(accesses, conptyUpstreamRaceFrame) || strings.Contains(accesses, conptyApogeeFrame) {
+			return false
+		}
+	}
+	return true
 }
 
 // conptyTail is an io.Writer that keeps only the last max bytes written to it.
@@ -396,6 +482,59 @@ func conptyBareLFs(path string) (int, error) {
 		}
 	}
 	return bare, nil
+}
+
+// TestConPTYOnlyUpstreamInputRace pins which race reports let a child's non-zero exit stand: only
+// ultraviolet's input-reader race, and never one with an apogee frame in an access stack.
+func TestConPTYOnlyUpstreamInputRace(t *testing.T) {
+	t.Parallel()
+
+	const (
+		upstreamAccesses = `WARNING: DATA RACE
+Write at 0x00c000180000 by goroutine 17:
+  bytes.(*Buffer).WriteString()
+  github.com/charmbracelet/ultraviolet.(*TerminalReader).serializeWin32InputRecords()
+  github.com/charmbracelet/ultraviolet.(*TerminalReader).streamData()
+
+Previous read at 0x00c000180000 by goroutine 15:
+  bytes.(*Buffer).Write()
+  github.com/charmbracelet/ultraviolet.(*TerminalReader).StreamEvents()
+`
+		createdByApogee = `
+Goroutine 15 (running) created at:
+  charm.land/bubbletea/v2.(*Program).initInputReader()
+  github.com/airiclenz/apogee/internal/tui.conptyChild()
+`
+		apogeeAccesses = `WARNING: DATA RACE
+Write at 0x00c000180000 by goroutine 9:
+  github.com/airiclenz/apogee/internal/tui.conptyModel.Update()
+
+Previous read at 0x00c000180000 by goroutine 15:
+  github.com/charmbracelet/ultraviolet.(*TerminalReader).StreamEvents()
+`
+		fence = "==================\n"
+	)
+
+	tests := []struct {
+		name string
+		log  string
+		want bool
+	}{
+		{"no report", "", false},
+		{"the upstream race, goroutines created under apogee", fence + upstreamAccesses + createdByApogee + fence, true},
+		{"the upstream race twice", fence + upstreamAccesses + fence + fence + upstreamAccesses + createdByApogee + fence, true},
+		{"an apogee frame in an access", fence + apogeeAccesses + createdByApogee + fence, false},
+		{"the upstream race beside an apogee one", fence + upstreamAccesses + fence + fence + apogeeAccesses + fence, false},
+		{"a race in neither", fence + "WARNING: DATA RACE\nWrite at 0x1 by goroutine 3:\n  os.(*File).Write()\n" + fence, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := conptyOnlyUpstreamInputRace(splitRaceReports(tt.log)); got != tt.want {
+				t.Errorf("conptyOnlyUpstreamInputRace = %v, want %v", got, tt.want)
+			}
+		})
+	}
 }
 
 // ----------------------------------------------------------------------------
