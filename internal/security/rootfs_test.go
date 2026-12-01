@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"testing"
 )
 
@@ -70,10 +71,113 @@ func TestRootFSServesTheOpenErrorForAMissingFolder(t *testing.T) {
 		t.Fatal("RootFS(missing folder) = nil; want an FS that refuses every read")
 	}
 	for _, name := range []string{"p.md", "."} {
-		if _, err := files.Open(name); !errors.Is(err, fs.ErrNotExist) {
+		_, err := files.Open(name)
+		if !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("Open(%s) on a missing folder = %v; want its not-exist error", name, err)
 		}
+		var pathErr *fs.PathError
+		if !errors.As(err, &pathErr) || pathErr.Op != "open" || pathErr.Path != name {
+			t.Errorf("Open(%s) on a missing folder = %#v; want an open error naming %s", name, err, name)
+		}
 	}
+}
+
+// RootFS holds no handle on its folder once a call returns: after reads of every kind — a file, a
+// directory listing, a stat, a walk, and an Open whose file the caller closed — the folder is
+// removed at once. Windows refuses to remove a folder while any handle on it is open.
+func TestRootFSHoldsNoHandleAfterACall(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "workspace")
+	writeRootFSFile(t, filepath.Join(dir, "sub", "real.md"), "in the folder")
+	files := RootFS(dir)
+
+	if body, err := fs.ReadFile(files, "sub/real.md"); err != nil || string(body) != "in the folder" {
+		t.Fatalf("ReadFile(sub/real.md) = %q, %v; want the folder's file", body, err)
+	}
+	if _, err := fs.Stat(files, "sub"); err != nil {
+		t.Fatalf("Stat(sub) = %v", err)
+	}
+	if err := fs.WalkDir(files, ".", func(string, fs.DirEntry, error) error { return nil }); err != nil {
+		t.Fatalf("WalkDir(.) = %v", err)
+	}
+	entries, err := fs.ReadDir(files, ".")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("ReadDir(.) = %v, %v; want the one folder", entries, err)
+	}
+	if _, err := entries[0].Info(); err != nil {
+		t.Fatalf("Info of a listed entry after its call returned = %v", err)
+	}
+	listed := readOpenedDir(t, files, "sub")
+	if len(listed) != 1 || listed[0] != "real.md" {
+		t.Fatalf("an opened folder listed %v after its root closed; want [real.md]", listed)
+	}
+
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatalf("RemoveAll after reads through RootFS = %v; want the folder free to remove", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Stat after RemoveAll = %v; want the folder gone", err)
+	}
+}
+
+// One RootFS holds no descriptor past its call however many are built: a hundred FSes, one read
+// each, leave the process's descriptor count no higher than it started (bites on Linux, where
+// /proc/self/fd counts them; a root held until its finalizer would add one per FS). The garbage
+// collector is held off for the loop so no finalizer can hide a leak; the count may still fall
+// below its start, as the collector before the loop can close descriptors earlier tests left.
+// Serial: the package's parallel tests open descriptors of their own.
+func TestRootFSOpensNoDescriptorThatOutlivesItsCall(t *testing.T) {
+	if _, err := os.Stat("/proc/self/fd"); err != nil {
+		t.Skip("no /proc/self/fd to count descriptors on this OS")
+	}
+
+	dir := t.TempDir()
+	writeRootFSFile(t, filepath.Join(dir, "p.md"), "prompt")
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	start := openDescriptors(t)
+	for range 100 {
+		if _, err := fs.ReadFile(RootFS(dir), "p.md"); err != nil {
+			t.Fatalf("ReadFile(p.md) = %v", err)
+		}
+	}
+	if end := openDescriptors(t); end > start {
+		t.Errorf("open descriptors after 100 RootFS reads = %d, started at %d; want none left open", end, start)
+	}
+}
+
+// readOpenedDir opens name through files — a call that closes its root before it returns — and
+// lists the opened folder through the file alone, closing it after.
+func readOpenedDir(t *testing.T, files fs.FS, name string) []string {
+	t.Helper()
+	file, err := files.Open(name)
+	if err != nil {
+		t.Fatalf("Open(%s) = %v", name, err)
+	}
+	defer file.Close()
+	dir, ok := file.(fs.ReadDirFile)
+	if !ok {
+		t.Fatalf("Open(%s) = %T; want a folder that lists", name, file)
+	}
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		t.Fatalf("ReadDir on the opened %s = %v", name, err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+// openDescriptors counts the process's open file descriptors through /proc/self/fd.
+func openDescriptors(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatalf("count descriptors: %v", err)
+	}
+	return len(entries)
 }
 
 // writeRootFSFile writes content to path, creating its parent folders.

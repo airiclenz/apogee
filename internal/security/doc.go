@@ -173,8 +173,10 @@
 // Windows, which has no such flag and no pipe inside a workspace tree.
 // rootfs.go is the read side's fs.FS form — RootFS, a folder served through an os.Root so a
 // symlink resolving outside it (and any absolute symlink) is refused while a relative in-root one
-// is followed, for readers handed an fs.FS (a skill folder, a workflow workspace); unopenedFS is
-// the non-nil FS it returns for a folder that will not open, failing every Open with that error.
+// is followed, for readers handed an fs.FS (a skill folder, a workflow workspace). Each call opens
+// its own root and closes it before returning, so no handle on the folder outlives the call (a
+// held one stops Windows removing, renaming or moving it), and a folder that will not open fails
+// every call with that open error.
 // writepermit.go is the fence's one exception and the whole of it: the approved escape target
 // (ADR 0049). openMutationRoot — the single place every Fence verb decides which root bounds
 // it — plus the re-resolution that reproduces dispatch's classification rather than trusting

@@ -250,6 +250,39 @@ func TestSkillFilesServesAnErrorForAnUnopenableFolder(t *testing.T) {
 	}
 }
 
+// A recipe's folder is free the moment its reads are done: after the recipe's prompt is read and
+// its folder listed through the served Files, the folder is removed at once. Windows refuses to
+// remove a folder while any handle on it is open, so a root held for the recipe's lifetime fails.
+func TestCatalogRecipeFilesHoldNoHandleOnTheFolder(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "sweep")
+	mustWrite(t, filepath.Join(dir, "prompts", "item.md"), "check {item}")
+	plan := workflow.Plan{Name: "sweep", Stages: []workflow.Stage{{
+		Name: "items", Kind: workflow.StageFanout, Task: "check {item}",
+		Over: &workflow.ItemSource{List: []string{"a"}},
+	}}}
+	c := build(Skill{ID: "sweep", Recipe: &plan, Dir: dir})
+
+	recipe, ok := c.Recipe("sweep")
+	if !ok || recipe.Files == nil {
+		t.Fatalf("Recipe(sweep) = %+v, %v; want the recipe with its folder", recipe, ok)
+	}
+	if body, err := fs.ReadFile(recipe.Files, "prompts/item.md"); err != nil || string(body) != "check {item}" {
+		t.Fatalf("ReadFile(prompts/item.md) = %q, %v; want the recipe's prompt", body, err)
+	}
+	if _, err := fs.ReadDir(recipe.Files, "prompts"); err != nil {
+		t.Fatalf("ReadDir(prompts) = %v", err)
+	}
+
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatalf("RemoveAll after reading the recipe's folder = %v; want it free to remove", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Stat after RemoveAll = %v; want the folder gone", err)
+	}
+}
+
 // mustWrite writes content to path, creating its parent folders.
 func mustWrite(t *testing.T, path, content string) {
 	t.Helper()

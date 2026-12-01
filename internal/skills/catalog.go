@@ -227,12 +227,12 @@ func clonePlan(plan workflow.Plan) workflow.Plan {
 //
 // A folder on disk is served through security.RootFS, never os.DirFS: a repo can ship a recipe's
 // `prompt:` file as a symlink to a host file, and os.DirFS follows it out of the folder, where the
-// root refuses every path that resolves outside it (and every absolute symlink target). The root
-// stays open for as long as the returned FS is reachable — the recipe run holding it — and is
-// closed by os.Root's own finalizer after that, so no caller has a handle to release. A folder
-// that will not open (removed since discovery) still yields a non-nil FS whose every Open returns
-// that error: nil would send the prompt reader to its workspace fallback and read a same-named
-// file from the wrong tree.
+// root refuses every path that resolves outside it (and every absolute symlink target). Each read
+// opens its own root and closes it before returning, so the recipe run holding the FS holds no
+// handle on the folder between reads, and the folder can be removed or moved once a read is done.
+// A folder that will not open (removed since discovery) still yields a non-nil FS whose every read
+// returns that error: nil would send the prompt reader to its workspace fallback and read a
+// same-named file from the wrong tree.
 func skillFiles(dir string) fs.FS {
 	if rel, shipped := strings.CutPrefix(dir, ShippedMountPrefix); shipped {
 		files, err := fs.Sub(shippedFiles, path.Join(shippedDir, rel))
