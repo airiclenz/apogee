@@ -349,7 +349,8 @@ func conptyChildEnv(parent []string, resultPath, arm, raceLog string) []string {
 	return append(env,
 		conptyResultEnv+"="+resultPath,
 		conptyArmEnv+"="+arm,
-		conptyRaceEnv+"=log_path="+raceLog)
+		// Quoted: the detector's option parser ends a bare value at ':', which a drive letter has.
+		conptyRaceEnv+"=log_path='"+raceLog+"'")
 }
 
 // conptyRaceReports logs and returns the data-race reports the child's race detector wrote, one
