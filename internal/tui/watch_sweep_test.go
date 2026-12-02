@@ -26,10 +26,16 @@ import (
 // ----------------------------------------------------------------------------
 //
 // TestWatchReachesNoHostThroughAnyCommandOrPicker drives every row of the two tables a verb and a
-// picker kind are registered in (commandSpecs, pickerOfferings) over a watch whose nine host seams
-// record every call into one log, so a row added to either table is swept the day it lands. A reach
-// it finds is a defect in a door that should have asked [Model.watchRefusal]: it is fixed there,
-// never allow-listed here.
+// picker kind are registered in (commandSpecs, pickerOfferings) over a watch whose host seams record
+// every call into one log, so a row added to either table is swept the day it lands. The seams are
+// the owner's nine, parked behind the watch, and the two a watch holds in their place: the
+// inertEngine and the empty session host, each wrapped in a recorder so a call that reaches one fails
+// by name instead of vanishing into a stand-in that answers nothing. A reach it finds is a defect in
+// a door that should have asked [Model.watchRefusal]: it is fixed there, never allow-listed here.
+//
+// What each verb may do is read from sweepVerbOutcomes, a table written out here, never from the
+// watch's own [Model.watchRefuses]: a sweep that asked the code under test what to expect would pass
+// a verb wrongly added to the view-only set.
 
 // sweepRowReads are the seam calls the sweep does not count: the reads a pane or a menu makes to
 // list its own rows, asked on every draw before any accept can refuse (pickerKey). A picker standing
@@ -70,6 +76,56 @@ var sweepPanelWidthWrites = map[string]string{
 	"/panel width 40":    "SettingsHost.Write " + domain.UIKeySidePanelWidth,
 	"/panel width reset": "SettingsHost.Reset " + domain.UIKeySidePanelWidth,
 }
+
+// sweepVerbOutcomes is what each commandSpecs verb does while watching, sent bare or with its
+// sweepArgLines: a view-only verb runs, every other verb is refused. It is written out rather than
+// derived from watchVerbs so that a verb added there by mistake fails here. /panel's two width forms,
+// which run, are sweepPanelWidthWrites' to judge. A verb with no row, and a row with no verb, fail the
+// sweep by name.
+//
+// String literals and panelVerb only: a package-level variable must not read commandSpecs, which init
+// fills after every declaration (command.go).
+var sweepVerbOutcomes = map[string]sweepOutcome{
+	"advice":            sweepRefused,
+	"bg":                sweepRefused,
+	"clear":             sweepRefused,
+	"color-scheme":      sweepRefused,
+	"compact":           sweepRefused,
+	"confine":           sweepRefused,
+	"continue":          sweepRefused,
+	"effort":            sweepRefused,
+	"fork":              sweepRefused,
+	"git":               sweepRefused,
+	"help":              sweepRan,
+	"inspect":           sweepRan,
+	"mcp":               sweepRan,
+	"model":             sweepRefused,
+	"new":               sweepRefused,
+	panelVerb:           sweepRefused,
+	"redo":              sweepRefused,
+	"rename":            sweepRefused,
+	"schedule":          sweepRefused,
+	"schedule-stop":     sweepRefused,
+	"server":            sweepRefused,
+	"sessions":          sweepRefused,
+	"settings":          sweepRefused,
+	"skills":            sweepRefused,
+	"stop-server":       sweepRefused,
+	"sub-agents-server": sweepRefused,
+	"thinking":          sweepRan,
+	"undo":              sweepRefused,
+	"unload-model":      sweepRefused,
+	"usage":             sweepRan,
+	"version":           sweepRan,
+	"workflows":         sweepRefused,
+}
+
+// The seams the fixture's two watch stand-ins log under: the inertEngine a watch holds for an engine,
+// and the recorder it seats where a watch holds no session host.
+const (
+	watchEngineSeam   = "inertEngine"
+	watchSessionsSeam = "nilSessionHost"
+)
 
 // sweepOutcome is what an act may do while watching.
 type sweepOutcome int
@@ -114,8 +170,18 @@ func TestWatchReachesNoHostThroughAnyCommandOrPicker(t *testing.T) {
 		acts = append(acts, sweepAct{name: name, log: f.log, allowed: allowed, done: runSweepCmd(cmd)})
 	}
 
+	for verb := range sweepVerbOutcomes {
+		if !slices.ContainsFunc(commandSpecs, func(spec commandSpec) bool { return spec.name == verb }) {
+			t.Errorf("sweepVerbOutcomes has a row for /%s, which commandSpecs does not register — drop it", verb)
+		}
+	}
 	for _, spec := range commandSpecs {
 		verb := "/" + spec.name
+		ran, hasRow := sweepVerbOutcomes[spec.name]
+		if !hasRow {
+			t.Errorf("/%s has no row in sweepVerbOutcomes — say whether a watch runs or refuses it", spec.name)
+			continue
+		}
 		lines, hasLines := sweepArgLines[spec.name]
 		if spec.takesArgs && !hasLines {
 			t.Errorf("/%s takes arguments and sweepArgLines names no line for it — add one", spec.name)
@@ -133,7 +199,7 @@ func TestWatchReachesNoHostThroughAnyCommandOrPicker(t *testing.T) {
 				if !ok {
 					continue
 				}
-				want, allowed := sweepLineOutcome(f.watching, line)
+				want, allowed := sweepLineOutcome(line)
 				record(name, f, m, cmd, want, line, allowed...)
 			}
 
@@ -155,7 +221,7 @@ func TestWatchReachesNoHostThroughAnyCommandOrPicker(t *testing.T) {
 			case spec.takesArgs && !spec.runsBareAtAccept:
 				// The splice leaves the verb and the separator its arguments follow.
 				want, draft = sweepSpliced, verb+" "
-			case watchVerbs[spec.name]:
+			case ran == sweepRan:
 				want = sweepRan
 			}
 			record(name, f, m, cmd, want, draft)
@@ -213,20 +279,33 @@ func sweepStep(t *testing.T, name string, f *sweepFixture, m Model, msg tea.Msg)
 		}
 	}()
 	next, cmd = stepCmd(t, m, msg)
+	holdsWatchStandIns(t, name, next)
 	return next, cmd, true
 }
 
-// sweepLineOutcome is what a typed line may do while watching, and what it may log: a view-only verb
-// runs, a /panel width line runs and logs its one write, and every other line is refused.
-func sweepLineOutcome(watching Model, line string) (sweepOutcome, []string) {
+// holdsWatchStandIns fails the act when the Model it stepped to no longer holds the fixture's two
+// recording stand-ins: a fold that swapped either out (foldForOwner parks the owner's seams and
+// clears the session host after every owner Msg) would leave the rest of the act reaching a seam that
+// logs nothing, and the sweep would pass on silence.
+func holdsWatchStandIns(t *testing.T, name string, m Model) {
+	t.Helper()
+	if eng, ok := m.eng.(recEngine); !ok || eng.seam != watchEngineSeam {
+		t.Errorf("%s: the stepped Model holds the engine %T; want the %s recorder the fixture seated", name, m.eng, watchEngineSeam)
+	}
+	if host, ok := m.sessions.(recSessionHost); !ok || host.seam != watchSessionsSeam {
+		t.Errorf("%s: the stepped Model holds the session host %T; want the %s recorder the fixture seated", name, m.sessions, watchSessionsSeam)
+	}
+}
+
+// sweepLineOutcome is what a typed line may do while watching, and what it may log: a /panel width
+// line runs and logs its one write, and every other line does what sweepVerbOutcomes says its verb
+// does, logging nothing. The caller has checked the verb has a row.
+func sweepLineOutcome(line string) (sweepOutcome, []string) {
 	if write, ok := sweepPanelWidthWrites[line]; ok {
 		return sweepRan, []string{write}
 	}
-	parsed := parseInput(line, func(string) bool { return false })
-	if watching.watchRefuses(parsed) {
-		return sweepRefused, nil
-	}
-	return sweepRan, nil
+	verb, _, _ := strings.Cut(strings.TrimPrefix(line, "/"), " ")
+	return sweepVerbOutcomes[verb], nil
 }
 
 // sendLineModel is m with line typed into the box, ready for its ⏎.
@@ -293,7 +372,7 @@ func runSweepCmd(cmd tea.Cmd) <-chan struct{} {
 }
 
 // ----------------------------------------------------------------------------
-// The fixture: a watch whose nine host seams record into one log
+// The fixture: a watch whose host seams and two stand-ins record into one log
 // ----------------------------------------------------------------------------
 
 // sweepFixture is one watching Model over recording seams, and the log they share.
@@ -303,8 +382,9 @@ type sweepFixture struct {
 }
 
 // newSweepFixture enters a watch over a Model whose nine host seams record every call into one log,
-// with effort support seated so the dropdown offers /effort. running opens the watched Exchange. The
-// log starts empty once the setup has read what it reads.
+// with effort support seated so the dropdown offers /effort, then wraps the watch's two stand-ins —
+// its inertEngine and its absent session host — in recorders on the same log. running opens the
+// watched Exchange. The log starts empty once the setup has read what it reads.
 func newSweepFixture(t *testing.T, running bool) *sweepFixture {
 	t.Helper()
 	log := &seamLog{}
@@ -322,10 +402,10 @@ func newSweepFixture(t *testing.T, running bool) *sweepFixture {
 	opts.GitActions = recGitActionsHost{log, &fakeGitActionsHost{branches: []string{"main", "feature"}}}
 	opts.Schedules = recScheduler{log, &fakeScheduler{live: []schedule.Status{{ID: "sch-1", Name: "nightly", Cycle: time.Hour}}}}
 	opts.Delegation = recDelegationHost{log, &fakeDelegationHost{targets: []ServerChoice{{Name: "other", Endpoint: "http://other:1234"}}}}
-	opts.Sessions = recSessionHost{log, &fakeSessionHost{}}
+	opts.Sessions = recSessionHost{log: log, seam: "SessionHost", inner: &fakeSessionHost{}}
 
 	f := newWatchFixture(t, "watched", recordHeadEntries(), 3)
-	m := newTestModelEng(t, recEngine{log, watchEngine()}, opts)
+	m := newTestModelEng(t, recEngine{log: log, seam: "Engine", inner: watchEngine()}, opts)
 	m.hb.effort = domain.EffortSupport{
 		Supported: true,
 		Dialect:   domain.EffortDialectReasoning,
@@ -344,6 +424,19 @@ func newSweepFixture(t *testing.T, running bool) *sweepFixture {
 			t.Fatalf("setup: state = %v; want the watched run running", m.state)
 		}
 	}
+	// A watch holds an inertEngine and a nil session host, so a reach to either would land nowhere and
+	// log nothing. Each is swapped for a recorder here, past the setup that read the owner's: a door
+	// that should have refused and calls the stand-in anyway fails the sweep by name, instead of
+	// passing because the stand-in swallowed the call.
+	if _, ok := m.eng.(inertEngine); !ok {
+		t.Fatalf("setup: the watch holds a %T; want the inertEngine the stand-in recorder wraps", m.eng)
+	}
+	if m.sessions != nil {
+		t.Fatalf("setup: the watch holds the session host %T; want none", m.sessions)
+	}
+	m.eng = recEngine{log: log, seam: watchEngineSeam, inner: m.eng}
+	// A pointer: the fake holds a mutex, and the Model is copied on every Update.
+	m.sessions = recSessionHost{log: log, seam: watchSessionsSeam, inner: &fakeSessionHost{}}
 	log.reset()
 	return &sweepFixture{watching: m, log: log}
 }
@@ -385,205 +478,211 @@ func (l *seamLog) acts() []string {
 // embedding it, so a method added to the interface fails the build here instead of passing through
 // unlogged.
 
+// recEngine logs each call under seam: "Engine" for the watcher's own engine the fixture builds the
+// Model over, "inertEngine" for the stand-in a watch holds in its place.
 type recEngine struct {
 	log   *seamLog
+	seam  string
 	inner Engine
 }
 
 var _ Engine = recEngine{}
 
 func (r recEngine) Submit(in domain.UserInput) error {
-	r.log.add("Engine.Submit")
+	r.log.add(r.seam + ".Submit")
 	return r.inner.Submit(in)
 }
 
 func (r recEngine) Step(ctx context.Context) (domain.StepResult, error) {
-	r.log.add("Engine.Step")
+	r.log.add(r.seam + ".Step")
 	return r.inner.Step(ctx)
 }
 
 func (r recEngine) Snapshot() (domain.Session, error) {
-	r.log.add("Engine.Snapshot")
+	r.log.add(r.seam + ".Snapshot")
 	return r.inner.Snapshot()
 }
 
 func (r recEngine) CutSnapshot(dropExchanges int) (domain.Session, error) {
-	r.log.add("Engine.CutSnapshot")
+	r.log.add(r.seam + ".CutSnapshot")
 	return r.inner.CutSnapshot(dropExchanges)
 }
 
 func (r recEngine) Interject(ctx context.Context, in domain.UserInput) error {
-	r.log.add("Engine.Interject")
+	r.log.add(r.seam + ".Interject")
 	return r.inner.Interject(ctx, in)
 }
 
 func (r recEngine) InterjectChild(runID string, in domain.UserInput) error {
-	r.log.add("Engine.InterjectChild")
+	r.log.add(r.seam + ".InterjectChild")
 	return r.inner.InterjectChild(runID, in)
 }
 
 func (r recEngine) InterjectChildNow(runID string, in domain.UserInput) error {
-	r.log.add("Engine.InterjectChildNow")
+	r.log.add(r.seam + ".InterjectChildNow")
 	return r.inner.InterjectChildNow(runID, in)
 }
 
 func (r recEngine) StopChild(runID string) error {
-	r.log.add("Engine.StopChild")
+	r.log.add(r.seam + ".StopChild")
 	return r.inner.StopChild(runID)
 }
 
 func (r recEngine) ClearContext() error {
-	r.log.add("Engine.ClearContext")
+	r.log.add(r.seam + ".ClearContext")
 	return r.inner.ClearContext()
 }
 
 func (r recEngine) AbortExchange() {
-	r.log.add("Engine.AbortExchange")
+	r.log.add(r.seam + ".AbortExchange")
 	r.inner.AbortExchange()
 }
 
 func (r recEngine) SettleExchange() bool {
-	r.log.add("Engine.SettleExchange")
+	r.log.add(r.seam + ".SettleExchange")
 	return r.inner.SettleExchange()
 }
 
 func (r recEngine) RestoreSession(s domain.Session) error {
-	r.log.add("Engine.RestoreSession")
+	r.log.add(r.seam + ".RestoreSession")
 	return r.inner.RestoreSession(s)
 }
 
 func (r recEngine) InExchange() bool {
-	r.log.add("Engine.InExchange")
+	r.log.add(r.seam + ".InExchange")
 	return r.inner.InExchange()
 }
 
 func (r recEngine) ContextFilesReport() domain.ContextFilesReport {
-	r.log.add("Engine.ContextFilesReport")
+	r.log.add(r.seam + ".ContextFilesReport")
 	return r.inner.ContextFilesReport()
 }
 
 func (r recEngine) ContextEstimate() int {
-	r.log.add("Engine.ContextEstimate")
+	r.log.add(r.seam + ".ContextEstimate")
 	return r.inner.ContextEstimate()
 }
 
 func (r recEngine) Compact(ctx context.Context) (bool, error) {
-	r.log.add("Engine.Compact")
+	r.log.add(r.seam + ".Compact")
 	return r.inner.Compact(ctx)
 }
 
 func (r recEngine) SetMode(mode domain.Mode) {
-	r.log.add("Engine.SetMode")
+	r.log.add(r.seam + ".SetMode")
 	r.inner.SetMode(mode)
 }
 
 func (r recEngine) SetConfineToWorkspace(on bool) {
-	r.log.add("Engine.SetConfineToWorkspace")
+	r.log.add(r.seam + ".SetConfineToWorkspace")
 	r.inner.SetConfineToWorkspace(on)
 }
 
 func (r recEngine) SetAllowRules(rules []domain.AllowRule) {
-	r.log.add("Engine.SetAllowRules")
+	r.log.add(r.seam + ".SetAllowRules")
 	r.inner.SetAllowRules(rules)
 }
 
 func (r recEngine) ConfineToWorkspace() bool {
-	r.log.add("Engine.ConfineToWorkspace")
+	r.log.add(r.seam + ".ConfineToWorkspace")
 	return r.inner.ConfineToWorkspace()
 }
 
 func (r recEngine) UndoPreview() (undo.Step, bool) {
-	r.log.add("Engine.UndoPreview")
+	r.log.add(r.seam + ".UndoPreview")
 	return r.inner.UndoPreview()
 }
 
 func (r recEngine) UndoRevert(generation uint64) (undo.Report, error) {
-	r.log.add("Engine.UndoRevert")
+	r.log.add(r.seam + ".UndoRevert")
 	return r.inner.UndoRevert(generation)
 }
 
 func (r recEngine) RedoPreview() (undo.Step, bool) {
-	r.log.add("Engine.RedoPreview")
+	r.log.add(r.seam + ".RedoPreview")
 	return r.inner.RedoPreview()
 }
 
 func (r recEngine) RedoRevert(generation uint64) (undo.Report, error) {
-	r.log.add("Engine.RedoRevert")
+	r.log.add(r.seam + ".RedoRevert")
 	return r.inner.RedoRevert(generation)
 }
 
 func (r recEngine) UndoNote() string {
-	r.log.add("Engine.UndoNote")
+	r.log.add(r.seam + ".UndoNote")
 	return r.inner.UndoNote()
 }
 
 func (r recEngine) SetEffortOverride(effort domain.ThinkingEffort) {
-	r.log.add("Engine.SetEffortOverride")
+	r.log.add(r.seam + ".SetEffortOverride")
 	r.inner.SetEffortOverride(effort)
 }
 
 func (r recEngine) ThinkingEffort() (domain.ThinkingEffort, domain.ThinkingEffort) {
-	r.log.add("Engine.ThinkingEffort")
+	r.log.add(r.seam + ".ThinkingEffort")
 	return r.inner.ThinkingEffort()
 }
 
 func (r recEngine) Wake(ctx context.Context) (bool, error) {
-	r.log.add("Engine.Wake")
+	r.log.add(r.seam + ".Wake")
 	return r.inner.Wake(ctx)
 }
 
 func (r recEngine) TakeWorkflowNotes() (domain.UserInput, bool) {
-	r.log.add("Engine.TakeWorkflowNotes")
+	r.log.add(r.seam + ".TakeWorkflowNotes")
 	return r.inner.TakeWorkflowNotes()
 }
 
 func (r recEngine) StartRecipe(ctx context.Context, launch domain.RecipeLaunch) (string, error) {
-	r.log.add("Engine.StartRecipe")
+	r.log.add(r.seam + ".StartRecipe")
 	return r.inner.StartRecipe(ctx, launch)
 }
 
 func (r recEngine) WorkflowPrompts() []domain.WorkflowPrompt {
-	r.log.add("Engine.WorkflowPrompts")
+	r.log.add(r.seam + ".WorkflowPrompts")
 	return r.inner.WorkflowPrompts()
 }
 
 func (r recEngine) AnswerWorkflowPrompt(id uint64, answer domain.WorkflowPromptAnswer) bool {
-	r.log.add("Engine.AnswerWorkflowPrompt")
+	r.log.add(r.seam + ".AnswerWorkflowPrompt")
 	return r.inner.AnswerWorkflowPrompt(id, answer)
 }
 
 func (r recEngine) Workflows() ([]workflow.Info, error) {
-	r.log.add("Engine.Workflows")
+	r.log.add(r.seam + ".Workflows")
 	return r.inner.Workflows()
 }
 
 func (r recEngine) StopWorkflow(id string) error {
-	r.log.add("Engine.StopWorkflow")
+	r.log.add(r.seam + ".StopWorkflow")
 	return r.inner.StopWorkflow(id)
 }
 
 func (r recEngine) RerunFailed(id string) error {
-	r.log.add("Engine.RerunFailed")
+	r.log.add(r.seam + ".RerunFailed")
 	return r.inner.RerunFailed(id)
 }
 
 func (r recEngine) KeepWorkflows() {
-	r.log.add("Engine.KeepWorkflows")
+	r.log.add(r.seam + ".KeepWorkflows")
 	r.inner.KeepWorkflows()
 }
 
 func (r recEngine) MarkFork() {
-	r.log.add("Engine.MarkFork")
+	r.log.add(r.seam + ".MarkFork")
 	r.inner.MarkFork()
 }
 
 func (r recEngine) ResumeWorkflows() error {
-	r.log.add("Engine.ResumeWorkflows")
+	r.log.add(r.seam + ".ResumeWorkflows")
 	return r.inner.ResumeWorkflows()
 }
 
+// recSessionHost logs each call under seam: "SessionHost" for the owner's host, "nilSessionHost" for
+// the stand-in the fixture seats where a watch holds no host at all.
 type recSessionHost struct {
 	log   *seamLog
+	seam  string
 	inner SessionHost
 }
 
@@ -597,57 +696,57 @@ func (r recSessionHost) Save(
 	usage, delegateUsage session.Usage,
 	servedModels []string,
 ) error {
-	r.log.add("SessionHost.Save")
+	r.log.add(r.seam + ".Save")
 	return r.inner.Save(sess, transcript, title, userMsgs, ctxUsed, usage, delegateUsage, servedModels)
 }
 
 func (r recSessionHost) Rotate() {
-	r.log.add("SessionHost.Rotate")
+	r.log.add(r.seam + ".Rotate")
 	r.inner.Rotate()
 }
 
 func (r recSessionHost) List() ([]session.Meta, error) {
-	r.log.add("SessionHost.List")
+	r.log.add(r.seam + ".List")
 	return r.inner.List()
 }
 
 func (r recSessionHost) Load(id string) (session.Record, error) {
-	r.log.add("SessionHost.Load")
+	r.log.add(r.seam + ".Load")
 	return r.inner.Load(id)
 }
 
 func (r recSessionHost) Activate(meta session.Meta) {
-	r.log.add("SessionHost.Activate")
+	r.log.add(r.seam + ".Activate")
 	r.inner.Activate(meta)
 }
 
 func (r recSessionHost) Delete(id string) error {
-	r.log.add("SessionHost.Delete")
+	r.log.add(r.seam + ".Delete")
 	return r.inner.Delete(id)
 }
 
 func (r recSessionHost) Rename(id, title string) error {
-	r.log.add("SessionHost.Rename")
+	r.log.add(r.seam + ".Rename")
 	return r.inner.Rename(id, title)
 }
 
 func (r recSessionHost) Fork(parent session.Meta, sess domain.Session, transcript []session.Entry, title string) (session.Meta, error) {
-	r.log.add("SessionHost.Fork")
+	r.log.add(r.seam + ".Fork")
 	return r.inner.Fork(parent, sess, transcript, title)
 }
 
 func (r recSessionHost) ActiveID() string {
-	r.log.add("SessionHost.ActiveID")
+	r.log.add(r.seam + ".ActiveID")
 	return r.inner.ActiveID()
 }
 
 func (r recSessionHost) LiveSessions() ([]LiveSession, error) {
-	r.log.add("SessionHost.LiveSessions")
+	r.log.add(r.seam + ".LiveSessions")
 	return r.inner.LiveSessions()
 }
 
 func (r recSessionHost) WatchedSessions() ([]WatchedSession, []error) {
-	r.log.add("SessionHost.WatchedSessions")
+	r.log.add(r.seam + ".WatchedSessions")
 	return r.inner.WatchedSessions()
 }
 
