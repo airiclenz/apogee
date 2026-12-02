@@ -18,3 +18,7 @@ Fast input on Windows — a paste, key repeat, a terminal answering several quer
 
 - ultraviolet is bumped to a version that no longer reuses the sent buffer
 - `conptyOnlyUpstreamInputRace` and its tolerance are removed from `internal/tui/conpty_windows_test.go`, and the ConPTY child's non-zero exit fails the test again
+
+## Log
+
+- 2026-12-02 Airic Lenz: 2026-12-02: upstream charmbracelet/ultraviolet#241 and fix PR #242 still open, unmerged; ultraviolet main head 8ed499892fb4 (2026-11-25) still reuses the buffer. Nothing to bump to yet.
