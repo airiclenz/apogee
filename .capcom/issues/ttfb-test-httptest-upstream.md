@@ -1,11 +1,12 @@
 ---
 title: TestAttemptTTFBWithoutIdleCut scripts its upstream with an httptest closure
-status: open
+status: done
 type: task
 priority: 2
 labels: [windows]
-plan: 2026-11-30 - 00 - windows-full-suite-failures-plan.md
 created: 2026-12-01T18:22:59Z
+closed: 2026-12-02T07:41:25Z
+reason: TestAttemptTTFBWithoutIdleCut scripts stubllm (WithLatency holds the reply a 50 ms pause); still asserts one attempt with TTFB >= 3/4 pause, idle cut off. The pause now precedes the headers; header-vs-body timing stays pinned by TestAttemptKeepalivesAdvanceTTFBNotTTFT (verified by mutation).
 ---
 
 Deferred from item 25 of the windows-full-suite-failures plan (commit 2ff328a48).

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/airiclenz/apogee/internal/stubllm"
 	"github.com/airiclenz/apogee/internal/testtime"
 )
 
@@ -180,24 +181,17 @@ func TestAttemptCancelledMidStream(t *testing.T) {
 	}
 }
 
-// TTFB is recorded with the idle cut off. The server holds its first byte back a pause after
-// the headers, so a recorded TTFB sits at least that pause after send: a coarse clock (Windows)
-// can read an immediate first byte as 0, so 0 never stands for "unrecorded" here.
+// TTFB is recorded with the idle cut off. The stub holds its whole reply back a pause after the
+// request, so a recorded TTFB sits at least that pause after send: a coarse clock (Windows) can
+// read an immediate first byte as 0, so 0 never stands for "unrecorded" here. That TTFB times the
+// first body byte rather than the headers is pinned by TestAttemptKeepalivesAdvanceTTFBNotTTFT.
 func TestAttemptTTFBWithoutIdleCut(t *testing.T) {
 	t.Parallel()
 	pause := testtime.Fixed(50 * time.Millisecond)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		flusher, _ := w.(http.Flusher)
-		flusher.Flush()
-		time.Sleep(pause)
-		_, _ = io.WriteString(w, roundTripSSE)
-		flusher.Flush()
-	}))
-	defer srv.Close()
+	srv := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{{Text: "hello"}}}, stubllm.WithLatency(pause))
+	client := NewClient(srv.URL, "m", WithServerIdentity("local", srv.URL), WithStreamIdleTimeout(0))
 
-	attempts, _ := attemptsOf(collectStream(identified(srv, WithStreamIdleTimeout(0)), Request{}))
+	attempts, _ := attemptsOf(collectStream(client, Request{}))
 	if len(attempts) != 1 || attempts[0].TTFB < pause*3/4 {
 		t.Fatalf("attempts = %+v, want one with ttfb recorded a pause after send", attempts)
 	}

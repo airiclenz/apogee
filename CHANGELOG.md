@@ -12,6 +12,7 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+- **Tests:** `TestAttemptTTFBWithoutIdleCut` scripts its upstream with `internal/stubllm` (`WithLatency`) instead of a hand-rolled `httptest` SSE handler, per the standing test rule (ADR 0062 amendment 1118). (`ttfb-test-httptest-upstream`)
 - **Fixed:** while watching a session, the `tok/s` readout and the `quiet` qualifier are measured between the watched session's own journal times, so a Turn read in one batch shows its real throughput. (`watch-throughput-watcher-clock`)
 - **Fixed:** while watching a session, backspace on the empty prompt box no longer pulls a held message or queued command of your own session into it; your queued rows are hidden while you watch and are back after `esc`.
 - **The Windows ConPTY regression test passes on GitHub's runner, and names the one race it tolerates.** The child of `TestConPTYPaintsTheIntendedFrame` exited 1 there because the race detector caught a data race inside ultraviolet's Windows input reader (charmbracelet/ultraviolet#241), not in apogee. The test now sends the child's race report to a file, logs it, and accepts a non-zero exit only when every report is that race, with no apogee frame in either access; any other race, or a child that wrote no result, fails. The skip is gone. The same upstream bug can garble fast input on Windows and is tracked as `win-input-batch-overwrite`. With this, CI's `windows tests` job is green on the full suite. (`conpty-child-exit-runner`, `windows-full-suite-failures`)
