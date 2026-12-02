@@ -12,6 +12,7 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+- **Tests:** the watch-binding e2e test no longer hangs when no `/sessions` row is live. `watchLiveRow` used to step the wrapping picker for ever; it now stops after the frame's row count and fails naming the rows the highlight passed. (`watch-live-row-unbounded`)
 - **Tests:** `TestAttemptTTFBWithoutIdleCut` scripts its upstream with `internal/stubllm` (`WithLatency`) instead of a hand-rolled `httptest` SSE handler, per the standing test rule (ADR 0062 amendment 1118). (`ttfb-test-httptest-upstream`)
 - **Fixed:** while watching a session, the `tok/s` readout and the `quiet` qualifier are measured between the watched session's own journal times, so a Turn read in one batch shows its real throughput. (`watch-throughput-watcher-clock`)
 - **Fixed:** while watching a session, backspace on the empty prompt box no longer pulls a held message or queued command of your own session into it; your queued rows are hidden while you watch and are back after `esc`.

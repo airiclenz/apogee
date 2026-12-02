@@ -100,7 +100,7 @@ func TestE2EWatchLeavesTheParkedQueueAlone(t *testing.T) {
 	stopRun(t, drv)
 	drv.WaitText(parkedQueueRow) // the stop holds the staged row for the next ⏎
 
-	watchLiveRow(drv)
+	watchLiveRow(t, drv)
 	drv.WaitText("watching " + parkedQueueTitle)
 
 	if _, _, found := drv.Frame().Find(parkedQueueRow); found {
@@ -128,18 +128,26 @@ func TestE2EWatchLeavesTheParkedQueueAlone(t *testing.T) {
 }
 
 // watchLiveRow opens `/sessions` and presses ⏎ on the first row wearing the live cell, the row of
-// a session another instance runs.
-func watchLiveRow(drv *tuitest.Driver) {
+// a session another instance runs. The walk takes at most as many steps as the frame has rows, so
+// a picker whose highlight never lands on a live row fails the test naming the rows it passed
+// instead of stepping round a wrapping list until the package timeout.
+func watchLiveRow(t *testing.T, drv *tuitest.Driver) {
+	t.Helper()
 	const liveCell = "● live"
 	submit(drv, "/sessions")
 	drv.WaitText(liveCell)
-	for {
-		if _, text := paneCursorRow(drv); strings.Contains(text, liveCell) {
-			break
+	var seen []string
+	for range len(drv.Frame().Rows()) {
+		_, text := paneCursorRow(drv)
+		if strings.Contains(text, liveCell) {
+			drv.Press(tuitest.Enter)
+			return
 		}
+		seen = append(seen, text)
 		pickerDown(drv)
 	}
-	drv.Press(tuitest.Enter)
+	t.Fatalf("no /sessions row wearing %q took the highlight; the highlight passed:\n%s\n%s",
+		liveCell, strings.Join(seen, "\n"), drv.Frame())
 }
 
 // promptBoxText is the prompt box's rows as one text, "" while no box is painted.
