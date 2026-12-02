@@ -113,7 +113,7 @@ func (t *WriteFile) Execute(ctx context.Context, call domain.ToolCall) (domain.T
 	}
 
 	// A directory at the target is refused in words before the write can fail in the fence's:
-	// the write renames a staged file over the name, and the *os.LinkError that answers a
+	// the write renames a staged file over the name, and the "file exists" that answers a
 	// directory there says nothing a model can act on. The stat looks where the write itself will
 	// look (writeTarget.stat: the workspace fence, or an approved escape's permitted target), as
 	// checkFileOpsDestination does; every other stat outcome is left to the write to decide.

@@ -305,10 +305,117 @@ func TestSafeWriteFile_FailedRenameRemovesStagingFile(t *testing.T) {
 		t.Fatalf("setup: %v", err)
 	}
 
-	if err := WorkspaceFence(root).WriteFile("occupied", []byte("data"), 0o644); err == nil {
+	err := WorkspaceFence(root).WriteFile("occupied", []byte("data"), 0o644)
+	if err == nil {
 		t.Fatal("Fence.WriteFile over an existing directory succeeded, want an error")
 	}
+	// The refusal names the target the caller passed, never the staging file it could not land.
+	if msg := err.Error(); !strings.Contains(msg, "occupied") || strings.Contains(msg, stagingPrefix) {
+		t.Errorf("error = %q, want it to name %q and not the %s staging file", msg, "occupied", stagingPrefix)
+	}
 	assertNoStagingLeftovers(t, root)
+}
+
+// A read-only target is replaced on every platform, the same policy whatever the OS: the staged
+// rename needs only the directory's write access on POSIX, and on Windows, whose rename refuses a
+// target with the read-only attribute, the attribute is lifted for the replace. The target keeps
+// its own read-only mode across the write.
+func TestSafeWriteFile_ReplacesAReadOnlyTarget(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	target := filepath.Join(root, "locked.txt")
+	if err := os.WriteFile(target, []byte("old"), 0o444); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(target, 0o644) })
+
+	if err := WorkspaceFence(root).WriteFile("locked.txt", []byte("new"), 0o644); err != nil {
+		t.Fatalf("Fence.WriteFile over a read-only target: %v", err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if string(got) != "new" {
+		t.Errorf("content = %q, want %q", got, "new")
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if mode := info.Mode().Perm(); mode&0o222 != 0 {
+		t.Errorf("mode = %v, want the target to stay read-only", mode)
+	}
+	assertNoStagingLeftovers(t, root)
+}
+
+// A copy over a read-only destination replaces it too, and the destination takes the SOURCE's
+// mode, as every copy does.
+func TestFenceCopyFile_ReplacesAReadOnlyDestination(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	src, dst := filepath.Join(root, "src.txt"), filepath.Join(root, "dst.txt")
+	if err := os.WriteFile(src, []byte("fresh"), 0o644); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	if err := os.WriteFile(dst, []byte("stale"), 0o444); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dst, 0o644) })
+
+	if err := WorkspaceFence(root).CopyFile("src.txt", "dst.txt"); err != nil {
+		t.Fatalf("Fence.CopyFile over a read-only destination: %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if string(got) != "fresh" {
+		t.Errorf("content = %q, want %q", got, "fresh")
+	}
+	srcInfo, err := os.Stat(src)
+	if err != nil {
+		t.Fatalf("stat source: %v", err)
+	}
+	dstInfo, err := os.Stat(dst)
+	if err != nil {
+		t.Fatalf("stat destination: %v", err)
+	}
+	if dstInfo.Mode().Perm() != srcInfo.Mode().Perm() {
+		t.Errorf("destination mode = %v, want the source's %v", dstInfo.Mode().Perm(), srcInfo.Mode().Perm())
+	}
+	assertNoStagingLeftovers(t, root)
+}
+
+// A rename over a read-only destination — move_file with overwrite — replaces it as a write does.
+func TestFenceRename_ReplacesAReadOnlyDestination(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	src, dst := filepath.Join(root, "from.txt"), filepath.Join(root, "to.txt")
+	if err := os.WriteFile(src, []byte("moved"), 0o644); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	if err := os.WriteFile(dst, []byte("stale"), 0o444); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dst, 0o644) })
+
+	if err := WorkspaceFence(root).Rename("from.txt", "to.txt"); err != nil {
+		t.Fatalf("Fence.Rename over a read-only destination: %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if string(got) != "moved" {
+		t.Errorf("content = %q, want %q", got, "moved")
+	}
+	if _, err := os.Lstat(src); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("source still present after the rename: %v", err)
+	}
 }
 
 // TestSafeWriteFile_EscapeStagesNothingOutsideRoot: the staging file is part of the write,

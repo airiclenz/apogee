@@ -86,7 +86,9 @@ func (f Fence) Governs(input string) bool {
 // at the target name", not power-loss durability.
 //
 // Mode: an existing target keeps its own mode across the rename; a newly-created target
-// takes perm (subject to the process umask, as an ordinary create is).
+// takes perm (subject to the process umask, as an ordinary create is). A read-only target is
+// replaced, on every platform, and stays read-only (replaceName). A failed replace names input,
+// never the staging file.
 //
 // Because the last step is a rename, the contract at the target NAME is REPLACE-THE-NAME:
 // when the name is a symlink pointing inside the root, the rename replaces the symlink
@@ -147,9 +149,9 @@ func (f Fence) WriteFile(input string, data []byte, perm os.FileMode) error {
 		_ = r.Remove(staged)
 		return err
 	}
-	if err := r.Rename(staged, rel); err != nil {
+	if err := replaceName(r, staged, rel); err != nil {
 		_ = r.Remove(staged)
-		return mapRootEscape(err)
+		return replaceError(input, err)
 	}
 	return nil
 }
@@ -219,7 +221,7 @@ func (f Fence) CopyFileFrom(srcRoot, srcInput, dstInput string) error {
 	}
 	defer func() { _ = src.Close() }()
 
-	return stageCopy(dr, dstRel, src, mode)
+	return stageCopy(dr, dstRel, dstInput, src, mode)
 }
 
 // CopyFile copies the regular file at srcInput to dstInput — both relative to Root, or
@@ -288,7 +290,7 @@ func (f Fence) Rename(oldInput, newInput string) error {
 			return mapRootEscape(err)
 		}
 	}
-	if err := r.Rename(oldRel, newRel); err != nil {
+	if err := replaceName(r, oldRel, newRel); err != nil {
 		return mapRootEscape(err)
 	}
 	return nil

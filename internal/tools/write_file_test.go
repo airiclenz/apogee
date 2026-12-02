@@ -184,7 +184,7 @@ func TestWriteFile_Execute_RecordsNoSummaryForIdenticalContent(t *testing.T) {
 func TestWriteFile_Execute_WritesThroughAnUnreadableOriginal(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("windows: NTFS has no POSIX mode bits — 0o000 only sets the read-only attribute, so the original " +
-			"stays readable and the unreadable-original premise cannot be staged (and Windows refuses a rename over a read-only target)")
+			"stays readable and the unreadable-original premise cannot be staged")
 	}
 	t.Parallel()
 
@@ -382,7 +382,7 @@ func TestWriteFile_Execute_ToolErrors(t *testing.T) {
 }
 
 // A directory at the target is refused in the tool's own words, exactly, and the directory and
-// what it holds are left as they were — not the *os.LinkError the staged rename would have raised.
+// what it holds are left as they were — not the fence's "file exists" the staged replace would have raised.
 func TestWriteFile_Execute_RefusesADirectoryTarget(t *testing.T) {
 	t.Parallel()
 

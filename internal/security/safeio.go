@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -440,8 +441,8 @@ func openCopySource(sr *os.Root, rel, input string) (*os.File, os.FileMode, erro
 // stageCopy lands src's bytes at dstRel through the root pinned at the DESTINATION's end, with
 // Fence.WriteFile's staging discipline: parents created inside the fence, the bytes staged in the
 // destination's own parent, the rename last, and the staging file removed on any failure after
-// it is created.
-func stageCopy(dr *os.Root, dstRel string, src io.Reader, mode os.FileMode) error {
+// it is created. dstInput is the destination as the caller named it, for a failed replace's error.
+func stageCopy(dr *os.Root, dstRel, dstInput string, src io.Reader, mode os.FileMode) error {
 	dir := filepath.Dir(dstRel)
 	if dir != "." {
 		// Same reasoning as Fence.WriteFile's parent creation: an ESCAPE here is fatal, any other
@@ -459,11 +460,48 @@ func stageCopy(dr *os.Root, dstRel string, src io.Reader, mode os.FileMode) erro
 		_ = dr.Remove(staged)
 		return err
 	}
-	if err := dr.Rename(staged, dstRel); err != nil {
+	if err := replaceName(dr, staged, dstRel); err != nil {
 		_ = dr.Remove(staged)
-		return mapRootEscape(err)
+		return replaceError(dstInput, err)
 	}
 	return nil
+}
+
+// replaceName renames from over to through r — the last step of every staged write and of
+// Fence.Rename — and replaces a read-only target on every platform. POSIX needs only the
+// directory's write access for that; Windows' rename refuses a target carrying the read-only
+// attribute, and os.Root offers no way to pass FILE_RENAME_IGNORE_READONLY_ATTRIBUTE, so there a
+// refused rename over a read-only regular file lifts the attribute and tries once more, putting it
+// back when the retry fails too. A staged write lands with the target's own mode, so the
+// replaced file is read-only again afterwards.
+func replaceName(r *os.Root, from, to string) error {
+	err := r.Rename(from, to)
+	if err == nil || runtime.GOOS != "windows" {
+		return err
+	}
+	info, statErr := r.Lstat(to)
+	if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o200 != 0 {
+		return err
+	}
+	if r.Chmod(to, info.Mode().Perm()|0o200) != nil {
+		return err
+	}
+	if err = r.Rename(from, to); err != nil {
+		_ = r.Chmod(to, info.Mode().Perm())
+	}
+	return err
+}
+
+// replaceError is a failed staged replace as the caller sees it: os.Root's rename error names the
+// staging file and the root-relative target, neither of which the caller passed, so the error is
+// re-issued against name — the path as the caller gave it — keeping its cause. An escape still
+// maps to ErrPathEscape.
+func replaceError(name string, err error) error {
+	var link *os.LinkError
+	if errors.As(err, &link) {
+		err = &os.PathError{Op: "replace", Path: name, Err: link.Err}
+	}
+	return mapRootEscape(err)
 }
 
 // copyAndClose streams src into the staging handle, applies mode explicitly (the creating open
