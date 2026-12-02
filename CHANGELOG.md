@@ -12,6 +12,8 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+## [0.37.0] — 2026-12-02
+
 - **Tests:** the watch sweep (`TestWatchReachesNoHostThroughAnyCommandOrPicker`) takes each verb's expected outcome from its own table instead of from the gate it tests, and records every call to the watch's inert engine and to a stand-in for its absent session host, so a verb that reaches either fails by name. (`watch-sweep-unrecorded-seams`)
 - **Fixed (Windows):** a write, copy or overwriting move onto a read-only file now replaces it, as it already did on Linux and macOS; a written file stays read-only. A write that cannot land now names the file you asked for, never apogee's `.apogee-tmp-*` staging file. (`readonly-target-write-windows`)
 - **Tests:** `TestWriteFile_Execute_WritesThroughAnUnreadableOriginal` skips on Windows, where NTFS cannot stage an unreadable file; the Windows CI job runs `internal/tools` green. (`unreadable-original-windows-test`)
