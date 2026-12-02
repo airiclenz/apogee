@@ -13,7 +13,7 @@ reason: "Resolved by tui-perf-repaint-plan (2026-11-23 - 08), archived at ff4144
 ## Problem
 
 Scenario: streaming a reply. Each coalesced token Msg (`teaSink`, at most one per 30 ms
-window, `internal/tui/sink.go:74`) goes `foldEventAgainst` (`internal/tui/fold.go:51`) →
+window, `internal/tui/sink.go:74`) goes `foldEvent` (`internal/tui/fold.go:48`) →
 `transcript.appendToken` (`internal/tui/transcript.go:1703`), which bumps the transcript
 generation; `Update`'s tail `settleFrame` → `settle` (`internal/tui/model.go:3135`) then sees a
 `frameKey` mismatch and runs `layout` → `refreshViewport` (`model.go:3381`): `renderView` over
