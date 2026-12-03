@@ -41,7 +41,9 @@ askpass program answers, and the result tells the model a login cannot happen in
 - 3 (second check): guard folded (reader field on `domain.Confinement`, nil = subprocess's own `os/exec` reader, no package var; journey test blanks askpass, isolates git config, named `TestTerminal_…Credential…`); Goal reworded per the Askpass call.
 - plan (second check): owner ratified the Askpass call; Goal reworded, askpass wait added to Out of scope.
 
-## 1. Bare-key git config reads pass the dangerous-action guard
+## 1. Bare-key git config reads pass the dangerous-action guard — ✅ DONE (2026-12-03)
+
+NOTES (2026-12-03): the tokenizer records dropped words as `simpleCommand.dropped` positions; `operandTargets` now takes the `simpleCommand` and `leaderOperandTargets`/`gitTargets` take a `dropped []int` (the project-config view passes nil — it never reaches git's config reading). The config judgement sees each dropped word as an empty `droppedWord` stand-in, which is never handed to `ValueIsBenign` (an empty value would pass its submodule-update and smtpServer exemptions); a dropped word before the key is passed over, as the view always has.
 
 **What:** Recast at the regression check (2026-12-03).
 **Goal:** `git config <key>` with no value word, `git config get <key>` and `git config list`

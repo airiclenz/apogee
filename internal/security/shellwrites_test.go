@@ -167,6 +167,14 @@ func TestWriteTargetsOf(t *testing.T) {
 		{"git config setting sendemail.smtpServerPort names no file", "git config sendemail.smtpServerPort /tmp/x.sh", "sendemail.smtpServerPort /tmp/x.sh"},
 		{"git config setting man.viewer names no file", "git config man.viewer woman", "man.viewer woman"},
 		{"git config --global sendemail.toCmd writes the operator's file", "git config --global sendemail.toCmd ./x", "sendemail.toCmd ./x"},
+		{"git config of a bare command key reads it", "git config credential.helper", "credential.helper"},
+		{"git config get of a command key reads it", "git config get credential.helper", "get credential.helper"},
+		{"git config list reads every key", "git config list", "list"},
+		{"git config setting a command key to the word get names .git/config", "git config credential.helper get", "credential.helper get .git/config"},
+		{"git config set past a --comment value names .git/config", "git config set --comment hi credential.helper /x", "set hi credential.helper /x .git/config"},
+		{"git config set to a substitution names .git/config", `git config credential.helper "$(printf /x)"`, "credential.helper .git/config"},
+		{"git config set to an empty word names .git/config", `git config credential.helper ""`, "credential.helper .git/config"},
+		{"git config set to a dash-led value names .git/config", "git config core.pager '-x; touch p'", "core.pager .git/config"},
 
 		// --- dd ----------------------------------------------------------------------------
 		{"dd writes only its of=", "dd if=.git/config of=/tmp/x bs=1", "/tmp/x"},

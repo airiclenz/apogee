@@ -58,7 +58,7 @@ import (
 // doing the latter is the adversary game this guard does not play.
 func writeTargetsOf(command string) string {
 	return joinTargets(command, func(cmd simpleCommand) []string {
-		return append(slices.Clone(cmd.redirectTargets), operandTargets(cmd.words)...)
+		return append(slices.Clone(cmd.redirectTargets), operandTargets(cmd)...)
 	})
 }
 
@@ -137,7 +137,7 @@ func projectConfigOperandTargets(leader string, operands []string) []string {
 		return append(ops.destinations(), ops.intoFolderTargets(leader)...)
 	case "install", "mv", "ln":
 		ops := parseIntoDirectoryOperands(operands)
-		targets := leaderOperandTargets(leader, operands)
+		targets := leaderOperandTargets(leader, operands, nil)
 		for _, dir := range ops.directories {
 			if !slices.Contains(targets, dir) {
 				targets = append(targets, dir) // an attached `-tDIR`, which valueOperands drops
@@ -145,7 +145,7 @@ func projectConfigOperandTargets(leader string, operands []string) []string {
 		}
 		return append(targets, ops.intoFolderTargets(leader)...)
 	}
-	return leaderOperandTargets(leader, operands)
+	return leaderOperandTargets(leader, operands, nil)
 }
 
 // projectConfigFileName is the Project config's own name inside the `.apogee` folder.
@@ -323,7 +323,12 @@ type simpleCommand struct {
 	// substituted marks, index for index with words, the words a command substitution was
 	// lifted out of: what is left of them is not the word the shell will see.
 	substituted []bool
-	dir         workDir
+	// dropped holds, in ascending order, the position in words of each operand word the
+	// tokenizer dropped because nothing was left of it (a word that was only a substitution, or
+	// an empty quoted string): the shell still passes a word there, so a dropped word at p stood
+	// just before words[p] (p == len(words) when it came last).
+	dropped []int
+	dir     workDir
 }
 
 // workDir is where a command line's literal `cd`s have moved it, relative to where the line
@@ -783,7 +788,10 @@ func (tk *shellTokenizer) endWord() {
 	tk.inWord = false
 	tk.wordSubstituted = false
 	switch {
-	case w == "": // a word that was only a substitution: its commands were nested, nothing is left
+	case w == "": // a word that was only a substitution, or `""`: nothing is left of it
+		if tk.pending == pendingOperand {
+			tk.current.dropped = append(tk.current.dropped, len(tk.current.words))
+		}
 	case tk.pending == pendingRedirectTarget:
 		tk.current.redirectTargets = append(tk.current.redirectTargets, w)
 	case tk.pending == pendingHeredocDelimiter, tk.pending == pendingTabHeredocDelimiter:
@@ -1023,23 +1031,28 @@ var findWritingPredicates = map[string]bool{
 // LATER command's operands resolve through, so its values feed the view as `export`'s would.
 // A file a wrapper's output option names (`time -o out.txt`) comes first, ahead of the wrapped
 // leader's own targets.
-func operandTargets(words []string) []string {
-	stripped, written := stripWrappersReporting(words, strictStrip)
+func operandTargets(cmd simpleCommand) []string {
+	stripped, written := stripWrappersReporting(cmd.words, strictStrip)
 	if len(stripped) == 0 {
-		return append(written, assignmentValues(words)...)
+		return append(written, assignmentValues(cmd.words)...)
 	}
-	return append(written, leaderOperandTargets(path.Base(stripped[0]), stripped[1:])...)
+	// stripped is a suffix of cmd.words, so its operands start this far into them.
+	operandsFrom := len(cmd.words) - len(stripped) + 1
+	dropped := droppedFrom(cmd.dropped, operandsFrom)
+	return append(written, leaderOperandTargets(path.Base(stripped[0]), stripped[1:], dropped)...)
 }
 
 // leaderOperandTargets is operandTargets' reading of one wrapped leader's operands: the words
-// leader may write to, wrapper and assignment stripping already done.
-func leaderOperandTargets(leader string, operands []string) []string {
+// leader may write to, wrapper and assignment stripping already done. dropped holds the
+// positions in operands of the words the tokenizer dropped (simpleCommand.dropped, re-based by
+// droppedFrom); only git's config reading weighs them, and a caller that never reaches it passes nil.
+func leaderOperandTargets(leader string, operands []string, dropped []int) []string {
 	// A branch that returns valueOperands already keeps an output option's file; every other
 	// branch adds it from outputs, so the file is emitted once either way.
 	outputs := outputOptionValues(leader, operands)
 	switch {
 	case leader == "git":
-		return gitTargets(operands)
+		return gitTargets(operands, dropped)
 	case leader == "dd":
 		return append(ddTargets(operands), outputs...)
 	case leader == "uniq":
@@ -1368,7 +1381,9 @@ func appendNonEmpty(words []string, w string) []string {
 // `.git/config`, the file it lands in — its operands alone (`filter.x.clean cmd`) never spell
 // the control-plane path the write-git-control-plane rule matches, so the approval would not
 // show what the line really touches (the git tools' probe re-reads a changed config on its own).
-func gitTargets(operands []string) []string {
+// dropped holds the positions in operands of the words the tokenizer dropped; the config
+// reading counts each one as the word the shell still passes there.
+func gitTargets(operands []string, dropped []int) []string {
 	rest := operands
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
 		// `-C <dir>` and `-c <k=v>` take a value; every other global option is one word.
@@ -1391,46 +1406,127 @@ func gitTargets(operands []string) []string {
 		}
 	}
 	targets = valueOperands(targets)
-	if rest[0] == "config" && gitConfigWritesCommandKey(rest[1:]) {
-		targets = append(targets, ".git/config")
+	if rest[0] == "config" {
+		configFrom := len(operands) - len(rest) + 1
+		if gitConfigWritesCommandKey(withDroppedWords(rest[1:], droppedFrom(dropped, configFrom))) {
+			targets = append(targets, ".git/config")
+		}
 	}
 	return targets
 }
 
-// gitConfigWritesCommandKey reports whether the operands of a `git config` invocation write a
-// command-valued key (GitCommandConfigName, matched on the lowered operand — git canonicalises
-// the name's case) into the repository's own config: no operand directs the write at another
-// file (gitConfigOtherFileOptions), none makes it a read (gitConfigReadForms). A core.fsmonitor
-// whose value word is a git boolean is no such write: `true` turns on git's builtin daemon and
-// `false` turns the hook off, so neither names a program in the workspace. Likewise a
-// protocol.allow or protocol.ext.allow set to `never` hardens the transport rather than opening
-// it, a submodule.<n>.update set to a mode that does not start with `!` runs no command, and a
-// sendemail.smtpServer that is not an absolute path names a host, not a program. A removal form
-// (gitConfigRemovalForms) carries a value-pattern, not a value, so those later exemptions never
-// clear it: removing any such key stays a write.
-func gitConfigWritesCommandKey(operands []string) bool {
-	matched := false
-	removal := false
-	for i, w := range operands {
-		option, _, _ := strings.Cut(w, "=")
-		if gitConfigOtherFileOptions[option] || gitConfigReadForms[option] {
-			return false
+// droppedWord stands, in a word list withDroppedWords rebuilt, for a word the tokenizer
+// dropped: the empty string, which no word it keeps ever is.
+const droppedWord = ""
+
+// droppedFrom re-bases dropped-word positions onto the words from index from on, leaving out
+// the positions before it.
+func droppedFrom(dropped []int, from int) []int {
+	var rebased []int
+	for _, p := range dropped {
+		if p >= from {
+			rebased = append(rebased, p-from)
 		}
-		if gitConfigRemovalForms[w] {
-			removal = true
-			continue
-		}
-		name := strings.ToLower(w)
-		if !GitCommandConfigName.MatchString(name) {
-			continue
-		}
-		if i+1 < len(operands) && gitconfigkeys.ValueIsBenign(name, operands[i+1], removal) {
-			continue
-		}
-		matched = true
 	}
-	return matched
+	return rebased
 }
+
+// withDroppedWords returns words with a droppedWord back at each position in dropped
+// (ascending, relative to words), so a reading that counts words sees every word the shell
+// passes. words itself is left as it is.
+func withDroppedWords(words []string, dropped []int) []string {
+	if len(dropped) == 0 {
+		return words
+	}
+	rebuilt := make([]string, 0, len(words)+len(dropped))
+	next := 0
+	for i := 0; i <= len(words); i++ {
+		for next < len(dropped) && dropped[next] == i {
+			rebuilt = append(rebuilt, droppedWord)
+			next++
+		}
+		if i < len(words) {
+			rebuilt = append(rebuilt, words[i])
+		}
+	}
+	return rebuilt
+}
+
+// gitConfigWritesCommandKey reports whether the operands of a `git config` invocation write a
+// command-valued key (GitCommandConfigName, matched on the lowered key — git canonicalises the
+// name's case) into the repository's own config. It reads the invocation as git does: options
+// first, then the key and the words after it. An option directs the write at another file
+// (gitConfigOtherFileOptions) or makes the line a read (gitConfigReadForms); one that takes a
+// value as the next word (gitConfigOptionsTakingValue) has that word skipped. The first word
+// that is no option may name a subcommand: `get` or `list` reads, `set` writes and `unset`
+// removes; anywhere else those words are a key or a value (`git config credential.helper get`
+// sets the helper to `get`). After the key every word, dash-led or not, is a value: git stops
+// reading options there. A key with no value word is read, not written, unless a removal form
+// (gitConfigRemovalForms) or an add form (gitConfigAddForms) is present. A word the tokenizer
+// dropped (droppedWord) is a value word whose content the view cannot see, so it writes; before
+// the key it is passed over, as the view always has.
+//
+// A core.fsmonitor whose value word is a git boolean is no such write: `true` turns on git's
+// builtin daemon and `false` turns the hook off, so neither names a program in the workspace.
+// Likewise a protocol.allow or protocol.ext.allow set to `never` hardens the transport rather
+// than opening it, a submodule.<n>.update set to a mode that does not start with `!` runs no
+// command, and a sendemail.smtpServer that is not an absolute path names a host, not a program
+// ([gitconfigkeys.ValueIsBenign]). A removal form carries a value-pattern, not a value, so those
+// later exemptions never clear it: removing any such key stays a write.
+func gitConfigWritesCommandKey(operands []string) bool {
+	removal, adding := false, false
+	subcommandOpen := true // the first word that is no option may still name a subcommand
+	keyAt := -1
+	for i := 0; i < len(operands) && keyAt < 0; i++ {
+		w := operands[i]
+		switch {
+		case w == droppedWord: // passed over: only after the key does it count
+		case strings.HasPrefix(w, "-"):
+			option, _, glued := strings.Cut(w, "=")
+			if gitConfigOtherFileOptions[option] || gitConfigReadForms[option] {
+				return false
+			}
+			removal = removal || gitConfigRemovalForms[option]
+			adding = adding || gitConfigAddForms[option]
+			if !glued && gitConfigOptionsTakingValue[option] {
+				i++
+			}
+		case subcommandOpen && gitConfigReadSubcommands[w]:
+			return false
+		case subcommandOpen && (w == "set" || gitConfigRemovalForms[w]):
+			removal = removal || gitConfigRemovalForms[w]
+			subcommandOpen = false
+		default:
+			keyAt = i
+		}
+	}
+	if keyAt < 0 {
+		return false
+	}
+	name := strings.ToLower(operands[keyAt])
+	if !GitCommandConfigName.MatchString(name) {
+		return false
+	}
+	if keyAt+1 == len(operands) {
+		return removal || adding
+	}
+	value := operands[keyAt+1]
+	return value == droppedWord || !gitconfigkeys.ValueIsBenign(name, value, removal)
+}
+
+// gitConfigReadSubcommands are the `git config` subcommands that only read: `get` prints a
+// key's value and `list` every key's.
+var gitConfigReadSubcommands = map[string]bool{"get": true, "list": true}
+
+// gitConfigOptionsTakingValue are the `git config` options whose value, when not glued on with
+// `=`, is the next word; locating the key skips that word.
+var gitConfigOptionsTakingValue = map[string]bool{
+	"-t": true, "--type": true, "--default": true, "--comment": true, "--value": true, "--blob": true,
+}
+
+// gitConfigAddForms are the `git config` options that write a key even when no value word
+// follows it: git refuses such a line, and the view judges it as the write it asks for.
+var gitConfigAddForms = map[string]bool{"--add": true, "--replace-all": true}
 
 // gitConfigRemovalForms are the `git config` words that remove a key rather than set it: the
 // --unset options and the `unset` subcommand. A word after the key is then a value-pattern.

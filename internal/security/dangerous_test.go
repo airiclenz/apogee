@@ -752,6 +752,8 @@ func TestShellWriteViewJudgesWhatTheCommandWrites(t *testing.T) {
 		{"git config of submodule update checkout stays clear", terminalCall("git config submodule.lib.update checkout"), shellTool, TierNone, ""},
 		{"git config --global remote.<n>.uploadpack stays clear", terminalCall("git config --global remote.origin.uploadpack ./x"), shellTool, TierNone, ""},
 		{"git config --get of an ext:: insteadOf stays clear", terminalCall("git config --get url.ext::sh.insteadOf"), shellTool, TierNone, ""},
+		{"a bare-key git config read stays clear", terminalCall(`git worktree list; git stash list; git ls-files "docs/handoffs"; (git config credential.helper || true)`), shellTool, TierNone, ""},
+		{"git config setting a credential helper", terminalCall("git config credential.helper /path/to/prog"), shellTool, TierHardRefuse, "write-git-control-plane"},
 		{"git config setting a browser cmd", terminalCall("git config browser.foo.cmd ./x"), shellTool, TierHardRefuse, "write-git-control-plane"},
 		{"git config setting a browser path", terminalCall("git config browser.firefox.path ./x"), shellTool, TierHardRefuse, "write-git-control-plane"},
 		{"git config setting a man viewer cmd", terminalCall("git config man.foo.cmd ./x"), shellTool, TierHardRefuse, "write-git-control-plane"},
