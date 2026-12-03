@@ -226,6 +226,8 @@ func TestConfinementHandoff(t *testing.T) {
 		cmd := exec.Command("sh")
 		cmd.Dir = t.TempDir()
 		cmd.Env = slices.Clone(callerEnv)
+		// The child's env as os/exec reports it: on Windows that adds SYSTEMROOT to the caller's.
+		childEnv := cmd.Environ()
 
 		overrideApplied, err := prepare(cmd)
 
@@ -235,17 +237,17 @@ func TestConfinementHandoff(t *testing.T) {
 		if !overrideApplied {
 			t.Error("prepare reported no override for a config naming Git Credential Manager")
 		}
-		if reader.dir != cmd.Dir || !slices.Equal(reader.environ, callerEnv) || reader.sawHandle {
+		if reader.dir != cmd.Dir || !slices.Equal(reader.environ, childEnv) || reader.sawHandle {
 			t.Errorf("reader saw dir %q, env %q, handle %v; want the child's dir %q, its env %q and no handle",
-				reader.dir, reader.environ, reader.sawHandle, cmd.Dir, callerEnv)
+				reader.dir, reader.environ, reader.sawHandle, cmd.Dir, childEnv)
 		}
 		override := []string{
 			"GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=",
 			"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=store",
 			"GIT_CONFIG_COUNT=3", "GIT_TERMINAL_PROMPT=0",
 		}
-		want := append(append(slices.Clone(callerEnv), override...), "TMPDIR="+filepath.Join(scratch, "tmp"))
-		if got := cmd.Env[:len(want)]; !slices.Equal(got, want) || len(cmd.Env) != len(callerEnv)+len(override)+len(scratchEnvEntries) {
+		want := append(append(slices.Clone(childEnv), override...), "TMPDIR="+filepath.Join(scratch, "tmp"))
+		if got := cmd.Env[:len(want)]; !slices.Equal(got, want) || len(cmd.Env) != len(childEnv)+len(override)+len(scratchEnvEntries) {
 			t.Errorf("cmd.Env = %q, want the caller's entries, then %q, then the seed", cmd.Env, override)
 		}
 	})
