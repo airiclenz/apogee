@@ -182,7 +182,11 @@ internal/security/shellwrites_test.go — TestWriteTargetsOf
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'GitNetwork|TestWriteTargetsOf' ./internal/security/`
 **Commit:** `feat(security): recognise git network verbs in a shell line`
 
-## 5. Tell the model a confined git login cannot succeed
+## 5. Tell the model a confined git login cannot succeed — ✅ DONE (2026-12-03)
+
+NOTES (2026-12-03): the network-verb fact is a third parameter, `subprocessToolResult(callID, res, ranGitNetworkVerb bool)`: Terminal.Execute passes `security.RunsGitNetworkVerb(args.Command)` (the model's own line, before the fail-fast preamble), python_exec passes false; the seven existing test call sites pass false.
+NOTES (2026-12-03): the git label is a third case of the existing denial-label switch (after the stop and likely-denial labels), so a run carrying an OS denial keeps the denial label alone and the result never stacks two confinement labels above the exit-code line; pinned by the "OS denial keeps its own label" row.
+NOTES (2026-12-03): the rendering-table test is named TestTerminal_GitLoginLabel (not TestSubprocessToolResult…) so the item's Acceptance command `-run 'TestTerminal_'` exercises its rows; "other failure" lines are matched by prefix (`fatal:`, `error:`, `! [rejected]`) on each output line with leading space trimmed.
 
 **What:**
 **Goal:** a confined terminal result whose call had the override applied, exited non-zero or

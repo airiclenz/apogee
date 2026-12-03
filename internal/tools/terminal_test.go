@@ -687,7 +687,7 @@ func TestSubprocessToolResultShellHint(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			content := subprocessToolResult("c1", tc.res).Content
+			content := subprocessToolResult("c1", tc.res, false).Content
 			if got := strings.Contains(content, shellHintLine); got != tc.wantHint {
 				t.Errorf("hint present = %v, want %v: %q", got, tc.wantHint, content)
 			}
@@ -910,7 +910,7 @@ func TestSubprocessToolResultFailFastNote(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res)
+			res := subprocessToolResult("c1", tc.res, false)
 
 			if got := strings.Contains(res.Content, failFastExitNote); got != tc.wantNote {
 				t.Errorf("fail-fast note present = %v, want %v (content = %q)", got, tc.wantNote, res.Content)
@@ -965,7 +965,7 @@ func TestSubprocessToolResultNamesTheStoppedCommandPerShell(t *testing.T) {
 				t.Fatalf("%s: `%s` exited 0, want `set -e` to stop it", tc.shell, command)
 			}
 
-			res := subprocessToolResult("c1", subprocess.SubprocessResult{CombinedOutput: string(out), ExitCode: 1, FailFast: true})
+			res := subprocessToolResult("c1", subprocess.SubprocessResult{CombinedOutput: string(out), ExitCode: 1, FailFast: true}, false)
 
 			lines := strings.Split(res.Content, "\n")
 			last := lines[len(lines)-1]
@@ -1037,7 +1037,7 @@ func TestSubprocessToolResultDenialLabel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res)
+			res := subprocessToolResult("c1", tc.res, false)
 			if got := strings.Contains(res.Content, confinementDenialLabel(tc.res.Box)); got != tc.wantLabel {
 				t.Errorf("label present = %v, want %v (content = %q)", got, tc.wantLabel, res.Content)
 			}
@@ -1058,7 +1058,7 @@ func TestSubprocessToolResultDenialLabelBlamesNoWrite(t *testing.T) {
 	box := domain.ConfinementBox{WorkspaceRoot: "/ws", WritablePaths: []string{"/scratch/s1"}}
 	res := subprocessToolResult("c1", subprocess.SubprocessResult{
 		CombinedOutput: "ps: Operation not permitted", ExitCode: 1,
-		Confined: true, DenialStopped: false, Box: box})
+		Confined: true, DenialStopped: false, Box: box}, false)
 
 	if !res.IsError {
 		t.Errorf("IsError = false, want the failed ps to stay an error (content = %q)", res.Content)
@@ -1144,7 +1144,7 @@ func TestSubprocessToolResultDenialStopLabel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res)
+			res := subprocessToolResult("c1", tc.res, false)
 			if got := strings.Contains(res.Content, confinementDenialStopLabel(tc.res.Box)); got != tc.wantStopLabel {
 				t.Errorf("stop label present = %v, want %v (content = %q)", got, tc.wantStopLabel, res.Content)
 			}
@@ -1157,6 +1157,66 @@ func TestSubprocessToolResultDenialStopLabel(t *testing.T) {
 			marker := fmt.Sprintf("\n[exit code %d]", tc.res.ExitCode)
 			if tc.wantErr && !strings.HasSuffix(res.Content, marker) {
 				t.Errorf("content = %q, want it to end with the exit-code line %q", res.Content, marker)
+			}
+		})
+	}
+}
+
+// TestTerminal_GitLoginLabel pins when a confined terminal result says a git login cannot
+// succeed (gitLoginLabel): only where the run had the confined git override applied and failed,
+// and either git printed its login-failure text or the line ran a git network verb and its output
+// names no other failure. A timeout needs the login text, and an OS denial keeps its own label.
+// Where the label is rendered it sits on its own line directly above the exit-code line, which the
+// TUI's end-anchored exitCodeMarker reads.
+func TestTerminal_GitLoginLabel(t *testing.T) {
+	t.Parallel()
+	box := domain.ConfinementBox{WorkspaceRoot: "/ws"}
+	const loginFailure = "fatal: could not read Username for 'https://example.test': terminal prompts disabled\n"
+	cases := []struct {
+		name              string
+		res               subprocess.SubprocessResult
+		ranGitNetworkVerb bool
+		wantLabel         bool
+	}{
+		{"login failure text", subprocess.SubprocessResult{
+			CombinedOutput: loginFailure, ExitCode: 128, Confined: true, OverrideApplied: true, Box: box}, true, true},
+		{"login failure text from a line with no network verb", subprocess.SubprocessResult{
+			CombinedOutput: loginFailure, ExitCode: 128, Confined: true, OverrideApplied: true, Box: box}, false, true},
+		{"network verb with empty output", subprocess.SubprocessResult{
+			ExitCode: 128, Confined: true, OverrideApplied: true, Box: box}, true, true},
+		{"timed out with login failure text", subprocess.SubprocessResult{
+			CombinedOutput: loginFailure, ExitCode: -1, TimedOut: true, Confined: true, OverrideApplied: true, Box: box}, true, true},
+		{"rejected push", subprocess.SubprocessResult{
+			CombinedOutput: " ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'origin'\n",
+			ExitCode:       1, Confined: true, OverrideApplied: true, Box: box}, true, false},
+		{"network verb with another fatal error", subprocess.SubprocessResult{
+			CombinedOutput: "fatal: 'origin' does not appear to be a git repository\n",
+			ExitCode:       128, Confined: true, OverrideApplied: true, Box: box}, true, false},
+		{"override not applied", subprocess.SubprocessResult{
+			CombinedOutput: loginFailure, ExitCode: 128, Confined: true, Box: box}, true, false},
+		{"timed-out network verb with progress output and no login text", subprocess.SubprocessResult{
+			CombinedOutput: "remote: Counting objects:  10% (1/10)\n",
+			ExitCode:       -1, TimedOut: true, Confined: true, OverrideApplied: true, Box: box}, true, false},
+		{"empty output from a line with no network verb", subprocess.SubprocessResult{
+			ExitCode: 1, Confined: true, OverrideApplied: true, Box: box}, false, false},
+		{"clean exit", subprocess.SubprocessResult{
+			CombinedOutput: "abc123\trefs/heads/main\n", Confined: true, OverrideApplied: true, Box: box}, true, false},
+		{"OS denial keeps its own label", subprocess.SubprocessResult{
+			CombinedOutput: "touch: /etc/f: Operation not permitted\n",
+			ExitCode:       1, Confined: true, OverrideApplied: true, Box: box}, true, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			res := subprocessToolResult("c1", tc.res, tc.ranGitNetworkVerb)
+
+			if got := strings.Contains(res.Content, gitLoginLabel); got != tc.wantLabel {
+				t.Errorf("label present = %v, want %v (content = %q)", got, tc.wantLabel, res.Content)
+			}
+			aboveMarker := fmt.Sprintf("\n%s\n[exit code %d]", gitLoginLabel, tc.res.ExitCode)
+			if tc.wantLabel && !strings.HasSuffix(res.Content, aboveMarker) {
+				t.Errorf("content = %q, want the label on its own line directly above the exit-code line", res.Content)
 			}
 		})
 	}
@@ -1195,7 +1255,7 @@ func TestSubprocessToolResultCarriesItsEnding(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res)
+			res := subprocessToolResult("c1", tc.res, false)
 			if res.IsError != tc.wantErr {
 				t.Errorf("IsError = %v, want %v (content = %q)", res.IsError, tc.wantErr, res.Content)
 			}
@@ -1249,7 +1309,8 @@ func TestTerminalSchemaAdvertisesTheTimeoutItApplies(t *testing.T) {
 // the operator's git config naming a Git Credential Manager that never answers, must not wait on
 // it. The confined spawn's override drops the helper and turns terminal prompts off, so git fails
 // at once with its own "could not read Username" — whether its stderr is shown or discarded —
-// instead of waiting out the call's timeout.
+// instead of waiting out the call's timeout, and either way the result tells the model a login
+// cannot succeed in a confined call (gitLoginLabel).
 //
 // The test owns git's whole config through the environment (no t.Parallel): the system config is
 // off, the global one is a file naming the sleeping helper, and both askpass variables are blank,
@@ -1313,6 +1374,9 @@ func TestTerminal_ConfinedGitFailsFastWithoutTheCredentialManager(t *testing.T) 
 			}
 			if !strings.Contains(res.Content, tc.wantMessage) {
 				t.Errorf("result = %q, want it to carry %q", res.Content, tc.wantMessage)
+			}
+			if !strings.Contains(res.Content, "\n"+gitLoginLabel+"\n[exit code ") {
+				t.Errorf("result = %q, want the git login label on its own line above the exit-code line", res.Content)
 			}
 		})
 	}

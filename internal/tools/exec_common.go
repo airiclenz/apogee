@@ -187,6 +187,55 @@ func confinementWritableRoots(box domain.ConfinementBox) string {
 	}
 }
 
+// gitLoginLabel is the line a failed confined git login carries (gitLoginFailed), on its own line
+// above the exit-code line like the denial labels. The confined spawn's git config override
+// (subprocess.SubprocessResult.OverrideApplied) skips Git Credential Manager so git fails at once
+// instead of waiting on a helper the box will not let write its files; the label tells the model
+// why the login failed and that retrying inside confinement cannot help.
+const gitLoginLabel = "[git could not log in to the remote: workspace confinement skips Git Credential" +
+	" Manager, which must write outside the workspace, so a push, pull or fetch that needs a login" +
+	" cannot succeed in a confined call; ask the user to run it outside confinement]"
+
+// gitLoginFailureTexts are git's own words for a login it could not ask for: the username prompt
+// it could not read, and the prompt GIT_TERMINAL_PROMPT=0 turned off.
+var gitLoginFailureTexts = []string{"could not read Username", "terminal prompts disabled"}
+
+// gitOtherFailurePrefixes open the lines git writes for a failure that is not a login — a fatal
+// error, an error, a rejected ref — read on a line with its leading space trimmed.
+var gitOtherFailurePrefixes = []string{"fatal:", "error:", "! [rejected]"}
+
+// gitLoginFailed reports whether a failed run is a git login the confinement override made
+// impossible: the override was applied and the run failed, and either its output carries git's
+// login-failure text or — on a non-zero exit that was not a timeout — the line ran a git network
+// verb (ranGitNetworkVerb) and its output names no other failure. The verb-only arm covers a line
+// that discarded git's stderr; a timeout needs the login text, since a fetch that ran out of time
+// while transferring is no login failure.
+func gitLoginFailed(res subprocess.SubprocessResult, ranGitNetworkVerb bool) bool {
+	if !res.OverrideApplied || res.ExitCode == 0 {
+		return false
+	}
+	for _, text := range gitLoginFailureTexts {
+		if strings.Contains(res.CombinedOutput, text) {
+			return true
+		}
+	}
+	return ranGitNetworkVerb && !res.TimedOut && !hasGitOtherFailureLine(res.CombinedOutput)
+}
+
+// hasGitOtherFailureLine reports whether output carries a line git writes for a failure other
+// than a login (gitOtherFailurePrefixes).
+func hasGitOtherFailureLine(output string) bool {
+	for line := range strings.Lines(output) {
+		trimmed := strings.TrimSpace(line)
+		for _, prefix := range gitOtherFailurePrefixes {
+			if strings.HasPrefix(trimmed, prefix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // resolveWorkdirInRoot resolves an execution tool's optional working directory within root
 // (path-safe), or returns the root itself when none is given. Every tool taking a `workdir`
 // argument resolves it the one way, so a path that escapes the workspace is refused with the

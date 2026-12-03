@@ -290,7 +290,7 @@ func (t *Terminal) Execute(ctx context.Context, call domain.ToolCall) (domain.To
 	if err != nil {
 		return domain.ToolResult{}, err
 	}
-	return subprocessToolResult(call.ID, res), nil
+	return subprocessToolResult(call.ID, res, security.RunsGitNetworkVerb(args.Command)), nil
 }
 
 // preflightCommandLine reports why the target shell could not parse command, so an
@@ -413,7 +413,13 @@ func looksLikeBashism(output string) bool {
 // reads the writable roots by path. Every result, clean or failed, carries the run's
 // domain.ProcessEnding (processEndingOf) beside the prose, so a host — the TUI's slot, a recipe's
 // script code — reads the ending off the value rather than parsing the marker back.
-func subprocessToolResult(callID string, res subprocess.SubprocessResult) domain.ToolResult {
+//
+// Any other error result whose run had the confined git override applied and that reads as a
+// login git could not make (gitLoginFailed) carries gitLoginLabel on that same line above the
+// exit-code line. ranGitNetworkVerb says whether the model's own line ran a git network verb
+// (security.RunsGitNetworkVerb): Terminal.Execute reads it off the command line, and a tool whose
+// input is no shell line (python_exec) passes false, so only git's login text can label its run.
+func subprocessToolResult(callID string, res subprocess.SubprocessResult, ranGitNetworkVerb bool) domain.ToolResult {
 	var b strings.Builder
 	if res.Dir != "" {
 		b.WriteString(domain.CwdLinePrefix + res.Dir + "\n")
@@ -447,6 +453,8 @@ func subprocessToolResult(callID string, res subprocess.SubprocessResult) domain
 			b.WriteString("\n" + confinementDenialStopLabel(res.Box))
 		case res.Confined && platform.LooksLikeConfinementDenial(res.CombinedOutput):
 			b.WriteString("\n" + confinementDenialLabel(res.Box))
+		case gitLoginFailed(res, ranGitNetworkVerb):
+			b.WriteString("\n" + gitLoginLabel)
 		}
 		fmt.Fprintf(&b, "\n[exit code %d%s]", res.ExitCode, note)
 		return errSummary(callID, b.String(), processEndingOf(res))
