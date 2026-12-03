@@ -1,10 +1,12 @@
 ---
 title: The guard refuses a bare-key git config read as a write to .git/config
-status: open
+status: done
 type: bug
 priority: 2
 plan: 2026-12-03 - 00 - git-config-read-and-confined-auth-plan.md
 created: 2026-12-03T16:39:31Z
+closed: 2026-12-03T20:27:05Z
+reason: "Resolved by item 1 of plan 2026-12-03 - 00 - git-config-read-and-confined-auth-plan (archived at 6ef3ad5eb): bare-key and get/list git config reads pass the guard; repo-local command-key writes still refuse; rows in TestWriteTargetsOf and TestShellWriteViewJudgesWhatTheCommandWrites."
 ---
 
 The dangerous-action guard refuses a plain read of a command-valued git config key as if it were a

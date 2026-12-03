@@ -45,3 +45,7 @@ largest single waste in a session, and the model learns nothing from "timed out"
 - A confined `git ls-remote` or `git push` whose credential helper is refused by the sandbox ends in seconds, not at the call's timeout, on macOS with Git Credential Manager.
 - The result tells the model that the call failed because confinement blocks the credential helper, and that it cannot succeed inside confinement, also when the command sends stderr to /dev/null.
 - A test reproduces a credential helper that blocks on a refused write and asserts the fast failure and the message.
+
+## Log
+
+- 2026-12-03 Airic Lenz: Fix landed via plan 2026-12-03 - 00 - git-config-read-and-confined-auth-plan (archived at 6ef3ad5eb, items 2-6): confined children skip Git Credential Manager, git network verbs recognised, login label shown to the model, TestTerminal_ConfinedGitFailsFastWithoutTheCredentialManager pins the fast failure. Left open: the first acceptance line (a real macOS + GCM run ends in seconds) is the owner's hand check, out of the plan's scope.
