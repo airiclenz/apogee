@@ -79,7 +79,12 @@ bare-key and `get`/`list` reads, named on the record's Status line and reading-o
 **Closes:** guard-refuses-config-read
 **Commit:** `fix(security): let bare-key and get/list git config reads pass the guard`
 
-## 2. Build the GCM-skipping git config override
+## 2. Build the GCM-skipping git config override — ✅ DONE (2026-12-03)
+
+NOTES (2026-12-03): besides the pure `CredentialManagerOverride(helpers, environ)`, credhelper.go also exports `CredentialHelperListArgs()` (`config --null --get-regexp ^credential\..*helper$`; git exits 1 on no match) and `ParseCredentialHelpers(output)`, so item 3's host-side reader takes the listing argv and its NUL-separated format from this package instead of restating git config knowledge in internal/subprocess.
+NOTES (2026-12-03): an inherited GIT_CONFIG_COUNT that git itself rejects (not a non-negative decimal) yields no override — that git already fails at once, and raising the count would hide the operator's error; an empty count reads as 0, as git does. GCM matching ignores case and reads a quoted program word whole.
+NOTES (2026-12-03): added `TestCredentialManagerOverride_GitSkipsOnlyGCM`, which runs the installed git's `git credential fill` over an isolated config (GCM stand-in script between a shell helper and a URL-scoped reset) and checks the override drops only the stand-in, per URL; skipped on Windows or without git.
+NOTES (2026-12-03): consequential edit — internal/gitconfigkeys/doc.go: made necessary by the new credhelper.go builder (the package doc lists what the package holds).
 
 **What:** Recast at the regression check (2026-12-03).
 **Goal:** a pure function returns the environment entries that make git skip every Git

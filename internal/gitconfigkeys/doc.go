@@ -30,6 +30,11 @@
 // settings internal/gitexec carries past GIT_CONFIG_NOSYSTEM as `-c` pairs, each only with a
 // documented value ([LineEndingValueIsDocumented]).
 //
+// One builder rewrites a key's value rather than judging it: [CredentialManagerOverride] turns
+// the credential.*helper entries [CredentialHelperListArgs] lists into the command-scope
+// environment entries that make a git child skip Git Credential Manager and keep every other
+// helper.
+//
 // The package is a leaf: it imports the standard library and nothing else. internal/gitexec
 // imports internal/security, so neither of them could hold the catalogue for the other.
 package gitconfigkeys
