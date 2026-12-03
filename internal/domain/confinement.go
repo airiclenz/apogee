@@ -229,7 +229,18 @@ func (c Config) ConfinementBox() ConfinementBox {
 type Confinement struct {
 	Confiner Confiner
 	Box      ConfinementBox
+	// ReadGitConfig is the host-side git config read the spawner runs before a confined child
+	// starts, to learn which credential helpers that child's git would run. nil — what every
+	// production handle carries — means internal/subprocess's own os/exec reader; a test sets it
+	// to stub the read per handle rather than swapping a package var other tests also read.
+	ReadGitConfig GitConfigReader
 }
+
+// GitConfigReader runs `git <args>` host-side — outside the box, never through the subprocess
+// funnel — in dir, with environ as its whole environment, and returns what git printed on
+// stdout. Any error (no git, a refused git, a non-zero exit, a cancelled ctx) means "nothing was
+// read", and the caller applies nothing on the strength of it.
+type GitConfigReader func(ctx context.Context, dir string, environ []string, args []string) ([]byte, error)
 
 // confinementCtxKey is the unexported context key under which a Confinement handle rides.
 type confinementCtxKey struct{}

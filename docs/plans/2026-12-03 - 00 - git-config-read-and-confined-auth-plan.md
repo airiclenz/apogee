@@ -116,7 +116,13 @@ listed empty value and `!gh auth git-credential` replayed in order, so gh's help
 - `go vet ./internal/gitconfigkeys/`
 **Commit:** `feat(gitconfigkeys): build a git config override that skips Git Credential Manager`
 
-## 3. Apply the override to every confined spawn
+## 3. Apply the override to every confined spawn — ✅ DONE (2026-12-03)
+
+NOTES (2026-12-03): the helper read and override live in a new file, internal/subprocess/credentialoverride.go (credentialManagerOverride, hostGitConfigReader), rather than in subprocess.go, matching scratchenv.go's one-concern file; the seam is `domain.Confinement.ReadGitConfig` of the new type `domain.GitConfigReader` (runs `git <args>` in a dir with an env, returns stdout), so domain stays a leaf and the git argv/format come from gitconfigkeys.
+NOTES (2026-12-03): ConfinementHandoff's prepare hook now returns `(overrideApplied bool, err error)`; run records it on SubprocessResult.OverrideApplied, and consolePrepare wraps the hook to drop the bool (console.OpenSpec.Prepare keeps `func(*exec.Cmd) error`).
+NOTES (2026-12-03): the helpers are read before Confine from cmd.Dir and cmd.Environ() (no backend touches either); the default reader's stdout is capped at MaxSubprocessOutputBytes (an overrun counts as no read) and gets WaitDelay = platform.ProcessWaitDelay.
+NOTES (2026-12-03): consequential edit — internal/subprocess/doc.go: made necessary by subprocess now importing internal/security and internal/gitconfigkeys (the LEAF sentence) and by the new credentialoverride.go (the file map).
+NOTES (2026-12-03): the journey test TestTerminal_ConfinedGitFailsFastWithoutTheCredentialManager was checked to fail (both subtests hit the 60 s Budget) with the override disabled; it also sets NO_PROXY/no_proxy=127.0.0.1 so an operator proxy cannot intercept the local test remote. Existing TestConfinementHandoff subtests without a stub reader still run the host's real git read (harmless: the seed-last assertions hold either way).
 
 **What:** Recast at the regression check (2026-12-03).
 **Goal:** every confined child (terminal and every other confined subprocess tool) starts with

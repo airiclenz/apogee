@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1239,5 +1241,79 @@ func TestTerminalSchemaAdvertisesTheTimeoutItApplies(t *testing.T) {
 		if !strings.Contains(description, want) {
 			t.Errorf("the timeout_seconds description must state %q (rendered, not restated by hand): %q", want, description)
 		}
+	}
+}
+
+// TestTerminal_ConfinedGitFailsFastWithoutTheCredentialManager is the journey behind
+// sandbox-git-auth-hangs: a confined `git ls-remote` against a remote that asks for a login, with
+// the operator's git config naming a Git Credential Manager that never answers, must not wait on
+// it. The confined spawn's override drops the helper and turns terminal prompts off, so git fails
+// at once with its own "could not read Username" — whether its stderr is shown or discarded —
+// instead of waiting out the call's timeout.
+//
+// The test owns git's whole config through the environment (no t.Parallel): the system config is
+// off, the global one is a file naming the sleeping helper, and both askpass variables are blank,
+// because git asks an inherited askpass before it honours GIT_TERMINAL_PROMPT=0.
+func TestTerminal_ConfinedGitFailsFastWithoutTheCredentialManager(t *testing.T) {
+	if !hostShellIsPOSIX() {
+		t.Skip("POSIX shell and a shell-script credential helper")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	helperDir := t.TempDir()
+	helper := filepath.Join(helperDir, "git-credential-manager")
+	if err := os.WriteFile(helper, []byte("#!/bin/sh\nexec sleep 600\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	globalConfig := filepath.Join(helperDir, "gitconfig")
+	if err := os.WriteFile(globalConfig, []byte("[credential]\n\thelper = "+helper+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_ASKPASS", "")
+	t.Setenv("SSH_ASKPASS", "")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", globalConfig)
+	t.Setenv("NO_PROXY", "127.0.0.1")
+	t.Setenv("no_proxy", "127.0.0.1")
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="apogee-test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer remote.Close()
+	root := t.TempDir()
+	term := NewTerminal(root, nil)
+	url := remote.URL + "/repo.git"
+
+	for _, tc := range []struct {
+		name        string
+		command     string
+		wantMessage string
+	}{
+		{name: "stderr shown", command: "git ls-remote " + url, wantMessage: "could not read Username"},
+		{name: "stderr discarded", command: "git ls-remote " + url + " 2>/dev/null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(60*time.Second))
+			defer cancel()
+			ctx = domain.WithConfinement(ctx, domain.Confinement{
+				Confiner: &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+				Box:      domain.ConfinementBox{WorkspaceRoot: root},
+			})
+			call := domain.ToolCall{ID: "c1", Tool: "terminal",
+				Arguments: []byte(fmt.Sprintf(`{"command":%q,"timeout_seconds":600}`, tc.command))}
+
+			res, err := term.Execute(ctx, call)
+
+			if err != nil {
+				t.Fatalf("Execute err = %v, want nil — git waited on the credential helper past the test's budget", err)
+			}
+			if !res.IsError || strings.Contains(res.Content, "command timed out") {
+				t.Errorf("result = %q (IsError=%v), want git's own prompt failure, not a timeout", res.Content, res.IsError)
+			}
+			if !strings.Contains(res.Content, tc.wantMessage) {
+				t.Errorf("result = %q, want it to carry %q", res.Content, tc.wantMessage)
+			}
+		})
 	}
 }

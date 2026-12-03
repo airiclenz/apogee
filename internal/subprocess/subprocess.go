@@ -165,6 +165,11 @@ type SubprocessResult struct {
 	// a failed confined run) so the model learns WHY a write outside the box failed; an
 	// unconfined run must never carry that label, however EPERM-shaped its output.
 	Confined bool
+	// OverrideApplied reports that the confined spawn appended the git config override that makes
+	// the child's git skip Git Credential Manager (ConfinementHandoff) — the operator's effective
+	// git config named such a helper. A caller's rendering keys on it to explain why a git login
+	// failed inside the box; it is always false on an unconfined run.
+	OverrideApplied bool
 	// Box is the confinement policy the run actually executed under, carried through so the
 	// denial labels can name the writable roots BY PATH instead of describing them. It is the
 	// zero box on an unconfined run, where no label is rendered at all.
@@ -337,8 +342,9 @@ func run(ctx context.Context, spec SubprocessSpec, streamStdout io.Writer) (Subp
 	if err != nil {
 		return SubprocessResult{}, err
 	}
+	var overrideApplied bool
 	if prepare != nil {
-		if err := prepare(cmd); err != nil {
+		if overrideApplied, err = prepare(cmd); err != nil {
 			return SubprocessResult{}, err
 		}
 	}
@@ -389,7 +395,7 @@ func run(ctx context.Context, spec SubprocessSpec, streamStdout io.Writer) (Subp
 		return SubprocessResult{}, ctx.Err()
 	}
 
-	res := SubprocessResult{CombinedOutput: combinedOutput(&out, spec), Stdout: stdoutOnly.String(), Confined: confined, Box: box}
+	res := SubprocessResult{CombinedOutput: combinedOutput(&out, spec), Stdout: stdoutOnly.String(), Confined: confined, Box: box, OverrideApplied: overrideApplied}
 	res.TimedOut = runCtx.Err() == context.DeadlineExceeded
 	// A streamed stdout went to the caller's writer uncapped, so only the capped paths truncate.
 	if streamStdout == nil {
@@ -465,11 +471,15 @@ func combinedOutput(out *CappedBuffer, spec SubprocessSpec) string {
 //     the Confiner to wrap the cmd (an ErrConfinementUnavailable from the backend is propagated
 //     wrapped, for the same demote), and only then appends the seeded variables, AFTER
 //     cmd.Environ() so they win os/exec's last-wins duplicate resolution and after Confine so the
-//     wrapper the backend interposed inherits them too. confined is true and box is the policy the
-//     run executes under, for the spawner's denial labels to name the writable roots from.
+//     wrapper the backend interposed inherits them too. Ahead of the seed, so the seed stays last,
+//     it appends the git config override that makes the child's git skip Git Credential Manager
+//     (credentialManagerOverride), read host-side before Confine from the cmd as the spawner
+//     assembled it; prepare reports whether it appended one. confined is true and box is the
+//     policy the run executes under, for the spawner's denial labels to name the writable roots
+//     from.
 //
 // program is the argv[0] the refusal and the seed errors name.
-func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec.Cmd) error, confined bool, box *domain.ConfinementBox, err error) {
+func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec.Cmd) (overrideApplied bool, err error), confined bool, box *domain.ConfinementBox, err error) {
 	handle, ok := domain.ConfinementFromContext(ctx)
 	if !ok {
 		return nil, false, nil, nil
@@ -478,7 +488,7 @@ func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec
 		return nil, false, nil, fmt.Errorf("confine %s: %w: the installed handle carries no Confiner",
 			program, domain.ErrConfinementUnavailable)
 	}
-	prepare = func(cmd *exec.Cmd) error {
+	prepare = func(cmd *exec.Cmd) (bool, error) {
 		// A confined toolchain is pointed at the scratch dir for its temp and cache files —
 		// /tmp and ~/.cache are outside the fence. The directories are created BEFORE Confine:
 		// the Windows backend labels the scratch root Low by walking what exists, with a
@@ -488,16 +498,18 @@ func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec
 		if handle.Box.ScratchDir != "" {
 			var err error
 			if seed, err = ScratchEnv(handle.Box); err != nil {
-				return fmt.Errorf("seed scratch env for %s: %w", program, err)
+				return false, fmt.Errorf("seed scratch env for %s: %w", program, err)
 			}
 		}
+		override := credentialManagerOverride(ctx, handle, cmd)
 		if err := handle.Confiner.Confine(ctx, handle.Box, cmd); err != nil {
-			return fmt.Errorf("confine %s: %w", program, err)
+			return false, fmt.Errorf("confine %s: %w", program, err)
 		}
-		if seed != nil {
-			cmd.Env = append(cmd.Environ(), seed...)
+		if override != nil || seed != nil {
+			env := append(cmd.Environ(), override...)
+			cmd.Env = append(env, seed...)
 		}
-		return nil
+		return override != nil, nil
 	}
 	return prepare, true, &handle.Box, nil
 }

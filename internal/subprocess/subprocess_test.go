@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -129,7 +130,7 @@ func TestConfinementHandoff(t *testing.T) {
 		}
 		cmd := exec.Command("sh")
 		cmd.Env = []string{"PATH=/usr/bin", "TMPDIR=/host/tmp"}
-		if err := prepare(cmd); err != nil {
+		if _, err := prepare(cmd); err != nil {
 			t.Fatalf("prepare err = %v, want nil", err)
 		}
 		if confiner.confined != 1 {
@@ -177,7 +178,7 @@ func TestConfinementHandoff(t *testing.T) {
 			t.Fatalf("ConfinementHandoff err = %v, want nil", err)
 		}
 
-		if err := prepare(exec.Command("sh")); err != nil {
+		if _, err := prepare(exec.Command("sh")); err != nil {
 			t.Fatalf("prepare err = %v, want nil", err)
 		}
 
@@ -200,10 +201,106 @@ func TestConfinementHandoff(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ConfinementHandoff err = %v, want nil — the backend is only asked inside the hook", err)
 		}
-		if err := prepare(exec.Command("sh")); !errors.Is(err, domain.ErrConfinementUnavailable) {
+		if _, err := prepare(exec.Command("sh")); !errors.Is(err, domain.ErrConfinementUnavailable) {
 			t.Errorf("prepare err = %v, want ErrConfinementUnavailable", err)
 		}
 	})
+
+	// The Git Credential Manager override joins the child's environment AHEAD of the scratch seed,
+	// so the seed stays last; the helpers are read host-side, from the cmd as the spawner built it
+	// and on a ctx that no longer carries the handle.
+	t.Run("credential override goes ahead of the seed", func(t *testing.T) {
+		t.Parallel()
+		scratch := filepath.Join(t.TempDir(), "scratch")
+		reader := &stubGitConfigReader{output: "credential.helper\nmanager\x00credential.helper\nstore\x00"}
+		ctx := domain.WithConfinement(context.Background(), domain.Confinement{
+			Confiner:      &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+			Box:           domain.ConfinementBox{WorkspaceRoot: t.TempDir(), ScratchDir: scratch},
+			ReadGitConfig: reader.read,
+		})
+		prepare, _, _, err := ConfinementHandoff(ctx, "sh")
+		if err != nil {
+			t.Fatalf("ConfinementHandoff err = %v, want nil", err)
+		}
+		callerEnv := []string{"PATH=/usr/bin", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=op"}
+		cmd := exec.Command("sh")
+		cmd.Dir = t.TempDir()
+		cmd.Env = slices.Clone(callerEnv)
+
+		overrideApplied, err := prepare(cmd)
+
+		if err != nil {
+			t.Fatalf("prepare err = %v, want nil", err)
+		}
+		if !overrideApplied {
+			t.Error("prepare reported no override for a config naming Git Credential Manager")
+		}
+		if reader.dir != cmd.Dir || !slices.Equal(reader.environ, callerEnv) || reader.sawHandle {
+			t.Errorf("reader saw dir %q, env %q, handle %v; want the child's dir %q, its env %q and no handle",
+				reader.dir, reader.environ, reader.sawHandle, cmd.Dir, callerEnv)
+		}
+		override := []string{
+			"GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=",
+			"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=store",
+			"GIT_CONFIG_COUNT=3", "GIT_TERMINAL_PROMPT=0",
+		}
+		want := append(append(slices.Clone(callerEnv), override...), "TMPDIR="+filepath.Join(scratch, "tmp"))
+		if got := cmd.Env[:len(want)]; !slices.Equal(got, want) || len(cmd.Env) != len(callerEnv)+len(override)+len(scratchEnvEntries) {
+			t.Errorf("cmd.Env = %q, want the caller's entries, then %q, then the seed", cmd.Env, override)
+		}
+	})
+
+	t.Run("no credential override without Git Credential Manager", func(t *testing.T) {
+		t.Parallel()
+		for name, reader := range map[string]*stubGitConfigReader{
+			"empty listing":         {},
+			"other helpers only":    {output: "credential.helper\nosxkeychain\x00"},
+			"failed or absent read": {output: "credential.helper\nmanager\x00", err: errors.New("exit status 1")},
+		} {
+			ctx := domain.WithConfinement(context.Background(), domain.Confinement{
+				Confiner:      &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+				Box:           domain.ConfinementBox{WorkspaceRoot: t.TempDir()},
+				ReadGitConfig: reader.read,
+			})
+			prepare, _, _, err := ConfinementHandoff(ctx, "sh")
+			if err != nil {
+				t.Fatalf("%s: ConfinementHandoff err = %v, want nil", name, err)
+			}
+			cmd := exec.Command("sh")
+			cmd.Env = []string{"PATH=/usr/bin"}
+
+			overrideApplied, err := prepare(cmd)
+
+			if err != nil || overrideApplied {
+				t.Errorf("%s: prepare = (%v, %v), want (false, nil)", name, overrideApplied, err)
+			}
+			if !slices.Equal(cmd.Env, []string{"PATH=/usr/bin"}) {
+				t.Errorf("%s: cmd.Env = %q, want the caller's env untouched", name, cmd.Env)
+			}
+		}
+	})
+}
+
+// stubGitConfigReader is a per-handle domain.GitConfigReader: it answers every read with output
+// and err, and records what the spawner handed it — the child's dir and env, and whether the
+// Confinement handle was still visible on the ctx the read ran on.
+type stubGitConfigReader struct {
+	output string
+	err    error
+
+	mu        sync.Mutex
+	dir       string
+	environ   []string
+	sawHandle bool
+}
+
+func (r *stubGitConfigReader) read(ctx context.Context, dir string, environ []string, _ []string) ([]byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.dir = dir
+	r.environ = slices.Clone(environ)
+	_, r.sawHandle = domain.ConfinementFromContext(ctx)
+	return []byte(r.output), r.err
 }
 
 // TestRunSubprocessReportsAWedgedDrain pins the second half of the same finding: when something
@@ -570,6 +667,81 @@ func TestRunSubprocessUnconfinedRunKeepsTheHostEnv(t *testing.T) {
 	}
 	if got, want := strings.TrimSpace(res.CombinedOutput), "/host/tmp /host/go-build /host/cache"; got != want {
 		t.Errorf("unconfined child printed %q, want the host values %q unchanged", got, want)
+	}
+}
+
+// TestRunSubprocessConfinedRunReportsTheCredentialOverride pins the override at the funnel: a
+// confined run whose operator config names Git Credential Manager starts its child with git told
+// to skip it and never to prompt, and says so on the result (OverrideApplied); a config naming no
+// such helper leaves both the child and the result as they were.
+func TestRunSubprocessConfinedRunReportsTheCredentialOverride(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell canary; the override it pins is platform-independent")
+	}
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		listing      string
+		wantOutput   string
+		wantOverride bool
+	}{
+		{name: "manager configured", listing: "credential.helper\nmanager\x00", wantOutput: "0 1", wantOverride: true},
+		{name: "no manager", listing: "credential.helper\nstore\x00", wantOutput: "unset unset"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reader := &stubGitConfigReader{output: tc.listing}
+			ctx := domain.WithConfinement(context.Background(), domain.Confinement{
+				Confiner:      &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+				Box:           domain.ConfinementBox{WorkspaceRoot: t.TempDir(), ScratchDir: t.TempDir()},
+				ReadGitConfig: reader.read,
+			})
+			spec := SubprocessSpec{
+				Argv: []string{"/bin/sh", "-c", `echo "${GIT_TERMINAL_PROMPT-unset} ${GIT_CONFIG_COUNT-unset}"`},
+				Env:  []string{"PATH=" + os.Getenv("PATH")},
+			}
+
+			res, err := RunSubprocess(ctx, spec)
+
+			if err != nil {
+				t.Fatalf("RunSubprocess err = %v, want nil", err)
+			}
+			if got := strings.TrimSpace(res.CombinedOutput); got != tc.wantOutput {
+				t.Errorf("confined child printed %q, want %q", got, tc.wantOutput)
+			}
+			if res.OverrideApplied != tc.wantOverride {
+				t.Errorf("OverrideApplied = %v, want %v", res.OverrideApplied, tc.wantOverride)
+			}
+		})
+	}
+}
+
+// TestRunSubprocessOverrideNeverTouchesAnUnconfinedRun is the other half: with no Confinement
+// handle no git config is read and nothing is added, so the child's environment is byte-for-byte
+// the one the caller handed in, and the result reports no override.
+func TestRunSubprocessOverrideNeverTouchesAnUnconfinedRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX env canary; the contract it pins is platform-independent")
+	}
+	t.Parallel()
+	envProgram, err := exec.LookPath("env")
+	if err != nil {
+		t.Skip("no env program on PATH")
+	}
+	hostEnv := []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=credential.helper",
+		"GIT_CONFIG_VALUE_0=manager", "TMPDIR=/host/tmp"}
+
+	res, err := RunSubprocess(context.Background(), SubprocessSpec{Argv: []string{envProgram}, Env: hostEnv})
+
+	if err != nil {
+		t.Fatalf("RunSubprocess err = %v, want nil", err)
+	}
+	if got, want := res.CombinedOutput, strings.Join(hostEnv, "\n")+"\n"; got != want {
+		t.Errorf("unconfined child's env = %q, want the caller's %q byte for byte", got, want)
+	}
+	if res.OverrideApplied {
+		t.Error("OverrideApplied = true on an unconfined run")
 	}
 }
 

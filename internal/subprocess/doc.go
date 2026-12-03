@@ -18,8 +18,10 @@
 // unchanged.
 //
 // The package is a LEAF: it imports internal/domain and internal/platform for the confinement values
-// and the per-OS spawn facilities, and nothing else in the tree — never internal/tools, never
-// internal/agent (ADR 0010).
+// and the per-OS spawn facilities, and internal/security and internal/gitconfigkeys for the one
+// host-side git config read a confined spawn makes (the exec fence that resolves that git, and the
+// Git Credential Manager override built from what it reads) — nothing else in the tree, never
+// internal/tools, never internal/agent (ADR 0010).
 //
 // # The files, one line each
 //
@@ -27,6 +29,9 @@
 // shapes, the capped output buffer, the teardown seam, and the run functions themselves.
 // scratchenv.go seeds a confined child's temp and cache variables beneath the session scratch dir
 // (ScratchEnv), the one seed the funnel and console_open share.
+// credentialoverride.go reads the operator's credential helpers host-side and builds the git config
+// override that makes a confined child's git skip Git Credential Manager and fail at once where it
+// would otherwise wait on a login.
 // cmdline_unix.go is a no-op because execve takes a real argv; cmdline_other.go hands Windows the
 // raw command line verbatim through SysProcAttr.CmdLine, bypassing the argv joining cmd.exe cannot
 // read.
