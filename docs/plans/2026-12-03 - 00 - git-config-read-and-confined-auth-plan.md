@@ -158,7 +158,10 @@ well inside a `testtime.Budget` and neither result says "command timed out".
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestTerminal_.*Credential' ./internal/tools/`
 **Commit:** `fix(subprocess): skip Git Credential Manager in confined children so git fails fast`
 
-## 4. Recognise git network verbs in a shell line
+## 4. Recognise git network verbs in a shell line — ✅ DONE (2026-12-03)
+
+NOTES (2026-12-03): consequential edit — internal/security/doc.go: made necessary by the new gitverbs.go (TestDocMapNamesEveryFile requires every package file in doc.go's file map)
+NOTES (2026-12-03): gitGlobalOptions returns the option words (values left out) as well as the rest, so gitTargets keeps its `--help`/`--version` early return as a loop over those options; `remote`/`submodule` take the first non-dash word after them as their subcommand (`git submodule --quiet update` counts); `git --git-dir x fetch` (value as a separate word) is not recognised, the same reading gitTargets already has
 
 **What:**
 **Goal:** `internal/security` exports a function that reports whether a shell line runs a git

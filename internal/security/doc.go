@@ -127,6 +127,11 @@
 // of `cd`s, joined by `&&`, that lands in an existing workspace directory once symlinks are
 // resolved (allowedCdDestination);
 // SuggestAllowRules proposes the rules the approval pane prefills. Both are pure.
+// gitverbs.go reads the same lines for a third question — does this line reach a git remote?
+// RunsGitNetworkVerb reports whether any simple command runs push, fetch, pull, clone,
+// ls-remote, `remote update` or `submodule update`, past wrappers, assignments and git's
+// global options (found through gitGlobalOptions, the subcommand split gitTargets uses too).
+// Pure as well.
 //
 // secrets.go is the one rule whose evidence is not in the call at all but in what git has staged:
 // SecretFindings, the pure scan of a shadow-index staged diff (added lines only, attributed to

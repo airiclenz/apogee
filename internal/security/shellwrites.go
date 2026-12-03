@@ -1384,17 +1384,11 @@ func appendNonEmpty(words []string, w string) []string {
 // dropped holds the positions in operands of the words the tokenizer dropped; the config
 // reading counts each one as the word the shell still passes there.
 func gitTargets(operands []string, dropped []int) []string {
-	rest := operands
-	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
-		// `-C <dir>` and `-c <k=v>` take a value; every other global option is one word.
-		if (rest[0] == "-C" || rest[0] == "-c") && len(rest) > 1 {
-			rest = rest[2:]
-			continue
-		}
-		if strings.HasPrefix(rest[0], "--") && gitReadSubcommands[rest[0]] {
+	options, rest := gitGlobalOptions(operands)
+	for _, option := range options {
+		if strings.HasPrefix(option, "--") && gitReadSubcommands[option] {
 			return outputOptionValues("git", operands)
 		}
-		rest = rest[1:]
 	}
 	if len(rest) == 0 || gitReadSubcommands[rest[0]] {
 		return outputOptionValues("git", operands)
@@ -1413,6 +1407,24 @@ func gitTargets(operands []string, dropped []int) []string {
 		}
 	}
 	return targets
+}
+
+// gitGlobalOptions splits a git command's operands at its subcommand: options holds the global
+// option words before it, their values left out, and rest the subcommand and every word after
+// it. `-C <dir>` and `-c <k=v>` take a value as the next word; every other global option is
+// one word. The write view (gitTargets) and the network-verb reading (RunsGitNetworkVerb) both
+// find git's subcommand through it.
+func gitGlobalOptions(operands []string) (options, rest []string) {
+	rest = operands
+	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+		options = append(options, rest[0])
+		if (rest[0] == "-C" || rest[0] == "-c") && len(rest) > 1 {
+			rest = rest[2:]
+			continue
+		}
+		rest = rest[1:]
+	}
+	return options, rest
 }
 
 // droppedWord stands, in a word list withDroppedWords rebuilt, for a word the tokenizer
