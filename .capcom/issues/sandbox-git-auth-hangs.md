@@ -3,6 +3,7 @@ title: A git network call in confinement hangs until timeout when the credential
 status: open
 type: bug
 priority: 2
+plan: 2026-12-03 - 00 - git-config-read-and-confined-auth-plan.md
 created: 2026-12-03T16:39:31Z
 ---
 

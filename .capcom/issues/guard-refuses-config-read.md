@@ -3,6 +3,7 @@ title: The guard refuses a bare-key git config read as a write to .git/config
 status: open
 type: bug
 priority: 2
+plan: 2026-12-03 - 00 - git-config-read-and-confined-auth-plan.md
 created: 2026-12-03T16:39:31Z
 ---
 
