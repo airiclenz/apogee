@@ -1329,6 +1329,9 @@ here so the box builder (P3.4) and the execution tools (P3.8) account for it up 
 - **`pip`/`npm`/`cargo`** write to their caches (`~/.cache/pip`, `~/.npm`, `~/.cargo`) and to `$TMPDIR`.
   The network being open (ADR 0012) is necessary but not sufficient — the cache dirs must be writable.
 - **`git`** writes to `$TMPDIR` and reads global config; a commit writes only inside the repo (in-box).
+  A login is the exception: the Git Credential Manager credential helper writes its own temp
+  files and its MSAL cache lock outside the box, so a confined git that needs one can wait on it
+  until the call times out — confined children skip Git Credential Manager (the 2026-12-03 note below).
 
 Recommendation *(superseded 2026-09-15 — the note below; never built)*: P3.4 seeds `WritablePaths`
 with the detected toolchain cache + temp dirs by default (probed, not hard-coded), and config may
@@ -1367,6 +1370,31 @@ handed.
 > by walking what exists, with a non-inheriting label, once per session, so `<scratch>/tmp`,
 > `go-build` and `cache` made after that walk stayed Medium and the Low child was refused a
 > write in its own `TMPDIR` and `GOCACHE`.
+>
+> **Amended 2026-12-03 (sandbox-git-auth-hangs; ADR 0056, `adr-0056-amend-1203`).** "An unconfined
+> run's environment is byte-identical to the host's" still holds; a **confined** child gains one
+> more set of entries besides the scratch seed: a git config override that makes its git skip
+> **Git Credential Manager**. Git Credential Manager has to write outside the workspace (its own
+> temp files, its MSAL cache lock under `~/.local/.IdentityService`), so inside the box it cannot finish, and a confined
+> `git push`, `pull` or `fetch` that asked it for a login waited on it until the call's timeout.
+> `subprocess.ConfinementHandoff`'s prepare hook reads the operator's effective credential helpers
+> host-side before `Confine` (`git config --null --get-regexp '^credential\..*helper$'`, run in
+> the child's own directory with the child's own environment, outside the box and outside the
+> funnel — `domain.Confinement.ReadGitConfig`, nil meaning `subprocess`'s own `os/exec` reader),
+> and when one names Git Credential Manager (`manager`, `manager-core`, or a program whose base
+> name starts `git-credential-manager`) appends command-scope config
+> (`GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, built by
+> `gitconfigkeys.CredentialManagerOverride`) that empties every listed helper key and replays
+> every other helper in order, plus `GIT_TERMINAL_PROMPT=0`. Every other helper is kept, and
+> `GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` are left untouched, so an inherited askpass can
+> still answer. With no Git Credential Manager configured, or a read that failed, nothing is
+> appended. The scratch seed stays last on `cmd.Env`. The run records whether the override was
+> applied (`SubprocessResult.OverrideApplied`); when it was and the run reads as a login git could
+> not make, the tool result carries, above its exit-code line, the label
+> `[git could not log in to the remote: workspace confinement skips Git Credential Manager, which
+> must write outside the workspace, so a push, pull or fetch that needs a login cannot succeed in a
+> confined call; ask the user to run it outside confinement]` (`tools.gitLoginLabel`). The `Confine`
+> contract (§2) is still unaffected.
 
 ---
 

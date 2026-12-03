@@ -3489,6 +3489,21 @@ swept with the scratch directory. Nothing is set on an unconfined run: the comma
 environment exactly as your shell has it. The orientation block tells the model as much on
 its `Scratch dir:` line.
 
+**A confined command's git skips Git Credential Manager.** Git Credential Manager has to write
+outside the workspace — its own temp files and its login cache — so inside the fence it cannot
+finish, and a confined `git push`, `pull` or `fetch` that needed a login used to wait on it until
+the call timed out. When your git config names Git Credential Manager as a credential helper,
+every confined run (the same tools as above) gets a git config override in its environment only —
+`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`, plus `GIT_TERMINAL_PROMPT=0` —
+that drops the Git Credential Manager entries and keeps every other helper you configured. An
+askpass program you set (`GIT_ASKPASS`, `SSH_ASKPASS`, `core.askPass`) is left alone and can
+still answer. A git that needs a login it cannot get now fails within seconds, and the result
+tells the model why, above the exit code: `[git could not log in to the remote: workspace
+confinement skips Git Credential Manager, which must write outside the workspace, so a push, pull
+or fetch that needs a login cannot succeed in a confined call; ask the user to run it outside
+confinement]`. Run such a push or fetch yourself. Your git config files are never touched, and
+an unconfined run is unchanged.
+
 **Every Linux fence names the accesses it cannot cover**, and truncation is one of them: on a
 kernel older than **6.2** (landlock ABI 1–2 —
 Ubuntu 22.04, Debian 12, RHEL 9) the kernel has no way to restrict *truncation*, so a confined

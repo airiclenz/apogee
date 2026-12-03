@@ -215,7 +215,10 @@ both `git ls-remote` runs (stderr visible and `2>/dev/null`) carry the exact lab
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestTerminal_' ./internal/tools/`
 **Commit:** `fix(tools): explain that a confined git login cannot succeed`
 
-## 6. Document the confined git override
+## 6. Document the confined git override — ✅ DONE (2026-12-03)
+
+NOTES (2026-12-03): the contract gets a sentence on the §7 `git` row and a dated "Amended 2026-12-03" blockquote under the 2026-09-15 ScratchEnv note (the existing 2026-12-01 amendment's slot); the manual gets a new paragraph in the Auto/confinement section right after the scratch-dir temp-and-cache paragraph, which is the manual's confined-environment statement (the `git config` guard paragraph is about the dangerous-action guard, not the confined environment, so it is unchanged).
+NOTES (2026-12-03): the "inherits the operator's environment" sweep found one confined-adjacent line, the contract's dated 2026-08-13 PATH-scoping amendment ("`terminal` and `python_exec` inherit the operator's environment whole"); left as written, as a point-in-time record that already predates the scratch seed, with the 2026-12-03 blockquote stating the current confined environment. adr-0056-decision.md's 2026-09-15 note still holds as written ("an unconfined run's environment stays byte-identical") and is amended through the Status line and the new Note, not edited.
 
 **What:**
 **Goal:** the confinement contract, ADR 0056 and the user manual state that confined children
