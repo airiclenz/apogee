@@ -12,6 +12,9 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+- **A server marked offline is re-checked every 10 seconds.** While the TUI's footer says offline, the heartbeat now beats 10 s after each landed beat (`heartbeat.OfflineInterval`, a named constant, not a config key) instead of waiting the full 60 s online cadence, so a server that comes back is noticed within seconds; the beat that crosses back online restores the 60 s cadence. Going offline (the two-failure debounce) is unchanged, and a host-stated `Options.BeatInterval` still wins in both states.
+- **⏎ while the server is offline checks it at once and sends when it answers.** A typed message refused offline now adds one `checking <endpoint>…` note and checks the server immediately instead of waiting for the next heartbeat; if the server answers and the box still holds the same text, the message is sent then, and if the check fails the usual `cannot send — server offline` refusal follows, with the message kept in the box. ⏎ again while the check is out does nothing more. `/continue`, `/compact` and `/model` refused offline also check the server at once but stay refused.
+
 ## [0.37.1] — 2026-12-03
 
 - **Fixed:** the dangerous-action guard no longer refuses a plain read of a git config key as a write to `.git/config`. `git config credential.helper`, `git config get <key>` and `git config list` now pass; setting or removing a command-valued key in the repository's own config (`git config credential.helper /path/to/prog`, `--unset`, `unset`, `--add`) still refuses, including when the value is a command substitution, an empty string or starts with a dash.
