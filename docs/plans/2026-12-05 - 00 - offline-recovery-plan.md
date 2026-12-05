@@ -51,7 +51,11 @@
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestRequestBeat|TestRetiredBeatLanding|TestBeatChain|TestBeatTick' ./internal/tui/`
 **Commit:** `feat(tui): add a single-flight on-demand heartbeat beat`
 
-## 2. Re-check every 10 s while offline
+## 2. Re-check every 10 s while offline — ✅ DONE (2026-12-05)
+
+NOTES (2026-12-05): comments that name heartbeat.Interval for non-offline cadences were left as written — tui/heartbeat.go's offlineFailureThreshold window (going offline runs on the online cadence), the rebind-retry and pin comments (rebinds happen on reachable beats), the heartbeat package's TotalSlots/EffortSupport field comments, and cmd/apogee/delegation.go's observe comment (still true of Interval; the no-overlap rule holds offline by the landed-beat re-arm, which OfflineInterval's doc now states).
+
+NOTES (2026-12-05): foldBeatMsg's doc comment ("Interval after the beat landed") also updated to name both cadences — a site the Finder's grep pattern missed.
 
 **What:**
 **Goal:** while the TUI is marked offline and no host interval is stated, the next beat is armed `heartbeat.OfflineInterval` (10 s) after the last landing; online it stays `heartbeat.Interval`; a host-stated `Options.BeatInterval` still wins in both states.

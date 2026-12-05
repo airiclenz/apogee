@@ -484,6 +484,20 @@ func TestIntervalOutlastsOneDiscoveryProbe(t *testing.T) {
 	}
 }
 
+// TestOfflineIntervalShorterThanInterval pins what the offline cadence is for: while the server is
+// held offline it is re-checked more often than the online cadence would, so a returning server is
+// noticed sooner. Either constant may move; the relation may not.
+func TestOfflineIntervalShorterThanInterval(t *testing.T) {
+	t.Parallel()
+
+	if OfflineInterval <= 0 || OfflineInterval >= Interval {
+		t.Fatalf(
+			"OfflineInterval = %v, Interval = %v; the offline cadence must be positive and shorter than the online one",
+			OfflineInterval, Interval,
+		)
+	}
+}
+
 // dialFailingMonitor builds a Monitor whose every dial fails with dialErr, so a beat observes that
 // exact transport failure without any network or resolver involved.
 func dialFailingMonitor(endpoint string, dialErr error) *Monitor {

@@ -1,6 +1,7 @@
-// Package heartbeat observes the Upstream on a fixed cadence: every Interval it asks the
+// Package heartbeat observes the Upstream on a named cadence: every Interval it asks the
 // server which model it is serving, in which context window, and what else it advertises,
-// and reports the answer as a Beat.
+// and reports the answer as a Beat — every OfflineInterval instead while its caller holds the
+// server offline, so a server that comes back is noticed within seconds.
 //
 // It is deliberately NOT a probe. `apogee probe` (ADR 0021) diagnoses ONCE, on demand, and
 // prints a report a human reads — the glossary is explicit that it "diagnoses, it does not
@@ -21,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/notice"
@@ -36,7 +38,18 @@ import (
 // This supersedes ADR 0024's recorded ten-second cadence: that cadence was weighed against a
 // five-second probe budget, and the budget is now sized for a saturated local server, so the
 // cadence follows it rather than being restated beside it.
+//
+// It is the ONLINE cadence: while its caller holds the server offline the chain runs on
+// OfflineInterval instead.
 const Interval = 2 * provider.DiscoveryTimeout
+
+// OfflineInterval is the cadence while the caller holds the server offline: a named constant, not
+// a config key, short so that a server that comes back is noticed within seconds rather than on the
+// next Interval. Unlike Interval it is free to be SHORTER than provider.DiscoveryTimeout, because
+// overlap is ruled out by the re-arm rather than by the gap: the caller arms the next beat only
+// from a LANDED one (ADR 0024 D2), so a beat that spends its whole discovery budget simply delays
+// the next one, and an offline server is re-checked at most once per landed beat.
+const OfflineInterval = 10 * time.Second
 
 // ModelSummary is one model the Upstream advertises through GET /v1/models. The list travels
 // on every Beat so a caller can hold the current offering in state — the data layer the TUI's

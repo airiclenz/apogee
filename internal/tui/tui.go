@@ -643,8 +643,8 @@ type ServerHost interface {
 	// serving, in which context window, and what else does it advertise (internal/heartbeat). The
 	// binary backs it with a live heartbeat.Monitor; the TUI owns only the CADENCE and the
 	// consequences — it fires one beat from Init, re-arms heartbeat.Interval after each LANDED beat
-	// (so beats can never overlap), renders the offline state, and refuses a send while the server
-	// is not there to answer it. A beat is never an error: an unreachable server is a finding the
+	// (heartbeat.OfflineInterval while the server is offline; either way beats can never overlap),
+	// renders the offline state, and refuses a send while the server is not there to answer it. A beat is never an error: an unreachable server is a finding the
 	// Beat itself carries, which is why the seam returns no error.
 	//
 	// It is called from a Cmd goroutine rather than from Update, and only while [ServerActs.CanObserve]
@@ -1568,8 +1568,9 @@ type Options struct {
 	Server ServerHost
 
 	// BeatInterval is the heartbeat's cadence: how long after a beat LANDS the next one is fired
-	// ([Model.beatTick]). Zero ⇒ heartbeat.Interval, which is what the binary leaves it at — the
-	// cadence is a named constant, not a config key. It is a field so a Driver that observes the
+	// ([Model.beatTick]). Zero ⇒ heartbeat.Interval online and heartbeat.OfflineInterval while the
+	// server is offline, which is what the binary leaves it at — each cadence is a named constant, not
+	// a config key; a stated value wins in both states. It is a field so a Driver that observes the
 	// heartbeat's consequences can do so without waiting out minutes of wall clock: a driven test
 	// asking what two failed beats lead to. A cadence shorter than a probe never overlaps beats,
 	// because the next one is armed only from a landed one; it only observes more often.

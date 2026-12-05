@@ -258,6 +258,51 @@ func TestBeatTickRunsOnTheStatedInterval(t *testing.T) {
 	}
 }
 
+// takeOffline folds a landed beat and then the debounce's consecutive failures, so the returned
+// Model's footer says offline exactly as a session that lost its server mid-way would.
+func takeOffline(t *testing.T, m Model) Model {
+	t.Helper()
+	m = foldBeatMsg(t, m, upBeat("test-model", 32768))
+	for range offlineFailureThreshold {
+		m = foldBeatMsg(t, m, downBeat("timeout"))
+	}
+	if !m.hb.offline {
+		t.Fatal("the debounce's failures did not take the footer offline")
+	}
+	return m
+}
+
+// While the footer says offline an unstated cadence shortens to heartbeat.OfflineInterval, so a
+// server that comes back is noticed within seconds; the beat that crosses back online restores
+// heartbeat.Interval.
+func TestBeatIntervalOfflineUsesOfflineCadence(t *testing.T) {
+	t.Parallel()
+
+	m := takeOffline(t, wireHeartbeat(t, testOpts, &fakeHeartbeat{}))
+	if got := m.beatInterval(); got != heartbeat.OfflineInterval {
+		t.Errorf("the offline cadence is %v, want heartbeat.OfflineInterval (%v)", got, heartbeat.OfflineInterval)
+	}
+
+	m = foldBeatMsg(t, m, upBeat("test-model", 32768))
+	if got := m.beatInterval(); got != heartbeat.Interval {
+		t.Errorf("the cadence after recovery is %v, want heartbeat.Interval (%v)", got, heartbeat.Interval)
+	}
+}
+
+// A host-stated BeatInterval is the cadence in both states: the offline shortening applies only to
+// the unstated default, so a Driver that set its own cadence keeps it while the server is down.
+func TestStatedBeatIntervalWinsWhileOffline(t *testing.T) {
+	t.Parallel()
+
+	opts := testOpts
+	opts.BeatInterval = 250 * time.Millisecond
+	m := takeOffline(t, wireHeartbeat(t, opts, &fakeHeartbeat{}))
+
+	if got := m.beatInterval(); got != opts.BeatInterval {
+		t.Errorf("the offline cadence is %v, want the stated BeatInterval (%v)", got, opts.BeatInterval)
+	}
+}
+
 // ----------------------------------------------------------------------------
 // The on-demand beat (single-flight)
 // ----------------------------------------------------------------------------

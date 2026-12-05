@@ -179,7 +179,7 @@ const offlineFailureThreshold = 2
 
 // onlineNote and offlineNote word the two transitions, each recorded exactly once per crossing
 // (the saveFailing fail-once posture): a heartbeat that noted every failed beat would fill the
-// transcript with one line every heartbeat.Interval while a server is down.
+// transcript with one line every heartbeat.OfflineInterval while a server is down.
 const onlineNote = "server back online"
 
 // offlineNote words the offline crossing, naming why the server could not be read when the monitor
@@ -290,16 +290,24 @@ func (m Model) beatTick() tea.Cmd {
 }
 
 // beatInterval is the cadence the tick chain runs on: the host's [Options.BeatInterval] when it
-// states one, heartbeat.Interval otherwise.
+// states one, whatever the offline state; otherwise heartbeat.OfflineInterval while the footer says
+// offline — so a server that comes back is noticed within seconds — and heartbeat.Interval while it
+// does not. It is read when a landed beat re-arms the chain, AFTER that beat is folded, so the beat
+// that crosses offline already schedules the short wait and the one that crosses back online the
+// long one.
 func (m Model) beatInterval() time.Duration {
 	if m.opts.BeatInterval > 0 {
 		return m.opts.BeatInterval
 	}
+	if m.hb.offline {
+		return heartbeat.OfflineInterval
+	}
 	return heartbeat.Interval
 }
 
-// foldBeatMsg folds one landed observation of the Upstream and re-arms the chain from HERE —
-// Interval after the beat landed, never on a fixed clock — so the next beat cannot overlap this one.
+// foldBeatMsg folds one landed observation of the Upstream and re-arms the chain from HERE — one
+// [Model.beatInterval] after the beat landed (heartbeat.Interval online, heartbeat.OfflineInterval
+// offline), never on a fixed clock — so the next beat cannot overlap this one.
 // A beat from a retired chain is inert, like a spinner tick.
 func (m Model) foldBeatMsg(msg beatMsg) (tea.Model, tea.Cmd) {
 	if !m.heartbeatLive(msg.gen) {

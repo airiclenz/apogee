@@ -191,8 +191,8 @@ type interjectedMsg struct {
 }
 
 // heartbeatTickMsg re-arms the upstream heartbeat. It is scheduled one heartbeat.Interval after a
-// beat LANDED — never on a fixed wall clock — so the observation and the wait can never overlap,
-// and its fold issues the next beat Cmd. gen names the chain that scheduled it (the spinner's
+// beat LANDED (one heartbeat.OfflineInterval while the server is offline) — never on a fixed wall
+// clock — so the observation and the wait can never overlap, and its fold issues the next beat Cmd. gen names the chain that scheduled it (the spinner's
 // generation guard, spinner.go): the Update loop drops a tick carrying a retired generation, so two
 // chains can never beat at once.
 type heartbeatTickMsg struct{ gen int }

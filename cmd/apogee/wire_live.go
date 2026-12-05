@@ -391,8 +391,9 @@ func (w *rootWiring) wireSession(ctx context.Context) error {
 	// seeds it into the Agent it constructs (lateEngine.pendingJournal).
 	w.openSessionJournal(ctx, w.host.SessionID())
 
-	// The upstream monitor: one beat every heartbeat.Interval, from inside the running TUI. The
-	// configured model id travels with it as the discovery HINT (decision 10) — discovery resolves
+	// The upstream monitor: one beat every heartbeat.Interval (every heartbeat.OfflineInterval while
+	// the server is offline), from inside the running TUI. The configured model id travels with it
+	// as the discovery HINT (decision 10) — discovery resolves
 	// ITS window rather than the first advertised model's, which is the whole of the
 	// pinned-multi-model-server bug, and keeps the id as configured even when /v1/models stops
 	// listing it (ADR 0085): the beat then reports it as configured, never a substitute.
