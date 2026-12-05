@@ -2389,8 +2389,15 @@ An entry's `name` is the label `/server` lists it under, the argument
 footer shows while the session is on it — one name for all four jobs, so no two
 entries may share one. What the footer says about that server — reachable or offline, the
 model it serves and its context window — is refreshed by the heartbeat, which asks the server
-about every 60 seconds, timed from its last answer — so a server you start, stop or reload
-outside apogee shows in the footer on the next beat, a minute or so later.
+about every 60 seconds while it answers and every 10 seconds while the footer says offline,
+each timed from its last answer. A server you stop or reload outside apogee shows in the
+footer on the next beat, a minute or so later; one you start again while the session is
+offline shows within about ten seconds. Pressing ⏎ on a message while offline does not wait
+for either: apogee notes `checking <endpoint>…`, asks the server at once, and sends the
+message as soon as the server answers — provided the prompt box still holds what you sent.
+If the server is still not there, the usual `cannot send — server offline` note follows and
+the message stays in the box. `/continue` and `/compact` start the same check but are not
+re-run when the server answers: type them again.
 `endpoint` is required; `api-key` (or `api-key-cmd` /
 `api-key-env` — exactly one of the three), `model`, `parallel-agents`,
 `working-window` (the room a session on that server works in, above),

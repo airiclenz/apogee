@@ -4,12 +4,17 @@ title: "Heartbeat (and its Beat): the continuous monitor of the Upstream"
 
 **Heartbeat** (and its **Beat**):
 The continuous **monitor** of the Upstream: on a cadence **derived from the
-discovery probe's own budget** — `heartbeat.Interval` is twice `provider.DiscoveryTimeout`, about a
-minute at today's values, which is what keeps a beat strictly shorter than the interval — apogee asks
-the server which model it is serving, in which context window, and what else it advertises, and
-reports the answer as one **Beat**. Deliberately the opposite pole of Probe
+discovery probe's own budget** while the server is online — `heartbeat.Interval` is twice
+`provider.DiscoveryTimeout`, about a minute at today's values, which keeps a beat strictly shorter
+than the interval — and every **10 s** (`heartbeat.OfflineInterval`) while the footer says offline,
+so a server that comes back is noticed within seconds, apogee asks the server which model it is
+serving, in which context window, and what else it advertises, and reports the answer as one
+**Beat**. Each wait is timed from the last *landed* beat, so beats never overlap even where the
+offline wait is shorter than a beat's own budget. Deliberately the opposite pole of Probe
 on every axis — a probe diagnoses **once, on demand**, and prints a report a *human* reads; the
-heartbeat runs **unasked for the life of a session** and its output is *consumed* (the footer's
+heartbeat runs **unasked for the life of a session** — and also **at once when a refused send
+asks**: ⏎ on a typed message while offline checks the server now, and sends the message when that
+check finds it back with the box unchanged — and its output is *consumed* (the footer's
 model and window, the gauge's denominator, the offline state, and the rebind that follows an
 observed change). A Beat is **never an error**: an unreachable server sets `Reachable: false` and
 says why, because that is a finding about the server, not a failure of the observation. It is also

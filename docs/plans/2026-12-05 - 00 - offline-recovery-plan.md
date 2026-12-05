@@ -112,7 +112,13 @@ NOTES (2026-12-05): TestE2EOfflineRecoverySendsOnEnter is not t.Parallel — the
 **Commit:** `test(tui): drive offline recovery on Enter end to end`
 Depends on item 3.
 
-## 5. Record the recovery rule in the ADR, glossary and manual
+## 5. Record the recovery rule in the ADR, glossary and manual — ✅ DONE (2026-12-05)
+
+NOTES (2026-12-05): adr-0024.md's summary sentence said the heartbeat runs "on a fixed cadence"; reworded to "a named cadence (shorter while the server is offline)" beside the Status-line and reading-order additions, per the item's regression-guard sweep. adr-0024-decision.md (D2, D7) left as written: the amendment names both as superseded in part.
+
+NOTES (2026-12-05): the amendment and internal/tui/doc.go describe the shipped beatRearmMsg re-arm (item 4): the landing that sends on recovery arms the next tick through beatRearmMsg rather than batching it beside the send.
+
+NOTES (2026-12-05): no CHANGELOG entry: items 2 and 3 already carry the user-facing entries; this item is docs only.
 
 **What:**
 **Goal:** ADR 0024, the heartbeat glossary Note, the manual and the TUI package doc state the offline cadence (10 s), the on-demand check on ⏎ and the send-on-recovery rule; no doc or comment still says recovery waits for the next ~60 s beat or that a refused message must be sent again by hand.

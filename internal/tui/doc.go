@@ -622,8 +622,9 @@
 //
 // The upstream heartbeat is the package's SECOND tick chain, and it deliberately reuses the
 // first one's shape. [ServerHost.Beat] is a narrow seam the binary backs with an
-// internal/heartbeat monitor — this package imports that one for the Beat value and the Interval
-// cadence, and reads the effort-detection values a beat carries in the domain's spelling
+// internal/heartbeat monitor — this package imports that one for the Beat value and the two
+// cadences ([Model.beatInterval]: Interval online, OfflineInterval while the footer says offline,
+// so a returning server is noticed within seconds), and reads the effort-detection values a beat carries in the domain's spelling
 // (domain.EffortSupport and its dialect, ADR 0060), so it never imports internal/provider at all:
 // no request is built here and no HTTP is spoken here (ADR 0010) — and the Model owns only WHEN: [Model.Init] fires
 // the first beat immediately, because startup discovery IS that beat now (the binary paints before
@@ -647,7 +648,8 @@
 // stay live. While OFFLINE a typed message is not merely refused: its ⏎ checks the server at once
 // ([Model.checkThenSend], a "checking <endpoint>…" note and one single-flight beat) and the message
 // is sent when that check finds the server back with the box unchanged, or refused when it fails
-// ([Model.resolvePendingSend]); /continue, /compact and /model start the same check but keep their
+// ([Model.resolvePendingSend]; the landing that sends arms the next tick through a [beatRearmMsg]
+// rather than batching it beside the send, adr-0024-amend-1205); /continue, /compact and /model start the same check but keep their
 // refusal. Each of them asks the refusing holds first ([Model.exchangeRefusal]), so
 // when a hold and an absent server coincide the hold's note is the one said. The interjection
 // auto-flush (ADR 0025) is a FOURTH opener, and its first try is ungated here: it runs inside a

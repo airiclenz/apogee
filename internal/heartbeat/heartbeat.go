@@ -6,7 +6,8 @@
 // It is deliberately NOT a probe. `apogee probe` (ADR 0021) diagnoses ONCE, on demand, and
 // prints a report a human reads — the glossary is explicit that it "diagnoses, it does not
 // monitor". The heartbeat is the monitoring half nothing owned before: it runs unasked for
-// the life of a session, and its output is consumed (upstream display, offline state, and
+// the life of a session — and at once, outside its cadence, when a send refused offline asks
+// its caller to check the server now — and its output is consumed (upstream display, offline state, and
 // the rebind that follows an observed model change), never printed as a report. Two nouns,
 // two jobs — a probe answers "what can this machine and this model do?", a beat answers "is
 // the server still there, and is it still serving the model I am bound to?".
