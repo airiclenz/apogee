@@ -783,9 +783,10 @@ func TestRecoveryNotesOnce(t *testing.T) {
 // The submit block
 // ----------------------------------------------------------------------------
 
-// A send while the server is offline is refused at the boundary with a clear note — and the typed
-// message STAYS IN THE BOX: the human wrote it, the server's absence is not their mistake. The two
-// commands that would open an Exchange are refused the same way, while the local verbs stay live.
+// A send while the server is offline is refused at the boundary with a clear note once the check
+// its ⏎ starts fails — and the typed message stays in the box: the human wrote it, the server's
+// absence is not their mistake. The two commands that would open an Exchange are refused the same
+// way, while the local verbs stay live.
 func TestSubmitBlockedOfflineKeepsInput(t *testing.T) {
 	t.Parallel()
 
@@ -796,13 +797,12 @@ func TestSubmitBlockedOfflineKeepsInput(t *testing.T) {
 	m = foldBeatMsg(t, m, downBeat("connection refused"))
 
 	m.input.SetValue("what is the capital of France?")
-	m, cmd := stepCmd(t, m, keyEnter())
+	m = step(t, m, keyEnter())
+	// The ⏎'s check finds the server still down.
+	m = foldBeatMsg(t, m, downBeat("connection refused"))
 
-	if cmd != nil {
-		t.Error("an offline submit launched a worker")
-	}
 	if m.state != stateIdle {
-		t.Errorf("state = %v, want idle after a refused send", m.state)
+		t.Errorf("state = %v, want idle after a refused send — no worker may start", m.state)
 	}
 	if got, want := m.input.Value(), "what is the capital of France?"; got != want {
 		t.Errorf("input = %q, want the typed message preserved (%q)", got, want)
@@ -813,7 +813,7 @@ func TestSubmitBlockedOfflineKeepsInput(t *testing.T) {
 	if n := countNotes(m, "cannot send — server offline"); n != 1 {
 		t.Fatalf("refusal notes = %d, want exactly 1; entries = %+v", n, m.transcript.entries)
 	}
-	if n := countNotes(m, opts.Endpoint); n != 1 {
+	if n := countNotes(m, "cannot send — server offline ("+opts.Endpoint+")"); n != 1 {
 		t.Error("the refusal note does not name the endpoint")
 	}
 	if n := countNotes(m, "connection refused"); n < 1 {
@@ -822,13 +822,13 @@ func TestSubmitBlockedOfflineKeepsInput(t *testing.T) {
 
 	// The two Exchange-opening commands answer to the same gate…
 	m.input.SetValue("/continue")
-	m, cmd = stepCmd(t, m, keyEnter())
-	if cmd != nil || m.state != stateIdle {
+	m = step(t, m, keyEnter())
+	if m.state != stateIdle {
 		t.Errorf("/continue ran while offline (state %v)", m.state)
 	}
 	m.input.SetValue("/compact")
-	m, cmd = stepCmd(t, m, keyEnter())
-	if cmd != nil || m.state != stateIdle {
+	m = step(t, m, keyEnter())
+	if m.state != stateIdle {
 		t.Errorf("/compact ran while offline (state %v)", m.state)
 	}
 	if eng.compactCalls != 0 || len(eng.submitted) != 0 {
@@ -871,6 +871,338 @@ func TestSubmitBlockedBeforeFirstBind(t *testing.T) {
 	}
 	if n := countNotes(m, "server offline"); n != 0 {
 		t.Error("the pre-bind refusal claimed the server is offline; nothing has been observed yet")
+	}
+}
+
+// ----------------------------------------------------------------------------
+// ⏎ while offline: check now, send on recovery
+// ----------------------------------------------------------------------------
+
+// offlineAtIdle is a wired model the debounce has taken offline, idle, with no beat in flight.
+func offlineAtIdle(t *testing.T, fake *fakeHeartbeat) Model {
+	t.Helper()
+	m := takeOffline(t, wireHeartbeat(t, testOpts, fake))
+	if m.hb.inFlight {
+		t.Fatal("precondition: a beat is in flight after the offline crossing")
+	}
+	return m
+}
+
+// enterOffline types draft and presses ⏎ on an offline model, asserting the check the ⏎ owes:
+// one checking note, the message kept in the box, no worker, and a send pending.
+func enterOffline(t *testing.T, m Model, draft string) (Model, tea.Cmd) {
+	t.Helper()
+	m.input.SetValue(draft)
+	m, cmd := stepCmd(t, m, keyEnter())
+	if n := countNotes(m, upstreamCheckNote(testOpts.Endpoint)); n != 1 {
+		t.Fatalf("checking notes = %d, want exactly 1; notes = %q", n, noteTexts(m))
+	}
+	if m.state != stateIdle || m.input.Value() != draft || !m.hb.sendPending {
+		t.Fatalf("after ⏎ offline state=%v input=%q pending=%v; want idle, the draft kept, a send pending",
+			m.state, m.input.Value(), m.hb.sendPending)
+	}
+	return m, cmd
+}
+
+// A ⏎ while offline checks the server at once; when that check finds it back with the box
+// unchanged, the message is sent then — a worker starts and the box empties — with no refusal.
+func TestSubmitOfflineChecksAndSendsOnRecovery(t *testing.T) {
+	t.Parallel()
+
+	m := offlineAtIdle(t, &fakeHeartbeat{})
+	m, cmd := enterOffline(t, m, "hello again")
+	check := firstBeat(t, cmd)
+	if check.gen != m.hb.gen || !m.hb.inFlight {
+		t.Fatalf("the ⏎'s check carries gen %d (model %d, inFlight %v); want the live chain's beat in flight",
+			check.gen, m.hb.gen, m.hb.inFlight)
+	}
+
+	m, _ = stepCmd(t, m, check)
+
+	if m.state != stateRunning {
+		t.Fatalf("state = %v after the check found the server back, want running (the message sent)", m.state)
+	}
+	if got := m.input.Value(); got != "" {
+		t.Errorf("input = %q after the send, want it emptied", got)
+	}
+	if m.hb.sendPending || m.hb.sendDue {
+		t.Error("the pending send outlived the landing that sent it")
+	}
+	if n := countNotes(m, "cannot send"); n != 0 {
+		t.Errorf("a recovered send was also refused (%d refusal notes)", n)
+	}
+}
+
+// A draft edited while the check was out is not what the human sent: nothing goes, nothing is
+// refused, and the edited text stays in the box.
+func TestSubmitOfflineEditedDraftNotSent(t *testing.T) {
+	t.Parallel()
+
+	m := offlineAtIdle(t, &fakeHeartbeat{})
+	m, cmd := enterOffline(t, m, "hello again")
+	check := firstBeat(t, cmd)
+	m.input.SetValue("hello again, edited")
+
+	m, _ = stepCmd(t, m, check)
+
+	if m.state != stateIdle {
+		t.Errorf("state = %v, want idle — an edited draft must not be sent", m.state)
+	}
+	if got := m.input.Value(); got != "hello again, edited" {
+		t.Errorf("input = %q, want the edited draft untouched", got)
+	}
+	if m.hb.sendPending {
+		t.Error("the pending send survived the landing that answered it")
+	}
+	if n := countNotes(m, "cannot send"); n != 0 {
+		t.Errorf("an edited draft earned a refusal note (%d)", n)
+	}
+}
+
+// A check that finds the server still down refuses the send with the usual offline note, keeps the
+// message in the box, and leaves nothing pending.
+func TestSubmitOfflineFailedCheckRefuses(t *testing.T) {
+	t.Parallel()
+
+	m := offlineAtIdle(t, &fakeHeartbeat{script: []heartbeat.Beat{downBeat("timeout")}})
+	m, cmd := enterOffline(t, m, "hello again")
+
+	m, _ = stepCmd(t, m, firstBeat(t, cmd))
+
+	if m.state != stateIdle || m.input.Value() != "hello again" {
+		t.Errorf("state=%v input=%q, want idle with the message kept", m.state, m.input.Value())
+	}
+	if n := countNotes(m, m.upstreamBlockNote()); n != 1 {
+		t.Errorf("refusal notes = %d, want exactly 1; notes = %q", n, noteTexts(m))
+	}
+	if m.hb.sendPending {
+		t.Error("a refused send is still pending")
+	}
+}
+
+// ⏎ again while the check is out adds no note and asks for no second beat.
+func TestSubmitOfflineRepeatEnterAddsNothing(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeHeartbeat{}
+	m := offlineAtIdle(t, fake)
+	m, _ = enterOffline(t, m, "hello again")
+	gen, entries := m.hb.gen, len(m.transcript.entries)
+
+	m = step(t, m, keyEnter())
+
+	if len(m.transcript.entries) != entries {
+		t.Errorf("a repeat ⏎ added %d transcript entries, want none", len(m.transcript.entries)-entries)
+	}
+	if m.hb.gen != gen || m.hb.wanted {
+		t.Errorf("a repeat ⏎ moved the chain (gen %d -> %d, wanted %v); want no second check", gen, m.hb.gen, m.hb.wanted)
+	}
+	if m.state != stateIdle || m.input.Value() != "hello again" {
+		t.Errorf("state=%v input=%q, want idle with the message kept", m.state, m.input.Value())
+	}
+}
+
+// With a beat already in flight at ⏎, that beat answers the check. When it fails it may have left
+// before the server came back, so it owes one follow-up and refuses nothing; the follow-up landing
+// online sends the message.
+func TestSubmitOfflineSendsAfterFollowUpBeat(t *testing.T) {
+	t.Parallel()
+
+	m := offlineAtIdle(t, &fakeHeartbeat{})
+	m, _ = stepCmd(t, m, heartbeatTickMsg{gen: m.hb.gen}) // the chain's own beat goes out
+	if !m.hb.inFlight {
+		t.Fatal("precondition: the tick put no beat in flight")
+	}
+	inFlightGen := m.hb.gen
+	m, _ = enterOffline(t, m, "hello again")
+	if !m.hb.wanted || m.hb.gen != inFlightGen {
+		t.Fatalf("wanted=%v gen %d -> %d; want the ⏎'s check folded into the beat in flight, not stacked on it",
+			m.hb.wanted, inFlightGen, m.hb.gen)
+	}
+
+	m, cmd := stepCmd(t, m, beatMsg{gen: m.hb.gen, beat: downBeat("timeout")})
+	if n := countNotes(m, "cannot send"); n != 0 {
+		t.Fatalf("the in-flight beat's failure refused the send before its follow-up (%d notes)", n)
+	}
+	if !m.hb.sendPending {
+		t.Fatal("the pending send was dropped before the follow-up landed")
+	}
+
+	m, _ = stepCmd(t, m, firstBeat(t, cmd))
+
+	if m.state != stateRunning {
+		t.Errorf("state = %v after the follow-up found the server back, want running", m.state)
+	}
+	if n := countNotes(m, "cannot send"); n != 0 {
+		t.Errorf("a send the follow-up delivered was also refused (%d notes)", n)
+	}
+}
+
+// The send on recovery goes only where a ⏎ would reach a send: from a run view, a watch or under a
+// modal pane the pending send is dropped and the box left untouched.
+func TestSubmitOfflineNotSentFromRunViewOrWatch(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		enter func(m *Model)
+	}{
+		{"run view", func(m *Model) { m.viewStack = []runView{{}} }},
+		{"watch", func(m *Model) { m.watch.isActive = true }},
+		{"modal pane", func(m *Model) { m.sessionBrowser.open = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := offlineAtIdle(t, &fakeHeartbeat{})
+			m, cmd := enterOffline(t, m, "hello again")
+			check := firstBeat(t, cmd)
+			tc.enter(&m)
+
+			// Folded directly: the assertion is about the fold's decision, not a frame of the
+			// surface the setup stood up.
+			next, _ := m.foldBeatMsg(check)
+			after := next.(Model)
+
+			if after.state != stateIdle {
+				t.Errorf("state = %v, want idle — no send from here", after.state)
+			}
+			if got := after.input.Value(); got != "hello again" {
+				t.Errorf("input = %q, want the box untouched", got)
+			}
+			if after.hb.sendPending {
+				t.Error("the pending send was not dropped")
+			}
+		})
+	}
+}
+
+// A ⏎ on an empty box with held rows pends once — the empty draft is a real draft — and the
+// recovery sends the held rows.
+func TestSubmitOfflineHeldRowsOnlyPendsOnce(t *testing.T) {
+	t.Parallel()
+
+	m := offlineAtIdle(t, &fakeHeartbeat{})
+	m.pendingInterjections = []queuedInterjection{{raw: "held", input: domain.UserInput{Text: "held"}}}
+	m, cmd := enterOffline(t, m, "")
+	entries := len(m.transcript.entries)
+
+	m = step(t, m, keyEnter())
+	if len(m.transcript.entries) != entries {
+		t.Errorf("a repeat ⏎ on the empty box added %d entries, want none", len(m.transcript.entries)-entries)
+	}
+
+	m, _ = stepCmd(t, m, firstBeat(t, cmd))
+
+	if m.state != stateRunning {
+		t.Errorf("state = %v, want running — the held rows sent on recovery", m.state)
+	}
+	if len(m.pendingInterjections) != 0 {
+		t.Errorf("%d rows still held after the send", len(m.pendingInterjections))
+	}
+}
+
+// A server move drops a pending send: the check was about the server left, and the first beat of
+// the one joined sends nothing.
+func TestSubmitOfflineServerMoveDropsPending(t *testing.T) {
+	t.Parallel()
+
+	moved := ServerSwitchResult{Endpoint: "http://localhost:8081", HostAlias: "beta"}
+	for _, tc := range []struct {
+		name string
+		move func(m Model) Model
+	}{
+		{"switch", func(m Model) Model {
+			next, _ := m.foldServerSwitch("alpha", moved, choiceRecord{})
+			return next.(Model)
+		}},
+		{"bind", func(m Model) Model {
+			next, _ := m.foldServerBind(moved, choiceRecord{})
+			return next
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := offlineAtIdle(t, &fakeHeartbeat{})
+			m, _ = enterOffline(t, m, "hello again")
+
+			m = tc.move(m)
+			if m.hb.sendPending {
+				t.Fatal("the server move kept the pending send")
+			}
+			m = foldBeatMsg(t, m, upBeat("test-model", 32768))
+
+			if m.state != stateIdle {
+				t.Errorf("state = %v, want idle — the new server's beat sent a message pended on the old one", m.state)
+			}
+			if got := m.input.Value(); got != "hello again" {
+				t.Errorf("input = %q, want the message kept", got)
+			}
+		})
+	}
+}
+
+// /continue, /compact and /model refused offline also check the server at once — one beat, nothing
+// pended — and are not re-run when the server answers.
+func TestContinueOfflineRequestsBeat(t *testing.T) {
+	t.Parallel()
+
+	for _, line := range []string{"/continue", "/compact", "/model"} {
+		t.Run(line, func(t *testing.T) {
+			t.Parallel()
+			eng := &fakeEngine{}
+			opts := testOpts
+			serverSeams(&opts).beat = (&fakeHeartbeat{}).beat
+			m := takeOffline(t, newTestModelEng(t, eng, opts))
+			gen := m.hb.gen
+
+			m, cmd := typeCommand(t, m, line)
+			if n := countNotes(m, m.upstreamBlockNote()); n != 1 {
+				t.Fatalf("refusal notes = %d, want exactly 1; notes = %q", n, noteTexts(m))
+			}
+			if m.hb.sendPending {
+				t.Error("a refused verb pended a send")
+			}
+			check := firstBeat(t, cmd)
+			if m.hb.gen != gen+1 || check.gen != m.hb.gen || !m.hb.inFlight {
+				t.Fatalf("check on gen %d (model %d -> %d, inFlight %v); want one beat of a fresh chain",
+					check.gen, gen, m.hb.gen, m.hb.inFlight)
+			}
+
+			m, _ = stepCmd(t, m, check)
+
+			if m.state != stateIdle || m.picker.open {
+				t.Errorf("state=%v picker open=%v after recovery; want the verb not re-run", m.state, m.picker.open)
+			}
+		})
+	}
+}
+
+// While still connecting, the first beat is already out: a refused verb only marks its request
+// wanted and stacks no second beat.
+func TestContinueOfflineWhileConnectingStacksNoBeat(t *testing.T) {
+	t.Parallel()
+
+	for _, line := range []string{"/continue", "/compact", "/model"} {
+		t.Run(line, func(t *testing.T) {
+			t.Parallel()
+			m := wireHeartbeat(t, unbound(testOpts), &fakeHeartbeat{})
+			if !m.hb.inFlight || m.hb.offline {
+				t.Fatalf("precondition: inFlight=%v offline=%v, want Init's beat out and not offline", m.hb.inFlight, m.hb.offline)
+			}
+			gen := m.hb.gen
+
+			m, _ = typeCommand(t, m, line)
+
+			// A second beat would arm a fresh chain; a request folded into the one out only marks it
+			// wanted.
+			if m.hb.gen != gen || !m.hb.inFlight || !m.hb.wanted {
+				t.Errorf("gen %d -> %d, inFlight %v, wanted %v; want Init's chain untouched and the request marked wanted",
+					gen, m.hb.gen, m.hb.inFlight, m.hb.wanted)
+			}
+			if m.state != stateIdle {
+				t.Errorf("state = %v, want idle — the verb was refused", m.state)
+			}
+		})
 	}
 }
 

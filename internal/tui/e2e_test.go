@@ -338,10 +338,13 @@ func TestE2EColdStartHeartbeat(t *testing.T) {
 		t.Errorf("Options.Model = %q after a failed beat; want \"\" — nothing may be invented", m.opts.Model)
 	}
 
+	// The ⏎ checks the server at once; that check, still against a server answering nothing, is
+	// what refuses the send.
 	m.input.SetValue(coldStartMessage)
 	m, cmd := stepCmd(t, m, keyEnter())
-	if cmd != nil {
-		t.Error("an offline submit launched a worker")
+	m = step(t, m, firstBeat(t, cmd))
+	if m.state != stateIdle {
+		t.Errorf("state = %v after an offline submit; want idle — no worker may start", m.state)
 	}
 	if got := m.input.Value(); got != coldStartMessage {
 		t.Errorf("input = %q after the refusal; want the typed message preserved (%q)", got, coldStartMessage)

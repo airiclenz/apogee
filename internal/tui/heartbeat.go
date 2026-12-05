@@ -39,6 +39,21 @@ type heartbeatState struct {
 	// flight. That beat's landing answers the request; if it failed, it may have been sent before
 	// the server came back, so the landing issues one immediate follow-up instead of the usual tick.
 	wanted bool
+	// sendPending reports that a typed message was refused offline and the immediate check its ⏎
+	// asked for ([Model.checkThenSend]) has not answered yet. It is its own flag rather than a
+	// non-empty sendDraft, because a ⏎ on an empty box that sends held rows or images pends too.
+	// The landing that answers the check resolves it ([Model.resolvePendingSend]): the message is
+	// sent on recovery or refused on failure. Only a server move — the switch fold's wholesale reset,
+	// [Model.followFallback], [Model.foldServerBind] — drops it unresolved; a beat being armed or
+	// requested never does.
+	sendPending bool
+	// sendDraft is the box's text at the ⏎ that pended the send: the send on recovery goes only while
+	// the box still holds exactly this, so a draft edited while the check was out is never sent.
+	sendDraft string
+	// sendDue is the crossing's verdict on a pending send, recorded by [Model.foldBeat] when a beat
+	// crosses back online with the box still holding sendDraft and spent by the landing's
+	// [Model.resolvePendingSend] in the same fold.
+	sendDue bool
 	// failures counts consecutive failed IDLE beats since the last success — the offline debounce's
 	// evidence. A landed beat resets it; a failure while an Exchange runs leaves it where it was.
 	failures int
@@ -336,7 +351,50 @@ func (m Model) foldBeatMsg(msg beatMsg) (tea.Model, tea.Cmd) {
 			return next, beat
 		}
 	}
+	// A typed message refused offline is answered by the first landing that owes it no follow-up:
+	// a failed in-flight beat with a request outstanding went to its follow-up above, and the send
+	// waits for that one.
+	if next.hb.sendPending {
+		return next.resolvePendingSend(msg.beat.Reachable)
+	}
 	return next, next.beatTick()
+}
+
+// resolvePendingSend answers a typed message refused offline ([Model.checkThenSend]) with the
+// landing of the check it asked for, and re-arms the chain on its tick. A failed check refuses the
+// send the way submit always did (upstreamBlockNote) and leaves the message in the box. A check
+// that crossed back online with the box still holding the draft sends it as ⏎ would now — through
+// [Model.sendAtIdle], so every gate a ⏎ meets (a refusing hold among them) still applies — but only
+// where a ⏎ would reach a send at all: idle, not watching, not in a run view, no modal pane up.
+// Anywhere else, or with the draft edited, the pending send is dropped and the box left untouched.
+func (m Model) resolvePendingSend(reachable bool) (tea.Model, tea.Cmd) {
+	due := m.hb.sendDue
+	m.hb.sendPending, m.hb.sendDraft, m.hb.sendDue = false, "", false
+	tick := m.beatTick()
+	if !reachable {
+		m.transcript.addNote(m.upstreamBlockNote())
+		return m, tick
+	}
+	if !due || m.state != stateIdle || m.watch.isActive || m.inRunView() || m.modalPaneOpen() {
+		return m, tick
+	}
+	sent, send := m.sendAtIdle()
+	return sent, tea.Batch(send, tick)
+}
+
+// checkThenSend is submit's answer to a typed message while the server is OFFLINE: rather than only
+// refusing, it checks the server now — one `checking <endpoint>…` note and an immediate beat
+// ([Model.requestBeat], so a beat already in flight is waited for rather than stacked) — and pends
+// the send on that check ([Model.resolvePendingSend]). The message stays in the box meanwhile. A
+// second ⏎ while the check is out adds no note and no beat.
+func (m Model) checkThenSend(draft string) (tea.Model, tea.Cmd) {
+	if m.hb.sendPending {
+		return m, nil
+	}
+	m.hb.sendPending, m.hb.sendDraft = true, draft
+	m.transcript.addNote(upstreamCheckNote(m.opts.Endpoint))
+	beat := m.requestBeat()
+	return m, beat
 }
 
 // foldBeat folds one landed observation into the heartbeat state. It reports nothing back: the
@@ -383,6 +441,12 @@ func (m Model) foldBeat(beat heartbeat.Beat) Model {
 	m.hb.offline = false
 	if crossed {
 		m.reportUpstream(false, "")
+	}
+	// A typed message refused offline waits on this crossing. The fold only records whether the box
+	// still holds what it held at ⏎; the send itself is the landing's ([Model.resolvePendingSend]),
+	// since a fold that returns only a Model has nowhere to put the worker it launches.
+	if crossed && m.hb.sendPending {
+		m.hb.sendDue = m.input.Value() == m.hb.sendDraft
 	}
 
 	m, rebound := m.observeBinding(beat, at)
@@ -831,6 +895,9 @@ func (m Model) followFallback(e domain.UpstreamSwitchedEvent) (Model, tea.Cmd) {
 	m.hb.observedModel, m.hb.observedWindow = result.Model, result.ObservedWindow
 	m.hb.observedDialect = result.ObservedDialect
 	m.hb.lastRebindFailed = ""
+	// A send pended on the server left is not owed to the fallback: the human's ⏎ asked about the
+	// server they were on, so the message stays in the box for them to send again.
+	m.hb.sendPending, m.hb.sendDraft, m.hb.sendDue = false, "", false
 	// The box's facts were frozen when it was seeded; restate it so the top of the scrollback names
 	// the server this session is now on ([Model.foldServerSwitch]'s reason).
 	m.restateBox()
@@ -957,6 +1024,12 @@ func (m Model) upstreamBlockNote() string {
 		return "cannot send — still connecting to " + m.opts.Endpoint
 	}
 	return notice.ServerOffline(m.opts.Endpoint, m.hb.lastFailure)
+}
+
+// upstreamCheckNote words the check a typed message refused offline starts ([Model.checkThenSend]):
+// the server it is about to read again, by the endpoint the refusal that may follow names too.
+func upstreamCheckNote(endpoint string) string {
+	return "checking " + endpoint + "…"
 }
 
 // foldRoutingNotice folds one change of the Sub-agent server's routing state into the transcript

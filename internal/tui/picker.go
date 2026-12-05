@@ -510,7 +510,12 @@ func (m Model) runModelCommand(args []string) (tea.Model, tea.Cmd) {
 // move nothing and say nothing, which is the one outcome a command must never have.
 func (m Model) pickAdvertisedModel(args []string) (tea.Model, tea.Cmd) {
 	if note, blocked := m.modelSwitchBlocked(); blocked {
-		return m.pickerNote(note)
+		// A refusal here is mostly the server's — gone, or not advertising yet — so it also asks the
+		// server again now (requestBeat: single-flight, and nothing at all when unwired). The refusal
+		// stands: the pick is not re-run when the answer comes.
+		beat := m.requestBeat()
+		next, noted := m.pickerNote(note)
+		return next, tea.Batch(noted, beat)
 	}
 	if len(args) == 1 {
 		// Matched against the WHOLE offering rather than the offered rows: the human named a model

@@ -427,16 +427,19 @@ func (m Model) runCommand(parsed parsedInput) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// /continue and /compact answer to the heartbeat exactly as a typed message does
-	// (blockedUpstream). Which verbs those are is the table's own commandSpec.opensExchange, not a
-	// name list here: the purely local verbs —
-	// /clear, /sessions, /version, /confine, /server — stay live while the server is away (moving to
-	// another server is the one useful thing to do with an unreachable one); /model consults the
-	// heartbeat itself, because "which models are served" is a question only a reachable server can
-	// answer (modelSwitchBlocked owns that ladder).
+	// /continue and /compact answer to the heartbeat's gate (blockedUpstream): refused while there
+	// is nothing to send to. Like a typed message they start an immediate check of the server
+	// (requestBeat, which never stacks a beat on one already out), but unlike it they are not
+	// re-run when the server answers: the refusal stands, and the verb is typed again. Which verbs
+	// those are is the table's own commandSpec.opensExchange, not a name list here: the purely local
+	// verbs — /clear, /sessions, /version, /confine, /server — stay live while the server is away
+	// (moving to another server is the one useful thing to do with an unreachable one); /model
+	// consults the heartbeat itself, because "which models are served" is a question only a
+	// reachable server can answer (modelSwitchBlocked owns that ladder).
 	if m.blockedUpstream() && parsed.opensExchange() {
 		m.transcript.addNote(m.upstreamBlockNote())
-		return m, nil
+		beat := m.requestBeat()
+		return m, beat
 	}
 
 	spec, ok := commandByName(parsed.command)

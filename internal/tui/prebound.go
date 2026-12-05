@@ -181,6 +181,9 @@ func (m Model) foldServerBind(result ServerSwitchResult, record choiceRecord) (M
 	m.opts.Endpoint = result.Endpoint
 	m.opts.HostAlias = result.HostAlias
 	m.opts.ContextWindow = result.ContextWindow
+	// A bind is a server move: a send pended on a check of no server is owed to none
+	// ([heartbeatState.sendPending]).
+	m.hb.sendPending, m.hb.sendDraft, m.hb.sendDue = false, "", false
 	m.restateBox()
 	m.transcript.addNote(serverBindNote(m.opts, record.saved))
 	if w, ok := record.warn(); ok {

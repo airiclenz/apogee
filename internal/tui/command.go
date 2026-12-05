@@ -117,10 +117,11 @@ type parsedInput struct {
 //     where the flag is read).
 //
 //   - opensExchange — running this verb opens an Exchange with the model, so it answers to the
-//     refusing holds (exchangeRefusal) and the heartbeat exactly as a typed message does: /continue
+//     refusing holds (exchangeRefusal) and the heartbeat's gate as a typed message does: /continue
 //     and /compact are refused with the hold's note while a refusing hold stands, and with
-//     upstreamBlockNote while there is nothing to send to (parsedInput.opensExchange is where the
-//     flag is read). Every other verb is purely local and stays live while the server is away —
+//     upstreamBlockNote while there is nothing to send to — that refusal also checks the server at
+//     once, but unlike a typed message the verb is not re-run when it answers
+//     (parsedInput.opensExchange is where the flag is read). Every other verb is purely local and stays live while the server is away —
 //     switching to another server is the one useful thing to do with an unreachable one — and
 //     /model consults the heartbeat itself, because "which models are served" is a question only a
 //     reachable server can answer (modelSwitchBlocked owns that ladder).
@@ -541,7 +542,8 @@ func (p parsedInput) safeWhileRunning() bool {
 // opensExchange reports whether driving this parsed command LINE would open an Exchange with the
 // model. It is the one place commandSpec.opensExchange is read on the send path — runCommand's hold
 // gate (exchangeRefusal) and its heartbeat gate — so /continue and /compact answer to a refusing hold
-// and to an unreachable server exactly as a typed message does. A verb the table does not carry opens nothing, for the same reason a missing spec
+// and to an unreachable server as a typed message does (refused, the server checked at once), save
+// that a refused verb is not re-run when the server answers. A verb the table does not carry opens nothing, for the same reason a missing spec
 // reads not-safe-while-running: the table is the authority.
 func (p parsedInput) opensExchange() bool {
 	spec, ok := commandByName(p.command)

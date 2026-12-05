@@ -641,10 +641,14 @@
 // release ([Model.primeOfflineCrossing]: the verb may have stopped the server), and otherwise the offline crossing waits for
 // offlineFailureThreshold consecutive idle failures, each crossing noted exactly once (the
 // saveFailing fail-once posture). The consequence is [Model.blockedUpstream]: the three paths a
-// HUMAN opens an Exchange with — a message, /continue, /compact — are refused with a note while
-// there is nothing to send to, and the typed message STAYS IN THE BOX (a held interjection queue
-// stays held for the same reason), while scrollback, /clear, /sessions, /version, /confine and
-// Shift+Tab all stay live. Each of them asks the refusing holds first ([Model.exchangeRefusal]), so
+// HUMAN opens an Exchange with — a message, /continue, /compact — are refused while there is
+// nothing to send to, and the typed message stays in the box (a held interjection queue stays held
+// for the same reason), while scrollback, /clear, /sessions, /version, /confine and Shift+Tab all
+// stay live. While OFFLINE a typed message is not merely refused: its ⏎ checks the server at once
+// ([Model.checkThenSend], a "checking <endpoint>…" note and one single-flight beat) and the message
+// is sent when that check finds the server back with the box unchanged, or refused when it fails
+// ([Model.resolvePendingSend]); /continue, /compact and /model start the same check but keep their
+// refusal. Each of them asks the refusing holds first ([Model.exchangeRefusal]), so
 // when a hold and an absent server coincide the hold's note is the one said. The interjection
 // auto-flush (ADR 0025) is a FOURTH opener, and its first try is ungated here: it runs inside a
 // natural completion's own fold, where foldBeat's own rule — a failed beat during an in-flight

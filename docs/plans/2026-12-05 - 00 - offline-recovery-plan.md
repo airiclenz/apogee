@@ -71,7 +71,7 @@ NOTES (2026-12-05): foldBeatMsg's doc comment ("Interval after the beat landed")
 **Commit:** `feat(heartbeat): re-check every 10 s while the server is offline`
 Depends on item 1.
 
-## 3. ⏎ while offline checks now and sends on recovery
+## 3. ⏎ while offline checks now and sends on recovery — ✅ DONE (2026-12-05)
 
 **What:** Recast at the regression check (2026-12-05).
 **Goal:** a ⏎ on a typed message while the session is offline adds one `checking <endpoint>…` note and starts a beat at once; when that beat crosses online and the box still holds exactly the text it held at ⏎, the message is submitted as if ⏎ were pressed then; when it fails, the `upstreamBlockNote()` refusal is added; ⏎ again while the check is pending adds nothing. `/continue`, `/compact` and `/model` refused offline also call `requestBeat`, refusal unchanged. Fixes `offline-recovery-slow` (sends refused long after the server returned).

@@ -2366,11 +2366,18 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.blockedUpstream() {
-		// There is nothing to send to. Refuse at the boundary and say why — and leave the typed
-		// message exactly where it is: the human wrote it, the server's absence is not their
-		// mistake, and re-typing it once the server comes back would be the actual insult. Nothing
-		// else about the state moves (no worker, no reset, and a held interjection queue stays
-		// held), so ⏎ once the heartbeat recovers sends the very same message.
+		// There is nothing to send to right now — and the typed message stays exactly where it is:
+		// the human wrote it, the server's absence is not their mistake, and re-typing it once the
+		// server comes back would be the actual insult. Nothing else about the state moves (no
+		// worker, no reset, and a held interjection queue stays held).
+		//
+		// OFFLINE, the ⏎ is also a question the heartbeat can answer at once: the server is checked
+		// now and the message goes the moment that check finds it back, as long as the box still
+		// holds what it held here; a failed check refuses it then (checkThenSend). Still connecting —
+		// no model bound yet, the first beat already out — the refusal is the whole answer.
+		if m.hb.offline {
+			return m.checkThenSend(sent)
+		}
 		m.transcript.addNote(m.upstreamBlockNote())
 		return m, nil
 	}
