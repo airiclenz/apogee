@@ -797,8 +797,12 @@ func newModel(parent context.Context, eng Engine, opts Options, notify func(tea.
 	// Arm the heartbeat's tick chain when the monitor is wired: generation 1 is the chain Init's
 	// first beat belongs to. An unwired seam leaves it at 0 — the generation no beat ever carries,
 	// so a stray Msg cannot be folded into a Model that monitors nothing.
+	// Init's first beat is in flight from the start, and Init's value receiver cannot record that it
+	// issued it, so the mark is seeded here wherever Init's beatCmd will issue one: a requestBeat
+	// before that beat lands then waits for it instead of putting a second beat in flight.
 	if m.observesUpstream() {
 		m.hb.gen = 1
+		m.hb.inFlight = !m.prebound()
 	}
 
 	// Mark the pointer-shape probe pending when the setting is on at start-up: the query leaves from
@@ -1707,7 +1711,11 @@ func (m Model) fold(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.heartbeatLive(msg.gen) {
 			return m, nil
 		}
-		return m, m.beatCmd()
+		// The issued beat is in flight until its landing clears the mark (single-flight,
+		// [Model.requestBeat]).
+		beat := m.beatCmd()
+		m.hb.inFlight = beat != nil
+		return m, beat
 
 	case tea.MouseWheelMsg:
 		// A notch goes to whichever open pane is under the pointer, to the prompt box under it

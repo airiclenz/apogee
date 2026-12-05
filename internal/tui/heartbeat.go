@@ -29,6 +29,16 @@ type heartbeatState struct {
 	// gen is the live tick chain's generation; a Msg carrying any other one is inert. 0 means no
 	// chain (the monitor is unwired).
 	gen int
+	// inFlight reports that a beat of the live chain has been issued and has not landed yet. Every
+	// site that issues one sets it (newModel for Init's first beat, the tick fold, [Model.armBeat])
+	// and only that chain's own landing clears it — a retired chain's landing is inert, so it can
+	// never clear the flag of the chain that replaced it. It is what keeps [Model.requestBeat]
+	// single-flight: one beat of the live chain in flight, never two.
+	inFlight bool
+	// wanted reports that a beat was asked for ([Model.requestBeat]) while one was already in
+	// flight. That beat's landing answers the request; if it failed, it may have been sent before
+	// the server came back, so the landing issues one immediate follow-up instead of the usual tick.
+	wanted bool
 	// failures counts consecutive failed IDLE beats since the last success — the offline debounce's
 	// evidence. A landed beat resets it; a failure while an Exchange runs leaves it where it was.
 	failures int
@@ -214,7 +224,9 @@ func (m Model) heartbeatLive(gen int) bool {
 // It CONTINUES a chain and never opens one: Init issues the session's first beat on the generation
 // newModel armed, and the tick fold issues the next one of the chain that scheduled the tick.
 // Anything else firing an immediate beat wants [Model.armBeat], which retires the running chain
-// first — one live chain per session is the invariant, and this func alone cannot keep it.
+// first — one live chain per session is the invariant, and this func alone cannot keep it — or
+// [Model.requestBeat], which also waits for a beat already in flight. Its callers mark the beat
+// in flight (heartbeatState.inFlight); this value receiver cannot.
 //
 // A PRE-BOUND session issues none either, for the plainer reason that there is nothing to observe:
 // the holder behind the seam has no Monitor until the bind installs one (ADR 0036 decision 3), so a
@@ -244,7 +256,29 @@ func (m Model) beatCmd() tea.Cmd {
 // order of the bump and the copy of m is unspecified ([spinnerAnim.arm], ADR 0011).
 func (m *Model) armBeat() tea.Cmd {
 	m.hb.gen++
-	return m.beatCmd()
+	beat := m.beatCmd()
+	m.hb.inFlight = beat != nil
+	return beat
+}
+
+// requestBeat is the one way to ask for a beat NOW, outside the chain's own rhythm, without ever
+// putting two beats of the live chain in flight. With none in flight it arms a fresh chain
+// ([Model.armBeat] — the generation bump retires the pending tick, so the chain stays one chain).
+// With one in flight it only marks the request wanted and issues nothing: that beat's landing
+// answers it, plus one immediate follow-up when it failed ([Model.foldBeatMsg]). An unwired
+// monitor issues nothing. The [Model.refreshGit] shape, one level across.
+//
+// It takes a pointer for the reason [Model.armBeat] does, so every caller requests in a statement
+// of its own (ADR 0011).
+func (m *Model) requestBeat() tea.Cmd {
+	if !m.observesUpstream() {
+		return nil
+	}
+	if m.hb.inFlight {
+		m.hb.wanted = true
+		return nil
+	}
+	return m.armBeat()
 }
 
 // beatTick schedules the next beat one [Model.beatInterval] after the beat that just landed. Timing
@@ -281,6 +315,19 @@ func (m Model) foldBeatMsg(msg beatMsg) (tea.Model, tea.Cmd) {
 	// picker redrawn at a new height leaves the viewport widget's height stale, which the tail's
 	// height check catches. A beat that changed nothing misses neither, so it repaints nothing.
 	next := m.foldBeat(msg.beat)
+	// The live chain's beat has landed, so none is in flight (the guard above kept a retired
+	// chain's landing from getting here). A request made while it was in flight is answered by it —
+	// unless it failed: it may have left before the server came back, so the request earns one
+	// immediate follow-up beat in place of the tick, armed in a statement of its own
+	// ([Model.armBeat]). That follow-up's own landing re-arms the chain normally.
+	next.hb.inFlight = false
+	if next.hb.wanted {
+		next.hb.wanted = false
+		if !msg.beat.Reachable {
+			beat := next.armBeat()
+			return next, beat
+		}
+	}
 	return next, next.beatTick()
 }
 

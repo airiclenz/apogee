@@ -258,6 +258,201 @@ func TestBeatTickRunsOnTheStatedInterval(t *testing.T) {
 	}
 }
 
+// ----------------------------------------------------------------------------
+// The on-demand beat (single-flight)
+// ----------------------------------------------------------------------------
+
+// runBeat runs a Cmd the test expects to be one immediate beat — never a tick, which would park for
+// a whole interval — and returns the beat it reports.
+func runBeat(t *testing.T, cmd tea.Cmd) beatMsg {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("no Cmd issued, want one immediate beat")
+	}
+	out := make(chan tea.Msg, 1)
+	go func() { out <- cmd() }()
+	select {
+	case msg := <-out:
+		beat, ok := msg.(beatMsg)
+		if !ok {
+			t.Fatalf("the Cmd yielded %T, want a beatMsg", msg)
+		}
+		return beat
+	case <-time.After(testtime.Budget(5 * time.Second)):
+		t.Fatal("the Cmd did not report a beat — it was a tick, not an immediate beat")
+	}
+	return beatMsg{}
+}
+
+// landedIdle is a wired model whose Init beat has landed clean: nothing is in flight, and the chain
+// waits on its tick.
+func landedIdle(t *testing.T, fake *fakeHeartbeat) Model {
+	t.Helper()
+	m := wireHeartbeat(t, testOpts, fake)
+	m = foldBeatMsg(t, m, upBeat("test-model", 32768))
+	if m.hb.inFlight || m.hb.wanted {
+		t.Fatalf("after the first landing inFlight=%v wanted=%v, want both false", m.hb.inFlight, m.hb.wanted)
+	}
+	return m
+}
+
+// With nothing in flight, a request fires one beat now on a fresh chain: the generation bump
+// retires the pending tick, so the chain stays one chain.
+func TestRequestBeatIssuesOneBeatNow(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeHeartbeat{}
+	m := landedIdle(t, fake)
+	oldGen := m.hb.gen
+
+	cmd := m.requestBeat()
+	landed := runBeat(t, cmd)
+	if m.hb.gen != oldGen+1 || landed.gen != m.hb.gen {
+		t.Errorf("gen %d -> %d, beat carries %d; want a fresh chain (%d) carried by the beat", oldGen, m.hb.gen, landed.gen, oldGen+1)
+	}
+	if !m.hb.inFlight {
+		t.Error("the requested beat is not marked in flight")
+	}
+	if got := fake.count(); got != 1 {
+		t.Errorf("monitor beaten %d times by one request, want exactly 1", got)
+	}
+	if _, cmd := stepCmd(t, m, heartbeatTickMsg{gen: oldGen}); cmd != nil {
+		t.Error("the retired chain's pending tick still issued a beat — two chains would beat at once")
+	}
+}
+
+// With a beat in flight, a second request issues nothing: it is only marked wanted, and the beat
+// already out answers it.
+func TestRequestBeatWhileInFlightIssuesNone(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeHeartbeat{}
+	m := landedIdle(t, fake)
+	first := m.requestBeat()
+	if first == nil {
+		t.Fatal("the first request issued no beat")
+	}
+	gen := m.hb.gen
+
+	if cmd := m.requestBeat(); cmd != nil {
+		t.Error("a request while a beat is in flight issued a second beat")
+	}
+	if m.hb.gen != gen {
+		t.Errorf("gen moved %d -> %d; a request while in flight must not retire the beat already out", gen, m.hb.gen)
+	}
+	if !m.hb.wanted {
+		t.Error("the request while in flight was not recorded as wanted")
+	}
+
+	// A clean landing answers it: wanted clears, nothing is in flight, and the chain re-arms on its
+	// tick rather than beating again.
+	after, cmd := stepCmd(t, m, beatMsg{gen: gen, beat: upBeat("test-model", 32768)})
+	if cmd == nil {
+		t.Fatal("the landing scheduled nothing — the chain stopped")
+	}
+	if after.hb.wanted || after.hb.inFlight || after.hb.gen != gen {
+		t.Errorf("after a clean landing wanted=%v inFlight=%v gen=%d; want false, false, %d (a tick, no follow-up)",
+			after.hb.wanted, after.hb.inFlight, after.hb.gen, gen)
+	}
+}
+
+// A request made while a beat was in flight is answered by that beat; when it failed, it may have
+// left before the server came back, so the landing issues exactly ONE immediate follow-up beat, and
+// that follow-up's own landing re-arms the chain normally.
+func TestRequestBeatAfterFailedInFlightBeatFollowsUpOnce(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeHeartbeat{script: []heartbeat.Beat{downBeat("boom")}}
+	m := landedIdle(t, fake)
+	if m.requestBeat() == nil {
+		t.Fatal("the first request issued no beat")
+	}
+	if m.requestBeat() != nil {
+		t.Fatal("the second request issued a beat while one was in flight")
+	}
+	gen := m.hb.gen
+
+	after, cmd := stepCmd(t, m, beatMsg{gen: gen, beat: downBeat("boom")})
+	follow := runBeat(t, cmd)
+	if after.hb.gen != gen+1 || follow.gen != after.hb.gen {
+		t.Errorf("follow-up on gen %d (model gen %d), want a fresh chain %d", follow.gen, after.hb.gen, gen+1)
+	}
+	if after.hb.wanted || !after.hb.inFlight {
+		t.Errorf("after the failed landing wanted=%v inFlight=%v, want false, true (the follow-up is out)", after.hb.wanted, after.hb.inFlight)
+	}
+
+	// The follow-up fails too: no second follow-up — the chain goes back to its tick.
+	final, cmd := stepCmd(t, after, beatMsg{gen: after.hb.gen, beat: downBeat("boom")})
+	if cmd == nil {
+		t.Fatal("the follow-up's landing scheduled nothing — the chain stopped")
+	}
+	if final.hb.gen != after.hb.gen || final.hb.inFlight || final.hb.wanted {
+		t.Errorf("after the follow-up landed gen=%d inFlight=%v wanted=%v; want gen %d and a tick, not another beat",
+			final.hb.gen, final.hb.inFlight, final.hb.wanted, after.hb.gen)
+	}
+	if got := fake.count(); got != 1 {
+		t.Errorf("monitor beaten %d times, want exactly the one follow-up", got)
+	}
+}
+
+// A retired chain's beat landing is inert, so it must not clear the in-flight mark of the chain
+// that replaced it — otherwise a request would put a second beat of the live chain in flight.
+func TestRetiredBeatLandingKeepsInFlight(t *testing.T) {
+	t.Parallel()
+
+	m := landedIdle(t, &fakeHeartbeat{})
+	if m.requestBeat() == nil {
+		t.Fatal("the request issued no beat")
+	}
+	retired := m.hb.gen
+	if m.armBeat() == nil { // a /server switch or profile load arms over the beat in flight
+		t.Fatal("armBeat issued no beat")
+	}
+
+	after, cmd := stepCmd(t, m, beatMsg{gen: retired, beat: upBeat("test-model", 32768)})
+	if cmd != nil {
+		t.Error("a retired chain's landing scheduled something")
+	}
+	if !after.hb.inFlight {
+		t.Error("a retired chain's landing cleared the live chain's in-flight mark")
+	}
+	if cmd := after.requestBeat(); cmd != nil {
+		t.Error("a request after a retired landing issued a second beat of the live chain")
+	}
+}
+
+// Init's start-up beat counts as in flight from construction: a request before it lands only marks
+// wanted and issues no second beat.
+func TestRequestBeatBeforeFirstLandingIssuesNone(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeHeartbeat{}
+	m := wireHeartbeat(t, testOpts, fake)
+	if !m.hb.inFlight {
+		t.Fatal("a fresh wired model does not count Init's beat as in flight")
+	}
+	if cmd := m.requestBeat(); cmd != nil {
+		t.Error("a request before the first landing issued a second beat")
+	}
+	if !m.hb.wanted || m.hb.gen != 1 {
+		t.Errorf("wanted=%v gen=%d, want true and the Init chain's 1 untouched", m.hb.wanted, m.hb.gen)
+	}
+	if landed := firstBeat(t, m.Init()); landed.gen != 1 {
+		t.Errorf("Init's beat carries gen %d, want 1 — the request must not retire it", landed.gen)
+	}
+	if got := fake.count(); got != 1 {
+		t.Errorf("monitor beaten %d times, want only Init's one", got)
+	}
+
+	unwired := newTestModel(t)
+	if unwired.hb.inFlight {
+		t.Error("an unwired model counts a beat in flight")
+	}
+	if cmd := unwired.requestBeat(); cmd != nil || unwired.hb.wanted {
+		t.Error("an unwired model's request issued or recorded something")
+	}
+}
+
 // An unwired monitor is completely inert: no chain is armed, Init returns nothing to run, a stray
 // beat is not folded, and nothing is ever blocked. This is what keeps every hand-built test
 // Options — and any embedder that wires no monitor — behaving exactly as before the heartbeat.

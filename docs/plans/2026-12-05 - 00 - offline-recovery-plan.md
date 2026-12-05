@@ -37,7 +37,7 @@
 - 5: guard folded (the amendment names D2 and D7).
 - 3 (re-check, regression-3): guard folded (writer decision: a send is proved by running the returned Cmd, never by fakeEngine counters after Update alone; plus the `TestE2EColdStartHeartbeat` fold and the stale-comment rule).
 
-## 1. Single-flight on-demand beat in the TUI
+## 1. Single-flight on-demand beat in the TUI — ✅ DONE (2026-12-05)
 
 **What:**
 **Goal:** the TUI has one entry point that asks for a beat now; it never has two beats of the live chain in flight, and a request made while a beat is in flight is answered by that beat's landing (plus at most one immediate follow-up when that landing failed).
