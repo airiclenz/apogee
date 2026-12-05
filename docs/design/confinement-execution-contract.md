@@ -749,8 +749,21 @@ one level down (D2), for free, with no threading.
 > `diagnostics` alone, and MCP, network and every other tool are untouched. `confine=false` is
 > unaffected — it returns before the class switch and already ran everything.
 
-A Resolution is one of five **kinds** — `Run` · `Confine` · `Gate` · `Refuse` · `Delegate` —
+A Resolution is one of six **kinds** — `Run` · `Confine` · `Gate` · `Refuse` · `Delegate` · `Workflow` —
 computed in a fixed, load-bearing order:
+
+> **Amended 2026-12-05 (refocus check — a sixth kind and two rows the list did not show).** The
+> code (`resolve()`, `internal/agent/resolution.go`) has a sixth kind, **`Workflow`**: a `fan_out`
+> call, a background `sub_agent` call, or a `workflow` control call (ADR 0087, ADR 0089 D4,
+> ADR 0094). Two rows also run between step 1 and step 2 below, in this order. First, the
+> **step-cap wrap-up row**: in a wrap-up Turn whose spawn named an `output_path`, any call other
+> than the write to that path ⇒ **`Refuse`** (`wrap-up: only <path> may be written`), un-audited
+> like an unknown tool; the write itself meets its ordinary row. Second, in **Plan with no session
+> scratch dir**, a `fan_out` or `workflow` call ⇒ **`Refuse`** — the workflow folder would have to
+> live in the scratch dir. Step 2 then routes: a `workflow` control call ⇒ **`Workflow`** (it
+> spawns nothing, so no depth bound applies); `sub_agent` ⇒ **`Delegate`** and `fan_out` or a
+> background `sub_agent` ⇒ **`Workflow`**, both **`Refuse`d** at the depth bound. The unknown-tool
+> refusal and step 3 are unchanged.
 
 1. **Guard floor first (tighten-only, ADR 0012 / P3.6).** A Tier-1 dangerous action or a tripped
    circuit-breaker ⇒ **`Refuse`** in every mode. A Tier-2 dangerous action ⇒ **force** the Approver:

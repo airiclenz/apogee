@@ -53,8 +53,11 @@ documented posture says it cannot. The guarantees apogee makes, in the order the
   `url-safety:` edit at its next start, while a `/schedule` firing raised after the edit already
   uses the new lists. An SSRF past them is in scope.
 - **Secrets** — API keys are stripped from the environment of every tool subprocess and
-  every `advise:` or `gate:` reaction command, and the variables your `api-key-env:` and
-  `headers-env:` entries name are redacted from their output. Two exceptions inherit
+  every `advise:` or `gate:` reaction command. The values of the variables your `api-key-env:`,
+  `headers-env:` and `client-secret-env:` entries name are also replaced by `[redacted]` in an
+  `advise:` reaction's answer before the model sees it. Tool output and `gate:` answers are not
+  redacted, and neither is a key given literally, through `api-key-cmd:` or as
+  `APOGEE_API_KEY`. Two exceptions inherit
   apogee's full environment, and both are entries of your own global config: a stdio MCP server,
   unless its entry sets
   [`env-allowlist:`](docs/manual/configuration.md#external-mcp-servers--mcp-servers), and a
