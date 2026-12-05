@@ -1,11 +1,13 @@
 ---
 title: A server that comes back online is picked up only on the next 60 s beat; sends are refused meanwhile
-status: open
+status: done
 type: bug
 priority: 2
 labels: [slow-box]
 plan: 2026-12-05 - 00 - offline-recovery-plan.md
 created: 2026-12-05T18:32:10Z
+closed: 2026-12-05T22:00:28Z
+reason: "Resolved by plan '2026-12-05 - 00 - offline-recovery-plan' (archived at 32ecfc807): on-demand single-flight beat, 10 s offline re-check, Enter while offline checks at once and sends on recovery, driven e2e TestE2EOfflineRecoverySendsOnEnter."
 ---
 
 Reported by the owner on v0.37.1: a session marked offline keeps refusing sends long after its server has come back up. Every ⏎ answers `cannot send — server offline (<endpoint>): <server>: model discovery: … context deadline exceeded`, and the session only recovers when the next heartbeat happens to land.
