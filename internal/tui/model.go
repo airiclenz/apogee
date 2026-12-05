@@ -1705,6 +1705,10 @@ func (m Model) fold(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// tail commits it once the engine is free for a tool swap.
 		return m.foldMCPDialDone()
 
+	case beatRearmMsg:
+		// A send on recovery deferred its landing's tick so the send's batch never waits on it.
+		return m.foldBeatRearm(msg)
+
 	case heartbeatTickMsg:
 		// The interval since the last landed beat has elapsed: issue the next one. Same generation
 		// guard as the spinner chain — a tick from a retired chain schedules nothing.

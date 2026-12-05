@@ -33,6 +33,7 @@ var (
 	_ tea.Msg = saveDoneMsg{}
 	_ tea.Msg = recordWriteDoneMsg{}
 	_ tea.Msg = heartbeatTickMsg{}
+	_ tea.Msg = beatRearmMsg{}
 	_ tea.Msg = beatMsg{}
 	_ tea.Msg = scheduleEventMsg{}
 	_ tea.Msg = routingNoticeMsg{}
@@ -196,6 +197,12 @@ type interjectedMsg struct {
 // generation guard, spinner.go): the Update loop drops a tick carrying a retired generation, so two
 // chains can never beat at once.
 type heartbeatTickMsg struct{ gen int }
+
+// beatRearmMsg asks for the tick a landed beat owed but could not batch: the landing that sends a
+// message on recovery ([Model.resolvePendingSend]) batches this in its place, so the send's batch
+// never waits a beat interval on a tick, and the fold arms that tick unbatched. gen carries the
+// same generation guard heartbeatTickMsg does.
+type beatRearmMsg struct{ gen int }
 
 // beatMsg carries one landed observation of the Upstream into the Update loop — reachability, the
 // served model and its window, and the advertised model list (internal/heartbeat). It arrives off

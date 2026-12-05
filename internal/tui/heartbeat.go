@@ -367,19 +367,34 @@ func (m Model) foldBeatMsg(msg beatMsg) (tea.Model, tea.Cmd) {
 // [Model.sendAtIdle], so every gate a ⏎ meets (a refusing hold among them) still applies — but only
 // where a ⏎ would reach a send at all: idle, not watching, not in a run view, no modal pane up.
 // Anywhere else, or with the draft edited, the pending send is dropped and the box left untouched.
+//
+// The send does not carry the tick in its batch: a batch's goroutine waits on every member, so a
+// tick batched there would park it for a whole beat interval beside the send. It carries a
+// [beatRearmMsg] instead, which returns at once and whose fold arms the tick on its own.
 func (m Model) resolvePendingSend(reachable bool) (tea.Model, tea.Cmd) {
 	due := m.hb.sendDue
 	m.hb.sendPending, m.hb.sendDraft, m.hb.sendDue = false, "", false
-	tick := m.beatTick()
 	if !reachable {
 		m.transcript.addNote(m.upstreamBlockNote())
-		return m, tick
+		return m, m.beatTick()
 	}
 	if !due || m.state != stateIdle || m.watch.isActive || m.inRunView() || m.modalPaneOpen() {
-		return m, tick
+		return m, m.beatTick()
 	}
+	gen := m.hb.gen
 	sent, send := m.sendAtIdle()
-	return sent, tea.Batch(send, tick)
+	return sent, tea.Batch(send, func() tea.Msg { return beatRearmMsg{gen: gen} })
+}
+
+// foldBeatRearm arms the tick a send on recovery deferred ([Model.resolvePendingSend]). It is the
+// tick that landing would have armed, on the same chain: a chain retired meanwhile (a beat armed
+// or requested since, a server move) is inert here, because the chain that replaced it re-arms
+// from its own landing — so the live chain still has one tick and at most one beat in flight.
+func (m Model) foldBeatRearm(msg beatRearmMsg) (tea.Model, tea.Cmd) {
+	if !m.heartbeatLive(msg.gen) {
+		return m, nil
+	}
+	return m, m.beatTick()
 }
 
 // checkThenSend is submit's answer to a typed message while the server is OFFLINE: rather than only

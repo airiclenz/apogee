@@ -90,7 +90,15 @@ internal/tui/picker.go — pickAdvertisedModel; internal/tui/heartbeat_test.go �
 **Commit:** `fix(tui): check the server at once when a send is refused offline`
 Depends on items 1, 2.
 
-## 4. Driven e2e: server down, back up, ⏎ sends
+## 4. Driven e2e: server down, back up, ⏎ sends — ✅ DONE (2026-12-05)
+
+NOTES (2026-12-05): owner decision — production fix in this item: resolvePendingSend no longer returns tea.Batch(send, beatTick()); it batches the send with a Cmd returning beatRearmMsg{gen}, whose fold (foldBeatRearm) arms beatTick() alone on the live chain and is inert on a retired one, so single-flight and the generation guard from item 1 hold. This resolves the run's FOLLOW-UP about resolvePendingSend batching the tick (bubbletea v2's batch goroutine waited on the hour-long tick, which tuitest.CheckLeaks flagged).
+
+NOTES (2026-12-05): the equivalent the DECISION allows needs three files beyond heartbeat.go: internal/tui/messages.go (the beatRearmMsg type beside heartbeatTickMsg, plus its tea.Msg assertion), internal/tui/model.go (its Update case beside heartbeatTickMsg) and internal/tui/watch.go (routed to the owner with the other heartbeat Msgs, so a rearm landing after the human enters watch is not dropped and the chain does not stop).
+
+NOTES (2026-12-05): new unit test TestSubmitOfflineRecoveryArmsTickUnbatched (heartbeat_test.go) pins it: the recovery landing's batch carries a beatRearmMsg on the live gen, its fold's Cmd yields heartbeatTickMsg directly (not a batch), and a stale-gen rearm arms nothing; confirmed failing against the old tea.Batch(send, tick) form.
+
+NOTES (2026-12-05): TestE2EOfflineRecoverySendsOnEnter is not t.Parallel — the reserved port is released before stubllm.Serve binds it, and a parallel test's ephemeral listener could take it in between.
 
 **What:**
 **Goal:** a `tuitest` + `stubllm` test drives a session whose server is down at start (offline note), brings the server back on the same address, presses ⏎ on a typed message, and sees the reply rendered well before the session's stated beat interval elapses.

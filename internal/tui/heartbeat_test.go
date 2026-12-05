@@ -933,6 +933,81 @@ func TestSubmitOfflineChecksAndSendsOnRecovery(t *testing.T) {
 	}
 }
 
+// The landing that sends on recovery does not batch the chain's tick with the send: a batch's
+// goroutine waits on every member, so a batched tick would park it a whole beat interval beside
+// the send. It batches a beatRearmMsg on the live chain instead, whose fold arms the tick on its
+// own — running that Cmd yields the tick itself, not a batch — and a rearm from a chain retired
+// meanwhile arms nothing, so the live chain never holds two ticks.
+func TestSubmitOfflineRecoveryArmsTickUnbatched(t *testing.T) {
+	t.Parallel()
+
+	opts := testOpts
+	opts.BeatInterval = testtime.Fixed(10 * time.Millisecond)
+	m := takeOffline(t, wireHeartbeat(t, opts, &fakeHeartbeat{}))
+	m, cmd := enterOffline(t, m, "hello again")
+	m, cmd = stepCmd(t, m, firstBeat(t, cmd))
+	if m.state != stateRunning {
+		t.Fatalf("state = %v after the check found the server back, want running (the message sent)", m.state)
+	}
+
+	rearm := takeRearm(t, cmd)
+	if rearm.gen != m.hb.gen {
+		t.Fatalf("rearm carries gen %d, want the live chain's %d", rearm.gen, m.hb.gen)
+	}
+	m, cmd = stepCmd(t, m, rearm)
+	if cmd == nil {
+		t.Fatal("the rearm armed no tick — the chain stopped after the send")
+	}
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	select {
+	case msg := <-done:
+		tick, ok := msg.(heartbeatTickMsg)
+		if !ok {
+			t.Fatalf("the rearm's Cmd yielded %T, want the tick alone (heartbeatTickMsg)", msg)
+		}
+		if tick.gen != m.hb.gen {
+			t.Errorf("the tick carries gen %d, want the live chain's %d", tick.gen, m.hb.gen)
+		}
+	case <-time.After(testtime.Budget(5 * time.Second)):
+		t.Fatal("the rearm's tick never fired on a 10ms cadence")
+	}
+
+	if _, stale := stepCmd(t, m, beatRearmMsg{gen: m.hb.gen - 1}); stale != nil {
+		t.Error("a rearm from a retired chain armed a tick beside the live chain's")
+	}
+}
+
+// takeRearm runs the members of the recovery landing's batch concurrently and returns the
+// beatRearmMsg among them, failing when the batch carries none (a tick batched with the send).
+func takeRearm(t *testing.T, cmd tea.Cmd) beatRearmMsg {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("the recovery landing returned no Cmd")
+	}
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok {
+		t.Fatal("the recovery landing's Cmd is not a batch of the send and its rearm")
+	}
+	out := make(chan tea.Msg, len(batch))
+	for _, c := range batch {
+		go func() { out <- c() }()
+	}
+	deadline := time.After(testtime.Budget(5 * time.Second))
+	for range batch {
+		select {
+		case landed := <-out:
+			if rearm, ok := landed.(beatRearmMsg); ok {
+				return rearm
+			}
+		case <-deadline:
+			t.Fatal("no beatRearmMsg from the recovery landing's batch within the budget")
+		}
+	}
+	t.Fatal("the recovery landing's batch carried no beatRearmMsg — the tick rides the send's batch")
+	return beatRearmMsg{}
+}
+
 // A draft edited while the check was out is not what the human sent: nothing goes, nothing is
 // refused, and the edited text stays in the box.
 func TestSubmitOfflineEditedDraftNotSent(t *testing.T) {
