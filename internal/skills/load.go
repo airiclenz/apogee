@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/airiclenz/apogee/internal/boundedio"
+	"github.com/airiclenz/apogee/internal/realpath"
 	"github.com/airiclenz/apogee/internal/security"
 )
 
@@ -82,9 +83,14 @@ const ShippedMountPrefix = shippedSource + ":"
 // Sources are the injected roots Load discovers skills under (ADR 0001 — no implicit ~/.apogee).
 // Home is the apogee home (its skills/ subdir is the global library); Workspace is the folder the
 // run works in (its skills/ folder, when UseProjectSkills); ProjectRoot is the Project root
-// (internal/projectroot — its .apogee/skills), and empty means the Workspace, so a Sources built
-// without one reads .apogee/skills from the Workspace exactly as it always did (ADR 0096 §1). An
-// empty Home, or an empty Workspace with no ProjectRoot, simply contributes no dirs.
+// (internal/projectroot — its .apogee/skills, and, when UseProjectSkills, the foreign agents'
+// .claude/skills and .copilot/skills), and empty means the Workspace, so a Sources built without
+// one reads those folders from the Workspace exactly as it always did (ADR 0096 §1). An empty
+// Home, or an empty Workspace with no ProjectRoot, simply contributes no dirs.
+//
+// UseProjectSkills gates every project folder but .apogee/skills: the Workspace's bare skills/ and
+// the Project root's .claude/skills and .copilot/skills (foreignSkillDirs). apogee's own
+// .apogee/skills is always scanned.
 //
 // UseShippedSkills is the odd one out: it names no root at all, because the shipped source is
 // embedded in the binary rather than found on disk. Its ZERO VALUE is off, so a Sources built
@@ -117,7 +123,7 @@ func Load(src Sources) (*Catalog, error) {
 	if src.UseShippedSkills {
 		// The shipped source is walked LAST, below every disk anchor, so keep-first (Catalog.set)
 		// lets any user or workspace folder shadow a shipped id — the weakest claim on an id in the
-		// system (ADR 0065 §1). It is loaded HERE rather than as a fourth sourceAnchor because an
+		// system (ADR 0065 §1). It is loaded HERE rather than as one more sourceAnchor because an
 		// anchor is a host path: sourceDirs and readRoots render the anchors, and the shipped tree
 		// has no host path to render — a phantom dir in the /skills report, or a cwd-relative mount
 		// handed to the read tools, is what folding it into that list would produce.
@@ -146,10 +152,12 @@ func (a skillAnchor) dir() string { return filepath.Join(a.base, filepath.FromSl
 
 // sourceAnchors lists the skill dirs in DECREASING priority (an earlier one wins an id collision
 // with a later one): the user's global library FIRST, then the project's bare skills/ (gated by
-// UseProjectSkills) under the Workspace, then .apogee/skills under the Project root. Home going first is the ADR 0032 rule —
-// the user's own library wins any cross-source id collision, so a cloned repo can contribute a
-// NEW skill id but can never silently replace a skill the user invokes by muscle memory. The
-// workspace dirs keep their relative order among themselves.
+// UseProjectSkills) under the Workspace, then .apogee/skills under the Project root, then — also
+// gated by UseProjectSkills — the foreign agents' .claude/skills and .copilot/skills under the
+// Project root (foreignSkillDirs). Home going first is the ADR 0032 rule — the user's own library
+// wins any cross-source id collision, so a cloned repo can contribute a NEW skill id but can never
+// silently replace a skill the user invokes by muscle memory. The workspace dirs keep their
+// relative order among themselves, and the foreign folders rank below apogee's own.
 //
 // Highest-priority-first is what makes the global cap (maxSkills) agree with that precedence
 // instead of undoing it (audit 2026-08-25 F-06). The cap is first-come and the walk is shared
@@ -161,10 +169,11 @@ func (a skillAnchor) dir() string { return filepath.Join(a.base, filepath.FromSl
 // reaches the identical "home wins, bare skills/ beats .apogee/skills" outcome from the other end.
 //
 // An empty Home/Workspace drops its dirs rather than producing a bogus relative path; an empty
-// ProjectRoot hangs .apogee/skills off the Workspace (projectSkillsBase). The .apogee/skills fence
-// is pinned at the Project root, so its walk may reach no further than the folder the run resolved
-// as the project's. The home
-// anchor is the trusted one: the apogee home is the operator's control plane, so the path naming
+// ProjectRoot hangs .apogee/skills and the foreign folders off the Workspace (projectSkillsBase),
+// except that a Workspace which is the user's home folder never contributes the foreign folders
+// (isUserHome). The fence of every Project-root folder is pinned at the Project root, so its walk
+// may reach no further than the folder the run resolved as the project's. The home anchor is the
+// trusted one: the apogee home is the operator's control plane, so the path naming
 // the library may be a symlink the operator placed and discovery follows it (openAnchor).
 //
 // This is a deliberate, documented deviation from the apogee-code oracle's order, which this
@@ -181,8 +190,34 @@ func sourceAnchors(src Sources) []skillAnchor {
 	}
 	if base := projectSkillsBase(src); base != "" {
 		anchors = append(anchors, skillAnchor{base: base, rel: ".apogee/skills"})
+		if src.UseProjectSkills && !isUserHome(base) {
+			for _, rel := range foreignSkillDirs {
+				anchors = append(anchors, skillAnchor{base: base, rel: rel})
+			}
+		}
 	}
 	return anchors
+}
+
+// foreignSkillDirs are the skill folders other agents keep in a project — Claude Code's
+// `.claude/skills` and GitHub Copilot's `.copilot/skills` — in DECREASING priority. They hang off
+// the same base as .apogee/skills and rank below it, so a repository that ships one skill in both
+// apogee's folder and a foreign one (this repo's `.claude/skills` pointer files, ADR 0098 §2)
+// serves apogee's copy and records the other as shadowed. Only the project's folders are read: the
+// home-level `~/.claude/skills` and `~/.copilot/skills` are never scanned (isUserHome).
+var foreignSkillDirs = []string{".claude/skills", ".copilot/skills"}
+
+// isUserHome reports whether dir is the user's home folder, compared symlink-resolved. It guards
+// foreignSkillDirs: a workspace that IS the home folder has no Project root (projectroot.Resolve's
+// home guard), so the Workspace fallback would otherwise make the home-level `~/.claude/skills`
+// and `~/.copilot/skills` project sources, which they are not. A home that cannot be determined
+// disables only this guard, exactly as it does in projectroot.Resolve.
+func isUserHome(dir string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return false
+	}
+	return realpath.ResolveLenient(dir) == realpath.ResolveLenient(home)
 }
 
 // projectSkillsBase is the folder .apogee/skills hangs off: the Project root, or the Workspace when
@@ -215,7 +250,7 @@ func sourceDirs(src Sources) []string {
 // extra read-only roots (domain.Config.ReadMounts.Roots), and every entry is the anchor's
 // symlink-RESOLVED real path rather than the path as configured. It is openAnchor's two-way rule
 // restated for the mount (audit 2026-08-25 F-13). An untrusted anchor — the workspace's
-// .apogee/skills and its bare skills/ — is resolved THROUGH its base, so a repo that ships any
+// .apogee/skills, .claude/skills, .copilot/skills and its bare skills/ — is resolved THROUGH its base, so a repo that ships any
 // component of it as a symlink leaving the workspace has that anchor DROPPED from the list: the
 // walk already refuses to scan it, and mounting it anyway would have let grep, read_file, list_dir
 // and find_files read the very tree discovery would not. The trusted home anchor is followed and
@@ -280,8 +315,8 @@ func virtualReadRoots(src Sources) map[string]fs.FS {
 // loadDir opens one DISK source dir through os.Root and hands it to walkSkills (a missing source
 // dir records nothing — it is simply skipped). The fence is pinned by openAnchor. For a workspace
 // source dir it covers the ANCHOR as well as the walk below it: neither a symlinked `.apogee`,
-// `.apogee/skills` or `skills` nor a symlink deeper in the tree can move the walk out of the
-// workspace root. For the operator's global library it is pinned at the dir the home's `skills`
+// `.apogee/skills`, `.claude`, `.claude/skills`, `.copilot`, `.copilot/skills` or `skills` nor a
+// symlink deeper in the tree can move the walk out of the workspace root. For the operator's global library it is pinned at the dir the home's `skills`
 // RESOLVES to, so the walk below it is contained against that target and a symlink leaving it is
 // still refused. Everything past opening the root is the shared walk, which the embedded shipped
 // source takes too.
@@ -431,8 +466,8 @@ func walkSkills(cat *Catalog, src sourceTree) {
 // that dir turns on WHO wrote it. os.OpenRoot resolves its own argument like any other open — it
 // follows symlinks in every component of the anchor, including the last — so opening
 // `<workspace>/.apogee/skills` directly hands the fence to whoever authored the workspace: a repo
-// that ships `.apogee`, `.apogee/skills` or `skills` as a symlink relocates the root and the walk
-// below it reads a tree apogee never meant to scan. Those anchors are repo-authored bytes, so they
+// that ships `.apogee`, `.apogee/skills`, `.claude/skills` or `skills` as a symlink relocates the
+// root and the walk below it reads a tree apogee never meant to scan. Those anchors are repo-authored bytes, so they
 // are anchored at the base and reached through Root.OpenRoot, which resolves every component
 // INSIDE the fence instead and refuses exactly that relocation, while still following a symlink
 // whose target stays within the base. The derived Root owns its own descriptor, so the base handle

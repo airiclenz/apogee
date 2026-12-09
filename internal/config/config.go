@@ -1117,8 +1117,8 @@ type fileConfig struct {
 	// whitespace-only text is treated as absent; anything else not an http(s) URL with a host
 	// (after the tool's https:// heal) is refused at load by the row's hook.
 	WebSearch string `yaml:"web-search-endpoint"`
-	// UseProjectSkills gates discovery of the workspace's bare skills/ folder. A pointer so an
-	// explicit `use-project-skills: false` is distinguishable from an absent key (default true).
+	// UseProjectSkills gates discovery of the workspace's bare skills/ folder and the Project
+	// root's .claude/skills and .copilot/skills folders. A pointer so an explicit `use-project-skills: false` is distinguishable from an absent key (default true).
 	UseProjectSkills *bool `yaml:"use-project-skills"`
 	// UseShippedSkills gates the skills compiled into the binary (ADR 0065 §4) — the lowest-priority
 	// source, below every folder on disk. A pointer for UseProjectSkills' reason: an explicit

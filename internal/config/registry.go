@@ -673,7 +673,7 @@ var KeyRegistry = bindRows([]Key{
 		Path: "use-project-skills", Kind: KindBool, Default: "true",
 		Class:    ClassProjectParam,
 		Editable: true,
-		Desc:     "Discover skills from the workspace's bare skills/ folder as well as the libraries.",
+		Desc:     "Discover skills from the project's skills/, .claude/skills and .copilot/skills folders as well as the libraries.",
 		field: boolField(func(o *Options) *bool { return &o.UseProjectSkills },
 			func(fc fileConfig) *bool { return fc.UseProjectSkills }),
 	},

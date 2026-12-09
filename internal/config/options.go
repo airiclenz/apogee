@@ -196,8 +196,9 @@ type Options struct {
 	// disables the tool). ApplyConfig sets it from settings.
 	WebSearchEndpoint string
 
-	// useProjectSkills gates discovery of the workspace's bare skills/ folder (default true),
-	// loaded from the config file only. ApplyConfig sets it from the resolved settings.
+	// useProjectSkills gates discovery of the workspace's bare skills/ folder and the Project
+	// root's .claude/skills and .copilot/skills folders (default true), loaded from the config
+	// file only. ApplyConfig sets it from the resolved settings.
 	UseProjectSkills bool
 
 	// useShippedSkills gates the skill source compiled into the binary (default true, config file

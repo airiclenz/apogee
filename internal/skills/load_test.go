@@ -316,6 +316,163 @@ func TestLoadHomeWorkspaceSkillsFallBackToTheWorkspace(t *testing.T) {
 	}
 }
 
+// The project folders Claude Code and GitHub Copilot read — .claude/skills and .copilot/skills —
+// are project sources too: they hang off the Project root like .apogee/skills, so a session
+// started in a subfolder of the project still loads them, and each skill's Dir names the folder it
+// came from.
+func TestLoadForeignSkillFoldersLoadFromTheProjectRoot(t *testing.T) {
+	root := t.TempDir()
+	ws := filepath.Join(root, "sub", "dir")
+	mustMkdirAll(t, ws)
+	writeSkill(t, filepath.Join(root, ".claude", "skills"), "fromclaude", "---\nid: fromclaude\nsummary: c\n---\nC")
+	writeSkill(t, filepath.Join(root, ".copilot", "skills"), "fromcopilot", "---\nid: fromcopilot\nsummary: p\n---\nP")
+
+	for name, src := range map[string]Sources{
+		"the Project root itself":         {Workspace: root, ProjectRoot: root, UseProjectSkills: true},
+		"a subfolder of the Project root": {Workspace: ws, ProjectRoot: root, UseProjectSkills: true},
+		"no Project root (Workspace)":     {Workspace: root, UseProjectSkills: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cat, err := Load(src)
+
+			if err != nil {
+				t.Fatalf("Load soft error: %v", err)
+			}
+			for id, dir := range map[string]string{
+				"fromclaude":  filepath.Join(root, ".claude", "skills", "fromclaude"),
+				"fromcopilot": filepath.Join(root, ".copilot", "skills", "fromcopilot"),
+			} {
+				if s, ok := cat.Get(id); !ok || s.Dir != dir {
+					t.Errorf("skill %q = Dir %q (found %v), want it loaded from %s", id, s.Dir, ok, dir)
+				}
+			}
+		})
+	}
+}
+
+// use-project-skills gates the foreign folders exactly as it gates the bare skills/ folder:
+// switched off, neither is scanned, listed or mounted — only apogee's own .apogee/skills stays.
+func TestLoadForeignSkillFoldersGatedOff(t *testing.T) {
+	root := t.TempDir()
+	writeSkill(t, filepath.Join(root, ".claude", "skills"), "fromclaude", "---\nid: fromclaude\nsummary: c\n---\nC")
+	writeSkill(t, filepath.Join(root, ".copilot", "skills"), "fromcopilot", "---\nid: fromcopilot\nsummary: p\n---\nP")
+	src := Sources{Workspace: root, ProjectRoot: root, UseProjectSkills: false}
+
+	cat, err := Load(src)
+
+	if err != nil {
+		t.Fatalf("Load soft error: %v", err)
+	}
+	if got := cat.Len(); got != 0 {
+		t.Errorf("catalog holds %d skills with UseProjectSkills=false, want 0: %+v", got, cat.List())
+	}
+	want := []string{filepath.Join(root, ".apogee", "skills")}
+	if got := sourceDirs(src); !slices.Equal(got, want) {
+		t.Errorf("sourceDirs() = %v, want only %v", got, want)
+	}
+	if got := readRoots(src); len(got) != 1 {
+		t.Errorf("readRoots() = %v, want only the .apogee/skills mount", got)
+	}
+}
+
+// One id in all five disk folders loads ONCE, from the user's library, and every other copy is a
+// recorded shadow naming that live file — the foreign folders take their place at the bottom of
+// the ADR 0032 order rather than adding a second entry to the menu.
+func TestLoadOneIDInEveryFolderLoadsTheHomeCopy(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	dirs := []string{
+		filepath.Join(home, "skills"),
+		filepath.Join(root, "skills"),
+		filepath.Join(root, ".apogee", "skills"),
+		filepath.Join(root, ".claude", "skills"),
+		filepath.Join(root, ".copilot", "skills"),
+	}
+	for i, dir := range dirs {
+		writeSkill(t, dir, "dup", fmt.Sprintf("---\nid: dup\nsummary: copy %d\n---\nCOPY %d", i, i))
+	}
+
+	cat, _ := Load(Sources{Home: home, Workspace: root, ProjectRoot: root, UseProjectSkills: true})
+
+	if got := cat.Len(); got != 1 {
+		t.Fatalf("catalog holds %d skills, want the one id once: %+v", got, cat.List())
+	}
+	if dup, _ := cat.Get("dup"); dup.Body != "COPY 0" {
+		t.Errorf("live copy body = %q, want the user's library copy", dup.Body)
+	}
+	winner := filepath.Join(dirs[0], "dup", "SKILL.md")
+	var losers []string
+	for _, e := range cat.Skipped() {
+		var shadow ShadowedError
+		if !errors.As(e.Err, &shadow) {
+			t.Errorf("skip %+v is not a ShadowedError", e)
+			continue
+		}
+		if shadow.By != winner {
+			t.Errorf("%s shadowed by %q, want the library copy %q", e.Path, shadow.By, winner)
+		}
+		losers = append(losers, e.Path)
+	}
+	var want []string
+	for _, dir := range dirs[1:] {
+		want = append(want, filepath.Join(dir, "dup", "SKILL.md"))
+	}
+	if !slices.Equal(losers, want) {
+		t.Errorf("shadowed copies = %v, want the four project copies in priority order %v", losers, want)
+	}
+}
+
+// .claude/skills outranks .copilot/skills, and both rank below apogee's own .apogee/skills.
+func TestLoadClaudeSkillsBeatCopilotSkills(t *testing.T) {
+	root := t.TempDir()
+	writeSkill(t, filepath.Join(root, ".claude", "skills"), "dup", "---\nid: dup\nsummary: c\n---\nFROM CLAUDE")
+	writeSkill(t, filepath.Join(root, ".copilot", "skills"), "dup", "---\nid: dup\nsummary: p\n---\nFROM COPILOT")
+
+	cat, _ := Load(Sources{Workspace: root, ProjectRoot: root, UseProjectSkills: true})
+
+	if dup, _ := cat.Get("dup"); dup.Body != "FROM CLAUDE" {
+		t.Errorf("collision winner body = %q, want .claude/skills to outrank .copilot/skills", dup.Body)
+	}
+	assertShadowed(t, cat,
+		filepath.Join(root, ".copilot", "skills", "dup", "SKILL.md"),
+		filepath.Join(root, ".claude", "skills", "dup", "SKILL.md"))
+}
+
+// A workspace that IS the user's home folder has no Project root, and the Workspace fallback must
+// not turn the home-level ~/.claude/skills and ~/.copilot/skills into project sources: the owner
+// ruled the home folders out. Not parallel: it points the process's home folder at the fixture.
+func TestLoadHomeWorkspaceScansNoForeignSkillFolders(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeSkill(t, filepath.Join(home, ".claude", "skills"), "fromclaude", "---\nid: fromclaude\nsummary: c\n---\nC")
+	writeSkill(t, filepath.Join(home, ".copilot", "skills"), "fromcopilot", "---\nid: fromcopilot\nsummary: p\n---\nP")
+	writeSkill(t, filepath.Join(home, ".apogee", "skills"), "homeskill", "---\nid: homeskill\nsummary: h\n---\nH")
+
+	root := projectroot.Resolve(home, home)
+	src := Sources{Workspace: home, ProjectRoot: root, UseProjectSkills: true}
+	cat, err := Load(src)
+
+	if err != nil {
+		t.Fatalf("Load soft error: %v", err)
+	}
+	if root != "" {
+		t.Fatalf("projectroot.Resolve(home, home) = %q, want the empty Project root", root)
+	}
+	for _, id := range []string{"fromclaude", "fromcopilot"} {
+		if _, ok := cat.Get(id); ok {
+			t.Errorf("skill %q loaded from the home folder's own foreign skill folder", id)
+		}
+	}
+	if _, ok := cat.Get("homeskill"); !ok {
+		t.Error("the Workspace's .apogee/skills was dropped along with the foreign folders")
+	}
+	for _, dir := range append(sourceDirs(src), readRoots(src)...) {
+		if strings.Contains(dir, ".claude") || strings.Contains(dir, ".copilot") {
+			t.Errorf("source list names %s; a home-folder workspace scans no foreign folder", dir)
+		}
+	}
+}
+
 func TestLoadMissingDirsTolerated(t *testing.T) {
 	// Point at directories that do not exist: Load must not error, just return an empty catalog.
 	cat, err := Load(Sources{
@@ -648,6 +805,25 @@ func TestLoadAnchorSymlinkRefused(t *testing.T) {
 				return Sources{Workspace: ws, UseProjectSkills: true}
 			},
 		},
+		{
+			name: "project .claude/skills is the symlink",
+			setup: func(t *testing.T) Sources {
+				ws, outside := t.TempDir(), t.TempDir()
+				writeSkill(t, outside, "escapee", escapee)
+				mustMkdirAll(t, filepath.Join(ws, ".claude"))
+				mustSymlink(t, outside, filepath.Join(ws, ".claude", "skills"))
+				return Sources{Workspace: ws, UseProjectSkills: true}
+			},
+		},
+		{
+			name: "project .copilot is the symlink",
+			setup: func(t *testing.T) Sources {
+				ws, outside := t.TempDir(), t.TempDir()
+				writeSkill(t, filepath.Join(outside, "skills"), "escapee", escapee)
+				mustSymlink(t, outside, filepath.Join(ws, ".copilot"))
+				return Sources{Workspace: ws, UseProjectSkills: true}
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cat, err := Load(tc.setup(t))
@@ -877,7 +1053,36 @@ func TestReadRootsRefuseARelocatedWorkspaceAnchor(t *testing.T) {
 				mustMkdirAll(t, filepath.Join(ws, ".apogee", "skills"))
 				mustSymlink(t, outside, filepath.Join(ws, "skills"))
 				return Sources{Workspace: ws, UseProjectSkills: true},
-					[]string{filepath.Join(realDir(t, ws), ".apogee", "skills")}
+					[]string{
+						filepath.Join(realDir(t, ws), ".apogee", "skills"),
+						filepath.Join(realDir(t, ws), ".claude", "skills"),
+						filepath.Join(realDir(t, ws), ".copilot", "skills"),
+					}
+			},
+		},
+		{
+			name: "project .claude/skills is the symlink",
+			setup: func(t *testing.T, ws, outside string) (Sources, []string) {
+				mustMkdirAll(t, filepath.Join(ws, ".claude"))
+				mustSymlink(t, outside, filepath.Join(ws, ".claude", "skills"))
+				return Sources{Workspace: ws, UseProjectSkills: true},
+					[]string{
+						filepath.Join(realDir(t, ws), "skills"),
+						filepath.Join(realDir(t, ws), ".apogee", "skills"),
+						filepath.Join(realDir(t, ws), ".copilot", "skills"),
+					}
+			},
+		},
+		{
+			name: "project .copilot is the symlink",
+			setup: func(t *testing.T, ws, outside string) (Sources, []string) {
+				mustSymlink(t, outside, filepath.Join(ws, ".copilot"))
+				return Sources{Workspace: ws, UseProjectSkills: true},
+					[]string{
+						filepath.Join(realDir(t, ws), "skills"),
+						filepath.Join(realDir(t, ws), ".apogee", "skills"),
+						filepath.Join(realDir(t, ws), ".claude", "skills"),
+					}
 			},
 		},
 	} {
@@ -948,6 +1153,8 @@ func TestReadRootsListADirThatDoesNotExist(t *testing.T) {
 		filepath.Join(realDir(t, home), "skills"),
 		filepath.Join(realDir(t, ws), "skills"),
 		filepath.Join(realDir(t, ws), ".apogee", "skills"),
+		filepath.Join(realDir(t, ws), ".claude", "skills"),
+		filepath.Join(realDir(t, ws), ".copilot", "skills"),
 	}
 	got := readRoots(Sources{Workspace: ws, Home: home, UseProjectSkills: true})
 	if !slices.Equal(got, want) {
@@ -1083,8 +1290,8 @@ func TestShippedSourceIsNeverRenderedAsAHostPath(t *testing.T) {
 	src := Sources{Home: home, Workspace: ws, UseProjectSkills: true, UseShippedSkills: true}
 
 	for name, got := range map[string][]string{"sourceDirs": sourceDirs(src), "readRoots": readRoots(src)} {
-		if len(got) != 3 {
-			t.Errorf("%s = %v, want only the three disk anchors", name, got)
+		if len(got) != 5 {
+			t.Errorf("%s = %v, want only the five disk anchors", name, got)
 		}
 		for _, dir := range got {
 			if !filepath.IsAbs(dir) {

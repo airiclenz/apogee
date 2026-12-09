@@ -39,7 +39,12 @@
 
 **Out of scope:** home-level foreign folders; `.github/skills`; translating Claude Code or Copilot frontmatter keys (unknown keys stay ignored); removing this repo's `.claude/skills` pointers; a model click on the side panel.
 
-## 1. skills: discover `.claude/skills` and `.copilot/skills` under the Project root
+## 1. skills: discover `.claude/skills` and `.copilot/skills` under the Project root — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the home guard reads the user's home folder itself (`os.UserHomeDir`, compared symlink-resolved through `internal/realpath`, new helper `isUserHome` in internal/skills/load.go) rather than through a new `Sources` field, so no host can forget to pass it; the guard test points HOME/USERPROFILE at a temp dir (not parallel)
+NOTES (2026-12-09): consequential edit — internal/skills/provider_test.go: made necessary by use-project-skills now gating the foreign folders too (two comment/message texts said only the bare skills/ folder is gated)
+NOTES (2026-12-09): cmd/apogee/wire_firing.go is unchanged: its comments name no skill folder list (only `use-project-skills`), so nothing there became false
+NOTES (2026-12-09): besides widening the "workspace skills/ is the symlink" case, TestLoadAnchorSymlinkRefused and TestReadRootsRefuseARelocatedWorkspaceAnchor each gained two cases (`.claude/skills` and `.copilot` as an escaping symlink)
 
 **What:**
 **Goal:** with `UseProjectSkills` on, `skills.Load` discovers skills in `<project base>/.claude/skills` and `<project base>/.copilot/skills` (project base = Project root, else Workspace), ranked after `.apogee/skills` in that order; with it off neither is scanned. Both are fenced at the project base (a symlink escaping it is neither loaded nor mounted) and appear in `SourceDirs` and `ReadRoots`. A skill id present in several sources loads once; every other copy is a `ShadowedError` skip.

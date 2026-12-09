@@ -93,9 +93,9 @@ func TestProviderAlwaysUsable(t *testing.T) {
 }
 
 // TestProviderSetSourcesLandsOnTheNextReload is the live half of the source layering: WHICH dirs are
-// sources is itself configuration (`use-project-skills:` gates the workspace's bare skills/ folder),
-// and a Provider whose sources were frozen at construction could only answer a change of it by being
-// rebuilt — which would strand the loop and the "/" menu on two different catalogues. SetSources
+// sources is itself configuration (`use-project-skills:` gates the project's skills/,
+// .claude/skills and .copilot/skills folders), and a Provider whose sources were frozen at
+// construction could only answer a change of it by being rebuilt — which would strand the loop and the "/" menu on two different catalogues. SetSources
 // re-points the scan; the catalogue in force is untouched until the Reload that is the caller's own
 // decision, exactly as an edited skill on disk is.
 func TestProviderSetSourcesLandsOnTheNextReload(t *testing.T) {
@@ -128,7 +128,7 @@ func TestProviderSetSourcesLandsOnTheNextReload(t *testing.T) {
 		t.Error("the loop's seam still resolves the project skill; both consumers read the one snapshot")
 	}
 	if _, ok := p.Get("global"); !ok {
-		t.Error("the library skill went with it; only the workspace's bare skills/ folder is gated")
+		t.Error("the library skill went with it; only the project folders are gated")
 	}
 }
 

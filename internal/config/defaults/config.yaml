@@ -625,11 +625,14 @@ context-files:
 #   mcp-servers: [docs]
 
 # =============================================================================
-# Discover skills from the workspace's bare skills/ folder, in addition to the global library
-# (~/.apogee/skills) and the project's .apogee/skills (both always loaded). A skill is a folder
-# containing a SKILL.md (YAML frontmatter — id/name, displayName, summary/description — plus a
-# Markdown body); type its /<skill-id> in a chat message to prepend its instructions to that
-# message. Config-file only (no flag or env). Default: true.
+# Discover skills from the workspace's bare skills/ folder and from the project's .claude/skills
+# and .copilot/skills folders (the skill folders Claude Code and GitHub Copilot read), in
+# addition to the global library (~/.apogee/skills) and the project's .apogee/skills (both always
+# loaded). A skill id found in several folders is offered once; the copy that is not used is
+# listed as shadowed in /skills. A skill is a folder containing a SKILL.md (YAML frontmatter —
+# id/name, displayName, summary/description — plus a Markdown body); type its /<skill-id> in a
+# chat message to prepend its instructions to that message. Config-file only (no flag or env).
+# Default: true.
 # use-project-skills: true
 
 # =============================================================================
