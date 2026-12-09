@@ -10,8 +10,10 @@ It reads `config.yaml` and the `APOGEE_*` environment exactly as a session would
 reports the OS/arch, the confinement backend and what it can *actually* enforce here,
 the Auto verdict, the effective `confine-to-workspace` after any host acknowledgement,
 the workspace root and config home, and whether the configured endpoint answers
-(`/v1/models`, plus llama.cpp's `/props` on the `openai` wire; an entry with
-`wire: anthropic` is asked only `/v1/models`, under that wire's own headers, and the
+(`<api-prefix>/models` — `/v1/models` unless the entry sets
+[`api-prefix:`](configuration.md#the-servers-you-run-models-on) — plus llama.cpp's `/props`,
+never under the prefix, on the `openai` wire; an entry with `wire: anthropic` is asked only
+`<api-prefix>/models`, under that wire's own headers, and the
 `/props` line says so). It is free, offline and **read-only** — no
 model is called, no starter config is seeded, nothing is written. `apogee probe host`
 is the same report under a named child, for scripts. Both take `--endpoint`, `--workspace`

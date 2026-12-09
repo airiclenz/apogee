@@ -2095,8 +2095,8 @@ rejects an effort it does not support fails the turn with a message naming this 
 
 **Apogee works out for itself whether the model has a dial at all**, from what the
 heartbeat already asks the server — a llama.cpp chat template that reads the kwarg, or a
-`/v1/models` entry naming that model's own levels. Nothing extra is asked for. On a
-`/v1/models` entry it is the shape of the `reasoning` object that counts, not its presence:
+`<api-prefix>/models` entry (`/v1/models` by default) naming that model's own levels. Nothing
+extra is asked for. On a `<api-prefix>/models` entry it is the shape of the `reasoning` object that counts, not its presence:
 OpenRouter's keys (`supported_efforts`, `default_effort`) mean OpenRouter's wire and win an
 object that mixes shapes; Splash's keys (`thinks`, `efforts`, `default`) mean the template
 kwargs, with that list and default — and `thinks: false` means no dial, whatever the chat
@@ -2398,7 +2398,11 @@ message as soon as the server answers — provided the prompt box still holds wh
 If the server is still not there, the usual `cannot send — server offline` note follows and
 the message stays in the box. `/continue` and `/compact` start the same check but are not
 re-run when the server answers: type them again.
-`endpoint` is required; `api-key` (or `api-key-cmd` /
+`endpoint` is required; `api-prefix` (the path the server's API hangs off below
+`endpoint` — what apogee puts between `endpoint` and `chat/completions`, `models` or
+`messages`, on either wire: absent, it is `/v1`; `/` means none, for a server that serves
+`/chat/completions` and `/models` at its root, such as
+[GitHub Copilot](#github-copilot-notes); llama.cpp's `/props` is never under it), `api-key` (or `api-key-cmd` /
 `api-key-env` — exactly one of the three), `model`, `parallel-agents`,
 `working-window` (the room a session on that server works in, above),
 `stream-idle-timeout` (how long a stream from that server may sit silent: absent, the
@@ -2408,9 +2412,9 @@ of time like `30m` is that server's own window —
 `effort-dialect` (which of the three wires carries the
 thinking-effort dial, described above) and `wire` (which protocol family the
 server speaks: `openai`, the chat-completions wire and the default, or
-`anthropic`, the Messages wire — `/v1/messages`, the key sent as `x-api-key`,
-and the effort dial spelled by the wire itself, so an `anthropic` entry names
-no `effort-dialect`; the heartbeat asks such a server only `/v1/models`, which
+`anthropic`, the Messages wire — `<api-prefix>/messages` (`/v1/messages` by default), the
+key sent as `x-api-key`, and the effort dial spelled by the wire itself, so an `anthropic`
+entry names no `effort-dialect`; the heartbeat asks such a server only `<api-prefix>/models`, which
 advertises no context window, so pin one with `context-window:`) are optional, as
 are `description` — free
 text saying what that server is **for**, which the `/sub-agents-server` picker
@@ -2443,7 +2447,8 @@ name an `/etc/hosts` line. See
 [ADR 0091](../../.capcom/knowledge/decisions/adr-0091.md).
 
 **A `model:` is used as written.** When an entry names a model, that id is the
-model apogee asks for, whether or not the server's `/v1/models` lists it. A listed
+model apogee asks for, whether or not the server's `<api-prefix>/models` (`/v1/models` by
+default) lists it. A listed
 id takes its context window from the listing; an id with a `:` suffix the server
 does not list — an OpenRouter variant such as `vendor/model:nitro` — takes the
 window of the base id before the `:` when that one is listed; any other unlisted
@@ -2896,6 +2901,40 @@ lines by [`apogee headless`](headless.md).
   other bytes, so a request that sits in a queue is not cut however long it waits —
   the timeout only catches a connection that goes wholly silent. The picker's `ttft`
   is what shows a slow queue.
+
+### GitHub Copilot notes
+
+A GitHub Copilot seat serves an OpenAI-compatible API at `https://api.githubcopilot.com`,
+with `/chat/completions` and `/models` at its root and no `/v1`, so its entry says
+`api-prefix: /`:
+
+```yaml
+servers:
+  - name: copilot
+    endpoint: https://api.githubcopilot.com
+    api-prefix: /                # Copilot's paths have no /v1
+    api-key-cmd: gh auth token   # a second gh account: gh auth token --user <login>
+    model: gpt-4.1               # name one — the listing's first id may not be a chat model
+```
+
+- **The key is the GitHub CLI's token.** `api-key-cmd: gh auth token` hands apogee the
+  token `gh` already holds for the account you are signed in with; with two accounts
+  signed in, `gh auth token --user <login>` picks one. apogee does no Copilot token
+  exchange and sends no editor headers, so a seat that refuses the `gh` token does not
+  work this way.
+- **Name a `model:`.** The listing holds every model the seat can see, and its first id
+  is not necessarily a chat model; an entry with no `model:` binds that first id.
+- **The context window comes from the listing.** Copilot's `/models` gives each model's
+  window (`capabilities.limits.max_context_window_tokens`), and apogee reads it there, so
+  no `context-window:` pin is needed.
+- **Some listed models are refused.** A model Copilot serves only on its Responses API
+  answers `unsupported_api_for_model`, and some others answer `model_not_supported`
+  though the listing names them; apogee shows the server's message with that code
+  (`apogee: upstream HTTP 400: … (unsupported_api_for_model)`). apogee speaks chat
+  completions only: choose another model.
+- **Whether your seat may be used this way is your call.** A Copilot seat — a corporate
+  one above all — comes with its owner's terms on which clients may use it. apogee does
+  not check them; reading them is up to you.
 
 ### Letting the model pick the seat
 

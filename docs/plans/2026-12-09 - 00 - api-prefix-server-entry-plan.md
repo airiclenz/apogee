@@ -181,7 +181,10 @@ cmd/apogee/testdata/stubllm/smoke.yaml; internal/stubllm/log.go — Server.Stray
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestE2EAPIPrefix' ./cmd/apogee/`
 **Commit:** `test(apogee): drive a Turn on a server with no /v1 prefix`
 
-## 9. Docs: `api-prefix`, a Copilot section, and ADR 0078's amendment
+## 9. Docs: `api-prefix`, a Copilot section, and ADR 0078's amendment — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the manual's `/v1/…` path sentences now say `<api-prefix>/…` with `/v1/…` named as the default — configuration.md's effort-dial paragraph (two `/v1/models` mentions), the `wire:` sentence (`/v1/messages`, `/v1/models`) and the `model:` paragraph, and probe.md's opening report paragraph; `/props` is stated as never under the prefix.
+NOTES (2026-12-09): the Copilot section's `model_not_supported` bullet says only that some listed models answer it (the issue's measurement does not establish why); the example model is `gpt-4.1`, the one the issue measured working on both seats.
 
 **What:** Depends on items 6 and 7.
 **Goal:** the manual documents `api-prefix` in the servers paragraph and has a `### GitHub Copilot notes` section beside `### OpenRouter notes`, and ADR 0078 carries a dated amendment saying discovery asks `<prefix>/models`.
