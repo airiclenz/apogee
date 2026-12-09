@@ -60,7 +60,10 @@ internal/stubllm/script.go — DiscoveredModel; internal/stubllm/log.go — Stra
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/stubllm/`
 **Commit:** `feat(stubllm): serve the standard routes under a configurable API prefix`
 
-## 2. provider Client composes its paths from an API prefix and reads Copilot's window
+## 2. provider Client composes its paths from an API prefix and reads Copilot's window — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): consequential edit — internal/provider/wire_openai.go: made necessary by the chat path now defaulting to the API prefix joined to `/chat/completions` (the `openaiCodec.path` doc comment named `defaultChatPath` as the default)
+NOTES (2026-12-09): `anthropicCodec.path()` falls back to `anthropicMessagesPath` when the codec was built without a Client-supplied path, so the bare `&anthropicCodec{}` the existing wire tests construct keeps its `/v1/messages` endpoint; `WithChatPath` now leaves `chatPath` empty unless set, and `selectCodec` fills it from the prefix
 
 **What:** Recast at the regression check (2026-12-09). Depends on item 1.
 **Goal:** `provider.Client` takes an API prefix option (unset or empty = `/v1`; `/` = none; a trailing slash is ignored) and every standard request — chat on both wires and model discovery — goes to `baseURL + prefix + <standard path>`; `/props` stays at `baseURL + /props`. Discovery takes a model's window from `capabilities.limits.max_context_window_tokens` when `context_length` and `meta.n_ctx_train` are absent.

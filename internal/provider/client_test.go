@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/airiclenz/apogee/internal/boundedio"
+	"github.com/airiclenz/apogee/internal/stubllm"
 )
 
 // captureBody runs a non-streaming Respond against a server that echoes a canned OK reply
@@ -1319,5 +1320,112 @@ func TestRequestExtraMalformedFailsTheRequest(t *testing.T) {
 	}
 	if len(records) != 0 {
 		t.Errorf("records = %v, want nothing posted", records)
+	}
+}
+
+// TestAPIPrefix_RoutesEveryStandardRequest pins WithAPIPrefix end to end against a stub mounted
+// under the same prefix: the chat on both wires and the models probe go to the prefix joined to
+// the standard path, so the stub logs no stray, while llama.cpp's /props is still asked at the
+// root. Unset and empty both mean /v1, "/" means no prefix, and a trailing slash is ignored.
+func TestAPIPrefix_RoutesEveryStandardRequest(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		wire       Wire
+		options    []Option
+		stubPrefix string
+		wantProbes []string
+	}{
+		{name: "openai, prefix unset", wire: WireOpenAI, wantProbes: []string{"/v1/models", "/props"}},
+		{
+			name: "openai, empty prefix", wire: WireOpenAI, options: []Option{WithAPIPrefix("")},
+			wantProbes: []string{"/v1/models", "/props"},
+		},
+		{
+			name: "openai, no prefix", wire: WireOpenAI, options: []Option{WithAPIPrefix("/")},
+			stubPrefix: "/", wantProbes: []string{"/models", "/props"},
+		},
+		{
+			name: "openai, trailing slash ignored", wire: WireOpenAI, options: []Option{WithAPIPrefix("/api/")},
+			stubPrefix: "/api", wantProbes: []string{"/api/models", "/props"},
+		},
+		{name: "anthropic, prefix unset", wire: WireAnthropic, wantProbes: []string{"/v1/models"}},
+		{
+			name: "anthropic, no prefix", wire: WireAnthropic, options: []Option{WithAPIPrefix("/")},
+			stubPrefix: "/", wantProbes: []string{"/models"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := stubllm.New(t, stubllm.Script{Model: "m", Turns: []stubllm.Turn{{Text: "hello"}}},
+				stubllm.WithAPIPrefix(tt.stubPrefix))
+			client := NewClient(srv.URL, "m", append([]Option{WithWire(tt.wire)}, tt.options...)...)
+
+			var text strings.Builder
+			for _, d := range collectStream(client, Request{Messages: []Message{{Role: "user", Content: "hi"}}}) {
+				if d.Kind == DeltaError {
+					t.Fatalf("stream failed: %s", d.Err)
+				}
+				text.WriteString(d.Content)
+			}
+			if _, err := client.Discover(context.Background()); err != nil {
+				t.Fatalf("Discover: %v", err)
+			}
+
+			if got := text.String(); got != "hello" {
+				t.Errorf("streamed text = %q, want hello", got)
+			}
+			if requests := srv.Requests(); len(requests) != 1 || requests[0].Wire != string(tt.wire) {
+				t.Errorf("requests = %+v, want one chat on the %s wire", requests, tt.wire)
+			}
+			var probed []string
+			for _, probe := range srv.Probes() {
+				probed = append(probed, probe.Path)
+			}
+			if strings.Join(probed, " ") != strings.Join(tt.wantProbes, " ") {
+				t.Errorf("probes = %v, want %v", probed, tt.wantProbes)
+			}
+			if strays := srv.Strays(); len(strays) != 0 {
+				t.Errorf("strays = %+v, want every request on a served route", strays)
+			}
+		})
+	}
+}
+
+// TestWithChatPath_ReplacesThePrefixedChatPath pins that an explicit WithChatPath is the whole
+// chat path whichever side of WithAPIPrefix it is given on, and that without it the chat path is
+// the prefix joined to the standard suffix.
+func TestWithChatPath_ReplacesThePrefixedChatPath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		options []Option
+		want    string
+	}{
+		{name: "chat path before the prefix", options: []Option{WithChatPath("/custom"), WithAPIPrefix("/")}, want: "/custom"},
+		{name: "chat path after the prefix", options: []Option{WithAPIPrefix("/api"), WithChatPath("/custom")}, want: "/custom"},
+		{name: "prefix alone", options: []Option{WithAPIPrefix("/api")}, want: "/api/chat/completions"},
+		{name: "neither", want: defaultChatPath},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := NewClient("http://upstream", "m", tt.options...).codec.path(); got != tt.want {
+				t.Errorf("chat path = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestAPIPrefix_AnthropicMessagesPath pins the Messages path under the prefix, and the default
+// that is still the full anthropicMessagesPath.
+func TestAPIPrefix_AnthropicMessagesPath(t *testing.T) {
+	t.Parallel()
+	if got := NewClient("http://upstream", "m", WithWire(WireAnthropic)).codec.path(); got != anthropicMessagesPath {
+		t.Errorf("default messages path = %q, want %q", got, anthropicMessagesPath)
+	}
+	if got := NewClient("http://upstream", "m", WithWire(WireAnthropic), WithAPIPrefix("/")).codec.path(); got != "/messages" {
+		t.Errorf("unprefixed messages path = %q, want /messages", got)
 	}
 }

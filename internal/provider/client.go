@@ -16,10 +16,20 @@ import (
 )
 
 const (
-	defaultChatPath = "/v1/chat/completions"
-	modelsPath      = "/v1/models"
-	propsPath       = "/props"
-	maxErrorLength  = 500
+	// defaultAPIPrefix is the path the standard API hangs off when WithAPIPrefix names none —
+	// the /v1 every OpenAI-compatible server and the Messages API serve.
+	defaultAPIPrefix = "/v1"
+	// chatCompletionsSuffix and modelsSuffix are the standard paths below the API prefix,
+	// joined onto it by apiPath.
+	chatCompletionsSuffix = "/chat/completions"
+	modelsSuffix          = "/models"
+	// defaultChatPath and modelsPath are the full paths under the default prefix.
+	defaultChatPath = defaultAPIPrefix + chatCompletionsSuffix
+	modelsPath      = defaultAPIPrefix + modelsSuffix
+	// propsPath is llama.cpp's launch-facts probe. It sits at the server root, never under the
+	// API prefix.
+	propsPath      = "/props"
+	maxErrorLength = 500
 
 	// maxToolCallBytes caps the argument bytes one streamed reply accumulates across ALL of
 	// its tool calls, not one call each: a server opening call after call cannot multiply the
@@ -186,8 +196,12 @@ func upstreamStatusText(code int, body, location string) string {
 // (it holds no per-request state) and for a concurrent SetModel; cancellation is via the
 // caller's context.
 type Client struct {
-	baseURL  string
+	baseURL string
+	// chatPath is the WithChatPath override, "" when none was given: the openai codec then
+	// posts to apiPath(chatCompletionsSuffix).
 	chatPath string
+	// apiPrefix is the WithAPIPrefix value as given; apiPath resolves it.
+	apiPrefix string
 
 	// modelMu guards model — the ONE field that changes after construction. The host rebinds
 	// the wire model when the Upstream starts serving a different one (SetModel, driven by
@@ -207,9 +221,9 @@ type Client struct {
 	wireObserver      func(WireRecord) // nil ⇒ no wire capture at all (see WithWireObserver)
 
 	// wire names the protocol WithWire selected and codec speaks it. Both are settled once by
-	// NewClient — after every Option has run, so WithWire and WithChatPath compose in any order —
-	// and never change: a server's protocol is a property of the endpoint, and moving to another
-	// endpoint means another Client.
+	// NewClient — after every Option has run, so WithWire, WithAPIPrefix and WithChatPath compose
+	// in any order — and never change: a server's protocol is a property of the endpoint, and
+	// moving to another endpoint means another Client.
 	wire  Wire
 	codec wireCodec
 
@@ -285,9 +299,17 @@ type Option func(*Client)
 // carries it (`Authorization: Bearer` on the openai wire).
 func WithAPIKey(key string) Option { return func(c *Client) { c.apiKey = key } }
 
-// WithChatPath overrides the openai wire's chat-completions path (default
-// "/v1/chat/completions"). It composes with WithWire in either order.
+// WithChatPath overrides the openai wire's chat-completions path (default: the API prefix
+// joined to "/chat/completions"). It replaces the whole path, prefix included, and composes
+// with WithWire and WithAPIPrefix in any order.
 func WithChatPath(path string) Option { return func(c *Client) { c.chatPath = path } }
+
+// WithAPIPrefix sets the path the standard API hangs off — chat completions and model
+// discovery on the openai wire, the Messages endpoint and model discovery on the anthropic
+// wire. Empty (the default) means "/v1"; "/" means no prefix at all, as a server such as GitHub
+// Copilot serves /chat/completions and /models at its root; any other value has its trailing
+// slashes trimmed. llama.cpp's /props is not part of the standard API and stays at the root.
+func WithAPIPrefix(prefix string) Option { return func(c *Client) { c.apiPrefix = prefix } }
 
 // WithWire selects the protocol this Client speaks (default WireOpenAI). A Wire the Client
 // has no codec for is served as WireOpenAI — the Client stays total, and the config loader is
@@ -406,9 +428,8 @@ func WithWireObserver(observe func(WireRecord)) Option {
 // fragility rather than reach.
 func NewClient(baseURL, model string, opts ...Option) *Client {
 	c := &Client{
-		baseURL:  strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		chatPath: defaultChatPath,
-		model:    model,
+		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		model:   model,
 		httpClient: &http.Client{
 			// The shared provider transport: DefaultTransport's settings plus the `.local` mDNS
 			// fallback (localdial.go).
@@ -435,12 +456,31 @@ func NewClient(baseURL, model string, opts ...Option) *Client {
 
 // selectCodec resolves the Wire the options asked for — every spelling the Client has no
 // codec for folds to WireOpenAI — and builds that wire's codec. It runs once, after the
-// options, so the codec sees the final chat path.
+// options, so the codec sees the final API prefix and chat path: the request path is the
+// prefix joined to the wire's standard path, unless WithChatPath replaced the chat path.
 func (c *Client) selectCodec() (Wire, wireCodec) {
 	if c.wire == WireAnthropic {
-		return WireAnthropic, &anthropicCodec{client: c}
+		return WireAnthropic, &anthropicCodec{client: c, messagesPath: c.apiPath(anthropicMessagesSuffix)}
 	}
-	return WireOpenAI, &openaiCodec{client: c, chatPath: c.chatPath}
+	chatPath := c.chatPath
+	if chatPath == "" {
+		chatPath = c.apiPath(chatCompletionsSuffix)
+	}
+	return WireOpenAI, &openaiCodec{client: c, chatPath: chatPath}
+}
+
+// apiPath joins a standard path suffix onto this Client's API prefix (see WithAPIPrefix).
+func (c *Client) apiPath(suffix string) string {
+	return resolveAPIPrefix(c.apiPrefix) + suffix
+}
+
+// resolveAPIPrefix maps a WithAPIPrefix value onto the prefix a path is built from: empty is
+// defaultAPIPrefix, and every other value loses its trailing slashes — so "/" is no prefix.
+func resolveAPIPrefix(prefix string) string {
+	if prefix == "" {
+		return defaultAPIPrefix
+	}
+	return strings.TrimRight(prefix, "/")
 }
 
 // Wire reports the protocol this Client speaks — the WithWire selection after the unknown

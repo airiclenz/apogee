@@ -42,8 +42,10 @@ import (
 // (ADR 0078 amendments 2026-10-02).
 
 const (
-	// anthropicMessagesPath is the Messages endpoint every anthropic request is posted to.
-	anthropicMessagesPath = "/v1/messages"
+	// anthropicMessagesSuffix is the Messages endpoint below the API prefix (see WithAPIPrefix);
+	// anthropicMessagesPath is the full path under the default prefix.
+	anthropicMessagesSuffix = "/messages"
+	anthropicMessagesPath   = defaultAPIPrefix + anthropicMessagesSuffix
 	// anthropicVersion is the API version header value the Messages API requires.
 	anthropicVersion = "2023-06-01"
 	// anthropicDefaultMaxTokens is the `max_tokens` written when the request pins none —
@@ -125,16 +127,23 @@ func anthropicPreservesThinking(model string) bool {
 	return anthropicModelRowFor(model).preservesThinking
 }
 
-// anthropicCodec speaks the Anthropic Messages protocol on behalf of one Client. The Messages
-// path is fixed and the version header is a constant of the wire; the one thing it holds is
-// that Client, for the codec-neutral service the stream parser needs mid-decode — the
-// in-band error renderer, inBandErrorDelta (wire_anthropic_stream.go).
+// anthropicCodec speaks the Anthropic Messages protocol on behalf of one Client. The version
+// header is a constant of the wire; the codec holds that Client, for the codec-neutral service
+// the stream parser needs mid-decode — the in-band error renderer, inBandErrorDelta
+// (wire_anthropic_stream.go) — and the Messages path under the Client's API prefix.
 type anthropicCodec struct {
-	client *Client
+	client       *Client
+	messagesPath string
 }
 
-// path is the Messages endpoint; the chat path option is a chat-completions fact and is not read.
-func (a *anthropicCodec) path() string { return anthropicMessagesPath }
+// path is the Messages endpoint under the API prefix — anthropicMessagesPath for a codec built
+// without one; the chat path option is a chat-completions fact and is not read.
+func (a *anthropicCodec) path() string {
+	if a.messagesPath == "" {
+		return anthropicMessagesPath
+	}
+	return a.messagesPath
+}
 
 // headers carries the API key as `x-api-key` and always the `anthropic-version` the Messages API
 // requires — so a keyless request (a local proxy) still speaks a version. The JSON content type

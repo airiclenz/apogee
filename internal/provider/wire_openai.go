@@ -26,7 +26,8 @@ type openaiCodec struct {
 	chatPath string
 }
 
-// path is the chat-completions endpoint: defaultChatPath unless WithChatPath overrode it.
+// path is the chat-completions endpoint: the API prefix joined to chatCompletionsSuffix, unless
+// WithChatPath overrode it.
 func (o *openaiCodec) path() string { return o.chatPath }
 
 // headers carries the API key as a bearer token, and nothing when there is no key.

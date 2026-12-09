@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/apogee/internal/boundedio"
+	"github.com/airiclenz/apogee/internal/stubllm"
 )
 
 // modelsServer serves a canned /v1/models payload and records that request. Any other path
@@ -1219,5 +1220,72 @@ func TestDiscover_AnthropicWireListsModelsWithoutProps(t *testing.T) {
 	if !reflect.DeepEqual(info.EffortSupport, implied) {
 		t.Errorf("EffortSupport = %+v, want the wire-implied dial %+v (a forced dialect is not consulted)",
 			info.EffortSupport, implied)
+	}
+}
+
+// TestDiscover_CopilotContextWindow pins the third window source: a GitHub Copilot-shaped entry,
+// whose window is only under capabilities.limits.max_context_window_tokens, yields that window on
+// the entry and on the active model.
+func TestDiscover_CopilotContextWindow(t *testing.T) {
+	t.Parallel()
+	srv := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{Models: []stubllm.DiscoveredModel{
+		{ID: "gpt-copilot", MaxContextWindowTokens: 128000},
+	}}}, stubllm.WithAPIPrefix("/"))
+
+	info, err := NewClient(srv.URL, "gpt-copilot", WithAPIPrefix("/")).Discover(context.Background())
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	if info.ContextWindow != 128000 || info.AvailableModels[0].ContextWindow != 128000 {
+		t.Errorf("context window = %d (entry %d), want 128000 from capabilities.limits",
+			info.ContextWindow, info.AvailableModels[0].ContextWindow)
+	}
+}
+
+// TestDiscover_CapabilitiesWindowPrecedenceAndMalformedShapes pins that the Copilot window
+// answers only after context_length and meta.n_ctx_train, and that a `capabilities` value of
+// another shape costs only the window: the listing still decodes.
+func TestDiscover_CapabilitiesWindowPrecedenceAndMalformedShapes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		entry string
+		want  int
+	}{
+		{
+			name:  "context_length wins",
+			entry: `{"id":"m","context_length":8192,"capabilities":{"limits":{"max_context_window_tokens":128000}}}`,
+			want:  8192,
+		},
+		{
+			name:  "meta.n_ctx_train wins",
+			entry: `{"id":"m","meta":{"n_ctx_train":4096},"capabilities":{"limits":{"max_context_window_tokens":128000}}}`,
+			want:  4096,
+		},
+		{name: "capabilities is an array", entry: `{"id":"m","capabilities":[1,2]}`},
+		{name: "window is a string", entry: `{"id":"m","capabilities":{"limits":{"max_context_window_tokens":"128000"}}}`},
+		{name: "limits is an array", entry: `{"id":"m","capabilities":{"limits":[]}}`},
+		{name: "window is negative", entry: `{"id":"m","capabilities":{"limits":{"max_context_window_tokens":-1}}}`},
+		{name: "capabilities is null", entry: `{"id":"m","capabilities":null}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{
+				Status: http.StatusOK,
+				Body:   `{"object":"list","data":[` + tt.entry + `,{"id":"other"}]}`,
+			}})
+
+			info, err := NewClient(srv.URL, "m").Discover(context.Background())
+			if err != nil {
+				t.Fatalf("Discover: %v", err)
+			}
+			if len(info.AvailableModels) != 2 || info.ActiveModel != "m" {
+				t.Fatalf("models = %+v active = %q, want both entries listed with m active", info.AvailableModels, info.ActiveModel)
+			}
+			if info.ContextWindow != tt.want {
+				t.Errorf("context window = %d, want %d", info.ContextWindow, tt.want)
+			}
+		})
 	}
 }

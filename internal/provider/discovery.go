@@ -322,7 +322,7 @@ func (e *TransportError) Error() string { return e.err.Error() }
 // Unwrap keeps the underlying transport failure reachable by errors.Is and errors.As.
 func (e *TransportError) Unwrap() error { return e.err }
 
-// discoverModels probes GET /v1/models and resolves the model list plus the active model. It is
+// discoverModels probes GET /v1/models (the models path under the API prefix) and resolves the model list plus the active model. It is
 // the one probe both wires make: the request carries the selected codec's headers (setAuth), and
 // the list shape — `{data:[{id,…}]}` — is the same on both, differing only in the fields the
 // entries carry (see modelsResponse). The body is decoded under the same maxResponseBodyBytes cap
@@ -331,7 +331,7 @@ func (e *TransportError) Unwrap() error { return e.err }
 // model carried a thinking-effort tell at all — even one that says the model has no dial — which is
 // what decides whether the /props template may still answer for it (see Discover).
 func (c *Client) discoverModels(ctx context.Context) (info ModelInfo, effortTold bool, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+modelsPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+c.apiPath(modelsSuffix), nil)
 	if err != nil {
 		// A malformed base URL never reaches the wire either, so it is the same finding as a refused
 		// dial: nothing answered.
@@ -456,7 +456,10 @@ func (info *ModelInfo) setRuntimeContextWindow(n int) {
 }
 
 // modelsResponse is the /v1/models payload. context_length wins over meta.n_ctx_train for
-// the context window, matching the oracle. The Messages API lists its models under the same
+// the context window, matching the oracle, and GitHub Copilot's
+// capabilities.limits.max_context_window_tokens answers only when both are absent. The
+// `capabilities` object is kept raw and read in a pass of its own (copilotContextWindow), so a
+// server writing some other shape there costs only the window, never the listing. The Messages API lists its models under the same
 // `data` array with `display_name` where the OpenAI shape says `name`, and none of the window or
 // reasoning fields — so an anthropic list decodes through this one type and reads as models with
 // no window and no tell, which on that wire is the truth (see discoverAnthropic).
@@ -469,8 +472,30 @@ type modelsResponse struct {
 		Meta          struct {
 			NCtxTrain int `json:"n_ctx_train"`
 		} `json:"meta"`
-		Reasoning json.RawMessage `json:"reasoning"`
+		Capabilities json.RawMessage `json:"capabilities"`
+		Reasoning    json.RawMessage `json:"reasoning"`
 	} `json:"data"`
+}
+
+// copilotCapabilities is GitHub Copilot's shape of the per-model `capabilities` object, of which
+// only the context window under `limits` is read.
+type copilotCapabilities struct {
+	Limits struct {
+		MaxContextWindowTokens int `json:"max_context_window_tokens"`
+	} `json:"limits"`
+}
+
+// copilotContextWindow reads the context window out of one entry's raw `capabilities` value, and
+// is 0 when the value is absent, of another shape, or names no positive window.
+func copilotContextWindow(raw json.RawMessage) int {
+	if len(raw) == 0 {
+		return 0
+	}
+	var capabilities copilotCapabilities
+	if err := json.Unmarshal(raw, &capabilities); err != nil {
+		return 0
+	}
+	return max(capabilities.Limits.MaxContextWindowTokens, 0)
 }
 
 // openRouterReasoning is OpenRouter's shape of the per-model `reasoning` object a /v1/models entry
@@ -515,6 +540,9 @@ func (r modelsResponse) toModelInfo(hint string) (info ModelInfo, effortTold boo
 		contextWindow := m.ContextLength
 		if contextWindow == 0 {
 			contextWindow = m.Meta.NCtxTrain
+		}
+		if contextWindow == 0 {
+			contextWindow = copilotContextWindow(m.Capabilities)
 		}
 		displayName := m.Name
 		if displayName == "" {
