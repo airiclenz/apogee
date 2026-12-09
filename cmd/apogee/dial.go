@@ -17,7 +17,8 @@ package main
 // ride on it, because the dialect a request is encoded in is ranked by the caller against an
 // observation. The Monitor carries the key, the wire and the forced `effort-dialect:`, because
 // that verdict overrules what discovery detects; it never carries request-extra, because a
-// discovery probe sends no body to merge it into.
+// discovery probe sends no body to merge it into. Both carry the entry's `api-prefix:`, because
+// every standard path either one asks — a chat call, the models probe — hangs off it.
 //
 // One field of the binding is not a dial fact at all: the entry's `price:` (ADR 0093 decision 3).
 // Neither the Client nor the Monitor reads it — it never reaches the wire — but it is a fact about
@@ -60,6 +61,7 @@ func bindingOfEntry(entry config.ServerEntry, apiKey string) upstreamBinding {
 		APIKey:        apiKey,
 		Wire:          entry.Wire,
 		RequestExtra:  string(entry.RequestExtra),
+		APIPrefix:     entry.APIPrefix,
 		EffortDialect: entry.EffortDialect,
 		Price:         priceOfEntry(entry.Price),
 		Vision:        entry.Vision,
@@ -96,6 +98,7 @@ func bindingOfTarget(target *apogee.DelegationTarget) upstreamBinding {
 		APIKey:       target.APIKey,
 		Wire:         target.Wire,
 		RequestExtra: target.RequestExtra,
+		APIPrefix:    target.APIPrefix,
 		Price:        target.Price,
 		Vision:       target.Vision,
 	}
@@ -115,44 +118,50 @@ func bindingOfConfig(cfg apogee.Config) upstreamBinding {
 		APIKey:            cfg.APIKey,
 		Wire:              cfg.Wire,
 		RequestExtra:      cfg.RequestExtra,
+		APIPrefix:         cfg.APIPrefix,
 		StreamIdleTimeout: cfg.StreamIdleTimeout,
 		Price:             cfg.Price,
 		Vision:            cfg.Vision,
 	}
 }
 
-// Client builds a Client dialled from the binding: its endpoint and model, with the key, the wire
-// and the request-extra passthrough. opts are the caller's own — a timeout, a retry budget — and
-// are applied after the dial facts. The stream-idle window is not among them: the Client this builds
-// serves the host's own short calls and keeps the provider's default cut (see the file comment).
+// Client builds a Client dialled from the binding: its endpoint and model, with the key, the wire,
+// the API prefix and the request-extra passthrough. opts are the caller's own — a timeout, a
+// retry budget — and are applied after the dial facts. The stream-idle window is not among them:
+// the Client this builds serves the host's own short calls and keeps the provider's default cut
+// (see the file comment).
 func (b upstreamBinding) Client(opts ...provider.Option) *provider.Client {
 	dial := []provider.Option{
 		provider.WithAPIKey(b.APIKey),
 		provider.WithWire(provider.WireFor(b.Wire)),
+		provider.WithAPIPrefix(b.APIPrefix),
 		provider.WithRequestExtra(b.RequestExtra),
 	}
 	return provider.NewClient(b.Endpoint, b.Model, append(dial, opts...)...)
 }
 
 // Monitor builds the heartbeat Monitor that observes the binding's server, with Model as its
-// discovery hint: the key, the wire and the forced effort dialect. It never carries request-extra,
-// nor the stream-idle window — a discovery probe streams nothing.
+// discovery hint: the key, the wire, the API prefix and the forced effort dialect. It never
+// carries request-extra, nor the stream-idle window — a discovery probe streams nothing.
 func (b upstreamBinding) Monitor() *heartbeat.Monitor {
 	return heartbeat.NewMonitor(b.Endpoint, b.Model, b.APIKey,
 		provider.WithEffortDialect(provider.EffortDialectFor(b.EffortDialect)),
-		provider.WithWire(provider.WireFor(b.Wire)))
+		provider.WithWire(provider.WireFor(b.Wire)),
+		provider.WithAPIPrefix(b.APIPrefix))
 }
 
-// fillDial sets cfg's dial fields from the binding — the endpoint, the key, the wire, the
-// request-extra passthrough and the stream-idle window, written as the binding holds it, 0 (the cut
-// off) included, so the caller resolves the window first — and the server's price and vision opt-in
-// beside them, and nothing else. Model stays the caller's (a bind pins the entry's own, a Firing the one its spec resolved), and so does EffortDialect: the Config carries the
-// RANKED dialect, which the caller resolves against an observation, never the forced spelling.
+// fillDial sets cfg's dial fields from the binding — the endpoint, the key, the wire, the API
+// prefix, the request-extra passthrough and the stream-idle window, written as the binding holds
+// it, 0 (the cut off) included, so the caller resolves the window first — and the server's price
+// and vision opt-in beside them, and nothing else. Model stays the caller's (a bind pins the
+// entry's own, a Firing the one its spec resolved), and so does EffortDialect: the Config carries
+// the RANKED dialect, which the caller resolves against an observation, never the forced spelling.
 func (b upstreamBinding) fillDial(cfg *apogee.Config) {
 	cfg.Endpoint = b.Endpoint
 	cfg.APIKey = b.APIKey
 	cfg.Wire = b.Wire
 	cfg.RequestExtra = b.RequestExtra
+	cfg.APIPrefix = b.APIPrefix
 	cfg.StreamIdleTimeout = b.StreamIdleTimeout
 	cfg.Price = b.Price
 	cfg.Vision = b.Vision
@@ -171,6 +180,7 @@ func (b upstreamBinding) upstreamSpec() apogee.UpstreamSpec {
 		APIKey:            b.APIKey,
 		Wire:              b.Wire,
 		RequestExtra:      b.RequestExtra,
+		APIPrefix:         b.APIPrefix,
 		StreamIdleTimeout: &window,
 		Price:             b.Price,
 		Vision:            b.Vision,
@@ -189,6 +199,7 @@ func (b upstreamBinding) delegationTarget() apogee.DelegationTarget {
 		APIKey:            b.APIKey,
 		Wire:              b.Wire,
 		RequestExtra:      b.RequestExtra,
+		APIPrefix:         b.APIPrefix,
 		StreamIdleTimeout: &window,
 		Price:             b.Price,
 		Vision:            b.Vision,

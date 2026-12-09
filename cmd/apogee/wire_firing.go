@@ -86,9 +86,12 @@ type firingInputs struct {
 	// schedule.go) — because it is holding the answer, and a Firing must not spend a round trip
 	// re-asking the server the session is talking to (design call 4).
 	//
-	// The wire is the entry's protocol (ADR 0078), passed so the one-shot beat dials the server
-	// the way a session's Monitor does; a session's own beat has nothing to dial and ignores it.
-	beat func(ctx context.Context, endpoint, model, apiKey string, wire provider.Wire) heartbeat.Beat
+	// The wire is the entry's protocol (ADR 0078) and apiPrefix its `api-prefix:` (""
+	// for `/v1`, `/` for none), passed so the one-shot beat dials the server the way a session's
+	// Monitor does; a session's own beat has nothing to dial and ignores both.
+	beat func(
+		ctx context.Context, endpoint, model, apiKey string, wire provider.Wire, apiPrefix string,
+	) heartbeat.Beat
 	// now is the Firing's clock: the instant the record id is minted from and the clock the runner
 	// stamps CreatedAt with (run.Spec.Now), so the id's timestamp prefix and the record's own
 	// timestamps come off ONE reading and can never disagree about the order two runs happened in.
@@ -373,11 +376,16 @@ func bindFiringConfig(in firingInputs) (firingBinding, error) {
 // answer scripts the server it dials (internal/stubllm), or hands firingConfig a beat of its own.
 //
 // wire is the entry's protocol (ADR 0078), carried because the beat IS a discovery and discovery
-// differs per wire: the Monitor — built from the dial facts of these four arguments, like every
+// differs per wire: the Monitor — built from the dial facts of these five arguments, like every
 // Monitor the host builds — is dialled with it so an anthropic entry is asked under its own headers
-// and never for a /props it does not serve.
-func observeServer(ctx context.Context, endpoint, model, apiKey string, wire provider.Wire) heartbeat.Beat {
-	binding := upstreamBinding{Endpoint: endpoint, Model: model, APIKey: apiKey, Wire: string(wire)}
+// and never for a /props it does not serve. apiPrefix is the entry's `api-prefix:` for the same
+// reason: the models probe hangs off it, so a server with no `/v1` is asked where it answers.
+func observeServer(
+	ctx context.Context, endpoint, model, apiKey string, wire provider.Wire, apiPrefix string,
+) heartbeat.Beat {
+	binding := upstreamBinding{
+		Endpoint: endpoint, Model: model, APIKey: apiKey, Wire: string(wire), APIPrefix: apiPrefix,
+	}
 	return binding.Monitor().Beat(ctx)
 }
 
@@ -426,7 +434,8 @@ func firingConfig(ctx context.Context, in firingInputs) (apogee.Config, firingRo
 	if observe == nil {
 		observe = observeServer
 	}
-	beat := observe(ctx, in.entry.Endpoint, spec.Model, apiKey, provider.WireFor(in.entry.Wire))
+	beat := observe(ctx, in.entry.Endpoint, spec.Model, apiKey, provider.WireFor(in.entry.Wire),
+		in.entry.APIPrefix)
 
 	// A Firing on an entry that names no model — no `model:`, no `--model`, no APOGEE_MODEL — binds
 	// the model that beat saw the server serving, as a session's startup bind does (`apogee --help`:

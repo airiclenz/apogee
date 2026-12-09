@@ -162,10 +162,12 @@ type Monitor struct {
 // opts are per-server provider options the caller states about THIS server, applied after the key:
 // the composition root passes the entry's forced thinking-effort dialect that way
 // (provider.WithEffortDialect), so what the beat reports about the dial is what the file said for a
-// provider that advertises nothing (ADR 0060 decision 3). They are options rather than parameters
-// because they are all per-server facts of the same class — one variadic tail absorbs the next one
-// without moving every caller — and because the Monitor itself has no opinion on any of them: it
-// hands them to the one client it owns and reads the beat that comes back.
+// provider that advertises nothing (ADR 0060 decision 3), and the entry's API prefix
+// (provider.WithAPIPrefix), so a server whose API has no /v1 is asked for its models where it
+// serves them. They are options rather than parameters because they are all per-server facts of
+// the same class — one variadic tail absorbs the next one without moving every caller — and
+// because the Monitor itself has no opinion on any of them: it hands them to the one client it
+// owns and reads the beat that comes back.
 func NewMonitor(endpoint, modelHint, apiKey string, opts ...provider.Option) *Monitor {
 	return &Monitor{client: provider.NewClient(endpoint, modelHint,
 		append([]provider.Option{provider.WithAPIKey(apiKey)}, opts...)...)}

@@ -65,7 +65,7 @@ func firingRoots(t *testing.T) stateRoots {
 // would otherwise dial `box.example` for real and wait out the discovery timeout. It names the model
 // it serves because an unpinned Firing binds that model, and one that answered naming none is
 // refused before anything is composed.
-func firingBeat(context.Context, string, string, string, apiprovider.Wire) heartbeat.Beat {
+func firingBeat(context.Context, string, string, string, apiprovider.Wire, string) heartbeat.Beat {
 	return heartbeat.Beat{Reachable: true, Answered: true, ActiveModel: "beat-model"}
 }
 
@@ -499,6 +499,43 @@ func TestFiringConfigDefaultsItsSeams(t *testing.T) {
 	if cfg.EffortDialect != domain.EffortDialectReasoning {
 		t.Errorf("Config.EffortDialect = %q; want the %q the beat observed — an unattended run must reach the wire a session reaches",
 			cfg.EffortDialect, domain.EffortDialectReasoning)
+	}
+}
+
+// A Firing on an entry whose server has no `/v1` (`api-prefix: /`) takes its one-shot beat
+// (observeServer) where that server serves its models: the beat asks `/models`, finds the server
+// online with the model it serves — which the unpinned entry binds — and dials nothing the server
+// would log as a stray; the Config the run is built on carries the same prefix for every chat call.
+func TestFiringConfigBeatsAnEntryOnItsAPIPrefix(t *testing.T) {
+	srv := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{
+		Models: []stubllm.DiscoveredModel{{ID: "copilot-model", ContextLength: 64000}},
+	}}, stubllm.WithAPIPrefix("/"))
+
+	entry := config.ServerEntry{Name: "copilot", Endpoint: srv.URL, APIKey: "sk-copilot", APIPrefix: "/"}
+	cfg, routing, _, err := firingConfig(context.Background(), firingInputs{
+		opts:     config.Options{Bypass: true},
+		entry:    entry,
+		roots:    firingRoots(t),
+		confiner: fenceableHost,
+		mode:     domain.ModePlan,
+		recordID: "2026-12-09T10-00-00-firing",
+	})
+	if err != nil {
+		t.Fatalf("firingConfig: %v", err)
+	}
+
+	if !slices.ContainsFunc(srv.Probes(), func(p stubllm.Probe) bool { return p.Path == "/models" }) {
+		t.Errorf("probes = %+v; the one-shot beat never asked the unprefixed /models", srv.Probes())
+	}
+	if strays := srv.Strays(); len(strays) != 0 {
+		t.Errorf("strays = %+v; the beat dialled a path the server does not serve", strays)
+	}
+	if !routing.Beat.Answered || cfg.Model != "copilot-model" {
+		t.Errorf("beat answered %v (failure %q), Config.Model %q; want the server online serving copilot-model",
+			routing.Beat.Answered, routing.Beat.Failure, cfg.Model)
+	}
+	if cfg.APIPrefix != "/" {
+		t.Errorf("Config.APIPrefix = %q; want the entry's %q", cfg.APIPrefix, "/")
 	}
 }
 
@@ -956,7 +993,9 @@ type stubBeat struct {
 	beat      heartbeat.Beat
 }
 
-func (s *stubBeat) discover(_ context.Context, endpoint, _, _ string, _ apiprovider.Wire) heartbeat.Beat {
+func (s *stubBeat) discover(
+	_ context.Context, endpoint, _, _ string, _ apiprovider.Wire, _ string,
+) heartbeat.Beat {
 	s.called = true
 	s.calls++
 	s.endpoints = append(s.endpoints, endpoint)

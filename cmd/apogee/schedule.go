@@ -194,7 +194,7 @@ func (w scheduleWiring) fire(ctx context.Context, f schedule.Firing) (schedule.O
 		// an unpinned Firing binds exactly as the session's own rebind does — pin, else observed (ADR
 		// 0024 decision 6, amended 2026-10-08) — and 0 until a beat has named one, which leaves it
 		// unknown.
-		beat: func(context.Context, string, string, string, provider.Wire) heartbeat.Beat {
+		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
 			offline, failure := w.upstream.verdict()
 			return heartbeat.Beat{
 				Reachable:     !offline,

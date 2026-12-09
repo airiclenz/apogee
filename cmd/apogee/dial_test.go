@@ -21,6 +21,10 @@ import (
 // dialKey is the key every stub in this file requires.
 const dialKey = "dial-s3cret"
 
+// projectedPrefix is the API prefix projectedBinding holds: neither the default `/v1` nor the `/`
+// that means none, so a projection that dropped it or reset it to either is visible.
+const projectedPrefix = "/api/v2"
+
 // projectedIdle is the stream-idle window projectedBinding holds: a value neither the provider's
 // default nor the loader's, so a projection that dropped it or a build that took it is visible.
 const projectedIdle = 30 * time.Second
@@ -105,6 +109,51 @@ func TestDial_MonitorCarriesTheForcedDialect(t *testing.T) {
 	}
 }
 
+// The Client and the Monitor both carry the API prefix: against a server whose standard API has no
+// `/v1` (`api-prefix: /`), the binding's chat call is served and its beat reports the server online
+// with the model it serves — and neither dials a path the server does not serve, which the stub
+// would log as a stray. A binding that names no prefix keeps the default `/v1` against a default
+// server.
+func TestDial_ClientAndMonitorCarryTheAPIPrefix(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, prefix string
+	}{
+		{name: "no prefix", prefix: "/"},
+		{name: "default", prefix: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := stubllm.New(t, stubllm.Script{
+				Model: "dial-model", Turns: []stubllm.Turn{{Repeat: true, Text: "ok"}},
+				Discovery: stubllm.Discovery{Models: []stubllm.DiscoveredModel{{ID: "dial-model", ContextLength: 4096}}},
+			}, stubllm.WithAPIKey(dialKey), stubllm.WithAPIPrefix(tc.prefix))
+			binding := upstreamBinding{Endpoint: stub.URL, Model: "dial-model", APIKey: dialKey, APIPrefix: tc.prefix}
+
+			_, err := binding.Client(provider.WithMaxRetries(0)).Respond(context.Background(), provider.Request{
+				Messages: []provider.Message{{Role: "user", Content: "say ok"}},
+			})
+			if err != nil {
+				t.Fatalf("Respond on the binding's Client: %v", err)
+			}
+			if requests := stub.Requests(); len(requests) != 1 {
+				t.Errorf("the server answered %d chat requests; want 1", len(requests))
+			}
+
+			beat := binding.Monitor().Beat(context.Background())
+			if !beat.Reachable || beat.ActiveModel != "dial-model" {
+				t.Errorf("beat reachable %v model %q (failure %q); want online on dial-model",
+					beat.Reachable, beat.ActiveModel, beat.Failure)
+			}
+			if strays := stub.Strays(); len(strays) != 0 {
+				t.Errorf("strays = %+v; the binding dialled a path its server does not serve", strays)
+			}
+		})
+	}
+}
+
 // upstreamServerWithKey is upstreamServer's one-model listing behind dialKey, with no /props and so
 // no effort tell of its own.
 func upstreamServerWithKey(t *testing.T) *stubllm.Server {
@@ -129,11 +178,11 @@ func TestDial_BindingsOfEachSource(t *testing.T) {
 			name: "entry",
 			got: bindingOfEntry(config.ServerEntry{
 				Endpoint: "http://box:8080", Model: "pinned", Wire: "anthropic",
-				RequestExtra: `{"witness":"entry"}`, EffortDialect: "kwargs", Vision: true,
+				RequestExtra: `{"witness":"entry"}`, EffortDialect: "kwargs", Vision: true, APIPrefix: "/",
 			}, dialKey),
 			want: upstreamBinding{
 				Endpoint: "http://box:8080", Model: "pinned", APIKey: dialKey, Wire: "anthropic",
-				RequestExtra: `{"witness":"entry"}`, EffortDialect: "kwargs", Vision: true,
+				RequestExtra: `{"witness":"entry"}`, EffortDialect: "kwargs", Vision: true, APIPrefix: "/",
 			},
 		},
 		{
@@ -141,11 +190,11 @@ func TestDial_BindingsOfEachSource(t *testing.T) {
 			got: bindingOfTarget(&apogee.DelegationTarget{
 				Endpoint: "http://grunt:8080", Model: "cheap-7b", APIKey: dialKey, Wire: "openai",
 				RequestExtra: `{"witness":"grunt"}`, EffortDialect: provider.EffortDialectReasoning,
-				StreamIdleTimeout: idleWindow(projectedIdle),
+				StreamIdleTimeout: idleWindow(projectedIdle), APIPrefix: projectedPrefix,
 			}),
 			want: upstreamBinding{
 				Endpoint: "http://grunt:8080", Model: "cheap-7b", APIKey: dialKey, Wire: "openai",
-				RequestExtra: `{"witness":"grunt"}`, StreamIdleTimeout: projectedIdle,
+				RequestExtra: `{"witness":"grunt"}`, StreamIdleTimeout: projectedIdle, APIPrefix: projectedPrefix,
 			},
 		},
 		{
@@ -153,11 +202,11 @@ func TestDial_BindingsOfEachSource(t *testing.T) {
 			got: bindingOfConfig(apogee.Config{
 				Endpoint: "http://box:8080", Model: "bound", APIKey: dialKey, Wire: "openai",
 				RequestExtra: `{"witness":"config"}`, EffortDialect: domain.EffortDialectKwargs,
-				StreamIdleTimeout: projectedIdle,
+				StreamIdleTimeout: projectedIdle, APIPrefix: projectedPrefix,
 			}),
 			want: upstreamBinding{
 				Endpoint: "http://box:8080", Model: "bound", APIKey: dialKey, Wire: "openai",
-				RequestExtra: `{"witness":"config"}`, StreamIdleTimeout: projectedIdle,
+				RequestExtra: `{"witness":"config"}`, StreamIdleTimeout: projectedIdle, APIPrefix: projectedPrefix,
 			},
 		},
 	}
@@ -177,7 +226,7 @@ func projectedBinding() upstreamBinding {
 	return upstreamBinding{
 		Endpoint: "http://box:8080", Model: "entry-pin", APIKey: dialKey, Wire: "anthropic",
 		RequestExtra: `{"witness":"dial"}`, EffortDialect: "kwargs", Vision: true,
-		StreamIdleTimeout: projectedIdle,
+		StreamIdleTimeout: projectedIdle, APIPrefix: projectedPrefix,
 	}
 }
 
@@ -190,9 +239,11 @@ func TestDial_FillDialSetsTheDialFieldsOnly(t *testing.T) {
 	projectedBinding().fillDial(&cfg)
 
 	if cfg.Endpoint != "http://box:8080" || cfg.APIKey != dialKey || cfg.Wire != "anthropic" ||
-		cfg.RequestExtra != `{"witness":"dial"}` || !cfg.Vision || cfg.StreamIdleTimeout != projectedIdle {
-		t.Errorf("dial fields = endpoint %q key %q wire %q request-extra %q vision %v idle %v; want the binding's",
-			cfg.Endpoint, cfg.APIKey, cfg.Wire, cfg.RequestExtra, cfg.Vision, cfg.StreamIdleTimeout)
+		cfg.RequestExtra != `{"witness":"dial"}` || !cfg.Vision || cfg.StreamIdleTimeout != projectedIdle ||
+		cfg.APIPrefix != projectedPrefix {
+		t.Errorf("dial fields = endpoint %q key %q wire %q request-extra %q vision %v idle %v prefix %q; "+
+			"want the binding's", cfg.Endpoint, cfg.APIKey, cfg.Wire, cfg.RequestExtra, cfg.Vision,
+			cfg.StreamIdleTimeout, cfg.APIPrefix)
 	}
 	if cfg.Model != "caller-model" || cfg.ServerName != "seat" {
 		t.Errorf("fillDial changed caller fields: model %q server name %q; want caller-model, seat", cfg.Model, cfg.ServerName)
@@ -210,7 +261,7 @@ func TestDial_UpstreamSpecCarriesTheDialFields(t *testing.T) {
 
 	want := apogee.UpstreamSpec{
 		Endpoint: "http://box:8080", APIKey: dialKey, Wire: "anthropic", RequestExtra: `{"witness":"dial"}`,
-		Vision: true, StreamIdleTimeout: idleWindow(projectedIdle),
+		Vision: true, StreamIdleTimeout: idleWindow(projectedIdle), APIPrefix: projectedPrefix,
 	}
 	if !reflect.DeepEqual(spec, want) {
 		t.Errorf("upstreamSpec = %+v; want %+v", spec, want)
@@ -225,9 +276,9 @@ func TestDial_DelegationTargetCarriesTheDialFields(t *testing.T) {
 	target := projectedBinding().delegationTarget()
 
 	if target.Endpoint != "http://box:8080" || target.APIKey != dialKey || target.Wire != "anthropic" ||
-		target.RequestExtra != `{"witness":"dial"}` || !target.Vision {
-		t.Errorf("dial fields = endpoint %q key %q wire %q request-extra %q vision %v; want the binding's",
-			target.Endpoint, target.APIKey, target.Wire, target.RequestExtra, target.Vision)
+		target.RequestExtra != `{"witness":"dial"}` || !target.Vision || target.APIPrefix != projectedPrefix {
+		t.Errorf("dial fields = endpoint %q key %q wire %q request-extra %q vision %v prefix %q; want the binding's",
+			target.Endpoint, target.APIKey, target.Wire, target.RequestExtra, target.Vision, target.APIPrefix)
 	}
 	if !reflect.DeepEqual(target.StreamIdleTimeout, idleWindow(projectedIdle)) {
 		t.Errorf("StreamIdleTimeout = %v; want the binding's %v stated", target.StreamIdleTimeout, projectedIdle)

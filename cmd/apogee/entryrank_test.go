@@ -497,7 +497,7 @@ func resolveUnattendedFiring(t *testing.T, s rankScenario) entryRanks {
 	return composeFiring(t, firingInputs{
 		opts:  s.options(),
 		entry: s.entry(),
-		beat: func(context.Context, string, string, string, provider.Wire) heartbeat.Beat {
+		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
 			return beat
 		},
 	})
@@ -544,7 +544,7 @@ func resolveSessionFiring(t *testing.T, s rankScenario) entryRanks {
 		opts:   opts,
 		entry:  bound,
 		apiKey: binding.APIKey,
-		beat: func(context.Context, string, string, string, provider.Wire) heartbeat.Beat {
+		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
 			return heartbeat.Beat{
 				Reachable:     true,
 				Answered:      true,
@@ -741,7 +741,7 @@ func firingOnPrimary(t *testing.T, s rankScenario) (apogee.Config, firingInputs,
 		confiner: platform.NewDenyConfiner(),
 		mode:     domain.ModePlan,
 		recordID: rankRecordID,
-		beat: func(context.Context, string, string, string, provider.Wire) heartbeat.Beat {
+		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
 			return heartbeat.Beat{Reachable: true, Answered: true, ActiveModel: rankPrimaryModel}
 		},
 	}

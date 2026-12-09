@@ -567,3 +567,29 @@ func TestBeatNamesAnUnresolvedHost(t *testing.T) {
 		}
 	})
 }
+
+// A server whose API has no /v1 (GitHub Copilot's) is observed where it serves its models: a
+// Monitor handed the entry's API prefix as one of its options asks the unprefixed /models, reports
+// the server online with the model it serves, and dials no /v1 path the server would 404.
+func TestMonitorWithAPIPrefixObservesAnUnprefixedServer(t *testing.T) {
+	t.Parallel()
+
+	srv := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{
+		Models: []stubllm.DiscoveredModel{{ID: "copilot-model", ContextLength: 64000}},
+	}}, stubllm.WithAPIPrefix("/"))
+
+	beat := NewMonitor(srv.URL, "", "", provider.WithAPIPrefix("/")).Beat(context.Background())
+
+	if !beat.Reachable || beat.Failure != "" {
+		t.Fatalf("Reachable = %v Failure = %q, want true / \"\"", beat.Reachable, beat.Failure)
+	}
+	if beat.ActiveModel != "copilot-model" {
+		t.Errorf("ActiveModel = %q, want copilot-model", beat.ActiveModel)
+	}
+	if !slices.ContainsFunc(srv.Probes(), func(p stubllm.Probe) bool { return p.Path == "/models" }) {
+		t.Errorf("probes = %+v, want one of /models", srv.Probes())
+	}
+	if strays := srv.Strays(); len(strays) != 0 {
+		t.Errorf("strays = %+v, want none: the beat dialled a path the server does not serve", strays)
+	}
+}

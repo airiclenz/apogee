@@ -108,7 +108,11 @@ internal/agent/serverbinding_test.go — bindingCells, cellsOf
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Prefix' ./internal/agent/`
 **Commit:** `feat(agent): carry a server's API prefix into every dial`
 
-## 5. host: the binding and the heartbeat take the entry's prefix
+## 5. host: the binding and the heartbeat take the entry's prefix — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): re-derived from the assumption that the firingInputs.beat test seams live in headless_test.go and daemon_test.go — neither holds one any more (both only name observeServer in comments); the seam's implementations are schedule.go (the session's own beat), entryrank_test.go, naming_test.go and wire_firing_test.go, so those take the new trailing `apiPrefix string` parameter and headless_test.go / daemon_test.go are untouched.
+NOTES (2026-12-09): internal/heartbeat/heartbeat.go needed no code change — NewMonitor already takes a variadic option tail, and the guard puts provider.WithAPIPrefix in upstreamBinding.Monitor; only its doc comment now names the prefix among the per-server options.
+NOTES (2026-12-09): probeDial and the discovery-only upstreamBinding literal in cmd/apogee/probemodel.go are left for item 6, which owns probe.Inputs' prefix field and lists probemodel.go in its Files.
 
 **What:** Depends on items 3 and 4.
 **Goal:** every host-side producer of an `upstreamBinding` (`bindingOfEntry`, `bindingOfTarget`, `bindingOfConfig`) carries the entry's prefix, and each projection — `Client()`, `Monitor()`, `fillDial`, `upstreamSpec`, `delegationTarget` — passes it on, so boot, the heartbeat, `/server`, fallback, delegations, firings, naming and title calls all use it.

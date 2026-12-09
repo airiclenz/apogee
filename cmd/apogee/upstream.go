@@ -79,6 +79,11 @@ type upstreamBinding struct {
 	// for an entry that names none; an out-of-band call built from the binding carries it the way
 	// the engine's own Client does. A string, so the binding stays comparable.
 	RequestExtra string
+	// APIPrefix is the entry's `api-prefix:` — the path its standard API hangs off
+	// (domain.Config.APIPrefix): "" for the default `/v1` and `/` for none, never resolved here, so
+	// the zero binding dials `/v1` as it always has. It is a dial fact of every Client and Monitor
+	// built from the binding and of every engine projection (dial.go).
+	APIPrefix string
 	// StreamIdleTimeout is how long a stream from this server may sit silent before the engine's
 	// Client cuts it (domain.Config.StreamIdleTimeout): the entry's own `stream-idle-timeout:` over
 	// the root key, RESOLVED — a plain value, 0 being the cut turned off. bindingOfEntry leaves it 0
