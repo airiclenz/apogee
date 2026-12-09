@@ -165,7 +165,10 @@ internal/provider/wirejson.go — wireError.render; internal/stubllm/script.go �
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/provider/`
 **Commit:** `feat(provider): show a 4xx JSON error as its message and code`
 
-## 8. A full Turn against an unprefixed server, end to end
+## 8. A full Turn against an unprefixed server, end to end — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the smoke script drives only its first step (the list_dir Turn), so the test does not call AssertConsumed; it asserts the stub answered a chat request and logged no strays instead.
+NOTES (2026-12-09): mutation check — the same test with `api-prefix: /v1` against the unprefixed stub fails (footer "offline", "server offline — … model discovery: upstream HTTP 404"), so the assertions discriminate.
 
 **What:** Depends on items 5 and 6.
 **Goal:** a driven TUI session on a `servers:` entry with `api-prefix: /` over a stub serving only unprefixed routes shows the server online, runs a Turn with a tool call to completion, and leaves the stub's strays empty.
