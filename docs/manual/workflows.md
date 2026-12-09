@@ -22,7 +22,7 @@ that were still running, and starting the same `fan_out` call or recipe again sk
 already done. A background `sub_agent` call never picks up where an earlier one left off: each
 call always starts a fresh run.
 
-## Turning it on
+## Enabling workflows — `tools.enabled`
 
 **Recipes need nothing turned on.** A message that opens with a recipe skill's `/<id>` runs it —
 `/audit internal/` works out of the box.
@@ -100,7 +100,7 @@ When a reply fans out more `sub_agent` calls than
 [`delegate-fanout-rounds:`](configuration.md) allows, the refusal ends with
 `— for more items, use fan_out` while `fan_out` is on that agent's roster.
 
-## What comes back
+## What the model gets back — one line per item
 
 The call — or the message that started a recipe — is answered with **one line per item**,
 numbered within its stage:
@@ -437,12 +437,15 @@ the session server instead. A run that could not proceed is the one line
 
 - an **idle** agent is woken: apogee opens a turn of its own on the note, shown as a
   `(background workflow report)` prompt row, which `esc` cancels like any other. While the
-  footer says the server is offline, the wake waits and goes once the server answers again;
+  footer says the server is offline, the wake waits and goes once the server answers again. It
+  also waits, silently, while `/model <profile>`, `/unload-model` or `/stop-server` is restarting
+  the server (and, after one of those, until the next heartbeat), or while a `/sessions` load, a
+  `/bg` launch or a git action is still running, and goes once that finishes;
 - a **busy** agent gets the note at its next pause between tool calls;
 - under `workflow-wake: off` (a file-only key, `on` or `off`, default `on`) nothing is woken, and
   the note rides your next message instead.
 
-### Sessions
+### Background workflows across `/clear`, `/sessions`, `/fork`, quit and resume
 
 - **`/clear`, `/sessions` and `/fork`** with a background workflow running first ask
   `stop running workflows? (y/n)`: `y` stops them and keeps their finished items, `n` keeps them
@@ -536,7 +539,7 @@ The full command reference is in [Commands](commands.md).
 
 | Key | Default | What it does |
 |---|---|---|
-| `tools.enabled:` / a profile's `tools:` | — | Lifts `fan_out` and `workflow` ([Turning it on](#turning-it-on)) |
+| `tools.enabled:` / a profile's `tools:` | — | Lifts `fan_out` and `workflow` ([Enabling workflows](#enabling-workflows--toolsenabled)) |
 | `workflow-continuations:` | `2` | How many times a helper that ran out of room is continued |
 | `workflow-retries:` | `1` | How many times an item starts over with a fresh helper |
 | `workflow-wake:` | `on` | Whether a background workflow's end wakes an idle agent (`on` / `off`) |

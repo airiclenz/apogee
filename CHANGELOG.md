@@ -12,6 +12,8 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+- **Docs:** the manual catches up with v0.35–v0.38. New or corrected: the offline re-check for `/model`, the 4xx error format, the `api-prefix:` rules, what the footer's model click does while watching or while a launcher command runs, the empty `/skills` listing, apogee's git ignoring the system git config except its line-ending keys, the end-of-exchange undo snapshot wait, the workspace-change check after a command, queued messages held while a launcher command, session load, `/bg` launch or git action runs, the footer going offline at once after a launcher command, the MCP call label `server · tool`, unparsed gpt-oss Harmony tool calls, the tools-group header on a narrow terminal, and the Windows Auto scratch folders. `probe.md`, `headless.md`, `sessions.md` and `commands.md` gain section headings; several pages open with a plain answer first; the README FAQ answers Ollama, LM Studio and GitHub Copilot setup.
+
 ## [0.38.0] — 2026-12-09
 
 - **apogee also finds the skills Claude Code and GitHub Copilot keep in a project.** While `use-project-skills:` is on (the default), skills in the Project root's `.claude/skills/` and `.copilot/skills/` load alongside `.apogee/skills/`, ranked below it in that order (`~/.apogee/skills` > `skills/` > `.apogee/skills` > `.claude/skills` > `.copilot/skills`). A skill id found in several folders is offered once; every other copy is listed as shadowed in `/skills`. Both folders are fenced at the Project root like `.apogee/skills` (a symlink out of it is neither loaded nor mounted for the read tools), and the home-level `~/.claude/skills` and `~/.copilot/skills` are never scanned, also not when apogee runs in the home folder itself.

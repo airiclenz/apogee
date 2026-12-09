@@ -32,7 +32,7 @@ API. One small binary for Windows, macOS and Linux.
 |---|---|
 | **What** | A terminal AI coding agent: reads, edits, runs, tests, uses git, searches the web, delegates to sub-agents |
 | **Models** | Any OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM, Splash, OpenRouter, …) and Claude via `wire: anthropic` |
-| **Privacy** | Fully local with a local model. On its own, apogee only checks github.com for a newer release at start-up and runs a background `git fetch` against your repo's remote — [`update-check: false`](docs/manual/configuration.md#update-check) and `ui.git-fetch: false` turn them off |
+| **Privacy** | Fully local with a local model. On its own, apogee only checks github.com for a newer release at start-up and runs a background `git fetch` against your repo's remote — [`update-check: false`](docs/manual/configuration.md#the-start-up-release-check--update-check) and `ui.git-fetch: false` turn them off |
 | **Safety** | Four autonomy modes; the unsupervised one is fenced by the operating system |
 | **Platforms** | Windows, macOS, Linux — `amd64` and `arm64`, one static binary, no runtime |
 | **Install** | Homebrew, Scoop, a release archive, or `go install` |
@@ -46,13 +46,14 @@ API. One small binary for Windows, macOS and Linux.
   repeating loop is broken, an empty reply is retried, a model that talks instead of
   acting is told to act, a pointless re-read is cut short, a huge stale tool result is
   trimmed. They only step in *after* a mistake, so a big model loses nothing. The rule
-  behind the whole project: nothing apogee adds may make a model do worse than the bare
-  loop, and anything beyond the floor must prove itself on a benchmark before it ships on.
+  behind the whole project: nothing apogee adds may make a model do worse than it does
+  with no help at all, and anything beyond the floor must prove itself on a benchmark
+  before it ships on.
 - **Autonomy fenced by the OS, not by a prompt.** Four modes run from read-only Plan to
   unsupervised Auto. Auto's commands are confined by the operating system — Linux
   landlock (or `bwrap` namespaces), macOS seatbelt, a restricted Windows token — so they
   cannot write outside your workspace. The few gaps an OS fence leaves are named when
-  Auto starts ([details](docs/manual/configuration.md#auto-modes-blast-radius)); where
+  Auto starts ([what Auto's fence leaves open](docs/manual/configuration.md#auto-modes-blast-radius)); where
   the OS cannot fence at all, apogee asks before each command instead.
 - **A complete agent in a calm, fast UI.** File edits, shell, git, tests, web, MCP
   servers, skills, parallel sub-agents, undo — in a terminal UI you can type into while it
@@ -204,8 +205,9 @@ The full tour is in [the manual](docs/manual/README.md).
   [Workflows](docs/manual/workflows.md).
 - **Skills** — short markdown playbooks you run with `/name`. Five ship built in
   (debugging, planning, code review, commit hygiene, code audit); add your own in
-  `~/.apogee/skills` or ship them in a repository. apogee suggests a fitting skill as you
-  type; `Tab` picks it.
+  `~/.apogee/skills` or ship them in a repository. apogee also picks up skills a
+  repository keeps for Claude Code (`.claude/skills`) or GitHub Copilot (`.copilot/skills`).
+  apogee suggests a fitting skill as you type; `Tab` picks it.
 - **`AGENTS.md`** at the workspace root goes into the system prompt automatically.
 - **MCP servers** over stdio, SSE or streamable-http, with OAuth login
   (`apogee mcp login`) and an `env-allowlist:` so a server sees only the environment you
@@ -243,7 +245,7 @@ The full tour is in [the manual](docs/manual/README.md).
   commands") and fold away once the model moves on; fold or unfold any block yourself.
 - **Side panel** on wide terminals — sub-agents, tasks, changed files, usage and MCP
   servers at a glance. Pin, fold or resize its sections, or set it with `/panel`
-  ([details](docs/manual/configuration.md#the-side-panel)).
+  ([side panel settings](docs/manual/configuration.md#the-side-panel)).
 - **Mouse everywhere** — every approval, picker and menu works with two clicks; the
   footer's mode marker, git segment and model are clickable. Paths print as plain text, so your
   terminal's own cmd/ctrl-click opens them.
@@ -254,7 +256,9 @@ The full tour is in [the manual](docs/manual/README.md).
   (timings, tokens per second, and the raw request when enabled), `/usage` the cost per
   agent and sub-agent, in your currency once a server has a `price:`.
 - **Notifications** — a bell or desktop notification when an approval waits or a turn
-  ends while the window is in the background (`ui.notify`).
+  ends while the window is in the background (`ui.notify`). For your phone, the starter
+  config carries two ready-to-uncomment [ntfy reactions](docs/manual/reactions.md#push-notifications)
+  that push when an approval or a question waits and when a run ends.
 - **Colour schemes** — built-in `dark` and `light`, or your own YAML file, switched live
   with `/color-scheme`.
 
@@ -275,8 +279,8 @@ The full tour is in [the manual](docs/manual/README.md).
   unattended with clean stdout, meaningful exit codes, turn and time budgets
   (`--max-turns`, `--max-wall-time`), and a JSON event stream with `--format json`.
 - **Reactions** — run a command, POST a webhook or call an MCP tool when something
-  happens (an exchange ends, a file changes, an approval waits); a `gate:` can block or
-  hold a tool call, and an `advise:` can hand the model a fact. See
+  happens (an exchange ends, a file changes, an approval waits, a question is asked); a
+  `gate:` can block or hold a tool call, and an `advise:` can hand the model a fact. See
   [Reactions](docs/manual/reactions.md).
 - **[`apogee probe`](docs/manual/probe.md)** reports what this host, model and terminal
   can do, what your config resolves to, and how many tokens apogee sends the model on
@@ -313,6 +317,16 @@ and works as well with large ones, including Claude.
 Auto mode is fenced by the operating system, so its commands can't write outside your
 workspace, and destructive commands are refused in every mode. Plan and Ask-Before keep
 you in the loop for every change, and `/undo` reverts an exchange.
+
+**Does it work with Ollama or LM Studio?**
+Yes — point `--endpoint` at the server's OpenAI-compatible API:
+`apogee --endpoint http://localhost:11434 --model qwen3-coder` for Ollama,
+`http://localhost:1234` for LM Studio.
+
+**Does it work with GitHub Copilot?**
+Yes — through a Copilot seat's OpenAI-compatible API, with `gh auth token` as the key; see
+[Using a GitHub Copilot seat](docs/manual/configuration.md#using-a-github-copilot-seat).
+Whether your seat's terms allow another client is your call.
 
 **Can I use it in VS Code, Zed or another IDE?**
 Yes — it runs in any terminal, including the one built into your editor.

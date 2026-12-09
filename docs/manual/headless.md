@@ -5,9 +5,11 @@ the run budgets, `apogee undo` for putting a run back, and the `--format json` E
 JSONL contract a script, CI job or watcher reads.
 
 `apogee headless` runs a single prompt to completion with nobody watching and prints
-the answer to stdout. It is the same unattended run a `/schedule` firing performs, over
-the same shared runner — the second front-end onto the engine rather than a second
-agent.
+the answer to stdout. By default it runs in read-only `plan` mode; pass `--mode auto` to let it
+edit files and run commands inside the OS confinement fence (see
+[Choosing the server and mode](#choosing-the-server-and-mode)). It is the same unattended run a
+`/schedule` firing performs, over the same shared runner — the second front-end onto the engine
+rather than a second agent.
 
 ```console
 $ apogee headless "list the exported types in apogee.go, one per line"
@@ -51,6 +53,8 @@ Nothing a headless run (or a [`daemon`](daemon.md) firing) starts goes to the ba
 conversation to go on, the model's `fan_out` and `sub_agent` calls always block until their work
 ends, neither shows its `background` switch, and the `workflow` tool is not offered, whatever the
 roster lifts — see [Background workflows](workflows.md#background-workflows).
+
+## Choosing the server and mode
 
 `--endpoint`, `--model`, `--server`, `--bypass`, `--workspace` and `--config` resolve exactly as a
 session's do — flag over `APOGEE_*` environment over `config.yaml`, with the workspace's
@@ -112,6 +116,8 @@ answer with `apogee project adopt` in that project``. Its MCP servers, adopted o
 contacted, like every other. So a reaction whose handler is `mcp:` does nothing here, with one
 stderr line saying so — except an `mcp:` `gate:`, which stays armed and refuses every call it gates
 ([Calling an MCP tool](reactions.md#calling-an-mcp-tool)).
+
+## What goes to stdout and stderr
 
 Under the default `--format text`, only the model's answer goes to **stdout**, once, when
 the run is done; everything else — resolution notices, the live narration below, and the
@@ -182,8 +188,8 @@ and, once the server has counted the first call, that count leads and the estima
 `context cost: 1234 tokens measured at turn 1 (estimate ~812)`. It is the same report
 `run_finished.context_cost` carries under `--format json`; a run that never built a session
 prints no such line.
-A run that **changed files** says which — on **stderr**, like every other narration on this
-Driver, just below the answer: a
+A run that **changed files** says which — on **stderr**, like every other narration in
+headless mode, just below the answer: a
 `changed — 2 file(s) this run:` header and one indented path per file, in the order the run
 first touched each. The list names everything the run's writes touched — files it deleted and
 the source side of a move as much as files it created — which is why the header says *changed*
@@ -194,7 +200,10 @@ files, its record was saved, and the session's snapshots were taken. A run whose
 narrower in-memory one — `undo-snapshots: false`, or no `git` on the host — prints the changed
 list and no offer, because nothing outlived the process to revert from.
 
-**`apogee undo <session-id>` is that revert, from any directory and long after the run.** It is
+## Undoing a headless run — `apogee undo`
+
+**`apogee undo <session-id>` puts a run's file changes back — the revert the `undo with:` line
+offers — from any directory and long after the run.** It is
 the same two steps as `/undo` inside a session: `apogee undo <session-id>` previews, listing
 every recorded path with what the revert would do to it — *restore*, *delete*, or *skip* with
 the reason — and closes with the exact line that applies it,
@@ -224,11 +233,9 @@ run that wrote nothing) answers `session <id>: nothing to undo — no agent file
 for this session`. The full account of what undo covers is on the
 [commands page](commands.md#undoing-the-agents-file-writes--undo-and-redo).
 
-A run whose final turn was **abandoned** says so on that same summary line — the stats
-segment ends `· faulted` — so the one line a script greps reports it even where the exit
-status is not read.
-The exit status says which kind of
-thing happened:
+## Exit codes
+
+The exit status says which kind of thing happened:
 
 | Exit | Means |
 |---|---|
@@ -237,6 +244,10 @@ thing happened:
 | `2` | the run never started — nothing was sent and nothing saved: a usage mistake (an unknown flag, a second argument, an empty prompt, an unknown `--format`, a recipe input left unbound), a configuration that would not load or left no server to start on, a refused mode (`ask-before` or `allow-edits`, or `auto` on a host that cannot confine it), an engine that would not construct or a model that would not bind, a server that did not answer at all |
 | `3` | the run started and reached its boundary, but its final turn was abandoned (a model or upstream fault the loop could not recover) — stdout holds the run's last text, not an answer; the record is saved |
 | `4` | the run started and was stopped between Turns at its `--max-turns` or `--max-wall-time` budget — every finished Turn stands and the record is saved |
+
+A run whose final turn was **abandoned** also says so on the one-line stderr summary — the stats
+segment ends `· faulted` — so the one line a script greps reports it even where the exit
+status is not read.
 
 ## Run budgets — `--max-turns` and `--max-wall-time`
 
@@ -255,9 +266,9 @@ any run does, and ends with one stderr line naming the budget and its limit —
 `apogee: run stopped at its max-turns budget (20) (partial run saved as <id>)`, the wall-time
 limit written as a Go duration (`1h30m0s`), and without the saved clause under `--no-save` —
 then exits `4`. Under `--format json` the closing frame carries `exit_code: 4` and the
-[`budget_stop`](#the-two-frames) member. A run whose final Turn ends the Exchange inside the budget
-is an ordinary completion, exit `0`, even when that Turn reached the limit exactly; and a run whose
-final Turn was abandoned exits `3` whatever budget it also reached. Only `apogee headless` reads
+[`budget_stop`](#the-opening-and-closing-lines--run_started-and-run_finished) member. A run whose
+final Turn ends the Exchange inside the budget is an ordinary completion, exit `0`, even when that
+Turn reached the limit exactly; and a run whose final Turn was abandoned exits `3` whatever budget it also reached. Only `apogee headless` reads
 these budgets: the TUI, `apogee daemon` and the runs `/schedule` raises are never bounded by them.
 
 ## Machine-readable output — `--format json`
@@ -380,7 +391,7 @@ the stream it saw before the kind existed. `--seams` reaches only the Event line
 `--format json` it is a usage error — `apogee headless: --seams needs --format json`, exit `2`,
 no run started.
 
-### The two frames
+### The opening and closing lines — `run_started` and `run_finished`
 
 `run_started` says what the run was asked to **be**, once every refusal is behind it and before it
 has done anything: `session`, `workspace`, `model`, `server`, `mode`, `bypass`, `confined`,
@@ -415,7 +426,7 @@ stay `0` when the run never made one or the server reported no usage. A run refu
 session existed carries the zero report, `rows` `null`.
 
 The rule is **exactly one `run_finished` on every exit path** but one, the deliberate escape hatch
-of a [second Ctrl-C](#lossless-blocking-and-readers-that-walk-away) — so stdout is never empty for
+of a [second Ctrl-C](#a-slow-or-closed-reader-stalls-the-run) — so stdout is never empty for
 a consumer to interpret. A run refused before it started writes that frame **alone**, with the exit
 code the prose path would have given it; a run cancelled by Ctrl-C writes it too, with exit `1`.
 
@@ -430,7 +441,7 @@ behind it: such a run opened no snapshot store, and its `undo_note` says so as `
 needs no accumulator; but the simplest consumer of all reads `token`s, and that one would otherwise
 have to implement both an accumulator and the `stream_reset` rule to reach the answer.
 
-### `v` is `2`, and growth is additive
+### Versioning — `v` is `2`, new fields are additive
 
 The version rides every line, because JSONL is tailed, split, grepped and merged across runs — a
 version living only in a frame is invisible in all four. Within a version, new line kinds and new
@@ -439,16 +450,16 @@ phase, a delegation's phase) are open sets. **A consumer must ignore names, memb
 does not recognise.** A removal, a rename or a changed meaning bumps `v` and is a CHANGELOG entry.
 v 2 (since 0.22.0) folded `mechanism_fired` and `floor_guard` into `reaction_fired`.
 
-### What is on that stdout
+### The stream is not redacted
 
 The lines are full fidelity and are **not** scrubbed: `tool_call`'s arguments are the model's own
 argument JSON and `tool_result`'s content is the whole result the model was handed. Bounding either
 would make the live stream strictly worse than the transcript already on disk. It is the same trust
-posture the rest of this Driver takes — the stream goes to your own pipe — but the pipe is the
+posture the rest of `apogee headless` takes — the stream goes to your own pipe — but the pipe is the
 thing to watch: **redirect `--format json` into a CI log and that log publishes every file the run
 read.**
 
-### Lossless, blocking, and readers that walk away
+### A slow or closed reader stalls the run
 
 A line is written as its event happens and is never dropped: a lost `token` costs a character, a
 lost `tool_result` silently corrupts what the consumer believes the run did. The cost of that
@@ -505,7 +516,7 @@ same line kinds as stdout, with five differences that make it a coalesced varian
 A journal holds exactly one `run_started` and one `run_finished`. Its **lifetime is the run's hold
 on the record**: it is born once the run holds its record and has its prompt, and it is removed
 after the final save and before the hold is released, so a finished run leaves only its record.
-A run killed before that leaves its journal behind; the next startup of any apogee Driver sweeps
+A run killed before that leaves its journal behind; the next start of the TUI, `apogee headless` or `apogee daemon` sweeps
 an orphan journal whose lock is free, with or without a `sessions:` retention bound. The journal is
 not a log to keep — for a lasting stream of a run, redirect `--format json`. It is written as the
 lines happen; if a write fails, `session journal stopped — <reason>` is said once on stderr, the
@@ -532,6 +543,6 @@ many Firings, which needs a per-stream identity this envelope has no field for �
 [`apogee probe`](probe.md) stays a prose report; neither takes `--format`. A `--format` value that
 is neither `text` nor `json` is refused in prose, exit `2`: no stream exists yet to carry the news,
 and a JSONL stream whose single line said *that is not a format* would be the worse answer.
-The [Event journal](#the-event-journal--what-a-watcher-reads) is not a `--format`: every Driver
-writes one beside the record it holds — a daemon firing and an interactive session included —
+The [Event journal](#the-event-journal--what-a-watcher-reads) is not a `--format`: every front-end (TUI,
+headless, daemon) writes one beside the record it holds — a daemon firing and an interactive session included —
 whatever its stdout carries.

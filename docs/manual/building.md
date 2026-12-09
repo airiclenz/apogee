@@ -3,9 +3,8 @@
 This page covers building apogee from a clone with Go and `make`, the `Makefile` targets, setting
 up a clone you commit from, running the test suite, and cutting a release with `cmd/release`.
 
-Not the only way in any more — [Install](../../README.md#install) has Homebrew, Scoop, winget
-(not live yet: its first submission still awaits review in `microsoft/winget-pkgs`) and prebuilt
-archives — but it stays the shortest path to the tip of `main`.
+Most people should install a prebuilt binary (see [Install](../../README.md#install)); building
+from source is the shortest path to the tip of `main`.
 
 **Prerequisites:** Go 1.26.11 or later (the toolchain version pinned in `go.mod`).
 

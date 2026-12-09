@@ -1,7 +1,7 @@
 # Updating apogee — upgrade commands and `apogee update`
 
 apogee never replaces itself in the background. When the interactive TUI starts it asks
-github.com whether a newer release is out (the [`update-check`](configuration.md#update-check) key
+github.com whether a newer release is out (the [`update-check`](configuration.md#the-start-up-release-check--update-check) key
 turns that off) and, when one is, the startup box's version row names it and the command that
 upgrades the way you installed apogee:
 
@@ -12,10 +12,10 @@ v0.24.11 → v0.25.0 · brew upgrade apogee
 Running that command is always up to you
 ([ADR 0097](../../.capcom/knowledge/decisions/adr-0097.md)).
 Only a clean release build asks — a `dev` build or one whose version ends `.dirty` never does —
-and headless runs, the daemon, the bench, `apogee probe` and `apogee undo` never check. Four v1.x
-numbers are burned and retracted — v1.1.0, v1.7.0, v1.8.0 and v1.8.1, left by an accidental
-early v1.x series ([building](building.md)) — so neither the check nor `apogee update` ever
-offers one of them; any other release above yours, v1.0.0 included, is offered.
+and headless runs, the daemon, the bench, `apogee probe` and `apogee undo` never check.
+
+apogee never offers v1.1.0, v1.7.0, v1.8.0 or v1.8.1 — they were published by mistake and are
+retracted ([building](building.md)). Any other release above yours, v1.0.0 included, is offered.
 
 ## Which command upgrades your install
 

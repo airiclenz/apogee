@@ -12,7 +12,7 @@ MCP servers, Reactions, the terminal UI, sessions, and what Auto mode may touch.
 [Keys apogee does not recognise](#keys-apogee-does-not-recognise) ·
 [A project's own config](#a-projects-own-config--apogeeconfigyaml) ·
 [Environment overrides](#environment-overrides) ·
-[update-check](#update-check) ·
+[update-check](#the-start-up-release-check--update-check) ·
 [url-safety](#what-the-network-tools-may-reach--url-safety) ·
 [web-search-endpoint](#where-web_search-looks--web-search-endpoint) ·
 [MCP servers](#external-mcp-servers--mcp-servers) ·
@@ -55,7 +55,7 @@ budgets](#headless-run-budgets), `headless-max-turns:` and `headless-max-wall-ti
 is **file-only** (no flag or env): the `servers:` list, the system prompt, the
 model profile, [MCP servers](#external-mcp-servers--mcp-servers), [the web-search
 endpoint](#where-web_search-looks--web-search-endpoint) and the seven Floor-guard
-switches among them — bar [`update-check:`](#update-check), which an environment variable can
+switches among them — bar [`update-check:`](#the-start-up-release-check--update-check), which an environment variable can
 switch off but never on. Three raw overrides are not config keys at all — `--endpoint`
 / `APOGEE_ENDPOINT` runs one session against a server the file does not list,
 while `APOGEE_API_KEY` and `--model` / `APOGEE_MODEL` carry that server's token
@@ -150,10 +150,11 @@ tool-result-cap: true          # trim an older oversized tool result in the outg
 ```
 
 Each of them changes only what the model sees **after its own mistake**, or shapes the request
-without steering it, so none needs a per-model bench run and none is withdrawn by `--bypass` — the
-floor is what Bypass is measured *against*, not something Bypass takes away. All seven are **file-only**
-(no flag, no environment variable) and all seven are live on the [settings
-screen](commands.md#the-settings-screen--settings), as Session rows: an edit applies to the session
+without steering it, so none needs a per-model bench run and none is withdrawn by
+[`--bypass`](#environment-overrides) (the switch that turns off every optional model-shaping
+extra) — the floor is what Bypass is measured *against*, not something Bypass takes away. All
+seven are **file-only** (no flag, no environment variable) and all seven are live on the
+[settings screen](commands.md#the-settings-screen--settings), as Session rows: an edit applies to the session
 you are in. Only an explicit `<key>: false` takes one away, and the Go API's `apogee.FloorConfig`
 spells them as `Disable…` fields, so an embedder handing `New` a bare `Config` gets the whole floor.
 [ADR 0071](../../.capcom/knowledge/decisions/adr-0071.md) records
@@ -428,7 +429,9 @@ the offer comes back at the next start-up; `esc` answers this for every entry le
 (it stays inert and is not offered again until the entry changes). The pane opens on **not now**,
 the one answer that changes nothing, and it takes no `⏎` for a moment after it appears — until the
 terminal confirms the pane has been drawn — so a `⏎` you were already pressing when it rose cannot
-adopt, defer or reject anything; the arrows and `esc` work at once. On a window too short to show
+adopt, defer or reject anything; the arrows and `esc` work at once. The pane's title is cut to the
+window's width, but its body prints an Allow rule whole, as `rule: …`, so a rule too long for the
+title is still read in full before you adopt it. On a window too short to show
 an Allow rule whole, **adopt** is withheld and the pane says `enlarge the window to read the whole
 rule before adopting`; **not now** and **reject** still answer. An entry that a pull, a
 teammate's commit or an edit made behind apogee's back adds or changes mid-session is offered at the
@@ -560,7 +563,7 @@ secret typed on the command line lands in your shell history and in `ps` output 
 and a flag you spelled out wins even when what you spelled is empty.
 
 One more forces a key off without carrying its value: `APOGEE_NO_UPDATE_CHECK`, set to any
-non-empty value, turns [`update-check`](#update-check) off for that run — `1`, `yes` and even
+non-empty value, turns [`update-check`](#the-start-up-release-check--update-check) off for that run — `1`, `yes` and even
 `false` all mean "no check", and an empty value is not a setting. It has no flag, and nothing it
 can do turns the check on. `/settings` shows `update-check` as `false` with this variable named as
 the override that won.
@@ -590,9 +593,9 @@ path you can run yourself. What it never touches is the agent's structure and it
 compaction, the Budget, all seven Floor guards, the rest of the
 loop — so the floor is a working agent rather than a naked model. The same switch is
 the `bypass` row in `/settings`, and it is live: flip it mid-session and the next Reaction to fire
-already sees it. [**Bypass mode**](../../.capcom/knowledge/glossary.md) in the glossary (`capcom know show glossary`) is the full definition.
+already sees it. [**Bypass mode**](../../.capcom/knowledge/glossary/glossary-safety/bypass-mode.md) in the glossary is the full definition.
 
-## update-check
+## The start-up release check — `update-check:`
 
 ```yaml
 # ~/.apogee/config.yaml
@@ -741,6 +744,10 @@ A `name` may not hold `__` or end in `_`: server `a__b`'s tool `c` and server `a
 would both be offered as `a__b__c`, and `a_`'s `b` and `a`'s `_b` both as `a___b`. Such an entry
 in your own file stops apogee at startup with an error naming it; one in a project's file is
 skipped with a notice naming it, and the project's other entries still apply.
+
+In the transcript an MCP call's block reads `github · create_issue`; the raw `github__create_issue`
+still names it in the approval prompt and the `running …` status. MCP calls join the `✦ Tools`
+group like any other tool call.
 
 A prefixed name the model providers would refuse — one outside `^[a-zA-Z0-9_-]{1,64}$`, because the
 server's or the tool's name holds a dot, a space or a non-ASCII letter, or the two run past 64
@@ -1215,7 +1222,7 @@ apogee's without your having to switch anything off. That is the same collision 
 [ADR 0032](../../.capcom/knowledge/decisions/adr-0032.md) states for the folders,
 with the shipped source added at the bottom. `/skills export <id>` is the shortcut for exactly
 that: it writes apogee's copy into `~/.apogee/skills/<id>/` for you to edit — see
-[the commands page](commands.md#in-chat-commands-skills-and-file-references).
+[Slash commands](commands.md#slash-commands).
 
 The flip is live, exactly like `use-project-skills:` above: commit the `use-shipped-skills` row in
 `/settings`, or save the file, and the catalog is re-scanned in the session you are already in.
@@ -1302,7 +1309,11 @@ mentioned. The row shows in `/settings` like the rest, and a hand-edit applies l
 are grouped under — a single call too, as a group of one (`✦ Read 1 file` over the call's own
 block). Every umbrella's header is its *Group summary* — what the calls
 did, in plain words: `✦ Read 3 files, ran 4 commands, edited 2 files +18 −5 · 1 failed`, the
-diffstat summed over the edits and any failed or denied calls counted in red. Every umbrella folds
+diffstat summed over the edits and any failed or denied calls counted in red. While a call is
+still running, its phrase reads in the present tense (`Reading 2 files`). On a narrow terminal the
+header gives up detail in a fixed order: the phrases after the first two become `and 2 more`, then
+the diffstat goes, then the header falls back to `Tools (N calls)`; the failed and denied counts
+stay. Every umbrella folds
 to that one header line — `▶` folded, `▼` open — from a click on that header, whether the Turn is
 running or finished, in the transcript or inside a sub-agent's run view. An umbrella with more type
 rows than `ui.tools-fold-over` is *large*, and — while it is still running, once you have clicked
@@ -1591,6 +1602,8 @@ header fits, the last ones are left out and the bottom row reads `+N more`. The 
 **The mouse.** A click on a sub-agent row opens its run view; on a task row it unfolds the
 task-list card and scrolls to it; on a changed-file row it unfolds that write's tool block (opening
 the run that wrote it); on the usage section it opens `/usage`; on the mcp section it opens `/mcp`.
+When the call a row points at sits in a folded `✦` group, that group alone opens, and
+`ui.tools-open` is not changed.
 A click on a header's pin glyph — its first cell — toggles the section between `pinned` and `auto`
 and saves `ui.side-panel.sections` to your global config. A click anywhere else on a header folds
 the section to its header, or opens it again, and saves `ui.side-panel.folded` silently, so the
@@ -2250,7 +2263,12 @@ its reasoning with a literal token pair, and needs BOTH `start:` and `end:` set 
 model actually emits — they vary per build, not just per family — and a profile missing either half
 is a startup error naming the missing key, because a pair with one half would strip nothing and the
 thinking would land in the visible reply. `harmony` is the gpt-oss channel form,
-which needs no tokens at all. `style:` is orthogonal to the `effort:` key beside it, described above:
+which needs no tokens at all. apogee strips Harmony's channels but has no text parser for a Harmony
+tool call: if the server leaves a call (`<|channel|>commentary to=functions.…<|call|>`) in the text
+unparsed, the reply carries no visible text and no tool call. The empty-reply recovery retries it,
+and if that keeps happening the Turn ends with `upstream returned an empty reply (finish: stop)` — so
+run the server with its Harmony or tool-call parsing on.
+`style:` is orthogonal to the `effort:` key beside it, described above:
 `style:` only says how reasoning *arrives*, `effort:` says how much of it to ask for.
 
 **`thinking:`'s `pre-opened:`** is a bool beside `start:` and `end:`, false unless you set it, for
@@ -2417,13 +2435,16 @@ offline shows within about ten seconds. Pressing ⏎ on a message while offline 
 for either: apogee notes `checking <endpoint>…`, asks the server at once, and sends the
 message as soon as the server answers — provided the prompt box still holds what you sent.
 If the server is still not there, the usual `cannot send — server offline` note follows and
-the message stays in the box. `/continue` and `/compact` start the same check but are not
-re-run when the server answers: type them again.
+the message stays in the box. `/continue`, `/compact`, and a `/model` refused because the
+server is offline, also check the server at once, but stay refused: type them again once the
+footer is back online.
 `endpoint` is required; `api-prefix` (the path the server's API hangs off below
 `endpoint` — what apogee puts between `endpoint` and `chat/completions`, `models` or
 `messages`, on either wire: absent, it is `/v1`; `/` means none, for a server that serves
 `/chat/completions` and `/models` at its root, such as
-[GitHub Copilot](#github-copilot-notes); llama.cpp's `/props` is never under it), `api-key` (or `api-key-cmd` /
+[GitHub Copilot](#using-a-github-copilot-seat); llama.cpp's `/props` is never under it; a trailing
+slash is ignored, and a value that does not start with `/`, or holds whitespace, `?`, `#` or a
+`..` segment, is refused at startup with an error naming the entry), `api-key` (or `api-key-cmd` /
 `api-key-env` — exactly one of the three), `model`, `parallel-agents`,
 `working-window` (the room a session on that server works in, above),
 `stream-idle-timeout` (how long a stream from that server may sit silent: absent, the
@@ -2908,7 +2929,7 @@ figures — time to the first byte as well as the first token, the total time an
 it ended — are listed by [`/inspect`](commands.md) and written as `upstream_attempt`
 lines by [`apogee headless`](headless.md).
 
-### OpenRouter notes
+### Using OpenRouter
 
 - **Variant slugs are used as configured.** `model: vendor/model:nitro` (fastest
   providers first) or `:floor` (cheapest first) goes to OpenRouter exactly as written,
@@ -2922,8 +2943,11 @@ lines by [`apogee headless`](headless.md).
   other bytes, so a request that sits in a queue is not cut however long it waits —
   the timeout only catches a connection that goes wholly silent. The picker's `ttft`
   is what shows a slow queue.
+- **An error shows its `metadata`.** OpenRouter puts the provider's own error text in
+  `error.metadata` (often `metadata.raw`), so apogee prints it after the message as
+  ` (metadata: …)` — see [The upstream API key](#the-upstream-api-key) for the error format.
 
-### GitHub Copilot notes
+### Using a GitHub Copilot seat
 
 A GitHub Copilot seat serves an OpenAI-compatible API at `https://api.githubcopilot.com`,
 with `/chat/completions` and `/models` at its root and no `/v1`, so its entry says
@@ -3093,6 +3117,13 @@ client redacts the key from any error text the server echoes back. One caveat is
 yours to weigh: `config.yaml` is plain text, so on a shared machine prefer the
 environment variable, or restrict the file's permissions yourself.
 
+**A server's error shows its message, not its JSON.** When a server refuses a request with a
+4xx answer whose body is a JSON `error` object, apogee shows
+`apogee: upstream HTTP <status>: <message> (<code>)` — the code part only when the server sent
+one — plus ` (metadata: …)` when the error carries a `metadata` object, such as OpenRouter's
+`metadata.raw`. Any other body, every 5xx and a context-overflow answer show as the server sent
+them, and a key the server echoed back is still redacted.
+
 **The key need not live in this file.** An entry names its key one of three ways, and
 **exactly one** of them — a second source on one entry is a startup refusal, because
 nothing can say which one the file meant. `api-key:` is the literal token above.
@@ -3186,6 +3217,10 @@ one is in flight, sends, `/bg` and the other switching commands are refused with
 the verb returns. When the health wait times out the launcher deliberately leaves the server
 running and names its PID and log path; apogee prints that and adds the honest coda —
 the heartbeat will bind it if it comes up.
+
+After any of the three commands, the first heartbeat that cannot reach the server turns the
+footer offline straight away, not after the usual two misses. So a load that timed out while
+the server was still starting can show offline briefly until the server answers.
 
 One **file-only** key drives all of it, and it belongs to the server it fronts:
 
@@ -3568,8 +3603,12 @@ still answer. A git that needs a login it cannot get now fails within seconds, a
 tells the model why, above the exit code: `[git could not log in to the remote: workspace
 confinement skips Git Credential Manager, which must write outside the workspace, so a push, pull
 or fetch that needs a login cannot succeed in a confined call; ask the user to run it outside
-confinement]`. Run such a push or fetch yourself. Your git config files are never touched, and
-an unconfined run is unchanged.
+confinement]`. The line appears only when the call actually skipped Git Credential Manager and
+failed with git's own login-failure text, or as a `push`, `pull`, `fetch`, `clone` or `ls-remote`
+whose output names no other error — never for a rejected push, another git error, or a call that
+timed out without that login text. Run such
+a push or fetch yourself. Your git config files are never touched, and an unconfined run is
+unchanged.
 
 **Every Linux fence names the accesses it cannot cover**, and truncation is one of them: on a
 kernel older than **6.2** (landlock ABI 1–2 —
@@ -3652,16 +3691,19 @@ is refused rather than silently ignored), and the marking pass costs roughly a
 millisecond per file or directory — with a large `.git` or `node_modules` in the
 workspace it is a visible pause (measured: ~5 s to mark a 5,000-object tree, ~2 s to
 revert it). A session that starts in Auto with confinement on pays it at startup, behind a
-progress notice printed before the screen opens, so its first confined command finds the
+progress notice printed before the screen opens (`apogee: labelling the workspace … Low …`, also
+kept in the TUI's start-up session log), so its first confined command finds the
 walk already done; a session that moves onto Auto later, or a writable root added
 mid-session, pays it at the first confined command instead — and either way every later
 command in that session pays nothing. And one limit: what the Windows fence covers is
 workspace-scoped writes. A low-integrity process cannot write to an unmarked directory
-at all, so a confined `go build`, `pip install` or `npm ci` fails when it reaches its
-cache or `%TEMP%` outside the workspace. The scratch-directory redirect above sets the same
-variables on Windows, but whether the toolchains honour them under the low-integrity token
-is unverified — the Windows caches are a recorded follow-on in the issue register (capcom,
-`apogee-m3p`).
+at all. The scratch-directory redirect above works under the low-integrity token: its `tmp`,
+`go-build` and `cache` folders are created before the label pass, so they are marked low too,
+and a confined `go build`, `go test` or anything writing to `%TEMP%` uses the session's scratch
+folders. A cache the redirect does not cover — pip's or npm's folders under `%LOCALAPPDATA%` or
+`%APPDATA%` — is still outside the fence, and a write there fails, so a confined `pip install` or
+`npm ci` that reaches its cache still fails. Those caches are a recorded follow-on in the issue
+register (capcom, `apogee-m3p`).
 
 If the machine is disposable and you would rather have Auto unfenced there, `/confine`
 is the route. `/confine` (or `/confine status`) reports the backend, what it can
@@ -3717,7 +3759,10 @@ a relative target such as `./build` is allowed, and a path after the command end
 `&&`, a pipe, a redirect, a `#` comment or a line break — is not one of its operands — a
 fork bomb, a write to `~/.ssh`, to a credential or persistence file, or to a repository's
 git control plane (`.git/hooks`, `.git/config` or `.git/modules`), and a raw `dd` write to a
-block device (`dd … of=/dev/sd…`, `nvme`, `hd`, `mmcblk` or `disk`). The model gets back an error
+block device (`dd … of=/dev/sd…`, `nvme`, `hd`, `mmcblk` or `disk`). The rules for files in your
+home directory know its common spellings: `~`, `~user`, `$HOME`, `${HOME}`, `"$HOME"`,
+`/home/<user>`, `/Users/<user>` (and `C:\Users\<user>`), `%USERPROFILE%` and `$env:USERPROFILE`.
+The model gets back an error
 naming why, and — where the matched rule knows a
 sanctioned route — where to go instead: the `rm -rf` refusal, for one, says to re-issue the
 path relative to the workspace or delete through the native tools. The git control-plane
@@ -3854,7 +3899,9 @@ because it would match everything. So does a rule holding a control character (a
 break, an escape, DEL) or a Unicode bidi control, which would drive or reorder the screen that
 shows it; in a project file either one skips the project layer instead. A line a rule answered runs without the inherited `CDPATH`,
 `BASH_ENV` and `ENV` variables and without exported bash functions, since each changes what the line
-does without appearing in it; a line you approved yourself keeps your full environment.
+does without appearing in it; a line you approved yourself keeps your full environment. The same
+holds for a Console: one that `console_open` starts on a rule's answer runs without them, and one
+you approved keeps your full environment.
 
 A call a rule cleared is never silent: the transcript names the rules in place of your answer —
 ``approval allowed by project rule `go test`: terminal``, or `global rule` for one of yours — and the

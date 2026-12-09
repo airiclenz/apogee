@@ -14,13 +14,13 @@ results window.
 
 It never detaches. The daemon stays in the foreground and writes plain timestamped
 lines to stdout; the host's own supervisor owns restarts and log retention, and
-[`apogee daemon install`](#the-unit-that-runs-it--apogee-daemon-install) writes the unit
+[`apogee daemon install`](#running-the-daemon-as-a-service--apogee-daemon-install) writes the unit
 that does it.
 
-## The file is the whole contract
+## Defining schedules — `schedules.yaml`
 
-There is no `apogee daemon add` and no hidden state: `~/.apogee/daemon/schedules.yaml`
-says what runs. The first run of `apogee daemon` creates it from a commented template
+`~/.apogee/daemon/schedules.yaml` says what runs: there is no `apogee daemon add` and no
+hidden state. The first run of `apogee daemon` creates it from a commented template
 compiled into the binary — every line commented out, which is a valid *empty* file, so a
 fresh daemon starts, says it has 0 schedules and watches — and an existing file is never
 overwritten.
@@ -81,7 +81,7 @@ daemon adopts it — nothing fires the moment the daemon starts, so a supervisor
 loop can never become a firing storm, and restarting the daemon restarts every cycle.
 If a run is still going when the next tick comes due, that tick is skipped, not queued.
 
-## What a firing leaves behind
+## What each scheduled run leaves behind
 
 A firing is an unattended run, so it never asks: every gated action is refused rather
 than parked, `ask_user` and `present_document` are not registered, and no MCP server is
@@ -110,11 +110,11 @@ in the log before the firing runs, with the reason and the file to fix, in the s
 Afterwards the log names what the firing **changed**: a `changed — 2 file(s) this run:` header and
 one indented path per file, in the order the run first touched each — everything its writes touched,
 deletions and the source side of a move included, which is why the header says *changed*. Under it,
-on the same terms the headless Driver offers it, the log names the command that puts the firing's
+on the same terms `apogee headless` offers it, the log names the command that puts the firing's
 last exchange back — `  undo with: apogee undo <session-id>` — so a supervisor reading the log days
 later has somewhere to go: the session's snapshots outlive the process that wrote them, and the
-[verb](headless.md) previews before it reverts. The offer is left off where there is nothing behind
-it — an unsaved record, or a firing whose undo was the narrower in-memory one. A `plan` firing
+[verb](headless.md#undoing-a-headless-run--apogee-undo) previews before it reverts. The offer is left
+off where there is nothing behind it — an unsaved record, or a firing whose undo was the narrower in-memory one. A `plan` firing
 changes nothing and logs no such block.
 
 **While a firing runs it can be watched.** Each firing writes an **Event journal** beside its
@@ -239,7 +239,7 @@ A firing whose server is still loading its model waits the load out (see
 says so as each model call starts waiting: `loading   nightly-audit — workstation is still loading
 its model (HTTP 503) — waiting up to 10m`.
 
-## The unit that runs it — `apogee daemon install`
+## Running the daemon as a service — `apogee daemon install`
 
 `apogee daemon install` writes the unit that makes this host run `apogee daemon` for
 you, then prints the one command that activates it. It never runs that command itself:

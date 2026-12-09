@@ -1,4 +1,4 @@
-# In-chat commands, skills, and file references
+# apogee commands and keys — slash commands, skills and @file references
 
 The reference for apogee's terminal UI: every slash command, the keys and mouse gestures, the
 start-up session log, the status line, approvals, how tool answers read, suggested skills,
@@ -10,29 +10,37 @@ containing spaces is written quoted — `@"docs/my plan.md"` (single quotes are 
 too) — and the autocomplete keeps completing across the spaces and inserts the quotes
 for you.
 
-Both work **anywhere in the line and at any time**: the menu completes the token your
-cursor is on, so you can start typing a message and reach for a command halfway
-through, or go back and fix a misspelled name. Accepting a command from the menu
-**runs it and keeps the rest of your draft** — unless the command takes arguments, in
-which case the menu completes it to `/command ` and waits for you to type them; `/model`,
-`/server`, `/sub-agents-server` and `/skills` are the exception to that exception and run straight
-away, since bare they only open a picker or print a report. The menu stays open while the model is working, too —
-commands that need a quiet engine wear a `— runs at idle` tag for as long as the engine
-is busy, and picking one anyway **queues** it — it shows as a `queued command: /…` row above
-the box and runs as soon as the model is done — while `/version`, `/help`, `/usage`,
-`/inspect`, `/thinking`, `/advice`, `/mcp`, `/workflows`, `/effort`, `/schedule`, `/schedule-stop`, `/sub-agents-server`, `/skills`' listing,
-`/panel`'s report and `/confine`'s status report answer immediately — and so does `/git`, though while the model works its answer is
-the note that git actions wait for the Turn to end. Once the engine is idle that tag is gone from the menu entirely — there
-is nothing left for it to warn about. A token
-lights up in the box exactly when it resolves — the `skill` role for a skill your catalog
-has, the `file-ref` role for a file your workspace has (violet and green under `dark`) — so
-a typo is visible before you send.
+Both work **anywhere in the line and at any time**:
+
+- **The menu completes the token your cursor is on**, so you can start typing a message and reach
+  for a command halfway through, or go back and fix a misspelled name.
+- **Accepting a command from the menu runs it and keeps the rest of your draft.** A command that
+  takes arguments is completed to `/command ` instead, and waits for you to type them. `/model`,
+  `/server`, `/sub-agents-server` and `/skills` are the exception to that exception and run straight
+  away, since bare they only open a picker or print a report.
+- **The menu stays open while the model is working.** Commands that need a quiet engine wear a
+  `— runs at idle` tag for as long as the engine is busy, and picking one anyway **queues** it: it
+  shows as a `queued command: /…` row above the box and runs as soon as the model is done. Once the
+  engine is idle that tag is gone from the menu entirely — there is nothing left for it to warn
+  about.
+- **Some commands answer at once, even mid-run:** `/version`, `/help`, `/usage`, `/inspect`,
+  `/thinking`, `/advice`, `/mcp`, `/workflows`, `/effort`, `/schedule`, `/schedule-stop`,
+  `/sub-agents-server`, `/skills`' listing, `/panel`'s report and `/confine`'s status report — and
+  so does `/git`, though while the model works its answer is the note that git actions wait for the
+  Turn to end. The table's last column says which is which.
+- **A token lights up in the box exactly when it resolves** — the `skill` role for a skill your
+  catalog has, the `file-ref` role for a file your workspace has (violet and green under `dark`) —
+  so a typo is visible before you send.
+
+## Slash commands
+
+Every command, what it does, and whether it runs while the model is working:
 
 | What you type | Does | While the model works (✅ runs now; ⧖ queued, runs at idle) |
 |---|---|---|
 | `/<skill-id>` | Invoke a skill — type its id anywhere in your message | ✅ rides the queued message |
 | `@<path>` | Hand a workspace file to the model | ✅ rides the queued message |
-| `/skills` | List the discovered skills — id, name, summary, any declared `triggers:`, and where each came from; `/skills export <id>` copies a skill apogee [ships](configuration.md#skills-apogee-ships--use-shipped-skills) into `~/.apogee/skills/<id>/` so you can edit it | ✅ listing only |
+| `/skills` | List the discovered skills — id, name, summary, any declared `triggers:`, and where each came from; `/skills export <id>` copies a skill apogee [ships](configuration.md#skills-apogee-ships--use-shipped-skills) into `~/.apogee/skills/<id>/` so you can edit it. With no skill found it lists every folder discovery reads, lowest precedence first, so the last line wins an id clash; the three read only with [`use-project-skills`](configuration.md#skills-a-repository-ships--use-project-skills) on are marked `(only when use-project-skills is on)`, and the project's `.claude/skills` and `.copilot/skills` lines are left out when the project root is your home folder | ✅ listing only |
 | `/version` | Show the apogee version | ✅ |
 | `/help` | List every command with its one-line summary, then the key legend — `⏎ send`, `ctrl+g send now`, the newline chord your terminal delivers (`⌥⏎`, or `⇧⏎/⌥⏎` once the enhanced keyboard protocol is negotiated), `↑/↓ recall`, `esc×2 cancel`, `^x stop`, `⌃c quit`, `⇧⇥ mode`, `PgUp/PgDn scroll`, `⌥↑/⌥↓ navigate (←/→ region, ⏎ act, ^x stop, esc leave)` — as a transcript note | ✅ |
 | `/usage` | What this session has spent — one row for the main agent, one per sub-agent, one per workflow (named for it; a `fan_out`, a recipe or a background workflow, its item runs and the runs they spawned summed), and a session total; a `cached` column joins them when the server reports how much of a prompt it answered from its own cache, a `cost` column joins them once a call ran on a server with a `price:` — the amount in your `currency:` label (in a resumed session priced under another label, that session's own label, and the calls it makes after the resume count as unpriced, since their price was reckoned in yours), `—` on a row whose calls were all unpriced, and `≥` before an amount that covers only some of its calls — and a `served:` line above the rows names the models the server actually answered with once a reply has carried one | ✅ |
@@ -69,6 +77,8 @@ apogee says `unknown command or skill: /… — nothing sent` and leaves your li
 Anywhere else in a message a slash is just text, so paths like `/usr/bin` travel
 untouched.
 
+## Giving the model a file — `@path` (text, PDFs, large files)
+
 An `@` reference hands the model what the file **says**, not its bytes. A PDF is read for
 its text — page by page, with a `[Page N]` marker before each — and the header above it
 says as much: `(PDF, 27 pages; extracted text, read-only)`, so the model knows it is
@@ -86,6 +96,8 @@ reference is clipped you see a note (`@notes.md clipped to 32k tokens — read_f
 the rest`), not an error: the message went ahead. A PDF's text is joined back into sentences
 where the document broke a line at every word, so the model reads prose rather than a
 column of words; paragraph breaks are kept.
+
+### Images — `@shot.png` and `⌃v` paste
 
 An `@` reference to an image — a PNG, JPEG, GIF or WebP file — sends the model the
 image itself, on a server whose entry has
@@ -117,6 +129,8 @@ does not take them; they wait for the next send at idle. An image over the limit
 refused in the status line, and a clipboard image on a server without `vision: true` is
 refused there too, with the same reason an `@` reference to an image gives.
 
+## Keys, the mouse and sub-agent run views
+
 The keys are few, and the empty prompt box advertises them: `⏎` sends — *queues*, while
 the model works, and a queued message waits for a running group of sub-agents to finish, the ones
 still waiting for a slot included, then lands; while one is still waiting the status line reads
@@ -126,7 +140,12 @@ so, and your message lands once the running ones finish. At idle `ctrl+g` sends 
 A command that needs a quiet engine queues the same way — `⏎` on `/clear` mid-run stages a
 `queued command: /clear` row above the box, below any queued messages, and the queued commands
 run in the order you typed them the moment the model is idle, **before** any queued message is
-sent, so a `/clear` typed ahead of a message clears first. `⌫` on an empty box takes the newest
+sent, so a `/clear` typed ahead of a message clears first. If the run ends while `/model <profile>`,
+`/unload-model` or `/stop-server` is restarting the server, or while a `/sessions` load, a `/bg` launch or a git
+action is still running, queued messages stay queued: the note naming what they wait for shows
+once, and they are sent on their own when it finishes — after a launcher command, once the next
+heartbeat has also seen the server. Messages held back by a cancel or an error still wait for `⏎`.
+`⌫` on an empty box takes the newest
 row back into the editor — a queued command first, then a queued message — and with nothing
 queued it drops the newest attached image. Cancelling the run does
 not drop a queued command: it runs at that idle, while queued messages are held for your next
@@ -183,7 +202,10 @@ model segment are the other click targets there: clicking the git segment opens 
 [git actions](#git-actions--git-and-the-footers-git-segment) picker, as `/git` does, and clicking
 the model segment opens what bare `/model` opens. A switch of model waits for idle, so while a run,
 a git action or a `/bg` launch is under way, or a call awaits approval or a question is up, that
-click opens nothing and notes `switching model waits until apogee is idle`. When a mode gates a
+click opens nothing and notes `switching model waits until apogee is idle`. While a launcher
+command is still restarting the server — `/model <profile>`, `/unload-model` or `/stop-server` — the
+click opens nothing either and names that command instead (`profile load in flight — <profile>`).
+When a mode gates a
 call, the approval prompt's decision keys — `a`, `s`, `d`, and the `⏎` that takes the
 highlighted row — take effect a moment after the prompt appears, so a keystroke already
 in flight cannot answer a call you have not read; `esc` is live from the instant the
@@ -560,6 +582,16 @@ that reaps a git that will never finish. A staging `git add` that times out or i
 in the result, and names `.git/index.lock` when that file was left behind; apogee never deletes it,
 so remove it yourself once no git process is running.
 
+**Which files a command changed.** After every tool call that runs a program — `terminal`,
+`python_exec`, `run_tests` and the rest — apogee compares `git status` before and after it, and when
+workspace files changed the result ends with a line the model reads:
+`[warning: this command changed workspace files: …]`, naming up to ten paths and `… and N more`
+beyond them. A failed command gets the line too, since it may have written before it failed. It
+works in every mode and only reports; outside a git repository, or when git errors, the check is
+skipped for that call without a word. Each `git status` gets 30 seconds. When one does not answer
+in time, the session says once `workspace-change check skipped: git status did not answer in 30 s`,
+and after three such misses the check is off for the rest of the session, sub-agents included.
+
 **Where `run_tests` runs.** `run_tests` picks its runner from the project markers (`go.mod`, then
 `pytest.ini` or a pytest section in `pyproject.toml`, then a `package.json` test script) at its
 `path` or the nearest directory above it, up to the workspace root — never below `path`, and a
@@ -712,6 +744,13 @@ so the narrower answer never reads as a broken one. If an image cannot be taken 
 slow git — apogee warns once for that exchange and tries again at the next, rather than retrying
 before every write.
 
+The image that closes an exchange is taken when the exchange ends, and apogee waits for git as long
+as the snapshot store allows — a slow box gets a slow snapshot, not a lost one. Cancelling the run
+(`esc` twice) ends that wait, and closing an exchange you stopped waits at most two minutes for its
+image. A closing image that does not complete says so in one line:
+`undo: this Exchange's workspace snapshot did not complete — /undo covers only the edits apogee's file tools made: <cause>`
+— and that exchange's `/undo` falls back to those edits.
+
 Both verbs **run at idle** — typed while the model works, they queue and run once it has finished.
 
 ## Git actions — `/git` and the footer's git segment
@@ -753,7 +792,13 @@ content merge — is refused, with a note naming the key. Outside any git reposi
 included), no `post-merge` on a pull and no `post-checkout` on a switch; when you rely on a hook,
 run that git in a shell. A repository whose own config defines a hook (`hook.<name>.command`, git
 2.54 and later) is refused like any other key above. Your global git config still applies,
-including a hook it defines with `hook.<name>.command`.
+including a hook it defines with `hook.<name>.command`. **The system git config
+(`/etc/gitconfig`, or Git for Windows' own) is never read** — every call through that hardened
+runner carries `GIT_CONFIG_NOSYSTEM=1` — so no system credential helper or any other system key
+applies. The one exception is the line-ending keys `core.autocrlf`, `core.eol` and `core.safecrlf`:
+apogee passes on the value git itself would use, system file included and your global or repository
+value winning over it as usual, so a Windows checkout's line endings compare the way plain `git`
+sees them. This covers apogee's own git calls, not a `git` command the model runs through `terminal`.
 
 **They wait for a quiet moment, and the session waits for them.** The picker opens only while the
 agent is idle: mid-run, or with an approval or a question waiting on you, the click and `/git`

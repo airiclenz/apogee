@@ -5,6 +5,8 @@ roots, endpoint reachability), `probe model`'s capability battery, `probe termin
 config`, `probe context`'s Turn-1 context cost, and the hidden `--tui-trace` / `--tui-diag` flags
 for rendering bug reports.
 
+## What Auto can do on this machine — `apogee probe`
+
 `apogee probe` answers "what would Auto do on this machine?" without running an agent.
 It reads `config.yaml` and the `APOGEE_*` environment exactly as a session would, and
 reports the OS/arch, the confinement backend and what it can *actually* enforce here,
@@ -55,6 +57,8 @@ instead — `namespace (fs-write: unavailable · network: unavailable · why: bw
 naming the host fact that stands between you and a confined Auto. bwrap is only ever taken
 from those four system directories; one found only on `PATH` is never run and reads
 `why: bwrap at <path> is outside the trusted system directories`.
+
+## Test a model's tool calling — `apogee probe model`
 
 `apogee probe model` is the other half, and it is deliberately an **explicit act**
 rather than something the bare noun triggers, because it costs live model calls *and*
@@ -114,6 +118,8 @@ they look at the server, and a source that refuses — an `api-key-cmd:` that fa
 `api-key-env:` naming a variable that is not set — fails the command with that source's own
 message rather than probing unauthenticated: *unreachable* would be the wrong finding.
 
+## Measure your terminal — `apogee probe terminal`
+
 `apogee probe terminal` is the third subject, and it is free like the host report. It
 **measures** the terminal instead of trusting it: it writes real escape sequences to your
 terminal and reads the answers back, then prints what it found — how it answers about
@@ -141,6 +147,8 @@ last-column wrap
     wrote one more          7,2           7,2          7,2
   OK — the terminal holds a pending wrap at the last column — the semantics the renderer emits against
 ```
+
+## Show the resolved config — `apogee probe config`
 
 `apogee probe config` is the fourth subject, free like the host report: it answers "what do the
 config files say?" — `config.yaml` with the Project config of the current directory's Project
@@ -188,9 +196,12 @@ resolved
   ...
 ```
 
+## What apogee sends the model first — `apogee probe context`
+
 `apogee probe context` is the fifth subject, free like the host report by default: it answers
-"what does apogee itself put in front of the model at Turn 1?" — the **Context cost**
-(`capcom know show context-cost`, [ADR 0079](../../.capcom/knowledge/decisions/adr-0079.md)). It
+"what does apogee itself put in front of the model at Turn 1?" — the
+[**Context cost**](../../.capcom/knowledge/glossary/glossary-context/context-cost.md)
+([ADR 0079](../../.capcom/knowledge/decisions/adr-0079.md)). It
 composes the configuration a session on this host would start with, under the mode the session
 would start in (`--mode` picks another — the mode matters, since Plan filters the tool menu and
 adds a bullet to the orientation), constructs an idle agent from it and reads what that agent
@@ -222,8 +233,9 @@ re-rendered through the ratio that measurement calibrated, which the header then
 `calibrated`. It says so on stderr before the call, and it still writes nothing. Advise and shape
 Reactions add their directives only once a request is in flight, so an idle estimate cannot see
 them: with none armed the table ends on the total row; with one or more armed the offline report
-adds a line saying so, and `--live` sends **twice** — as configured, then under Bypass — and
-prints both counts as `as configured` and `bypass` columns, with the line `Reactions add N tokens
+adds a line saying so, and `--live` sends **twice** — as configured, then under
+[Bypass](configuration.md#environment-overrides) (`--bypass`: advise and shape Reactions of user or
+bench origin off) — and prints both counts as `as configured` and `bypass` columns, with the line `Reactions add N tokens
 at Turn 1` stating their difference. Of your own `advise:` entries, one on `session-started` or
 `pre-request` answers before Turn 1 is sent: `--live` runs a `session-started` one at the session
 boundary and a `pre-request` one on the request, as a session would, and their fences ride the
@@ -231,10 +243,14 @@ boundary and a `pre-request` one on the request, as a session would, and their f
 `post-response` fires later and adds nothing there. On a stock install nothing is armed, so
 `--live` costs one request.
 
+## Reports strip terminal control characters
+
 All five reports are printed with terminal control characters and bidi overrides removed: a
 server you are probing *because* you distrust it — a terminal that answers the measurement
 with escape sequences, or a config file whose text the report quotes — must not be able to
 repaint the diagnostic that judges it.
+
+## Record a rendering bug — `--tui-trace` and `--tui-diag`
 
 **When a frame comes out wrong**, two hidden flags on `apogee` itself —
 they sit on the root command, not on `apogee probe` — record the evidence a rendering bug is

@@ -1,45 +1,27 @@
 # Reactions — run commands, webhooks and MCP tools on session events (`reactions:`)
 
 This page is the reference for the `reactions:` list in apogee's `config.yaml` — what other coding
-agents call hooks. It covers the three action keys (`run:`, `advise:`, `gate:`), the Moments each
-fires on, the JSON payload a handler receives, a ready-made push notification example, and how
-timeouts, failures, live reload and a repository's own entries behave.
+agents call hooks. It covers the three action keys (`run:`, `advise:`, `gate:`), the Moments
+(session events) each fires on, the JSON payload a handler receives, a ready-made push
+notification example, and how timeouts, failures, live reload and a repository's own entries
+behave.
 
-`reactions:` in `~/.apogee/config.yaml` is a list of Reactions apogee runs when something happens
-in a session. Each entry names the moments it fires on and the
-action it takes: `run:` — an argv list run directly, a URL the moment is POSTed to as JSON, or a
-tool on one of your MCP servers — after the moment; `advise:` — a command whose standard output, a
-webhook whose reply, or an MCP tool whose answer the model reads inside a fence apogee writes: as a
-trailer on a tool result, ahead of your next message when a session starts or after a compaction
-fold, or on the tail of the request about to be sent, before a request or after a reply; or `gate:` — a command, webhook or MCP tool asked whether a tool call may run — before it.
+`reactions:` is a list in `~/.apogee/config.yaml` of Reactions apogee runs when something happens
+in a session. Each entry names the moments it fires on — an exchange ends, a file changes, an
+approval waits, … — and the action it takes. There are three action keys:
+
+- `run:` runs after the moment and only watches: an argv list run directly, a URL the moment is
+  POSTed to as JSON, or a tool on one of your MCP servers.
+- `advise:` reaches the model as advice from you: a command's standard output, a webhook's reply
+  or an MCP tool's answer, which the model reads inside a fence apogee writes — as a trailer on a
+  tool result, ahead of your next message when a session starts or after a compaction fold, or on
+  the tail of the request about to be sent, before a request or after a reply.
+- `gate:` is asked, before a tool call runs, whether the call may run: a command, webhook or MCP
+  tool that can deny the call or put it to you.
+
 Every key takes the same three shapes, an argv list, a webhook mapping or an MCP mapping; the key
 decides what the answer is worth. The list is empty by default, so a fresh install runs
 nothing and reports nothing.
-
-A `run:` entry is told what **already happened**. It cannot delay a turn, answer an approval, or
-change anything about the run it is watching, and nothing it prints, returns or answers reaches
-the model, the conversation or the saved session — its failure is yours to see and nobody else's.
-It is a [Reaction](../../.capcom/knowledge/glossary.md) of **user** origin and **observe** class: it watches. The
-other two keys are the same origin at the two classes the loop **waits** on. An `advise:` entry
-(class **advise**) runs after a tool call finished, and what it prints — or, as a webhook or an MCP tool, answers —
-is appended to that call's result inside a fence apogee writes, so the model reads it as advice from you and not as the
-tool's own output; on `session-started` or `compaction-finished` it runs in the background instead,
-and its answer is fenced ahead of the text of the next user message the model reads; on `pre-request` or
-`post-response` it runs while the loop waits, and its answer is fenced on the tail of the request about to be
-sent, and on that request alone. A `gate:` entry (class **gate**) is asked, before a tool call runs, whether the
-call may — and it can say `deny`, or `ask` to put the call to you, but never approve a call on
-your behalf. A Floor guard is the engine's own `shape (view)` Reaction — it fires on a Moment
-inside the loop and rewrites what the model sees — and the engine's own `advise` Reaction is the
-[context-fill notice](configuration.md#context-fill-notice), which appends its line to a tool
-result the way an `advise:` entry does; yours fires on your own machine, as your
-configuration rather than a model action. Of the five in-loop seams, a `gate:` entry reacts at
-`pre-tool-exec` and an `advise:` entry at `post-tool-result` (or its `file-changed` narrowing),
-`pre-request` and `post-response`; `history-rewrite` takes no user entry. Beyond the seams, an `advise:` entry takes two notices as well —
-`session-started`, to brief a session, and `compaction-finished`, to brief it again after its
-history was folded. Every notice below reports a thing that is over.
-([ADR 0076](../../.capcom/knowledge/decisions/adr-0076.md) is the
-decision — the origin and class vocabulary, and which cells a user entry may take; ADR 0073,
-which it supersedes in part, is the reasoning behind the `run:` posture.)
 
 The same list is fired by every front-end — the interactive TUI, a `/schedule` firing inside it,
 [`apogee headless`](headless.md) and an [`apogee daemon`](daemon.md) firing — from one library, so
@@ -66,7 +48,10 @@ holds for an `advise:` entry on `session-started`: armed before the first prompt
 and its briefing lands in that prompt; armed later, it briefs the next session. A
 `compaction-finished` entry has no window — it fires at the next fold after it is armed.
 
-## An entry
+## Writing a reaction entry
+
+Each entry under `reactions:` is a mapping with an `id:`, an `on:` list and at least one action
+key:
 
 ```yaml
 # ~/.apogee/config.yaml
@@ -130,6 +115,33 @@ that is blank are each refused.
 The block is file-only: there is no flag and no environment variable for it. `/settings` shows a
 read-only `reactions:` row counting what is armed, and `⏎` on it opens your editor, because no
 settings row can write a list this shape.
+
+### What each action key can and cannot do
+
+A `run:` entry is told what **already happened**. It cannot delay a turn, answer an approval, or
+change anything about the run it is watching, and nothing it prints, returns or answers reaches
+the model, the conversation or the saved session — its failure is yours to see and nobody else's.
+It is a [Reaction](../../.capcom/knowledge/glossary/glossary-reactions/reaction.md) of **user** origin and **observe** class: it watches. The
+other two keys are the same origin at the two classes the loop **waits** on. An `advise:` entry
+(class **advise**) runs after a tool call finished, and what it prints — or, as a webhook or an MCP tool, answers —
+is appended to that call's result inside a fence apogee writes, so the model reads it as advice from you and not as the
+tool's own output; on `session-started` or `compaction-finished` it runs in the background instead,
+and its answer is fenced ahead of the text of the next user message the model reads; on `pre-request` or
+`post-response` it runs while the loop waits, and its answer is fenced on the tail of the request about to be
+sent, and on that request alone. A `gate:` entry (class **gate**) is asked, before a tool call runs, whether the
+call may — and it can say `deny`, or `ask` to put the call to you, but never approve a call on
+your behalf. A Floor guard is the engine's own `shape (view)` Reaction — it fires on a Moment
+inside the loop and rewrites what the model sees — and the engine's own `advise` Reaction is the
+[context-fill notice](configuration.md#context-fill-notice), which appends its line to a tool
+result the way an `advise:` entry does; yours fires on your own machine, as your
+configuration rather than a model action. Of the five in-loop seams, a `gate:` entry reacts at
+`pre-tool-exec` and an `advise:` entry at `post-tool-result` (or its `file-changed` narrowing),
+`pre-request` and `post-response`; `history-rewrite` takes no user entry. Beyond the seams, an `advise:` entry takes two notices as well —
+`session-started`, to brief a session, and `compaction-finished`, to brief it again after its
+history was folded. Every notice below reports a thing that is over.
+([ADR 0076](../../.capcom/knowledge/decisions/adr-0076.md) is the
+decision — the origin and class vocabulary, and which cells a user entry may take; ADR 0073,
+which it supersedes in part, is the reasoning behind the `run:` posture.)
 
 ## The fourteen notices
 
