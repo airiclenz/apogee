@@ -133,6 +133,47 @@ func TestReportUnreachableEndpoint(t *testing.T) {
 	}
 }
 
+// The reachable line names the path the models probe asked: an `api-prefix: /` entry reports
+// GET /models, whether it answered or not, and a Discovery that names no path — one a Driver
+// assembled by hand — renders the default entry's GET /v1/models, byte for byte as before.
+func TestReportNamesTheModelsPathItAsked(t *testing.T) {
+	t.Parallel()
+	prefixed := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{Models: openAIModels}},
+		stubllm.WithAPIPrefix("/"))
+	closed := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{Models: openAIModels}})
+	closedURL := closed.URL
+	closed.Close() // the port is now closed: the probe's dial is refused
+
+	cases := []struct {
+		name string
+		host probe.Host
+		want string
+	}{
+		{
+			name: "a prefix-less entry that answered",
+			host: probe.GatherHost(context.Background(), probe.Inputs{Endpoint: prefixed.URL, APIPrefix: "/"}),
+			want: "reachable:     yes — GET /models answered\n",
+		},
+		{
+			name: "a prefix-less entry that did not answer",
+			host: probe.GatherHost(context.Background(), probe.Inputs{Endpoint: closedURL, APIPrefix: "/"}),
+			want: "reachable:     NO — GET /models did not complete: ",
+		},
+		{
+			name: "a hand-assembled Discovery with no path",
+			host: probe.Host{Discovery: probe.Discovery{Endpoint: "http://box", Attempted: true, Reached: true}},
+			want: "reachable:     yes — GET /v1/models answered\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if report := tc.host.Report(); !strings.Contains(report, tc.want) {
+				t.Errorf("report lacks %q:\n%s", tc.want, report)
+			}
+		})
+	}
+}
+
 // With no endpoint configured there is nothing to ask — the report says so and names the three
 // places an endpoint can come from, instead of reporting a failure the user did not cause.
 func TestReportNoEndpointConfigured(t *testing.T) {

@@ -206,10 +206,12 @@ func (b upstreamBinding) delegationTarget() apogee.DelegationTarget {
 	}
 }
 
-// probeDial sets the dial fields `apogee probe` discovers with: the endpoint, the key and the wire,
-// folded the way the Monitor folds it. A probe sends no body, so request-extra has no field here.
+// probeDial sets the dial fields `apogee probe` discovers with: the endpoint, the key, the wire,
+// folded the way the Monitor folds it, and the API prefix the models probe asks under. A probe
+// sends no body, so request-extra has no field here.
 func (b upstreamBinding) probeDial(in *probe.Inputs) {
 	in.Endpoint = b.Endpoint
 	in.APIKey = b.APIKey
 	in.Wire = provider.WireFor(b.Wire)
+	in.APIPrefix = b.APIPrefix
 }

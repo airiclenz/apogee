@@ -146,7 +146,9 @@ func probeModelCommand() *cobra.Command {
 			// a later OFFLINE session has in hand when it resolves identity.
 			label := opts.Model
 			if label == "" {
-				discovery := upstreamBinding{Endpoint: binding.Endpoint, APIKey: binding.APIKey, Wire: binding.Wire}
+				discovery := upstreamBinding{
+					Endpoint: binding.Endpoint, APIKey: binding.APIKey, Wire: binding.Wire, APIPrefix: binding.APIPrefix,
+				}
 				info, derr := discovery.Client().Discover(cmd.Context())
 				if derr != nil {
 					return derr

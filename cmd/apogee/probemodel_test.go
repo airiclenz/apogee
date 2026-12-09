@@ -523,6 +523,9 @@ func writeProbeConfig(t *testing.T, configHome string, upstream config.ServerEnt
 	if upstream.Model != "" {
 		entry += "    model: " + upstream.Model + "\n"
 	}
+	if upstream.APIPrefix != "" {
+		entry += "    api-prefix: " + upstream.APIPrefix + "\n"
+	}
 	entry += "server: " + upstream.Name + "\n"
 	if err := os.WriteFile(filepath.Join(configHome, "config.yaml"), []byte(body+entry), 0o600); err != nil {
 		t.Fatalf("write config.yaml: %v", err)
@@ -563,6 +566,38 @@ func TestProbeModelSendsTheConfiguredAPIKey(t *testing.T) {
 	}
 	if !sawBattery {
 		t.Errorf("no battery request was recorded (entries=%v)", entries)
+	}
+}
+
+// The label discovery `probe model` runs when no --model is pinned asks under the entry's
+// `api-prefix:`: an entry whose server serves its API at the root (`api-prefix: /`) is asked GET
+// /models, and the battery that follows posts to the same root. The stub serves nothing under
+// /v1 and scripts no battery reply, so the command's own outcome is not the claim here — the
+// paths the server saw are.
+func TestProbeModelLabelDiscoveryAsksUnderTheEntrysAPIPrefix(t *testing.T) {
+	t.Parallel()
+	up := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{
+		Models: []stubllm.DiscoveredModel{{ID: "prefixless-model", ContextLength: 4096}},
+	}}, stubllm.WithAPIPrefix("/"))
+	configHome := t.TempDir()
+	writeProbeConfig(t, configHome, config.ServerEntry{Name: "probe-target", Endpoint: up.URL, APIPrefix: "/"}, "")
+	cmd := newProbeCommand()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetArgs([]string{"model", "--config", configHome, "--no-save"})
+
+	_ = cmd.ExecuteContext(context.Background())
+
+	probes := up.Probes()
+	if len(probes) == 0 || probes[0].Path != "/models" {
+		t.Fatalf("label discovery asked %+v, want GET /models first\n%s", probes, out.String())
+	}
+	if strays := up.Strays(); len(strays) != 0 {
+		t.Errorf("probe model dialled paths the server does not serve: %+v", strays)
+	}
+	if len(up.Requests()) == 0 {
+		t.Errorf("the battery never reached /chat/completions under the prefix\n%s", out.String())
 	}
 }
 

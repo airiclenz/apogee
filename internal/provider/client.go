@@ -474,6 +474,11 @@ func (c *Client) apiPath(suffix string) string {
 	return resolveAPIPrefix(c.apiPrefix) + suffix
 }
 
+// ModelsPath reports the path model discovery GETs on this Client — the API prefix (see
+// WithAPIPrefix) joined to "/models", on either wire — so a report can name the request the
+// Client actually makes rather than re-deriving it.
+func (c *Client) ModelsPath() string { return c.apiPath(modelsSuffix) }
+
 // resolveAPIPrefix maps a WithAPIPrefix value onto the prefix a path is built from: empty is
 // defaultAPIPrefix, and every other value loses its trailing slashes — so "/" is no prefix.
 func resolveAPIPrefix(prefix string) string {

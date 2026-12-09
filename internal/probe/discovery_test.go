@@ -20,7 +20,7 @@ func TestDiscoverSendsAPIKey(t *testing.T) {
 		stubllm.Script{Discovery: stubllm.Discovery{Models: openAIModels, Props: llamaCppProps}},
 		stubllm.WithAPIKey("tok"))
 
-	d := probe.Discover(context.Background(), srv.URL, "tok", provider.WireOpenAI)
+	d := probe.Discover(context.Background(), srv.URL, "tok", provider.WireOpenAI, "")
 
 	if !d.Reached {
 		t.Fatalf("Reached = false against a keyed server (Failure = %q)", d.Failure)
@@ -42,7 +42,7 @@ func TestDiscoverWithoutAPIKeySendsNoAuthHeader(t *testing.T) {
 	t.Parallel()
 	srv := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{Models: openAIModels, Props: llamaCppProps}})
 
-	if d := probe.Discover(context.Background(), srv.URL, "", provider.WireOpenAI); !d.Reached {
+	if d := probe.Discover(context.Background(), srv.URL, "", provider.WireOpenAI, ""); !d.Reached {
 		t.Fatalf("Reached = false (Failure = %q)", d.Failure)
 	}
 	probes := srv.Probes()
@@ -99,5 +99,44 @@ func TestDiscoverOnTheAnthropicWireCarriesItsHeadersAndSkipsProps(t *testing.T) 
 	}
 	if strings.Contains(report, "bearer token") {
 		t.Errorf("report claims a bearer token on the anthropic wire:\n%s", report)
+	}
+}
+
+// An entry whose API has no /v1 (`api-prefix: /`, as GitHub Copilot serves /models at its root)
+// is asked at the path it serves: the models probe goes to /models, /props stays at the root, and
+// the Discovery names the path asked. The stub serves nothing under /v1 here, so a probe that kept
+// the default path would fail discovery and land in the stray log.
+func TestDiscoverAsksUnderTheAPIPrefix(t *testing.T) {
+	t.Parallel()
+	srv := stubllm.New(t,
+		stubllm.Script{Discovery: stubllm.Discovery{Models: openAIModels, Props: llamaCppProps}},
+		stubllm.WithAPIPrefix("/"))
+
+	d := probe.Discover(context.Background(), srv.URL, "", provider.WireOpenAI, "/")
+
+	if !d.Reached || d.ModelsPath != "/models" || d.RuntimeContextWindow != llamaCppProps.NCtx {
+		t.Fatalf("Discovery = %+v, want reached on /models with the /props window", d)
+	}
+	var paths []string
+	for _, p := range srv.Probes() {
+		paths = append(paths, p.Path)
+	}
+	if strings.Join(paths, " ") != "/models /props" {
+		t.Errorf("the probe asked %v, want /models then /props", paths)
+	}
+	if strays := srv.Strays(); len(strays) != 0 {
+		t.Errorf("the probe dialled paths the server does not serve: %+v", strays)
+	}
+}
+
+// A default entry (no api-prefix) still asks /v1/models, and the Discovery says so.
+func TestDiscoverDefaultsToTheV1Prefix(t *testing.T) {
+	t.Parallel()
+	srv := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{Models: openAIModels}})
+
+	d := probe.Discover(context.Background(), srv.URL, "", provider.WireOpenAI, "")
+
+	if !d.Reached || d.ModelsPath != "/v1/models" {
+		t.Fatalf("Discovery = %+v, want reached on /v1/models", d)
 	}
 }

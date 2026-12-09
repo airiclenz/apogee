@@ -289,7 +289,7 @@ func TestDial_DelegationTargetCarriesTheDialFields(t *testing.T) {
 	}
 }
 
-// probeDial sets the probe's three dial fields, the wire folded the way the Monitor folds it, and
+// probeDial sets the probe's four dial fields, the wire folded the way the Monitor folds it, and
 // leaves the host facts the caller filled in.
 func TestDial_ProbeDialCarriesTheDialFields(t *testing.T) {
 	t.Parallel()
@@ -297,9 +297,10 @@ func TestDial_ProbeDialCarriesTheDialFields(t *testing.T) {
 	in := probe.Inputs{Workspace: "/ws", ConfineToWorkspace: true}
 	projectedBinding().probeDial(&in)
 
-	if in.Endpoint != "http://box:8080" || in.APIKey != dialKey || in.Wire != provider.WireAnthropic {
-		t.Errorf("probe dial = endpoint %q key %q wire %q; want the binding's, on the anthropic wire",
-			in.Endpoint, in.APIKey, in.Wire)
+	if in.Endpoint != "http://box:8080" || in.APIKey != dialKey || in.Wire != provider.WireAnthropic ||
+		in.APIPrefix != projectedPrefix {
+		t.Errorf("probe dial = endpoint %q key %q wire %q prefix %q; want the binding's, on the anthropic wire",
+			in.Endpoint, in.APIKey, in.Wire, in.APIPrefix)
 	}
 	if in.Workspace != "/ws" || !in.ConfineToWorkspace {
 		t.Errorf("probeDial changed host facts: workspace %q confine %v", in.Workspace, in.ConfineToWorkspace)

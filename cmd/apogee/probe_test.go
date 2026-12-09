@@ -241,6 +241,32 @@ func TestProbeCommandDialsTheEntrysKeyAndWire(t *testing.T) {
 	}
 }
 
+// The probe discovers under the startup entry's `api-prefix:`: an entry whose server serves its
+// API at the root (`api-prefix: /`, as GitHub Copilot does) is asked GET /models, and the report
+// names that path. The stub serves nothing under /v1, so a probe that kept the default path would
+// report the server unreachable.
+func TestProbeCommandDiscoversUnderTheEntrysAPIPrefix(t *testing.T) {
+	t.Parallel()
+	up := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{
+		Models: []stubllm.DiscoveredModel{{ID: "prefixless-model", ContextLength: 4096}},
+	}}, stubllm.WithAPIPrefix("/"))
+	configHome := t.TempDir()
+	config := "servers:\n  - name: probe-target\n    endpoint: " + up.URL + "\n    api-prefix: /\n" +
+		"server: probe-target\n"
+	if err := os.WriteFile(filepath.Join(configHome, "config.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	report := runProbe(t, newProbeCommand(), configHome, t.TempDir())
+
+	if !strings.Contains(report, "yes — GET /models answered") {
+		t.Errorf("probe report does not name the prefix-less path it asked:\n%s", report)
+	}
+	if strays := up.Strays(); len(strays) != 0 {
+		t.Errorf("the probe dialled paths the server does not serve: %+v", strays)
+	}
+}
+
 // The shipped registration seam carries probe: `apogee probe` is reachable through the real
 // root, which is what makes the report available off-session at all.
 func TestSubcommandsRegistersProbe(t *testing.T) {

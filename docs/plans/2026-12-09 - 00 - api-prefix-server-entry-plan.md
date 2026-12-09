@@ -126,7 +126,13 @@ cmd/apogee/wire_firing.go — observeServer, firingInputs.beat; internal/heartbe
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Prefix|Binding|TestDial_' ./cmd/apogee/` and `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/heartbeat/`
 **Commit:** `feat(apogee): pass a server entry's API prefix to every client the host builds`
 
-## 6. probe: discovery and its report follow the prefix
+## 6. probe: discovery and its report follow the prefix — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): internal/provider/client.go gains a one-line exported accessor, `(*Client).ModelsPath()` (apiPath(modelsSuffix)); probe.Discover sets Discovery.ModelsPath from the client it dials with, so the report names the request the binary actually made instead of re-implementing provider's unexported resolveAPIPrefix rule in the probe package (a second owner of the prefix rule).
+NOTES (2026-12-09): probe.Discover's new parameter is appended last — Discover(ctx, endpoint, apiKey, wire, apiPrefix) — and the new Discovery field is named ModelsPath; its zero value renders /v1/models through Discovery.modelsPath() and the defaultModelsPath constant in host.go.
+NOTES (2026-12-09): the Tests line's command-level claims live in files the item's Files did not list — cmd/apogee/probe_test.go (TestProbeCommandDiscoversUnderTheEntrysAPIPrefix) and cmd/apogee/probemodel_test.go (TestProbeModelLabelDiscoveryAsksUnderTheEntrysAPIPrefix, plus an `api-prefix:` line in the writeProbeConfig helper); both script stubllm with WithAPIPrefix("/"). The probe model test ignores the command's outcome (no battery replies are scripted) and asserts the paths the stub saw; it fails with the probemodel.go change reverted.
+NOTES (2026-12-09): cmd/apogee/dial_test.go's TestDial_ProbeDialCarriesTheDialFields now asserts the prefix too ("three" → "four" dial fields in its comment).
+NOTES (2026-12-09): consequential edit — internal/probe/doc.go: made necessary by the models probe now asking GET <prefix>/models (its package map said GET /v1/models twice).
 
 **What:** Depends on item 5.
 **Goal:** `apogee probe` and `apogee probe model` discover on `<prefix>/models`, and the probe report names the path it asked: `GET /v1/models answered` for a default entry (unchanged) and `GET /models answered` for `api-prefix: /`, and the same for the `did not complete` line.

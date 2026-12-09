@@ -7,8 +7,8 @@ import (
 )
 
 // Discovery is the outcome of the read-only probes the host report makes against the
-// configured Upstream: GET /v1/models (the authoritative model list, on every wire) and, on the
-// openai wire only, llama.cpp's GET /props (the runtime context window). No model is called and
+// configured Upstream: GET <prefix>/models (the authoritative model list, on every wire; the
+// entry's api-prefix, /v1 by default) and, on the openai wire only, llama.cpp's GET /props (the runtime context window). No model is called and
 // nothing is generated — this is the same discovery the binary already performs at startup,
 // reported instead of consumed.
 //
@@ -24,7 +24,11 @@ type Discovery struct {
 	// Attempted reports whether an endpoint was configured at all, distinguishing "nothing to
 	// ask" from "asked and got nothing".
 	Attempted bool
-	// Reached reports whether GET /v1/models completed and yielded a usable model list. It is
+	// ModelsPath is the path the models probe asked — the entry's API prefix joined to /models,
+	// as the provider client built it. The zero value is the default /v1/models, so a Discovery
+	// any Driver assembles by hand renders the path a default entry asks.
+	ModelsPath string
+	// Reached reports whether GET <ModelsPath> completed and yielded a usable model list. It is
 	// false both for a server that could not be dialled and for one that answered with an
 	// error status or an empty list — Failure carries which, because the distinction matters
 	// to the user and not to the report's structure.
@@ -55,7 +59,7 @@ type Discovery struct {
 // apiKey is the upstream API key ("" ⇒ no key header, the keyless local default), sent in the
 // wire's own spelling — a bearer token on the openai wire, `x-api-key` on the anthropic one. It
 // is carried for the same reason the session and the heartbeat carry it: a keyed server rejects
-// an unauthenticated GET /v1/models, so a probe that omitted the key would report a 401 the
+// an unauthenticated GET <prefix>/models, so a probe that omitted the key would report a 401 the
 // binary itself would never have hit. The value is used and never kept — Discovery has no
 // field for it; only the host report's presence line says it exists.
 //
@@ -63,14 +67,19 @@ type Discovery struct {
 // is dialled with it exactly as a session's Monitor is, so the report cannot describe a
 // discovery the binary would not perform — an anthropic entry is asked under its own headers
 // and never for a /props.
-func Discover(ctx context.Context, endpoint, apiKey string, wire provider.Wire) Discovery {
+//
+// apiPrefix is the entry's `api-prefix:` (provider.WithAPIPrefix's rule: "" is /v1, "/" is none):
+// the models probe asks under it, /props stays at the root, and Discovery.ModelsPath names the
+// path asked so the report states the request that was made.
+func Discover(ctx context.Context, endpoint, apiKey string, wire provider.Wire, apiPrefix string) Discovery {
 	if endpoint == "" {
 		return Discovery{}
 	}
-	d := Discovery{Endpoint: endpoint, Wire: wire, Attempted: true}
+	client := provider.NewClient(endpoint, "",
+		provider.WithAPIKey(apiKey), provider.WithWire(wire), provider.WithAPIPrefix(apiPrefix))
+	d := Discovery{Endpoint: endpoint, Wire: wire, Attempted: true, ModelsPath: client.ModelsPath()}
 
-	info, err := provider.NewClient(endpoint, "",
-		provider.WithAPIKey(apiKey), provider.WithWire(wire)).Discover(ctx)
+	info, err := client.Discover(ctx)
 	if err != nil {
 		d.Failure = err.Error()
 		return d

@@ -33,6 +33,10 @@ type Inputs struct {
 	// discovery is dialled with it, as a session's Monitor is, and the report names the header
 	// the key travelled in and which probes that wire makes.
 	Wire provider.Wire
+	// APIPrefix is the startup entry's `api-prefix:` as configured ("" is the default /v1, "/"
+	// is no prefix). The models probe asks under it, as a session's Monitor does, and the report
+	// names the path it asked.
+	APIPrefix string
 	// Residue is the backend's outstanding disk mutation, "" when there is none — today
 	// only the Windows token backend has one to report (mandatory labels a killed run did
 	// not revert; ADR 0020 §2). It is injected like every other fact here: the report
@@ -88,7 +92,7 @@ func GatherHost(ctx context.Context, in Inputs) Host {
 		ConfigHome:         in.ConfigHome,
 		Residue:            in.Residue,
 		APIKeyConfigured:   in.APIKey != "",
-		Discovery:          Discover(ctx, in.Endpoint, in.APIKey, in.Wire),
+		Discovery:          Discover(ctx, in.Endpoint, in.APIKey, in.Wire, in.APIPrefix),
 	}
 }
 
@@ -157,7 +161,8 @@ func (h Host) confinedLine() string {
 }
 
 // upstreamLines render the endpoint block: the URL, whether an api key is configured, whether
-// GET /v1/models answered, what it advertised, and whether llama.cpp's GET /props supplied a
+// GET <prefix>/models answered (the path the probe asked, /v1/models for a default entry), what
+// it advertised, and whether llama.cpp's GET /props supplied a
 // runtime context window. Each probe reports its own outcome, so "the server is down" and "the
 // server is not llama.cpp" cannot be confused for one another — and on the anthropic wire, where
 // no /props is asked at all, the line says so rather than reporting a probe that never ran.
@@ -183,7 +188,7 @@ func (h Host) upstreamLines() []string {
 		return []string{
 			field("endpoint", d.Endpoint),
 			field("api key", h.apiKeyLine()),
-			field("reachable", "NO — GET /v1/models did not complete: "+d.Failure),
+			field("reachable", "NO — GET "+d.modelsPath()+" did not complete: "+d.Failure),
 			field("/props", d.propsLine("not probed (the model probe failed first)")),
 		}
 	}
@@ -203,10 +208,22 @@ func (h Host) upstreamLines() []string {
 	return []string{
 		field("endpoint", d.Endpoint),
 		field("api key", h.apiKeyLine()),
-		field("reachable", "yes — GET /v1/models answered"),
+		field("reachable", "yes — GET "+d.modelsPath()+" answered"),
 		field("models", models),
 		field("/props", d.propsLine(props)),
 	}
+}
+
+// defaultModelsPath is the models probe's path under the default /v1 prefix — what the zero
+// Discovery.ModelsPath renders as.
+const defaultModelsPath = "/v1/models"
+
+// modelsPath is the path the models probe asked, the default one when the Discovery names none.
+func (d Discovery) modelsPath() string {
+	if d.ModelsPath == "" {
+		return defaultModelsPath
+	}
+	return d.ModelsPath
 }
 
 // propsNotOnAnthropicWire is the /props line on the anthropic wire, whatever the models probe did:
