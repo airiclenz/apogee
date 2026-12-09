@@ -167,9 +167,12 @@ runs on. Both keys are [in Configuration](configuration.md); `0` switches either
 ## Recipes
 
 A recipe is a skill that carries a `recipe:` list of stages in its header, and usually the
-`inputs:` it takes. It lives where any skill does — `~/.apogee/skills/<id>/SKILL.md`, or the
-`.apogee/skills` at a project's [Project root](configuration.md#a-projects-own-config--apogeeconfigyaml) — and the files its stages name (prompt files, scripts) sit
-beside it in that folder. A shortened example:
+`inputs:` it takes. It lives where any skill does — `~/.apogee/skills/<id>/SKILL.md`, or one of
+a project's skill folders: the `.apogee/skills` at its
+[Project root](configuration.md#a-projects-own-config--apogeeconfigyaml), and, while
+`use-project-skills` is on, its `skills/`, `.claude/skills` or `.copilot/skills` (the full list and
+order are in [Skills a repository ships](configuration.md#skills-a-repository-ships--use-project-skills))
+— and the files its stages name (prompt files, scripts) sit beside it in that folder. A shortened example:
 
 ```yaml
 ---

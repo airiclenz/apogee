@@ -75,7 +75,12 @@ internal/tui/skill_test.go — TestSkillSourceNamesTheRootItCameFrom, TestSkills
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Skill' ./internal/tui/`
 **Commit:** `feat(tui): label skills from .claude/skills and .copilot/skills by their folder`
 
-## 3. docs: the two new skill folders
+## 3. docs: the two new skill folders — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): docs/manual/commands.md left unchanged — its `/skills` row names no sources ("where each came from"), so the Approach's "if it names sources" condition does not hold.
+NOTES (2026-12-09): the label lists in configuration.md, layout.md and the glossary Note also name the pre-existing `shipped` label (and the glossary `elsewhere`), so each list is complete rather than naming only the two new labels.
+NOTES (2026-12-09): docs/manual/building.md's release-apogee pointer paragraph stays true as written (apogee loads the canonical copy; the pointer now shows as shadowed), so it was not edited; the shadowing is recorded in configuration.md and adr-0032-amend-1209.
+NOTES (2026-12-09): no CHANGELOG entry — the user-facing change is already covered by items 1 and 2's entries; this item only documents it.
 
 **What:** Depends on items 1 and 2.
 **Goal:** the manual, layout spec, glossary and ADR 0032 state the five skill folders, their order, the `use-project-skills:` gate and the `claude`/`copilot` labels.

@@ -2875,8 +2875,11 @@ greyed-out disabled row. The withholding is presentation only: typed by hand the
 and answers by saying the model reports no dial. Bind a model that has one and the row is back.
 
 **A skill row says where the skill came from.** After its id, a skill row carries the source dir it
-was loaded from — `✦ /clean-code · workspace` for one the opened project ships, `· library` for one
-from the user's own `~/.apogee/skills`, `· elsewhere` for a dir neither root accounts for. It is the
+was loaded from — `✦ /clean-code · workspace` for one the opened project ships in its `skills/` or
+`.apogee/skills`, `· claude` and `· copilot` for one from the project's `.claude/skills` or
+`.copilot/skills` (the folders Claude Code and GitHub Copilot keep, so a skill written for another
+agent says so), `· library` for one from the user's own `~/.apogee/skills`, `· shipped` for one
+compiled into apogee, `· elsewhere` for a dir neither root accounts for. It is the
 one thing on the row a `SKILL.md` does not write for itself: the id, the display name and the
 description are all the project's own text, and a skill that names and describes itself as a command
 sorts *above* the verb it imitates. The source sits beside the id rather than after the description

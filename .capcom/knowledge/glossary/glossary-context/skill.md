@@ -5,15 +5,19 @@ title: "Skill: a reusable block of instructions the user invokes from a message"
 **Skill**:
 A reusable block of instructions the user *invokes* from a message — a folder holding a `SKILL.md`
 (YAML frontmatter — id, display name, summary, optional triggers — plus a Markdown body).
-Skills are discovered from layered dirs (the project's `.apogee/skills`, — when
-`use-project-skills` is on — the project's `skills/`, and the global `<apogee home>/skills`) plus
-a fourth, **lowest-priority** source: the skills apogee **ships embedded in the binary**
-(`debugging`, `planning`, `code-review`, `commit-hygiene`, and the `audit` Recipe), never
-installed to disk, refreshed by every upgrade and switched off wholesale by `use-shipped-skills`. The **user's global library wins
-any cross-source id clash** while the two project dirs keep their order between themselves, and a
-shipped skill is the weakest claim on an id in the system; a repo may contribute a new skill but
-never replace one of the user's, and every shadowed copy is recorded so `/skills` names both
-files. A skill is invoked by naming its id as a **`/token`** in the message
+Skills are discovered from five layered dirs, in decreasing priority: the global
+`<apogee home>/skills`, the workspace's `skills/`, the Project root's `.apogee/skills`, and the
+foreign agents' folders at the Project root, Claude Code's `.claude/skills` and GitHub Copilot's
+`.copilot/skills` — `use-project-skills` gates every project dir but `.apogee/skills`, and the
+foreign folders are never read from the user's home folder (`~/.claude/skills`,
+`~/.copilot/skills`) — plus a sixth, **lowest-priority** source: the skills apogee **ships
+embedded in the binary** (`debugging`, `planning`, `code-review`, `commit-hygiene`, and the
+`audit` Recipe), never installed to disk, refreshed by every upgrade and switched off wholesale by
+`use-shipped-skills`. The **user's global library wins any cross-source id clash** while the
+project dirs keep their order between themselves (apogee's own above the foreign agents'), and a
+shipped skill is the weakest claim on an id in the system; an id is offered once, a repo may
+contribute a new skill but never replace one of the user's, and every shadowed copy is recorded so
+`/skills` names both files. A skill is invoked by naming its id as a **`/token`** in the message
 text — `/code-audit please check the parser` — at a word boundary and whitespace-delimited,
 exactly parallel to an `@path`. The token **stays in the text** the model reads, and only a token
 the catalog confirms is a reference: any other `/word` inside a message is prose (a path survives
@@ -27,8 +31,8 @@ and prepends each body to *that one* user message, so a skill never persists as 
 edit; each body meets the same **structural floor** a **File reference** block does, elided
 head/tail before its header against that message's shared reference split, so an outsized
 `SKILL.md` cannot wedge the Turn it was invoked to steer. The TUI parses and offers (one merged
-`/` menu, and `/skills` to browse the catalog — every row labelled with the source it came from,
-and `/skills export <id>` copying a shipped skill's folder into the global library, refusing to
+`/` menu, and `/skills` to browse the catalog — every row labelled with the source it came from
+(`library`, `workspace`, `claude`, `copilot`, `shipped` or `elsewhere`), and `/skills export <id>` copying a shipped skill's folder into the global library, refusing to
 overwrite one already there); the agent resolves. The
 `/token` is not the model's only door: **`load_skill`** is a default-on **tool** — an ordinary
 `tools.enabled`/`tools.disabled` entry, never a Reaction — with which the model fetches a body on

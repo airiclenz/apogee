@@ -369,7 +369,7 @@ Project root is the nearest folder holding a `.apogee/`, walking up from the wor
 top-level and never past or onto your home folder; outside a repository, or in one that holds no
 `.apogee/`, it is the workspace itself. The walk resolves a symbolic link or a Windows junction
 on the way, so a workspace reached through one finds, reads and writes the `.apogee/` above it. So
-a session started in a subfolder still reads the project's file, and the same root is where the project's own `.apogee/skills` is found (see
+a session started in a subfolder still reads the project's file, and the same root is where the project's own `.apogee/skills`, `.claude/skills` and `.copilot/skills` are found (see
 [Skills a repository ships](#skills-a-repository-ships--use-project-skills)). A session whose
 workspace is your home folder has no Project config at all, and neither does one whose project
 `.apogee/` is your apogee home — the global file is never layered over itself.
@@ -1121,9 +1121,26 @@ instructions. Apogee always scans two places for them: your global library at `~
 and the project's own `.apogee/skills`. That one sits at the project root — the nearest folder
 holding a `.apogee/`, from the workspace up to its git top-level (never your home folder) — so a
 session started in a subfolder of the project still finds the project's skills; outside a
-repository it is the workspace's own. `use-project-skills:` (default `true`) adds a third, the
+repository it is the workspace's own. `use-project-skills:` (default `true`) adds three more: the
 workspace's bare `skills/` folder — the convention a repository follows when its skills are meant
-for whichever agent shows up.
+for whichever agent shows up — and the folders two other agents keep at the project root, Claude
+Code's `.claude/skills` and GitHub Copilot's `.copilot/skills`. A skill written for either reads
+as it is: apogee takes its `name:` as the id and its `description:` as the summary, and ignores
+the keys it does not know. Only the project's copies are read — your home-level `~/.claude/skills`
+and `~/.copilot/skills` never are, and neither is scanned in a session whose workspace is your
+home folder.
+
+When two folders offer the same id, the first in this order wins and the menu offers it once:
+
+1. `~/.apogee/skills` — your global library
+2. the workspace's `skills/` (only when `use-project-skills` is on)
+3. the project root's `.apogee/skills`
+4. the project root's `.claude/skills` (only when `use-project-skills` is on)
+5. the project root's `.copilot/skills` (only when `use-project-skills` is on)
+
+Apogee's own folders rank above the other agents', so a repository that ships one skill in both
+`.apogee/skills` and `.claude/skills` — a canonical copy and a pointer Claude Code follows to it —
+serves the `.apogee/skills` copy and lists the other as shadowed.
 
 ```yaml
 # ~/.apogee/config.yaml
@@ -1137,11 +1154,15 @@ therefore means accepting that its skills are on your menu, one keystroke from y
 every id collision ([ADR 0032](../../.capcom/knowledge/decisions/adr-0032.md)), so
 a repository can contribute a **new** skill id but can never quietly replace one you invoke by
 muscle memory; the copy it displaced is recorded rather than dropped, and
-[`/skills`](commands.md) names both the live one and the shadowed one. And the skill folders the
-model may read are mounted **read-only**, by their resolved real path — a `skills/` or
-`.apogee/skills` that is a symlink pointing out of the workspace (out of the project root, for
-`.apogee/skills`) is neither loaded nor mounted,
-so a repository cannot use one to widen what the file tools can reach.
+[`/skills`](commands.md) names both the live one and the shadowed one. Each skill there carries
+the folder it came from — `library`, `workspace` for `skills/` and `.apogee/skills`, `claude` for
+`.claude/skills`, `copilot` for `.copilot/skills`, `shipped` for
+[apogee's own](#skills-apogee-ships--use-shipped-skills) — so a skill written for another agent
+says so.
+And the skill folders the model may read are mounted **read-only**, by their resolved real path —
+a `skills/` that is a symlink pointing out of the workspace, or an `.apogee/skills`,
+`.claude/skills` or `.copilot/skills` that is one pointing out of the project root, is neither
+loaded nor mounted, so a repository cannot use one to widen what the file tools can reach.
 
 The flip is live: commit the `use-project-skills` row in `/settings`, or save the file, and the
 sources are re-scanned there and then — the `/` menu changes in the session you are already in.
