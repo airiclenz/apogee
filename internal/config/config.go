@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/mcp"
@@ -1630,6 +1631,16 @@ type UnconfinedHost struct {
 // entry would name a wire the request never travels on, and ValidateServers refuses the pair
 // rather than letting one key silently outrank the other.
 //
+// APIPrefix is the path this server's standard API hangs off (`api-prefix:`) — the part between
+// `endpoint:` and `chat/completions`, `models` or `messages`, on either wire. "" — the key absent,
+// and the stored zero value — is `/v1`, the path every entry was dialled on before the key existed;
+// a bare `/` means no prefix at all, for a server such as GitHub Copilot that serves
+// `/chat/completions` and `/models` at its root. No default is ever filled in here: the zero value
+// keeps meaning `/v1`, and `/` is stored as written, so the two never collapse into one spelling.
+// canonicaliseServers trims a trailing slash (`/api/v2/` is `/api/v2`) and ValidateServers refuses
+// a value that is not a plain path. llama.cpp's `/props` is not under the prefix — it is not part
+// of the standard API.
+//
 // RequestExtra is the entry's opaque request-body passthrough (`request-extra:`, ADR 0085): a YAML
 // mapping apogee never interprets, overlaid on every request body the entry's Client encodes, so a
 // provider's own routing or sampling knob (OpenRouter's `provider:` block, a vendor flag) reaches
@@ -1694,6 +1705,7 @@ type ServerEntry struct {
 	StreamIdleTimeout string       `yaml:"stream-idle-timeout,omitempty"`
 	EffortDialect     string       `yaml:"effort-dialect,omitempty"`
 	Wire              string       `yaml:"wire,omitempty"`
+	APIPrefix         string       `yaml:"api-prefix,omitempty"`
 	RequestExtra      RequestExtra `yaml:"request-extra,omitempty"`
 	Price             Price        `yaml:"price,omitempty"`
 	Vision            bool         `yaml:"vision,omitempty"`
@@ -2218,6 +2230,10 @@ func validateRequestExtra(extra RequestExtra) error {
 // nothing validates, so padding would never be refused — it would simply travel, into the orientation
 // line the model reads its seat choice off and into the picker row beside the name (ADR 0069).
 //
+// The entry's `api-prefix:` loses its trailing slashes (canonicalAPIPrefix), so `/api/v2/` and
+// `/api/v2` are one prefix. It is not trimmed of whitespace: a padded prefix is a defect
+// ValidateServers refuses, never a spelling read as a clean one.
+//
 // Nothing here rewrites the document: the file keeps the padding the user wrote, and only the
 // in-memory view is canonical.
 func canonicaliseServers(fc *fileConfig) {
@@ -2225,7 +2241,22 @@ func canonicaliseServers(fc *fileConfig) {
 		fc.Servers[i].Name = strings.TrimSpace(fc.Servers[i].Name)
 		fc.Servers[i].Endpoint = strings.TrimSpace(fc.Servers[i].Endpoint)
 		fc.Servers[i].Description = strings.TrimSpace(fc.Servers[i].Description)
+		fc.Servers[i].APIPrefix = canonicalAPIPrefix(fc.Servers[i].APIPrefix)
 	}
+}
+
+// canonicalAPIPrefix trims the trailing slashes off an entry's `api-prefix:` value and nothing
+// else. The empty value stays empty — it is `/v1` by omission, never filled in — and a value made
+// only of slashes stays `/`, the stored spelling of "no prefix", rather than trimming down to the
+// empty value and silently meaning `/v1`.
+func canonicalAPIPrefix(prefix string) string {
+	if prefix == "" {
+		return ""
+	}
+	if trimmed := strings.TrimRight(prefix, "/"); trimmed != "" {
+		return trimmed
+	}
+	return "/"
 }
 
 // ValidateServers rejects an entry that could never be switched to, at the startup boundary where
@@ -2298,6 +2329,12 @@ func canonicaliseServers(fc *fileConfig) {
 // absent being `openai` spelled by omission — and is refused the same way. One more rule rides it:
 // an `anthropic` entry may name no `effort-dialect:` at all, because that wire spells the effort
 // dial itself and a dialect word beside it would describe a request that is never sent.
+//
+// The entry's optional `api-prefix:` is checked for the shapes that are not one plain URL path
+// (validateAPIPrefix): a value that does not start with `/`, one holding whitespace, a `?` or `#`
+// (a query or fragment, which the path suffix would be appended after), and a `..` segment (a step
+// back up the endpoint's own path). Whether the server ANSWERS under the prefix is not asked, for
+// the reason no endpoint is probed here. Absent is `/v1` spelled by omission and is not a defect.
 //
 // The entry's optional `request-extra:` passthrough (ADR 0085) is checked for the one defect the
 // decoder cannot see: a top-level key the encoder owns — `model`, `messages`, `stream`,
@@ -2451,6 +2488,9 @@ func ValidateServers(servers []ServerEntry) error {
 			return fmt.Errorf("apogee: servers: entry %d (%q): effort-dialect: %q — wire: anthropic sets "+
 				"the effort spelling itself — drop effort-dialect", i+1, s.Name, s.EffortDialect)
 		}
+		if err := validateAPIPrefix(s.APIPrefix); err != nil {
+			return fmt.Errorf("apogee: servers: entry %d (%q): api-prefix: %w", i+1, s.Name, err)
+		}
 		if err := validateRequestExtra(s.RequestExtra); err != nil {
 			return fmt.Errorf("apogee: servers: entry %d (%q): request-extra: %w", i+1, s.Name, err)
 		}
@@ -2471,6 +2511,32 @@ func ValidateServers(servers []ServerEntry) error {
 					strings.TrimPrefix(err.Error(), "apogee: "))
 			}
 		}
+	}
+	return nil
+}
+
+// validateAPIPrefix refuses an `api-prefix:` value that is not one plain URL path, with the reason
+// ValidateServers completes with the entry's name and the key. The empty value is `/v1` by omission
+// and passes; so does a bare `/`, which is no prefix. The value it sees is already canonical
+// (canonicalAPIPrefix), so a trailing slash has been trimmed rather than being a defect.
+func validateAPIPrefix(prefix string) error {
+	if prefix == "" {
+		return nil
+	}
+	const remedy = "or remove the key, which is /v1"
+	switch {
+	case !strings.HasPrefix(prefix, "/"):
+		return fmt.Errorf("%q does not start with / — give the path the server's API hangs off, like "+
+			"/v1 or /api/v2, or / for a server that serves it at the root; %s", prefix, remedy)
+	case strings.IndexFunc(prefix, unicode.IsSpace) >= 0:
+		return fmt.Errorf("%q holds whitespace — a prefix is one URL path, like /v1; take the spaces "+
+			"out, %s", prefix, remedy)
+	case strings.ContainsAny(prefix, "?#"):
+		return fmt.Errorf("%q holds a ? or # — a prefix is a path, never a query or a fragment; give "+
+			"the path alone, like /v1, %s", prefix, remedy)
+	case slices.Contains(strings.Split(prefix, "/"), ".."):
+		return fmt.Errorf("%q holds a .. segment — a prefix names the path down to the API, never a "+
+			"step back up the endpoint; spell the path out, like /api/v2, %s", prefix, remedy)
 	}
 	return nil
 }

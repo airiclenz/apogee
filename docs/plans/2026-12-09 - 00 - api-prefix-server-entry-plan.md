@@ -77,7 +77,9 @@ internal/provider/discovery.go — modelsResponse, toModelInfo
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/provider/`
 **Commit:** `feat(provider): build request paths from a per-client API prefix`
 
-## 3. config: the `api-prefix` key on a server entry
+## 3. config: the `api-prefix` key on a server entry — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): canonicalAPIPrefix keeps a value made only of slashes (`//`) as `/` rather than trimming it to "" (which would silently mean `/v1`); validation checks run in the Goal's order (leading `/`, whitespace, `?`/`#`, `..` segment), so a value with several defects is refused for the first.
 
 **What:** Recast at the regression check (2026-12-09).
 **Goal:** `ServerEntry` carries `api-prefix` (`yaml:"api-prefix,omitempty"`); an absent or empty key — the stored zero value — means `/v1`; a bare `/` is stored as `/` and means none; only trailing slashes are trimmed. A value that does not start with `/`, or holds whitespace, `?`, `#` or a `..` segment, is refused at startup as `apogee: servers: entry <n> ("<name>"): api-prefix: <reason>`. The key is not reported as unknown.

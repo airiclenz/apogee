@@ -3339,6 +3339,148 @@ server: absent
 	}
 }
 
+// TestServerEntryAPIPrefix_LoadsCanonical pins how `api-prefix:` reaches the composition root: an
+// absent key stays the empty zero value (read as /v1 downstream, never filled in here), a bare `/`
+// is stored as `/` (no prefix), and only trailing slashes are trimmed. The key is a known one, so
+// the loader announces no unknown key for it.
+func TestServerEntryAPIPrefix_LoadsCanonical(t *testing.T) {
+	t.Parallel()
+	configYAML := `servers:
+  - name: absent
+    endpoint: http://127.0.0.1:1111
+  - name: empty
+    endpoint: http://127.0.0.1:2222
+    api-prefix: ""
+  - name: copilot
+    endpoint: https://api.githubcopilot.com
+    api-prefix: /
+  - name: slashes
+    endpoint: http://127.0.0.1:3333
+    api-prefix: //
+  - name: nested
+    endpoint: http://127.0.0.1:4444
+    api-prefix: /api/v2/
+  - name: default-spelled
+    endpoint: http://127.0.0.1:5555
+    api-prefix: /v1/
+server: absent
+`
+	home := testConfigHome(t, configYAML)
+	opts := Options{ConfigDir: home}
+	var notices []string
+	notify := func(s string) { notices = append(notices, s) }
+	if err := ApplyConfig(&opts, func(string) bool { return false }, func(string) string { return "" }, os.ReadFile, notify); err != nil {
+		t.Fatalf("ApplyConfig: %v", err)
+	}
+	want := map[string]string{
+		"absent": "", "empty": "", "copilot": "/", "slashes": "/", "nested": "/api/v2", "default-spelled": "/v1",
+	}
+	if len(opts.Servers) != len(want) {
+		t.Fatalf("loaded %d servers; want %d", len(opts.Servers), len(want))
+	}
+	for _, s := range opts.Servers {
+		if s.APIPrefix != want[s.Name] {
+			t.Errorf("entry %q: APIPrefix = %q; want %q", s.Name, s.APIPrefix, want[s.Name])
+		}
+	}
+	for _, n := range notices {
+		if strings.Contains(n, "api-prefix") {
+			t.Errorf("the loader announced api-prefix as unknown: %q", n)
+		}
+	}
+}
+
+// TestValidateServers_RefusesAMalformedAPIPrefix pins each shape of `api-prefix:` that is not one
+// plain URL path, refused with its exact message, beside the values that pass.
+func TestValidateServers_RefusesAMalformedAPIPrefix(t *testing.T) {
+	t.Parallel()
+	const head = `apogee: servers: entry 1 ("copilot"): api-prefix: `
+	const remedy = "or remove the key, which is /v1"
+	tests := []struct {
+		name    string
+		prefix  string
+		wantErr string
+	}{
+		{name: "the key absent", prefix: ""},
+		{name: "no prefix", prefix: "/"},
+		{name: "the default spelled out", prefix: "/v1"},
+		{name: "a nested path", prefix: "/api/v2"},
+		{name: "dots inside a segment", prefix: "/api/v1..2"},
+		{
+			name: "no leading slash", prefix: "v1",
+			wantErr: head + `"v1" does not start with / — give the path the server's API hangs off, like ` +
+				"/v1 or /api/v2, or / for a server that serves it at the root; " + remedy,
+		},
+		{
+			name: "a space inside", prefix: "/api v2",
+			wantErr: head + `"/api v2" holds whitespace — a prefix is one URL path, like /v1; take the ` +
+				"spaces out, " + remedy,
+		},
+		{
+			name: "a tab at the end", prefix: "/v1\t",
+			wantErr: head + `"/v1\t" holds whitespace — a prefix is one URL path, like /v1; take the ` +
+				"spaces out, " + remedy,
+		},
+		{
+			name: "a query", prefix: "/v1?x=1",
+			wantErr: head + `"/v1?x=1" holds a ? or # — a prefix is a path, never a query or a fragment; ` +
+				"give the path alone, like /v1, " + remedy,
+		},
+		{
+			name: "a fragment", prefix: "/v1#top",
+			wantErr: head + `"/v1#top" holds a ? or # — a prefix is a path, never a query or a fragment; ` +
+				"give the path alone, like /v1, " + remedy,
+		},
+		{
+			name: "a step back up", prefix: "/api/../v1",
+			wantErr: head + `"/api/../v1" holds a .. segment — a prefix names the path down to the API, ` +
+				"never a step back up the endpoint; spell the path out, like /api/v2, " + remedy,
+		},
+		{
+			name: "a trailing step back up", prefix: "/..",
+			wantErr: head + `"/.." holds a .. segment — a prefix names the path down to the API, ` +
+				"never a step back up the endpoint; spell the path out, like /api/v2, " + remedy,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := ValidateServers([]ServerEntry{{
+				Name: "copilot", Endpoint: "https://api.githubcopilot.com", APIPrefix: tt.prefix,
+			}})
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("ValidateServers refused api-prefix: %q — %v", tt.prefix, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("ValidateServers accepted api-prefix: %q; want a refusal", tt.prefix)
+			}
+			if err.Error() != tt.wantErr {
+				t.Errorf("error = %q;\nwant    %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// A malformed prefix is refused at startup, and the value it names is the canonical one: the
+// trailing slash is trimmed before the check runs, so `v1/` is refused as "v1".
+func TestApplyConfig_RefusesAMalformedAPIPrefix(t *testing.T) {
+	t.Parallel()
+	home := testConfigHome(t, "servers:\n  - name: testbox\n    endpoint: http://127.0.0.1:1111\n"+
+		"    api-prefix: v1/\nserver: testbox\n")
+	opts := Options{ConfigDir: home}
+	err := ApplyConfig(&opts, func(string) bool { return false }, func(string) string { return "" },
+		os.ReadFile, noNotify)
+	if err == nil {
+		t.Fatal("ApplyConfig accepted api-prefix: v1/; want a refusal")
+	}
+	if want := `apogee: servers: entry 1 ("testbox"): api-prefix: "v1" does not start with /`; !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %q; want it to contain %q", err, want)
+	}
+}
+
 // TestServerEntryVisionLoads pins the `vision:` key: an entry that states `vision: true` opts into
 // image input, and one that leaves the key out — or states false — does not.
 func TestServerEntryVisionLoads(t *testing.T) {

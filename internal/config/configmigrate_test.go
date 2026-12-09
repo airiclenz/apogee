@@ -180,6 +180,44 @@ func TestMigrateLegacyConfigFoldsTheQuadruple(t *testing.T) {
 	}
 }
 
+// Folding the legacy quadruple into a list whose entry carries `api-prefix:` still succeeds: the
+// existing entry keeps the prefix exactly as written (the fold's verification compares the
+// canonical lists, so the trimmed trailing slash is no difference), and the migrated entry, which
+// the four legacy keys gave no prefix, renders no api-prefix line at all.
+func TestMigrateLegacyConfig_FoldsBesideAnAPIPrefixEntry(t *testing.T) {
+	t.Parallel()
+	given := "endpoint: http://box:1111\n" +
+		"\n" +
+		"servers:\n" +
+		"  - name: copilot\n" +
+		"    endpoint: https://api.githubcopilot.com\n" +
+		"    api-prefix: /api/v2/\n" +
+		"\n" +
+		"mode: plan\n"
+	want := "\n" +
+		"servers:\n" +
+		"  - name: copilot\n" +
+		"    endpoint: https://api.githubcopilot.com\n" +
+		"    api-prefix: /api/v2/\n" +
+		"  - name: box\n" +
+		"    endpoint: http://box:1111\n" +
+		"\n" +
+		"mode: plan\n" +
+		"\n" +
+		"server: box\n"
+	path := writeMigrationConfig(t, given)
+	updated, _, err := migrateLegacyConfig(path, []byte(given), migrationClock, true)
+	if err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if string(updated) != want {
+		t.Errorf("migrated config:\n%s\nwant:\n%s", updated, want)
+	}
+	if strings.Count(string(updated), "api-prefix") != 1 {
+		t.Errorf("the migrated entry gained an api-prefix line:\n%s", updated)
+	}
+}
+
 // The backup is the user's undo, so it carries the config's own permissions: a file that may hold an
 // api key must not be copied into a more readable one.
 func TestMigrateLegacyConfigBackupKeepsThePermissions(t *testing.T) {
