@@ -3,6 +3,7 @@ title: Load skills from .claude/skills and .copilot/skills as well
 status: open
 type: task
 priority: 3
+plan: 2026-12-09 - 01 - skill-folders-and-footer-model-click-plan.md
 created: 2026-12-09T16:26:36Z
 ---
 

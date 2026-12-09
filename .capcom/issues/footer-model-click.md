@@ -3,6 +3,7 @@ title: Clicking the model in the footer does nothing; it should open the model p
 status: open
 type: task
 priority: 3
+plan: 2026-12-09 - 01 - skill-folders-and-footer-model-click-plan.md
 created: 2026-12-09T16:30:31Z
 ---
 
