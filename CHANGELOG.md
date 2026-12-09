@@ -12,6 +12,8 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+## [0.38.0] — 2026-12-09
+
 - **apogee also finds the skills Claude Code and GitHub Copilot keep in a project.** While `use-project-skills:` is on (the default), skills in the Project root's `.claude/skills/` and `.copilot/skills/` load alongside `.apogee/skills/`, ranked below it in that order (`~/.apogee/skills` > `skills/` > `.apogee/skills` > `.claude/skills` > `.copilot/skills`). A skill id found in several folders is offered once; every other copy is listed as shadowed in `/skills`. Both folders are fenced at the Project root like `.apogee/skills` (a symlink out of it is neither loaded nor mounted for the read tools), and the home-level `~/.claude/skills` and `~/.copilot/skills` are never scanned, also not when apogee runs in the home folder itself.
 - `/skills`, the `/` menu and autocomplete label a skill from the project's `.claude/skills` as `claude` and one from `.copilot/skills` as `copilot`; when no skill is found, `/skills` lists all five folders discovery reads, the two new ones marked `(only when use-project-skills is on)`.
 - **A click on the footer's model opens the model picker.** It opens what bare `/model` opens — the launcher's profiles where a launcher is wired, else the models the server advertises — or prints the note `/model` would print instead. While apogee is busy (a running Turn, a git action, a `/bg` launch) or a decision is pending, the click notes `switching model waits until apogee is idle` and opens nothing; during a watch it flashes the watch refusal, and with a profile load in flight it names the load. The pointer shows over the model wherever a click there is answered.
