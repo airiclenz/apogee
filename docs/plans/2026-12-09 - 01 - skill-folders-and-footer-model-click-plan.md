@@ -60,7 +60,9 @@ internal/skills/load_test.go — TestReadRootsListADirThatDoesNotExist; internal
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Load|ReadRoots|SourceDirs|Repo|Shipped|Provider|Shadow' ./internal/skills/`; `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Skill|ReadRoots' ./cmd/apogee/`
 **Commit:** `feat(skills): discover skills in the project's .claude/skills and .copilot/skills`
 
-## 2. tui: label skills from the new folders `claude` and `copilot`
+## 2. tui: label skills from the new folders `claude` and `copilot` — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the home-folder guard is a new `skillRoots.userHome` field (filled from os.UserHomeDir in Options.skillRoots) and `skillRoots.foreignBase`, compared symlink-resolved like the loader's unexported `isUserHome`, which the item's file list kept out of reach; the label check is a new helper `foreignSkillSource` called after the library check and ahead of both workspace checks.
 
 **What:** Depends on item 1.
 **Goal:** `/skills`, the `/` menu and autocomplete label a skill from `<project base>/.claude/skills` as `claude` and from `<project base>/.copilot/skills` as `copilot`; the empty-catalog report lists all five folders in increasing precedence, the two new ones marked `(only when use-project-skills is on)`.

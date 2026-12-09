@@ -2,12 +2,14 @@ package tui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/airiclenz/apogee/internal/realpath"
 	"github.com/airiclenz/apogee/internal/skills"
 )
 
@@ -142,7 +144,9 @@ func skillCatalogNote(list []skills.Skill, skipped []skills.SkipError, roots ski
 // APOGEE_CONFIG move it, and naming `~/.apogee` at a run that is not using it would send the
 // human to the wrong folder — the bare skills/ hangs off the workspace, and .apogee/skills off the
 // Project root, which may sit above it (ADR 0096 §1). An empty root renders its spelling/placeholder
-// rather than a bogus relative path.
+// rather than a bogus relative path. The foreign agents' folders (.claude/skills, .copilot/skills)
+// are listed only where discovery would read them (skillRoots.foreignBase): never under the user's
+// home folder.
 func emptyCatalogLines(roots skillRoots) []string {
 	lib := roots.home
 	if lib == "" {
@@ -156,19 +160,25 @@ func emptyCatalogLines(roots skillRoots) []string {
 	if project == "" {
 		project = ws
 	}
-	return []string{
-		"no skills found — a skill is a folder holding a SKILL.md, discovered under:",
-		"  " + filepath.Join(project, ".apogee", "skills"),
-		"  " + filepath.Join(ws, "skills") + "  (only when use-project-skills is on)",
-		"  " + filepath.Join(lib, "skills") + "  (your global library — wins an id clash)",
+	lines := []string{"no skills found — a skill is a folder holding a SKILL.md, discovered under:"}
+	if foreign := roots.foreignBase(); foreign != "" {
+		lines = append(lines,
+			"  "+filepath.Join(foreign, ".copilot", "skills")+"  (only when use-project-skills is on)",
+			"  "+filepath.Join(foreign, ".claude", "skills")+"  (only when use-project-skills is on)",
+		)
 	}
+	return append(lines,
+		"  "+filepath.Join(project, ".apogee", "skills"),
+		"  "+filepath.Join(ws, "skills")+"  (only when use-project-skills is on)",
+		"  "+filepath.Join(lib, "skills")+"  (your global library — wins an id clash)",
+	)
 }
 
 // ----------------------------------------------------------------------------
 // Where a skill came from — the disclosure both surfaces render
 // ----------------------------------------------------------------------------
 //
-// A loaded skill is bytes from one of three folders, and which one is the whole difference between
+// A loaded skill is bytes from one of several folders, and which one is the whole difference between
 // an extension the human installed and one a cloned repo shipped itself. Until this, no surface
 // said: the "/" menu and /skills both showed an id and a description, and a repo-supplied
 // SKILL.md chooses BOTH of those — it may name itself "Confine" and describe itself as the verb it
@@ -182,12 +192,14 @@ func emptyCatalogLines(roots skillRoots) []string {
 // was not needed. Beside the id it is bounded by the id's own clip (skillIDCell) and cannot be
 // moved by anything a SKILL.md says.
 
-// The four source labels a skill row may carry. They name the SOURCE the skill was loaded from
+// The six source labels a skill row may carry. They name the SOURCE the skill was loaded from
 // (sourceDirs and the embedded tree, internal/skills/load.go), not a trust level: trust is the
 // human's call, and the label's job is to hand them the fact they need to make it.
 const (
 	skillSourceWorkspace = "workspace" // <project root>/.apogee/skills or <ws>/skills — the project's own
 	skillSourceLibrary   = "library"   // <home>/skills — the user's global library (ADR 0032)
+	skillSourceClaude    = "claude"    // <project root>/.claude/skills — Claude Code's project folder
+	skillSourceCopilot   = "copilot"   // <project root>/.copilot/skills — GitHub Copilot's project folder
 	skillSourceShipped   = "shipped"   // compiled into the binary — apogee's own (ADR 0065)
 	skillSourceElsewhere = "elsewhere" // under neither root: a relocated or unwired source dir
 )
@@ -200,16 +212,25 @@ const skillSourceSep = " · "
 // skillRoots are the roots this run resolved that a skill's source is measured against: home is
 // [Options.ConfigHome], workspace is [Options.Workspace] and project is [Options.ProjectRoot] — the
 // same three the composition root builds skills.Sources from, so a label is derived from the
-// loader's own layering rather than guessed at.
+// loader's own layering rather than guessed at. userHome is the user's home folder, the one place
+// the loader never reads the foreign agents' folders from (foreignBase); it is a field rather than
+// a lookup so the surfaces stay pure functions of their inputs.
 type skillRoots struct {
 	home      string
 	workspace string
 	project   string
+	userHome  string
 }
 
-// skillRoots gathers the three roots the skill surfaces label and list sources against.
+// skillRoots gathers the roots the skill surfaces label and list sources against. A failed home
+// lookup leaves userHome empty, which disables only the foreign-folder guard — exactly what the
+// loader does with the same failure (skills/load.go's isUserHome).
 func (o Options) skillRoots() skillRoots {
-	return skillRoots{home: o.ConfigHome, workspace: o.Workspace, project: o.ProjectRoot}
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		userHome = ""
+	}
+	return skillRoots{home: o.ConfigHome, workspace: o.Workspace, project: o.ProjectRoot, userHome: userHome}
 }
 
 // projectBase is the folder .apogee/skills hangs off: the Project root, or the workspace when none
@@ -220,6 +241,22 @@ func (r skillRoots) projectBase() string {
 		return r.project
 	}
 	return r.workspace
+}
+
+// foreignBase is the folder the foreign agents' .claude/skills and .copilot/skills hang off: the
+// projectBase, or "" when that is the user's home folder — the loader never reads the home-level
+// ~/.claude/skills or ~/.copilot/skills (skills/load.go's isUserHome), so no surface may name them.
+// The two are compared symlink-resolved, as the loader compares them, so the surfaces and the walk
+// agree on which folders exist.
+func (r skillRoots) foreignBase() string {
+	base := r.projectBase()
+	if base == "" {
+		return ""
+	}
+	if r.userHome != "" && realpath.ResolveLenient(base) == realpath.ResolveLenient(r.userHome) {
+		return ""
+	}
+	return base
 }
 
 // skillSource names which source dir a loaded skill came from, given the roots this run resolved
@@ -248,6 +285,9 @@ func skillSource(dir string, roots skillRoots) string {
 	if roots.home != "" && underSkillRoot(dir, filepath.Join(roots.home, "skills")) {
 		return skillSourceLibrary
 	}
+	if label := foreignSkillSource(dir, roots); label != "" {
+		return label
+	}
 	if project := roots.projectBase(); project != "" &&
 		underSkillRoot(dir, filepath.Join(project, ".apogee", "skills")) {
 		return skillSourceWorkspace
@@ -256,6 +296,27 @@ func skillSource(dir string, roots skillRoots) string {
 		return skillSourceWorkspace
 	}
 	return skillSourceElsewhere
+}
+
+// foreignSkillSource labels a dir under the foreign agents' project folders by the agent that keeps
+// the folder — "claude" for .claude/skills, "copilot" for .copilot/skills — and answers "" for any
+// other dir. The folder is the disclosure: a skill found there was written for another agent, which
+// is what the human weighing it should know. The prefix test runs before foreignBase so only a dir
+// that is actually inside one of the folders pays for the home comparison's symlink resolution.
+func foreignSkillSource(dir string, roots skillRoots) string {
+	base := roots.projectBase()
+	if base == "" {
+		return ""
+	}
+	for _, folder := range []struct{ agent, label string }{
+		{".claude", skillSourceClaude},
+		{".copilot", skillSourceCopilot},
+	} {
+		if underSkillRoot(dir, filepath.Join(base, folder.agent, "skills")) && roots.foreignBase() != "" {
+			return folder.label
+		}
+	}
+	return ""
 }
 
 // underSkillRoot reports whether dir IS root or sits beneath it, testing whole path components so

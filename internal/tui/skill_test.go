@@ -912,6 +912,8 @@ func TestSkillsCommandWithNoCatalog(t *testing.T) {
 	// (ADR 0032) is the LAST line, not the first — the reverse of the order discovery walks them.
 	prev := -1
 	for _, want := range []string{
+		filepath.Join("home", "code", "proj", ".copilot", "skills") + "  (only when use-project-skills is on)",
+		filepath.Join("home", "code", "proj", ".claude", "skills") + "  (only when use-project-skills is on)",
 		filepath.Join("home", "code", "proj", ".apogee", "skills"),
 		filepath.Join("home", "code", "proj", "skills"),
 		filepath.Join("elsewhere", "apogee-home", "skills"),
@@ -1004,6 +1006,10 @@ func sourcedSkillOpts(ws, home string) Options {
 			Dir: filepath.Join(ws, ".apogee", "skills", "clean-code")},
 		{ID: "clean-house", DisplayName: "Clean House", Summary: "tidy the house", Body: "BE TIDY",
 			Dir: filepath.Join(home, "skills", "clean-house")},
+		{ID: "clean-desk", DisplayName: "Clean Desk", Summary: "tidy the desk", Body: "BE TIDY",
+			Dir: filepath.Join(ws, ".claude", "skills", "clean-desk")},
+		{ID: "clean-room", DisplayName: "Clean Room", Summary: "tidy the room", Body: "BE TIDY",
+			Dir: filepath.Join(ws, ".copilot", "skills", "clean-room")},
 	}}
 	return o
 }
@@ -1031,6 +1037,8 @@ func TestSkillRowsDiscloseTheirSource(t *testing.T) {
 	for id, want := range map[string]string{
 		"clean-code":  "/clean-code · " + skillSourceWorkspace,
 		"clean-house": "/clean-house · " + skillSourceLibrary,
+		"clean-desk":  "/clean-desk · " + skillSourceClaude,
+		"clean-room":  "/clean-room · " + skillSourceCopilot,
 	} {
 		cells, ok := rows[id]
 		if !ok {
@@ -1042,7 +1050,12 @@ func TestSkillRowsDiscloseTheirSource(t *testing.T) {
 	}
 
 	note := runSkillsNote(t, m)
-	for _, want := range []string{"/clean-code · " + skillSourceWorkspace, "/clean-house · " + skillSourceLibrary} {
+	for _, want := range []string{
+		"/clean-code · " + skillSourceWorkspace,
+		"/clean-house · " + skillSourceLibrary,
+		"/clean-desk · " + skillSourceClaude,
+		"/clean-room · " + skillSourceCopilot,
+	} {
 		if !strings.Contains(note, want) {
 			t.Errorf("/skills does not disclose %q:\n%s", want, note)
 		}
@@ -1062,6 +1075,9 @@ func TestSkillSourceNamesTheRootItCameFrom(t *testing.T) {
 		{"the project's .apogee/skills", filepath.Join(ws, ".apogee", "skills", "x"), skillSourceWorkspace},
 		{"the project's bare skills/", filepath.Join(ws, "skills", "x"), skillSourceWorkspace},
 		{"the user's library", filepath.Join(home, "skills", "x"), skillSourceLibrary},
+		{"the project's .claude/skills", filepath.Join(ws, ".claude", "skills", "x"), skillSourceClaude},
+		{"the project's .copilot/skills", filepath.Join(ws, ".copilot", "skills", "x"), skillSourceCopilot},
+		{"a sibling of .claude/skills", filepath.Join(ws, ".claude", "skills-old", "x"), skillSourceElsewhere},
 		{"a shipped skill's virtual mount", skills.ShippedMountPrefix + "debugging", skillSourceShipped},
 		{"a sibling that merely starts alike", filepath.Join(ws, "skills-vendored", "x"), skillSourceElsewhere},
 		{"a dir under neither root", filepath.Join("/elsewhere", "skills", "x"), skillSourceElsewhere},
@@ -1077,6 +1093,62 @@ func TestSkillSourceNamesTheRootItCameFrom(t *testing.T) {
 	nested := filepath.Join(ws, ".apogee")
 	if got := skillSource(filepath.Join(nested, "skills", "x"), skillRoots{home: nested, workspace: ws}); got != skillSourceLibrary {
 		t.Errorf("a home nested in the workspace labels its skills %q, want %q", got, skillSourceLibrary)
+	}
+}
+
+// The loader never reads the foreign agents' folders under the user's home folder — a workspace
+// that IS the home has no project layer — so neither the labels nor the empty-catalog report may
+// name ~/.claude/skills or ~/.copilot/skills there: a skill found under one is "elsewhere", and the
+// where-we-looked note lists only the folders discovery actually reads.
+func TestSkillSurfacesNeverNameForeignFoldersUnderTheUserHome(t *testing.T) {
+	t.Parallel()
+	userHome := filepath.Join("/home", "someone")
+	roots := skillRoots{home: filepath.Join(userHome, ".apogee"), workspace: userHome, userHome: userHome}
+
+	note := skillCatalogNote(nil, nil, roots)
+
+	for _, folder := range []string{".claude", ".copilot"} {
+		if got := skillSource(filepath.Join(userHome, folder, "skills", "x"), roots); got != skillSourceElsewhere {
+			t.Errorf("skillSource(~/%s/skills/x) = %q, want %q", folder, got, skillSourceElsewhere)
+		}
+		if strings.Contains(note, filepath.Join(userHome, folder, "skills")) {
+			t.Errorf("the empty note names ~/%s/skills, which discovery never reads:\n%s", folder, note)
+		}
+	}
+	if !strings.Contains(note, filepath.Join(userHome, ".apogee", "skills")) {
+		t.Errorf("the empty note dropped the folders discovery does read:\n%s", note)
+	}
+}
+
+// A skill the REAL loader found in the project's .claude/skills reaches /skills labelled "claude":
+// the label is asserted on the Dir skills.Load stamps, not on a hand-built one. The gate is on and
+// the Project root resolved — without use-project-skills the folder is never read at all.
+func TestSkillsCommandLabelsALoadedClaudeSkill(t *testing.T) {
+	t.Parallel()
+	project, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	skillDir := filepath.Join(project, ".claude", "skills", "from-claude")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	skillBody := []byte("---\nid: from-claude\nsummary: written for Claude Code\n---\nbody")
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), skillBody, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := skills.Load(skills.Sources{Workspace: project, ProjectRoot: project, UseProjectSkills: true})
+	if err != nil {
+		t.Fatalf("Load soft error: %v", err)
+	}
+	o := testOpts
+	o.Workspace, o.ProjectRoot, o.Skills = project, project, cat
+	m := newTestModelEng(t, &fakeEngine{}, o)
+
+	note := runSkillsNote(t, m)
+
+	if want := "/from-claude · " + skillSourceClaude; !strings.Contains(note, want) {
+		t.Errorf("/skills does not disclose %q:\n%s", want, note)
 	}
 }
 
