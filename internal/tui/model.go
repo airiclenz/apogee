@@ -4550,9 +4550,9 @@ func (m Model) footerGit(git footerSegmentSpan) string {
 // footerRow composes the footer's row-th row ([Model.footerLines]) for a window w wide — the ONE
 // call to the fit ([footerFit]) and the one place the row's width arithmetic happens. Both readers
 // of that arithmetic take it from here: [Model.footerRowContent] paints the layout it returns, and
-// [Model.footerModeSpan] hands the marker's cells to the pointer, and [Model.footerGitSpan] the git
-// segment's, so what is drawn and what is clickable are one value rather than two arithmetics that
-// merely agree today.
+// [Model.footerModeSpan] hands the marker's cells to the pointer, [Model.footerGitSpan] the git
+// segment's and [Model.footerModelSpan] the model's, so what is drawn and what is clickable are one
+// value rather than two arithmetics that merely agree today.
 //
 // The row's segments are the ones its layout names, in the order it names them; each row is fitted
 // on its own, so a narrow window spends each row's priorities against that row alone. Only the row
@@ -4705,6 +4705,21 @@ func (m Model) footerModeSpan(w int) (text string, col int, ok bool) {
 func (m Model) footerGitSpan(w int) (row, col, cells int, ok bool) {
 	for i := range m.footerLines() {
 		if span, shown := m.footerRow(i, w).span(footerSegGit); shown {
+			return i, span.col, span.cells, true
+		}
+	}
+	return 0, 0, 0, false
+}
+
+// footerModelSpan places the footer's model segment in a window w wide, [Model.footerGitSpan]'s
+// reading for the model: the footer row it stands on, the screen column of its first cell and the
+// cells it covers, off that row's span table — so the cells [Model.footerModelHit] (mouse.go)
+// addresses are the cells the model is drawn on, a truncated model's `…` included. ok is false where
+// no row shows it: a layout that names no model, or the floor, whose truncated run carries no span
+// table.
+func (m Model) footerModelSpan(w int) (row, col, cells int, ok bool) {
+	for i := range m.footerLines() {
+		if span, shown := m.footerRow(i, w).span(footerSegModel); shown {
 			return i, span.col, span.cells, true
 		}
 	}

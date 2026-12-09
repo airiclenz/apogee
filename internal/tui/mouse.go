@@ -384,8 +384,9 @@ func promptPointerClick(m, pre Model, msg tea.MouseClickMsg) (Model, tea.Cmd, bo
 // region ([Model.handleSidePanelClick]); a click on the open /settings pane's row list belongs to
 // the pane (selecting a row, or
 // seating the caret in the row being typed into); a click on the footer's mode marker opens the mode
-// picker ([Model.handleFooterModeClick]) and one on its git segment the git actions picker
-// ([Model.handleFooterGitClick]), and neither selects anything; a click in the prompt's editable text area
+// picker ([Model.handleFooterModeClick]), one on its git segment the git actions picker
+// ([Model.handleFooterGitClick]) and one on its model segment what bare /model opens
+// ([Model.handleFooterModelClick]), and none of them selects anything; a click in the prompt's editable text area
 // positions the caret and arms a prompt selection there; otherwise a click in the transcript viewport
 // arms a transcript selection at that rendered cell; a click in none of them clears all three. Starting
 // one selection clears the others, so no two coexist. Non-left buttons are ignored.
@@ -472,16 +473,20 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		}
 		m = next
 	}
-	// The footer's mode marker and its git segment are the frame's two CHROME controls
-	// ([Model.handleFooterModeClick], [Model.handleFooterGitClick]): a click on the marker opens the
-	// mode picker, one on the git segment the git actions picker. They are asked after the panes
-	// that draw OVER the transcript — they can cover any row, the footer's included, and a click on
-	// a pane belongs to the pane — and before the prompt and transcript rects, which own the rows
-	// above them. The two never overlap: each answers only for its own cells.
+	// The footer's mode marker, its git segment and its model segment are the frame's three CHROME
+	// controls ([Model.handleFooterModeClick], [Model.handleFooterGitClick],
+	// [Model.handleFooterModelClick]): a click on the marker opens the mode picker, one on the git
+	// segment the git actions picker, one on the model what bare /model opens. They are asked after
+	// the panes that draw OVER the transcript — they can cover any row, the footer's included, and a
+	// click on a pane belongs to the pane — and before the prompt and transcript rects, which own the
+	// rows above them. The three never overlap: each answers only for its own cells.
 	if footer, cmd, claimed := m.handleFooterModeClick(pre, msg); claimed {
 		return footer, cmd
 	}
 	if footer, cmd, claimed := m.handleFooterGitClick(pre, msg); claimed {
+		return footer, cmd
+	}
+	if footer, cmd, claimed := m.handleFooterModelClick(pre, msg); claimed {
 		return footer, cmd
 	}
 	if m.inputEditable() {
@@ -593,6 +598,44 @@ func (m Model) footerGitHit(pre Model, x, y int) bool {
 		return false
 	}
 	row, col, cells, ok := pre.footerGitSpan(pre.width)
+	if !ok || y != pre.footerRowY(row) {
+		return false
+	}
+	return x >= col && x < col+cells
+}
+
+// handleFooterModelClick gives the footer's model segment its pointer: a click anywhere on it opens
+// what bare /model opens — the launcher's profiles where a launcher is wired, else the models the
+// server advertises — or says what /model would say instead, through the one opener
+// ([Model.openModelPicker]). A click while apogee is busy notes that switching model waits until it
+// is idle, during a watch it raises the watch-refused flash, and with a profile load in flight it
+// names that load; none of them opens anything. Whether a click lands on the segment is
+// [Model.footerModelHit]'s to say, the predicate the pointer shape asks as well.
+func (m Model) handleFooterModelClick(pre Model, msg tea.MouseClickMsg) (Model, tea.Cmd, bool) {
+	if !m.footerModelHit(pre, msg.X, msg.Y) {
+		return m, nil, false
+	}
+	next, cmd := m.openModelPicker()
+	return next, cmd, true
+}
+
+// footerModelHit reports whether a click at (x, y) on the frame pre was aimed at is a click on the
+// footer's model segment that the model opener answers: geometry off pre, gate off the live m,
+// handleMouseClick's rule. The rect is the row the model stands on and the cells
+// [Model.footerModelSpan] reports for pre — the span table the painter drew from — so a model the
+// fit truncated is still clickable on every cell it shows, and a footer that shows no model names
+// nothing.
+//
+// The gate is [Model.footerGitHit]'s without the actions host: in the errored state, under the
+// /sessions browser or the /settings pane, or with a picker already up, the click would put up a
+// modal nobody can answer ([Model.footerModeHit]'s reason). A busy apogee, a pending decision, a
+// watch or a load in flight do NOT close the gate: the click is answered there, with the opener's
+// note or flash.
+func (m Model) footerModelHit(pre Model, x, y int) bool {
+	if m.state == stateErrored || m.picker.open || m.sessionBrowser.open || m.settingsOwnsInput() {
+		return false
+	}
+	row, col, cells, ok := pre.footerModelSpan(pre.width)
 	if !ok || y != pre.footerRowY(row) {
 		return false
 	}

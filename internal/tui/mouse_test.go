@@ -7183,6 +7183,217 @@ func TestClickOnTheFooterGitSegmentNeedsAnActionsHost(t *testing.T) {
 	}
 }
 
+// ----------------------------------------------------------------------------
+// The footer's model segment as a pointer target (handleFooterModelClick, mouse.go)
+// ----------------------------------------------------------------------------
+
+// footerModelCells reports the footer row the model segment stands on and the first and last column
+// it is painted on in m's frame, off footerModelSpan — the row's span table — footerGitCells' rule.
+func footerModelCells(t *testing.T, m Model) (y, first, last int) {
+	t.Helper()
+	row, col, cells, ok := m.footerModelSpan(m.width)
+	if !ok {
+		t.Fatalf("the model segment is not drawn in a %dx%d window; these cases need it shown", m.width, m.height)
+	}
+	return m.footerRowY(row), col, col + cells - 1
+}
+
+// footerModelOpts is the test options with the footer laid out as rows says ("" keeps the default).
+func footerModelOpts(rows domain.FooterRows) Options {
+	opts := withTestUI(testOpts)
+	if rows != "" {
+		opts.UI.FooterRows = rows
+	}
+	return opts
+}
+
+// TestClickOnTheFooterModelOpensWhatBareModelOpens is the segment's pointer contract: every cell of
+// it, on whichever row the layout puts it, opens what bare /model opens — the advertised models
+// without a launcher, the launcher's profiles with one — and shows the pointer; the cells beside it
+// and the same columns on another footer row do neither.
+func TestClickOnTheFooterModelOpensWhatBareModelOpens(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		build    func(t *testing.T) Model
+		wantKind pickerKind
+	}{
+		{
+			name:     "the advertised models, default layout",
+			build:    func(t *testing.T) Model { m, _ := seededPicker(t, footerModelOpts("")); return m },
+			wantKind: pickerModel,
+		},
+		{
+			name: "the advertised models, model on the second row",
+			build: func(t *testing.T) Model {
+				m, _ := seededPicker(t, footerModelOpts("[[host, effort, mode], [model, workdir, git, spend]]"))
+				return m
+			},
+			wantKind: pickerModel,
+		},
+		{
+			name: "the launcher's profiles",
+			build: func(t *testing.T) Model {
+				m, _ := seededPicker(t, launcherOpts(newLauncher()))
+				return m
+			},
+			wantKind: pickerLoad,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			base := tc.build(t)
+			top := base.height - bottomRuleHeight - base.footerRows()
+			y, first, last := footerModelCells(t, base)
+			pre := base.withFrameSpans()
+			for _, x := range []int{first, (first + last) / 2, last} {
+				if live := step(t, base, leftClick(x, y)); !live.picker.open || live.picker.kind != tc.wantKind {
+					t.Errorf("a click at column %d on the model gave picker %+v, want kind %v", x, live.picker, tc.wantKind)
+				}
+				if shape := base.pointerShapeAt(pre, x, y); shape != shapePointer {
+					t.Errorf("column %d of the model shows shape %v, want the pointer", x, shape)
+				}
+				for row := range base.footerRows() {
+					if other := top + row; other != y {
+						if live := step(t, base, leftClick(x, other)); live.picker.open && live.picker.kind == tc.wantKind {
+							t.Errorf("a click at column %d on footer row %d opened the model picker", x, row)
+						}
+					}
+				}
+			}
+			for _, x := range []int{first - 1, last + 1} {
+				if live := step(t, base, leftClick(x, y)); live.picker.open && live.picker.kind == tc.wantKind {
+					t.Errorf("a click at column %d beside the model opened the model picker", x)
+				}
+			}
+		})
+	}
+}
+
+// TestClickOnACutFooterModelStillOpens: in a window narrow enough that the fit truncates the model
+// to a `…`, every cell it still shows opens the picker, the `…` included.
+func TestClickOnACutFooterModelStillOpens(t *testing.T) {
+	t.Parallel()
+	base, _ := seededPicker(t, footerModelOpts(""))
+	cut := false
+	for w := base.width; w > 8 && !cut; w-- {
+		base = step(t, base, tea.WindowSizeMsg{Width: w, Height: base.height})
+		row, _, _, ok := base.footerModelSpan(base.width)
+		if !ok {
+			break
+		}
+		span, _ := base.footerRow(row, base.width).span(footerSegModel)
+		cut = strings.HasSuffix(span.text, "…")
+	}
+	if !cut {
+		t.Fatal("setup: no window width cut the model to a `…` while still showing it")
+	}
+	y, first, last := footerModelCells(t, base)
+	for _, x := range []int{first, last} {
+		if live := step(t, base, leftClick(x, y)); !live.picker.open || live.picker.kind != pickerModel {
+			t.Errorf("a click at column %d on the cut model (width %d) gave picker %+v, want the model picker",
+				x, base.width, live.picker)
+		}
+	}
+}
+
+// TestClickOnTheFooterWithNoModelSegmentNamesNothing: a layout that names no model shows no model
+// segment, so no footer cell opens the model picker or shows a pointer for it.
+func TestClickOnTheFooterWithNoModelSegmentNamesNothing(t *testing.T) {
+	t.Parallel()
+	base, _ := seededPicker(t, footerModelOpts("[[host, effort, mode], [workdir, git, spend]]"))
+	if _, _, _, ok := base.footerModelSpan(base.width); ok {
+		t.Fatal("a layout naming no model still placed a model span")
+	}
+	pre := base.withFrameSpans()
+	top := base.height - bottomRuleHeight - base.footerRows()
+	for row := range base.footerRows() {
+		for x := range base.width {
+			if base.footerModelHit(pre, x, top+row) {
+				t.Fatalf("cell (%d, %d) is a model hit with no model segment shown", x, top+row)
+			}
+		}
+	}
+}
+
+// TestClickOnTheFooterModelAnswersWhereTheSwitchWaits: while a hold takes the Agent or a decision is
+// pending the click notes that switching waits, during a watch it flashes the watch refusal, and with
+// a profile load in flight it names the load — opening nothing each time, while the segment keeps
+// its pointer, since the click is answered there.
+func TestClickOnTheFooterModelAnswersWhereTheSwitchWaits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		set       func(m Model) Model
+		wantNote  string
+		wantFlash string
+	}{
+		{"a Turn runs", func(m Model) Model { m.state = stateRunning; return m }, modelSwitchBusyNote, ""},
+		{"a git action runs with no Turn", func(m Model) Model { m.holds.hold(holdGitAction); return m }, modelSwitchBusyNote, ""},
+		{"a /bg launch is in flight", func(m Model) Model { m.holds.hold(holdBgLaunch); return m }, modelSwitchBusyNote, ""},
+		{"a call awaits approval", func(m Model) Model { m.state = stateAwaitingApproval; return m }, modelSwitchBusyNote, ""},
+		{"a watch is active", func(m Model) Model { m.watch.isActive = true; return m }, "", watchRefusedFlash},
+		{"a profile load is in flight", func(m Model) Model {
+			m.actuation.inFlight, m.actuation.verb, m.actuation.profile = true, verbLoad, "beta"
+			return m
+		}, "profile load in flight — beta", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			seeded, _ := seededPicker(t, footerModelOpts(""))
+			base := tc.set(seeded)
+			y, x, _ := footerModelCells(t, base)
+			if shape := base.pointerShapeAt(base.withFrameSpans(), x, y); shape != shapePointer {
+				t.Errorf("the model shows shape %v while %s, want the pointer", shape, tc.name)
+			}
+			live := step(t, base, leftClick(x, y))
+			if live.picker.open {
+				t.Errorf("a click on the model while %s opened picker %+v", tc.name, live.picker)
+			}
+			if tc.wantNote != "" && lastNote(live) != tc.wantNote {
+				t.Errorf("a click on the model while %s noted %q, want %q", tc.name, lastNote(live), tc.wantNote)
+			}
+			if tc.wantFlash != "" && (live.flash != tc.wantFlash || len(noteTexts(live)) != len(noteTexts(base))) {
+				t.Errorf("a click on the model while %s gave flash %q and notes %v, want the flash %q alone",
+					tc.name, live.flash, noteTexts(live), tc.wantFlash)
+			}
+		})
+	}
+}
+
+// TestClickOnTheFooterModelIsNoHitWhereNoPickerCanBeAnswered: in the errored state, with a picker
+// up, under the /settings pane or the /sessions browser the model is not a control — no pointer,
+// and a click there opens no model picker and says nothing about the switch.
+func TestClickOnTheFooterModelIsNoHitWhereNoPickerCanBeAnswered(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		set  func(m Model) Model
+	}{
+		{"the session is errored", func(m Model) Model { m.state = stateErrored; return m }},
+		{"a picker is already open", func(m Model) Model { m.picker = picker{open: true, kind: pickerMode}; m.layout(); return m }},
+		{"the /settings pane owns input", func(m Model) Model { m.settings.open = true; m.layout(); return m }},
+		{"the /sessions browser is up", func(m Model) Model { m.sessionBrowser = sessionBrowser{open: true}; m.layout(); return m }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			seeded, _ := seededPicker(t, footerModelOpts(""))
+			y, x, _ := footerModelCells(t, seeded)
+			base := tc.set(seeded)
+			if shape := base.pointerShapeAt(base.withFrameSpans(), x, y); shape == shapePointer {
+				t.Errorf("the model shows the pointer while %s", tc.name)
+			}
+			live := step(t, base, leftClick(x, y))
+			if live.picker.open && live.picker.kind == pickerModel {
+				t.Errorf("a click on the model while %s opened the model picker", tc.name)
+			}
+			if slices.Contains(noteTexts(live), modelSwitchBusyNote) {
+				t.Errorf("a click on the model while %s noted %q", tc.name, modelSwitchBusyNote)
+			}
+		})
+	}
+}
+
 // A click on a workflow's stage row opens what the stage leads to: a single stage — one item, one
 // round, one attempt — its item's run view, under a trail that ends on the stage; a stage no item
 // of which has started, nothing at all.

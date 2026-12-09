@@ -501,6 +501,34 @@ func (m Model) runModelCommand(args []string) (tea.Model, tea.Cmd) {
 	return m.pickAdvertisedModel(args)
 }
 
+// modelSwitchBusyNote answers a click on the footer's model while a hold takes the Agent (a running
+// Turn, a git action, a /bg launch) or a decision is pending: the switch is idle-only, and a click
+// queues nothing the way a typed /model does.
+const modelSwitchBusyNote = "switching model waits until apogee is idle"
+
+// openModelPicker is the footer model click's opener ([Model.handleFooterModelClick]): what bare
+// /model opens ([Model.runModelCommand]), behind the gates a typed /model meets on its way there. A
+// watch refuses with the flash every refused act raises ([Model.watchRefusal]); while a hold takes
+// the Agent or a decision is pending it notes that the switch waits ([modelSwitchBusyNote]); with a
+// profile load in flight it names the load ([Model.actuationBlockNote]). Anything else is bare
+// /model's own answer — a picker, or the note /model prints instead.
+func (m Model) openModelPicker() (Model, tea.Cmd) {
+	if flash, refused := m.watchRefusal(); refused {
+		cmd := m.showFlash(flash)
+		return m, cmd
+	}
+	if m.state.decisionPending() || !m.commandRunnable(parsedInput{kind: kindCommand, command: "model"}) {
+		m.transcript.addNote(modelSwitchBusyNote)
+		return m, nil
+	}
+	if m.actuation.inFlight {
+		m.transcript.addNote(m.actuationBlockNote())
+		return m, nil
+	}
+	next, cmd := m.runModelCommand(nil)
+	return next.(Model), cmd
+}
+
 // pickAdvertisedModel is /model over what the server itself says it serves — the offering on every
 // host without a launcher. Bare, it opens the picker; with one argument it takes that model id
 // directly.

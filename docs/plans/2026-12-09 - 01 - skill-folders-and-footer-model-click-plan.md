@@ -94,7 +94,7 @@ NOTES (2026-12-09): no CHANGELOG entry — the user-facing change is already cov
 **Acceptance:** `capcom check`; `GOMEMLIMIT=2GiB go test -count=1 -run 'Drift|Doc' ./cmd/apogee/`, then `GOMEMLIMIT=2GiB go test -count=1 -run 'Drift|Doc' ./internal/tui/`
 **Commit:** `docs: document the .claude/skills and .copilot/skills skill folders`
 
-## 4. tui: a click on the footer's model segment opens the model picker
+## 4. tui: a click on the footer's model segment opens the model picker — ✅ DONE (2026-12-09)
 
 **What:** Recast at the regression check (2026-12-09).
 **Goal:** a left click on any painted cell of the footer's model segment, on whichever row it stands, opens what bare `/model` opens (launcher profiles when a launcher is wired, else the advertised models), or the note `/model` would print instead. While a hold takes the Agent (a running Turn, a git action, a /bg launch) or a decision is pending it prints `switching model waits until apogee is idle` and opens nothing; during a watch it flashes the watch refusal; with a profile load in flight it prints `actuationBlockNote()`. The click is not a hit (no pointer, no action) in the errored state, with a picker open, under the `/sessions` browser or the `/settings` pane, or where the footer shows no model span. The pointer shape over the segment is the click's own predicate.

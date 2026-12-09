@@ -111,6 +111,32 @@ func TestPointerShapeAtAnswersEachRegionOutsideThePanes(t *testing.T) {
 			want:  shapeDefault,
 		},
 		{
+			name:  "the footer's model segment",
+			model: newTestModel,
+			point: footerModelMiddle,
+			want:  shapePointer,
+		},
+		{
+			name: "the footer's model segment while a call awaits approval",
+			model: func(t *testing.T) Model {
+				m := newTestModel(t)
+				m.state = stateAwaitingApproval
+				return m
+			},
+			point: footerModelMiddle,
+			want:  shapePointer,
+		},
+		{
+			name: "the footer's model segment in the errored state",
+			model: func(t *testing.T) Model {
+				m := newTestModel(t)
+				m.state = stateErrored
+				return m
+			},
+			point: footerModelMiddle,
+			want:  shapeDefault,
+		},
+		{
 			name:  "a tool block's header line",
 			model: func(t *testing.T) Model { return modelWithToolBlock(t, "one\ntwo\nthree\nfour") },
 			point: func(t *testing.T, m Model) (int, int) {
@@ -170,6 +196,13 @@ func footerMarkerMiddle(t *testing.T, m Model) (int, int) {
 	t.Helper()
 	y, _, middle, _ := footerMarkerCells(t, m)
 	return middle, y
+}
+
+// footerModelMiddle is the middle cell of the footer's model segment ([footerModelCells]).
+func footerModelMiddle(t *testing.T, m Model) (int, int) {
+	t.Helper()
+	y, first, last := footerModelCells(t, m)
+	return (first + last) / 2, y
 }
 
 // paneBox is the screen rows the named pane's box spans on the composed frame, failing when the
