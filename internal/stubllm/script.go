@@ -90,16 +90,20 @@ type Discovery struct {
 
 // DiscoveredModel is one entry of the advertised model list. The members are exactly what
 // internal/provider reads off a real entry: the id, the two spellings of a display name (the
-// OpenAI-shaped `name`, the Messages API's `display_name`), the two spellings of a context
-// window (OpenRouter's `context_length`, llama.cpp's `meta.n_ctx_train`) and the per-model
-// `reasoning` object whose OpenRouter-shaped keys are the thinking-effort tell.
+// OpenAI-shaped `name`, the Messages API's `display_name`), the three spellings of a context
+// window (OpenRouter's `context_length`, llama.cpp's `meta.n_ctx_train`, GitHub Copilot's
+// `capabilities.limits.max_context_window_tokens`) and the per-model `reasoning` object whose
+// OpenRouter-shaped keys are the thinking-effort tell. A Copilot-shaped entry scripts its window
+// as MaxContextWindowTokens alone, so the reply carries it only under `capabilities`, with no
+// `context_length` beside it — as Copilot's own list does.
 type DiscoveredModel struct {
-	ID            string          `yaml:"id"`
-	Name          string          `yaml:"name,omitempty"`
-	DisplayName   string          `yaml:"display_name,omitempty"`
-	ContextLength int             `yaml:"context_length,omitempty"`
-	NCtxTrain     int             `yaml:"n_ctx_train,omitempty"`
-	Reasoning     *ModelReasoning `yaml:"reasoning,omitempty"`
+	ID                     string          `yaml:"id"`
+	Name                   string          `yaml:"name,omitempty"`
+	DisplayName            string          `yaml:"display_name,omitempty"`
+	ContextLength          int             `yaml:"context_length,omitempty"`
+	NCtxTrain              int             `yaml:"n_ctx_train,omitempty"`
+	MaxContextWindowTokens int             `yaml:"max_context_window_tokens,omitempty"`
+	Reasoning              *ModelReasoning `yaml:"reasoning,omitempty"`
 }
 
 // ModelReasoning is the per-model `reasoning` object an OpenRouter-shaped entry carries. Its keys,

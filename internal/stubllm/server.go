@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -46,6 +47,17 @@ const (
 	propsPath  = "/props"
 )
 
+// The standard routes as the suffixes [Server.Handler] mounts under the API prefix. The
+// full-path constants above (and chatCompletionsPath, messagesPath) keep meaning the default
+// /v1 paths, which is what the recorder, capture proxy and replay compare against.
+const (
+	defaultAPIPrefix      = "/v1"
+	noAPIPrefix           = "/"
+	modelsSuffix          = "/models"
+	chatCompletionsSuffix = "/chat/completions"
+	messagesSuffix        = "/messages"
+)
+
 // anthropicVersionHeader is the header every Messages-wire request carries and no
 // chat-completions request does — the tell by which GET /v1/models chooses its list shape.
 const anthropicVersionHeader = "anthropic-version"
@@ -58,6 +70,7 @@ type settings struct {
 	requestLog bool
 	apiKey     string
 	latency    time.Duration
+	apiPrefix  string
 }
 
 // WithRequestLog turns the request log on or off. It is ON by default; switching it off is for
@@ -78,6 +91,27 @@ func WithAPIKey(key string) Option {
 // server that is thinking, which is what a spinner or a cancel path needs to be observable.
 func WithLatency(d time.Duration) Option {
 	return func(s *settings) { s.latency = d }
+}
+
+// WithAPIPrefix mounts the standard routes — the models probe and both completion routes — under
+// prefix instead of /v1, as a server whose API has no /v1 (GitHub Copilot's) serves them. Unset
+// or empty means /v1 and "/" means no prefix at all; trailing slashes are dropped. GET /props
+// stays at the root whatever the prefix, and a request to the default /v1 paths under another
+// prefix is a stray like any other unknown path.
+func WithAPIPrefix(prefix string) Option {
+	return func(s *settings) { s.apiPrefix = prefix }
+}
+
+// routePrefix is the path the standard routes hang off: /v1 for the zero value, nothing for
+// "/", else the configured prefix without its trailing slashes.
+func (s settings) routePrefix() string {
+	switch s.apiPrefix {
+	case "":
+		return defaultAPIPrefix
+	case noAPIPrefix:
+		return ""
+	}
+	return strings.TrimRight(s.apiPrefix, "/")
 }
 
 // Server is a scripted upstream that speaks both of apogee's wires — chat-completions on
@@ -257,19 +291,21 @@ func (s *Server) gate(label string) chan struct{} {
 // openai wire posts to and the Messages route the anthropic wire posts to, behind the optional
 // api-key gate. Both completion routes play the SAME Script — each decodes its own request
 // shape into the neutral [Request] and renders the Turn it took in its own reply shape, so a
-// fixture is written once whichever wire the test drives. The probes answer from the Script's
-// [Discovery] block: GET /v1/models in the list shape of the wire that asked, GET /props with
-// the scripted launch facts or a 404 when none are scripted — what a real server that is not
-// llama.cpp does for the path the client probes and tolerates. Everything else 404s — or 405s, on
+// fixture is written once whichever wire the test drives. The models probe and both completion
+// routes hang off the API prefix ([WithAPIPrefix]; /v1 by default), /props off the root. The
+// probes answer from the Script's [Discovery] block: GET /v1/models in the list shape of the
+// wire that asked, GET /props with the scripted launch facts or a 404 when none are scripted —
+// what a real server that is not llama.cpp does for the path the client probes and tolerates. Everything else 404s — or 405s, on
 // a known path under the wrong method — and lands in the stray log. [New] and [Serve] put it
 // behind a listener; [InProcess] hands it out bare, for a test that reaches it through
 // [Server.Transport] or mounts it under a mux of its own.
 func (s *Server) Handler() http.Handler {
+	prefix := s.set.routePrefix()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+modelsPath, s.handleModels)
+	mux.HandleFunc("GET "+prefix+modelsSuffix, s.handleModels)
 	mux.HandleFunc("GET "+propsPath, s.handleProps)
-	mux.HandleFunc("POST /v1/chat/completions", s.handleChat)
-	mux.HandleFunc("POST /v1/messages", s.handleMessages)
+	mux.HandleFunc("POST "+prefix+chatCompletionsSuffix, s.handleChat)
+	mux.HandleFunc("POST "+prefix+messagesSuffix, s.handleMessages)
 	return s.authorized(s.strayLogged(mux))
 }
 

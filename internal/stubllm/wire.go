@@ -18,7 +18,8 @@ type modelsReply struct {
 
 // modelEntry is one advertised model: the OpenAI members every server writes, plus the
 // optional ones internal/provider reads — OpenRouter's `name`, `context_length` and
-// `reasoning`, llama.cpp's `meta.n_ctx_train`. The optional members are omitted when unset so
+// `reasoning`, llama.cpp's `meta.n_ctx_train`, GitHub Copilot's
+// `capabilities.limits.max_context_window_tokens`. The optional members are omitted when unset so
 // a Script that names only an id renders the minimal entry a plain OpenAI server sends, and
 // `reasoning` is a pointer so that an absent object and an empty `{}` render apart.
 type modelEntry struct {
@@ -27,12 +28,24 @@ type modelEntry struct {
 	Name          string         `json:"name,omitempty"`
 	ContextLength int            `json:"context_length,omitempty"`
 	Meta          *modelMeta     `json:"meta,omitempty"`
+	Capabilities  *capabilities  `json:"capabilities,omitempty"`
 	Reasoning     *reasoningWire `json:"reasoning,omitempty"`
 }
 
 // modelMeta is llama.cpp's per-model `meta` object; the training window is the one member read.
 type modelMeta struct {
 	NCtxTrain int `json:"n_ctx_train"`
+}
+
+// capabilities is GitHub Copilot's per-model `capabilities` object; its `limits` carry the window.
+type capabilities struct {
+	Limits capabilityLimits `json:"limits"`
+}
+
+// capabilityLimits is the `limits` member of Copilot's `capabilities`, the context window its one
+// member read.
+type capabilityLimits struct {
+	MaxContextWindowTokens int `json:"max_context_window_tokens"`
 }
 
 // reasoningWire is the per-model `reasoning` object, as OpenRouter writes it.
@@ -58,6 +71,9 @@ func openAIModels(models []DiscoveredModel) modelsReply {
 		entry := modelEntry{ID: model.ID, Object: "model", Name: model.Name, ContextLength: model.ContextLength}
 		if model.NCtxTrain != 0 {
 			entry.Meta = &modelMeta{NCtxTrain: model.NCtxTrain}
+		}
+		if model.MaxContextWindowTokens != 0 {
+			entry.Capabilities = &capabilities{Limits: capabilityLimits{MaxContextWindowTokens: model.MaxContextWindowTokens}}
 		}
 		if model.Reasoning != nil {
 			entry.Reasoning = &reasoningWire{
@@ -88,6 +104,9 @@ func (r modelsReply) discovered() []DiscoveredModel {
 		model := DiscoveredModel{ID: entry.ID, Name: entry.Name, ContextLength: entry.ContextLength}
 		if entry.Meta != nil {
 			model.NCtxTrain = entry.Meta.NCtxTrain
+		}
+		if entry.Capabilities != nil {
+			model.MaxContextWindowTokens = entry.Capabilities.Limits.MaxContextWindowTokens
 		}
 		if entry.Reasoning != nil {
 			model.Reasoning = &ModelReasoning{

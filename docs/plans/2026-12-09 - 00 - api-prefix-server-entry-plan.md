@@ -43,7 +43,10 @@
 - 5 (round 2): guard folded (Acceptance `-run 'Prefix|Binding|TestDial_'` covers `TestDial_UpstreamSpecCarriesTheDialFields`)
 - 7 (round 2): guard folded (owner-ratified metadata rendering: ` (metadata: <compact JSON>)` only for a present, non-null `error.metadata`; whole text sanitised and capped)
 
-## 1. stubllm serves its routes under a configurable prefix
+## 1. stubllm serves its routes under a configurable prefix — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the Copilot window "switch" is an int field `DiscoveredModel.MaxContextWindowTokens` (yaml `max_context_window_tokens`), a third window spelling beside `ContextLength`/`NCtxTrain`, rendered only under `capabilities.limits.max_context_window_tokens`; scripting it alone yields no `context_length`. `modelsReply.discovered()` reads it back too, so a recorded Copilot list keeps its window.
+NOTES (2026-12-09): `WithAPIPrefix` also trims trailing slashes from a non-root prefix (`/api/` serves `/api/models`), matching the rule item 2 states for the provider.
 
 **What:** Recast at the regression check (2026-12-09).
 **Goal:** a `stubllm.Server` can be told an API prefix (unset or empty = `/v1`; `/` = none) and then answers `GET <prefix>/models`, `POST <prefix>/chat/completions` and `POST <prefix>/messages`, keeps `GET /props` at the root, and counts any other path as a stray; its models reply can report a model's window as Copilot does (`capabilities.limits.max_context_window_tokens`, no `context_length`).

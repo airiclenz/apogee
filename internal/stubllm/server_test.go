@@ -525,6 +525,22 @@ func TestServerAdvertisesTheScriptedModel(t *testing.T) {
 			t.Errorf("GET /v1/models = %s, want %s", got, want)
 		}
 	})
+
+	t.Run("a Copilot-shaped window", func(t *testing.T) {
+		t.Parallel()
+
+		server := New(t, Script{Model: "gpt-4.1", Discovery: Discovery{Models: []DiscoveredModel{
+			{ID: "gpt-4.1", MaxContextWindowTokens: 128000},
+		}}})
+
+		got := getJSON(t, server, modelsPath, nil)
+
+		want := `{"object":"list","data":[` +
+			`{"id":"gpt-4.1","object":"model","capabilities":{"limits":{"max_context_window_tokens":128000}}}]}`
+		if got != want {
+			t.Errorf("GET /v1/models = %s, want %s — the window only under capabilities", got, want)
+		}
+	})
 }
 
 // TestServerServesTheScriptedProps pins the llama.cpp probe: a Script with a props block answers
@@ -693,6 +709,93 @@ func TestServerLogsStrayRequests(t *testing.T) {
 	}
 	if probes := server.Probes(); len(probes) != 0 {
 		t.Errorf("probes = %+v, want none — a stray is not a discovery probe", probes)
+	}
+}
+
+// TestServerServesUnderAnAPIPrefix pins WithAPIPrefix: the models probe and both completion
+// routes hang off the configured prefix — "/" meaning none, a trailing slash dropped — /props
+// stays at the root, and the default /v1 paths become strays like any unknown path.
+func TestServerServesUnderAnAPIPrefix(t *testing.T) {
+	t.Parallel()
+
+	const chatBody = `{"model":"stub-model","messages":[{"role":"user","content":"hi"}]}`
+	const messagesBody = `{"model":"stub-model","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`
+
+	tests := []struct {
+		name   string
+		prefix string
+		root   string
+	}{
+		{name: "no prefix", prefix: "/", root: ""},
+		{name: "a custom prefix with a trailing slash", prefix: "/api/", root: "/api"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := New(t, Script{
+				Model:     "stub-model",
+				Discovery: Discovery{Props: &Props{NCtx: 4096}},
+				Turns:     []Turn{{Text: "ok"}, {Text: "ok"}},
+			}, WithAPIPrefix(test.prefix))
+
+			if got := getJSON(t, server, test.root+"/models", nil); !strings.HasPrefix(got, `{"object":"list"`) {
+				t.Errorf("GET %s/models = %s, want the OpenAI list", test.root, got)
+			}
+			getJSON(t, server, propsPath, nil)
+			if status, body := fetch(t, t.Context(), http.MethodPost, server.URL+test.root+"/chat/completions", chatBody); status != http.StatusOK || !strings.Contains(body, `"ok"`) {
+				t.Errorf("POST %s/chat/completions = %d %s, want the scripted reply", test.root, status, body)
+			}
+			if status, body := fetch(t, t.Context(), http.MethodPost, server.URL+test.root+"/messages", messagesBody); status != http.StatusOK || !strings.Contains(body, `"ok"`) {
+				t.Errorf("POST %s/messages = %d %s, want the scripted reply", test.root, status, body)
+			}
+			if status, _ := fetch(t, t.Context(), http.MethodGet, server.URL+modelsPath, ""); status != http.StatusNotFound {
+				t.Errorf("GET /v1/models = %d, want 404 under prefix %q", status, test.prefix)
+			}
+
+			strays := server.Strays()
+			if len(strays) != 1 || strays[0].Method != http.MethodGet || strays[0].Path != modelsPath {
+				t.Errorf("strays = %+v, want only GET /v1/models", strays)
+			}
+			if probes := server.Probes(); len(probes) != 2 || probes[0].Path != test.root+"/models" || probes[1].Path != propsPath {
+				t.Errorf("probes = %+v, want the prefixed models probe then the root props probe", probes)
+			}
+			if requests := server.Requests(); len(requests) != 2 {
+				t.Errorf("requests = %+v, want the chat and the Messages completion", requests)
+			}
+		})
+	}
+}
+
+// TestServerDefaultsToTheV1Prefix pins that a stub built without WithAPIPrefix — or with the
+// empty prefix, the zero value — serves today's /v1 routes and logs no stray for them.
+func TestServerDefaultsToTheV1Prefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		options []Option
+	}{
+		{name: "no option"},
+		{name: "the empty prefix", options: []Option{WithAPIPrefix("")}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := New(t, Script{Model: "stub-model", Turns: []Turn{{Text: "ok"}}}, test.options...)
+
+			getJSON(t, server, modelsPath, nil)
+			post(t, server, `{"model":"stub-model","messages":[{"role":"user","content":"hi"}]}`)
+			if status, _ := fetch(t, t.Context(), http.MethodGet, server.URL+"/models", ""); status != http.StatusNotFound {
+				t.Errorf("GET /models = %d, want 404 under the default prefix", status)
+			}
+
+			strays := server.Strays()
+			if len(strays) != 1 || strays[0].Path != "/models" {
+				t.Errorf("strays = %+v, want only the unprefixed /models", strays)
+			}
+		})
 	}
 }
 
