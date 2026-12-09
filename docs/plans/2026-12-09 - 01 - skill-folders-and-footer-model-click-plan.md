@@ -108,7 +108,10 @@ internal/tui/engineholds.go — engineHolds.commandRunnable; internal/tui/pointe
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Footer|PointerShape|Picker' ./internal/tui/`
 **Commit:** `feat(tui): open the model picker from a click on the footer's model`
 
-## 5. e2e: the footer model click, driven
+## 5. e2e: the footer model click, driven — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the advertised case's home names no model hint (upstreamHome without one), so the footer reads "connecting…" until the first beat binds the first advertised model — the same fold that hands the picker its rows — and the click waits on the bound model on the footer row, so it never lands before the list has arrived
+NOTES (2026-12-09): the stubs are scripted inline (stubllm.Script, as e2e_copy_test.go does) rather than as testdata YAML fixtures; the launcher case passes the one stub as both of installFakeLauncher's servers, since no profile is ever loaded
 
 **What:** Depends on item 4.
 **Goal:** driven tests show a click on the footer model segment opening the launcher-profile picker and the advertised-model picker, and a mid-Turn click printing the busy note.
