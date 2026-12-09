@@ -29,7 +29,7 @@ Conventional commits, `type(scope): subject` — types `feat`, `fix`, `docs`,
 `docs(plans)`, and the historical `chore(beads)` from before the capcom move.
 Ticket ids are capcom issue ids: a slug like `adoption-pane-unarmed`, or an
 older `apogee-<slug>` or hash form like `apogee-qi3` that survives as an alias.
-The register lives in `.capcom/issues/`. No AI attribution trailers. Plans live in
+The register lives in `.capcom/issues/` (closed issues in `.capcom/issues-closed/`). No AI attribution trailers. Plans live in
 `docs/plans/`, decision records in `.capcom/knowledge/decisions/`, the glossary in
 `.capcom/knowledge/glossary/`.
 

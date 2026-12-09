@@ -20,3 +20,4 @@
 
 # Issue files merge through the capcom-log driver, defined in each operator's global git config.
 .capcom/issues/**/*.md merge=capcom-log
+.capcom/issues-closed/**/*.md merge=capcom-log

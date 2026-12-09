@@ -16,6 +16,7 @@ on:
     # skips costs only an early warning that the next code push brings anyway.
     paths-ignore:
       - '.capcom/issues/**'
+      - '.capcom/issues-closed/**'
       - 'docs/plans/**'
       - 'docs/handoffs/**'
       - 'docs/reviews/**'

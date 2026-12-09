@@ -510,7 +510,7 @@ func closePane(drv *tuitest.Driver, marker string) {
 // one driver, so the same step means the same thing in process and through the pty.
 //
 // The line goes in as one bracketed paste ([tuitest.Driver.Paste]) rather than a key per byte:
-// typing it cost about half the e2e suite's summed test time (.capcom/issues/e2e-typed-prompts.md),
+// typing it cost about half the e2e suite's summed test time (.capcom/issues-closed/e2e-typed-prompts.md),
 // and a test whose claim is not about keys gains nothing from them. A paste is an edit like a
 // keypress — the autocomplete is re-derived from it — so a pasted `/verb` and ⏎ still send the
 // command. A test whose claim IS about keys types instead, through [typeSubmit].

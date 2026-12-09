@@ -96,8 +96,9 @@ published by `go run ./cmd/release publish` (see [Releasing](#releasing)).
 
 Two pieces of git setup are needed only by a clone you commit from, each done once.
 
-**The capcom merge driver.** Issues live as markdown files under `.capcom/issues/`, and
-`.gitattributes` hands `.capcom/issues/**/*.md` to capcom's `capcom-log` merge driver. Git
+**The capcom merge driver.** Issues live as markdown files under `.capcom/issues/` (closed
+ones under `.capcom/issues-closed/`), and `.gitattributes` hands both folders to capcom's
+`capcom-log` merge driver. Git
 runs a merge driver only once config defines it, so define it once per machine:
 
 ```bash
