@@ -514,3 +514,52 @@ func TestProjectConfigControlPlanePathsAreTheLeafsSpellings(t *testing.T) {
 		t.Errorf("projectRootPaths(%q, %q) = %+v; want the leaf's spellings %+v", root, workspace, got, want)
 	}
 }
+
+// TestNewDialsTheConfiguredAPIPrefix pins the dial seam end of `api-prefix:`: the prefix the host
+// puts on domain.Config reaches the session's provider Client, so the first Turn against a server
+// whose API has no prefix posts to /chat/completions, and a Config that names none keeps /v1. Each
+// stub serves only its own prefix, so a request on the wrong path lands in its Strays, never its
+// Requests.
+func TestNewDialsTheConfiguredAPIPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		prefix string
+	}{
+		{name: "no prefix reaches /chat/completions", prefix: "/"},
+		{name: "the default reaches /v1/chat/completions", prefix: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{{Text: "ok"}}}, stubllm.WithAPIPrefix(tc.prefix))
+			cfg := baseConfig(&recordingSink{})
+			cfg.Endpoint = srv.URL
+			cfg.APIPrefix = tc.prefix
+
+			a, err := New(cfg)
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			t.Cleanup(func() { _ = a.Close() })
+			stepOnce(t, a, "hi")
+
+			assertServedOnItsPrefix(t, "the session's server", srv)
+		})
+	}
+}
+
+// assertServedOnItsPrefix reads a prefixed stub's two logs for the one proof a dial took the
+// server's API prefix: exactly one request reached a route the stub serves, and none went
+// anywhere else.
+func assertServedOnItsPrefix(t *testing.T, who string, srv *stubllm.Server) {
+	t.Helper()
+	if n := len(srv.Requests()); n != 1 {
+		t.Errorf("%s answered %d requests, want exactly one", who, n)
+	}
+	if strays := srv.Strays(); len(strays) != 0 {
+		t.Errorf("%s saw requests off its API prefix: %+v", who, strays)
+	}
+}

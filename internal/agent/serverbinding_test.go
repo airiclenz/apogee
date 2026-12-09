@@ -12,13 +12,13 @@ import (
 // read off a Config so a projection is judged on exactly the cells the value owns and nothing the
 // parent carries beside them (its tools, its sinks, its mode) can hide a stray write.
 type bindingCells struct {
-	Endpoint, APIKey, Wire, ServerName, ServerDescription, RequestExtra string
-	Model, SystemPrompt                                                 string
-	MaxContextTokens, WorkingWindow, MaxOutputTokens                    int
-	ResponseReserveFraction                                             float64
-	Profile                                                             domain.ModelProfile
-	EffortDialect                                                       domain.EffortDialect
-	Bypass, ServerEphemeral                                             bool
+	Endpoint, APIKey, Wire, ServerName, ServerDescription, RequestExtra, APIPrefix string
+	Model, SystemPrompt                                                            string
+	MaxContextTokens, WorkingWindow, MaxOutputTokens                               int
+	ResponseReserveFraction                                                        float64
+	Profile                                                                        domain.ModelProfile
+	EffortDialect                                                                  domain.EffortDialect
+	Bypass, ServerEphemeral                                                        bool
 }
 
 func cellsOf(cfg domain.Config) bindingCells {
@@ -29,6 +29,7 @@ func cellsOf(cfg domain.Config) bindingCells {
 		ServerName:              cfg.ServerName,
 		ServerDescription:       cfg.ServerDescription,
 		RequestExtra:            cfg.RequestExtra,
+		APIPrefix:               cfg.APIPrefix,
 		Model:                   cfg.Model,
 		SystemPrompt:            cfg.SystemPrompt,
 		MaxContextTokens:        cfg.Context.MaxContextTokens,
@@ -52,6 +53,7 @@ func bindingParent() domain.Config {
 		ServerName:        "session",
 		ServerDescription: "the orchestrator's box",
 		RequestExtra:      `{"provider":{"order":["session"]}}`,
+		APIPrefix:         "/api/session",
 		Model:             "smart-70b",
 		SystemPrompt:      "parent prompt",
 		Profile: domain.ModelProfile{Thinking: domain.ThinkingProfile{
@@ -84,6 +86,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 		key      = "grunt-key"
 		wire     = "anthropic"
 		extra    = `{"provider":{"order":["grunt"]}}`
+		prefix   = "/"
 		model    = "cheap-4b"
 		window   = 32768
 		working  = 24000
@@ -144,7 +147,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 			},
 		},
 		{
-			name: "switch states the dial facts, the request-extra, the seat's words, the ephemeral mark and all four bounds, and unbinds the model",
+			name: "switch states the dial facts, the request-extra, the API prefix, the seat's words, the ephemeral mark and all four bounds, and unbinds the model",
 			binding: UpstreamSpec{
 				Endpoint:                endpoint,
 				APIKey:                  key,
@@ -152,6 +155,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 				ServerName:              "grunt",
 				ServerDescription:       "the cheap box",
 				RequestExtra:            extra,
+				APIPrefix:               prefix,
 				ServerEphemeral:         true,
 				MaxContextTokens:        window,
 				WorkingWindow:           working,
@@ -165,6 +169,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 				c.ServerName = "grunt"
 				c.ServerDescription = "the cheap box"
 				c.RequestExtra = extra
+				c.APIPrefix = prefix
 				c.ServerEphemeral = true
 				c.Model = ""
 				c.MaxContextTokens = window
@@ -174,7 +179,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 			},
 		},
 		{
-			name:    "switch applies its zero bounds and clears the seat's words and the ephemeral mark as written",
+			name:    "switch applies its zero bounds and clears the seat's words, the API prefix and the ephemeral mark as written",
 			binding: UpstreamSpec{Endpoint: endpoint}.binding(),
 			want: func(c *bindingCells) {
 				c.Endpoint = endpoint
@@ -183,6 +188,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 				c.ServerName = ""
 				c.ServerDescription = ""
 				c.RequestExtra = ""
+				c.APIPrefix = ""
 				c.ServerEphemeral = false
 				c.Model = ""
 				c.MaxContextTokens = 0
@@ -192,13 +198,14 @@ func TestServerBindingApplyTo(t *testing.T) {
 			},
 		},
 		{
-			name: "target states the dial facts, its name, the request-extra, a configured server's false ephemeral mark, the model, the window, both inner bounds, the share, the profile, the dialect and the posture",
+			name: "target states the dial facts, its name, the request-extra, the API prefix, a configured server's false ephemeral mark, the model, the window, both inner bounds, the share, the profile, the dialect and the posture",
 			binding: (&DelegationTarget{
 				Endpoint:                endpoint,
 				APIKey:                  key,
 				Wire:                    wire,
 				ServerName:              "grunt",
 				RequestExtra:            extra,
+				APIPrefix:               prefix,
 				Model:                   model,
 				ContextWindow:           window,
 				WorkingWindow:           working,
@@ -214,6 +221,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 				c.Wire = wire
 				c.ServerName = "grunt"
 				c.RequestExtra = extra
+				c.APIPrefix = prefix
 				c.Model = model
 				c.MaxContextTokens = window
 				c.WorkingWindow = working
@@ -226,7 +234,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 			},
 		},
 		{
-			name: "target with no window, no share, no dialect and no posture keeps the parent's four and zeroes the rest, the name and the request-extra included",
+			name: "target with no window, no share, no dialect and no posture keeps the parent's four and zeroes the rest, the name, the request-extra and the API prefix included",
 			binding: (&DelegationTarget{
 				Endpoint: endpoint,
 				Model:    model,
@@ -237,6 +245,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 				c.Wire = ""
 				c.ServerName = ""
 				c.RequestExtra = ""
+				c.APIPrefix = ""
 				c.ServerEphemeral = false
 				c.Model = model
 				c.WorkingWindow = 0
@@ -258,6 +267,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 				c.Wire = ""
 				c.ServerName = ""
 				c.RequestExtra = ""
+				c.APIPrefix = ""
 				c.ServerEphemeral = false
 				c.Model = model
 				c.WorkingWindow = 0

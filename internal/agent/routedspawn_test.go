@@ -551,3 +551,40 @@ func TestRoutedChildSummarizerSpeaksTheTargetsDialectOnTheWire(t *testing.T) {
 			sent.Reasoning)
 	}
 }
+
+// TestRoutedSpawnDialsTheTargetsAPIPrefix: a routed child dials with the TARGET's API prefix, ""
+// included, and never the parent's. The parent sits on a server with a prefix of its own, so a
+// child that inherited it would post under /api/session and land in the target stub's Strays; a
+// target with no prefix is reached at /chat/completions and a default one at /v1/chat/completions.
+func TestRoutedSpawnDialsTheTargetsAPIPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		prefix string
+	}{
+		{name: "a target with no prefix reaches /chat/completions", prefix: "/"},
+		{name: "a default target reaches /v1/chat/completions", prefix: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{{Text: "FOLDED"}}}, stubllm.WithAPIPrefix(tc.prefix))
+			parent := routingParent(t)
+			parent.cfg.APIPrefix = "/api/session"
+			target := routedTarget()
+			target.Endpoint, target.APIKey, target.APIPrefix = srv.URL, "", tc.prefix
+			parent.SetDelegationTarget(target)
+
+			child := spawn(t, parent)
+			t.Cleanup(func() { _ = child.Close() })
+			seedFoldable(child)
+			if _, err := child.Compact(context.Background()); err != nil {
+				t.Fatalf("routed child Compact: %v", err)
+			}
+
+			assertServedOnItsPrefix(t, "the Sub-agent server", srv)
+		})
+	}
+}

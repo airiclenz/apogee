@@ -301,6 +301,11 @@ type UpstreamSpec struct {
 	// rides the switch for the wire's reason: it is a fact about the server being dialled. "" ⇒
 	// the entry names none — applied, not skipped, so the retired server's keys never reach this one.
 	RequestExtra string
+	// APIPrefix is the new server's `api-prefix:` (domain.Config.APIPrefix): the path its standard
+	// API hangs off. It rides the switch for the wire's reason, a path being a fact about the server
+	// being dialled. "" ⇒ `/v1` and `/` ⇒ no prefix, both applied as written, so a move off a
+	// prefix-less server back to a default one dials `/v1` again.
+	APIPrefix string
 	// StreamIdleTimeout is the new server's stream-idle window — how long a stream from it may stay
 	// silent before the replacement Client cuts it (domain.Config.StreamIdleTimeout): the entry's
 	// own `stream-idle-timeout:`, else the root key, as the caller resolved it. It rides the switch

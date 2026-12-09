@@ -112,6 +112,14 @@ type Config struct {
 	// sent before this field existed.
 	RequestExtra string
 
+	// APIPrefix is the bound `servers:` entry's `api-prefix:` — the path the server's standard API
+	// hangs off, between Endpoint and `chat/completions`, `models` or `messages`. It rides the server
+	// binding like Wire and RequestExtra (the bind, a `/server` switch, a routed delegation) and is
+	// read at exactly one point: the dial, which hands it to the provider Client as written. "" is
+	// `/v1`, the path every entry was dialled on before the key existed, and `/` means no prefix at
+	// all; the two are never collapsed into one spelling here, the Client resolves them.
+	APIPrefix string
+
 	// Price is the bound `servers:` entry's `price:` (ADR 0093 decision 3): what a call to the
 	// server this Agent is on costs, with whether the entry states one at all. It rides the server
 	// binding like Wire and RequestExtra — the bind, a `/server` switch (UpstreamSpec), a model

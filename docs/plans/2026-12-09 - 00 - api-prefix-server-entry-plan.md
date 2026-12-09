@@ -93,7 +93,9 @@ internal/config/configmigrate_test.go — TestMigrateLegacyConfigFoldsTheQuadrup
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/config/`
 **Commit:** `feat(config): add the api-prefix key to a server entry`
 
-## 4. engine: the prefix travels with the upstream into every dial
+## 4. engine: the prefix travels with the upstream into every dial — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the shared helper assertServedOnItsPrefix (one request served, no strays) lives in construct_test.go and is reused by the switch and routed-spawn tests; the routed test seeds the parent with prefix `/api/session`, so a child that inherited the parent's prefix would land in the target stub's Strays.
 
 **What:** Depends on item 2.
 **Goal:** `domain.Config`, `agent.UpstreamSpec`, `agent.DelegationTarget` and the agent's server binding carry the API prefix, and the engine's dial options pass it to `provider.NewClient`, so the session, a `/server` switch and a routed sub-agent all dial with the prefix of the server they are on.

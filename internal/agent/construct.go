@@ -632,7 +632,9 @@ type wireBinding struct {
 // (provider.WithStreamIdleTimeout over cfg.StreamIdleTimeout — always, so a zero field disables the
 // cut rather than leaving the Client on its own default), the server entry's `request-extra:` passthrough (provider.WithRequestExtra
 // over cfg.RequestExtra, ADR 0085 — always, since "" merges nothing and sends the codec's bytes;
-// this is the engine's single producer of that Option), the server's identity for attempt
+// this is the engine's single producer of that Option), the path the server's standard API hangs
+// off (provider.WithAPIPrefix over cfg.APIPrefix — always, since "" is the Client's own `/v1` and
+// `/` its no-prefix, so the field is forwarded as written), the server's identity for attempt
 // measurement (provider.WithServerIdentity over cfg.ServerName and cfg.Endpoint, ADR 0085 — always,
 // so every Client the engine dials yields a DeltaAttempt per HTTP attempt, the one producer of that
 // Option too), and, only when cfg.Inspector asks for
@@ -649,6 +651,7 @@ func dialOptions(cfg domain.Config) ([]provider.Option, *wireTap) {
 		provider.WithWire(provider.WireFor(cfg.Wire)),
 		provider.WithStreamIdleTimeout(cfg.StreamIdleTimeout),
 		provider.WithRequestExtra(cfg.RequestExtra),
+		provider.WithAPIPrefix(cfg.APIPrefix),
 		provider.WithServerIdentity(cfg.ServerName, cfg.Endpoint),
 	}
 	return append(opts, capture...), tap

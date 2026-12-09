@@ -60,6 +60,10 @@ type DelegationTarget struct {
 	// the child's Client merges over every body it sends. The TARGET's own value, "" included: a
 	// passthrough is a fact about the server, so a routed child never carries the parent's.
 	RequestExtra string
+	// APIPrefix is the flagged entry's `api-prefix:` (domain.Config.APIPrefix) — the path the target
+	// server's standard API hangs off. The TARGET's own value, "" included ("" ⇒ `/v1`, `/` ⇒ no
+	// prefix): a path is a fact about the server, so a routed child never dials the parent's.
+	APIPrefix string
 	// StreamIdleTimeout is the target server's stream-idle window — how long a stream from it may
 	// stay silent before the routed child's Client cuts it (domain.Config.StreamIdleTimeout): the
 	// flagged entry's own `stream-idle-timeout:`, else the root key, as the host resolved it. It

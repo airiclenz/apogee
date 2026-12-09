@@ -37,6 +37,9 @@ type serverBinding struct {
 	// RequestExtra is the server's `request-extra:` passthrough (ADR 0085), a dial fact like the
 	// endpoint: the canonical JSON dialOptions hands the Client, "" for an entry that names none.
 	RequestExtra *string
+	// APIPrefix is the server's `api-prefix:` (domain.Config.APIPrefix), a dial fact like the
+	// endpoint: the path dialOptions hands the Client, "" for `/v1` and `/` for none.
+	APIPrefix *string
 	// StreamIdleTimeout is the server's stream-idle window (domain.Config.StreamIdleTimeout), a dial
 	// fact like the endpoint: how long a stream from THIS server may stay silent, which dialOptions
 	// hands the Client and the delegate fold bounds read off the Config. Present 0 turns the cut off.
@@ -92,6 +95,9 @@ func (b serverBinding) applyTo(cfg domain.Config) domain.Config {
 	}
 	if b.RequestExtra != nil {
 		cfg.RequestExtra = *b.RequestExtra
+	}
+	if b.APIPrefix != nil {
+		cfg.APIPrefix = *b.APIPrefix
 	}
 	if b.StreamIdleTimeout != nil {
 		cfg.StreamIdleTimeout = *b.StreamIdleTimeout
@@ -158,7 +164,7 @@ func (s RebindSpec) binding() serverBinding {
 
 // binding states a server switch as a serverBinding: the dial facts — the request-extra
 // passthrough among them, "" included, so a move to an entry that names none clears the retired
-// one's — the price (unpriced included, so a move off a priced server never bills the new one at
+// one's, and the API prefix, "" included, so a move off a `/` server dials `/v1` again — the price (unpriced included, so a move off a priced server never bills the new one at
 // the retired rate), the vision opt-in (false included, so a move off a vision server never sends
 // the new one an image), the ephemeral mark (false included, so a move off the `--endpoint` entry
 // stops calling the server ephemeral) and the seat's human words are present, and so are all four
@@ -179,6 +185,7 @@ func (s UpstreamSpec) binding() serverBinding {
 		ServerName:              &s.ServerName,
 		ServerDescription:       &s.ServerDescription,
 		RequestExtra:            &s.RequestExtra,
+		APIPrefix:               &s.APIPrefix,
 		StreamIdleTimeout:       s.StreamIdleTimeout,
 		Price:                   &s.Price,
 		Vision:                  &s.Vision,
@@ -192,8 +199,9 @@ func (s UpstreamSpec) binding() serverBinding {
 }
 
 // binding states a routed delegation's target as a serverBinding, with every field's contract from
-// delegationtarget.go read as presence: the dial facts (the request-extra passthrough among them,
-// "" included, so a child routed to an entry that names none never keeps the parent's), the
+// delegationtarget.go read as presence: the dial facts (the request-extra passthrough and the API
+// prefix among them, "" included, so a child routed to an entry that names none never keeps the
+// parent's), the
 // target's price (unpriced included, for the passthrough's reason), its vision opt-in (false
 // included, for the same reason), the ephemeral mark as a present false (a target is always a
 // configured `servers:` entry, so a child of an `--endpoint` session never inherits the mark), the
@@ -218,6 +226,7 @@ func (t *DelegationTarget) binding() serverBinding {
 		Wire:              &t.Wire,
 		ServerName:        &t.ServerName,
 		RequestExtra:      &t.RequestExtra,
+		APIPrefix:         &t.APIPrefix,
 		Price:             &t.Price,
 		Vision:            &t.Vision,
 		ServerEphemeral:   &configured,

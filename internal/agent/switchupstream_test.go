@@ -17,6 +17,7 @@ import (
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/provider"
+	"github.com/airiclenz/apogee/internal/stubllm"
 )
 
 // modelBindingResponder is echoResponder plus the optional SetModel binder Rebind reaches for,
@@ -324,5 +325,51 @@ func TestSwitchUpstreamClosesTheClientItReplaces(t *testing.T) {
 				t.Errorf("Upstream = %T after the switch, want the fresh *provider.Client", a.seating.upstream.responder())
 			}
 		})
+	}
+}
+
+// TestSwitchUpstreamDialsTheNewServersAPIPrefix: the API prefix rides a switch as a dial fact. A
+// session on a default server moves to one whose API has no prefix, and its next request reaches
+// /chat/completions there; moving on to a default server again reaches /v1/chat/completions — the
+// `/` of the server it left is never carried. Each stub serves only its own prefix, so a request on
+// the wrong path lands in its Strays, never its Requests.
+func TestSwitchUpstreamDialsTheNewServersAPIPrefix(t *testing.T) {
+	t.Parallel()
+
+	script := func() stubllm.Script { return stubllm.Script{Turns: []stubllm.Turn{{Text: "ok"}}} }
+	home := stubllm.New(t, script())
+	bare := stubllm.New(t, script(), stubllm.WithAPIPrefix("/"))
+	back := stubllm.New(t, script())
+
+	cfg := baseConfig(&recordingSink{})
+	cfg.Endpoint = home.URL
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	runExchange(t, a, "on the home server")
+
+	hops := []struct {
+		name   string
+		srv    *stubllm.Server
+		prefix string
+	}{
+		{name: "the server with no prefix", srv: bare, prefix: "/"},
+		{name: "a default server again", srv: back, prefix: ""},
+	}
+	for _, hop := range hops {
+		if err := a.SwitchUpstream(UpstreamSpec{Endpoint: hop.srv.URL, APIPrefix: hop.prefix}); err != nil {
+			t.Fatalf("SwitchUpstream to %s: %v", hop.name, err)
+		}
+		if err := a.Rebind(RebindSpec{Model: testModel, MaxContextTokens: 16384}); err != nil {
+			t.Fatalf("Rebind on %s: %v", hop.name, err)
+		}
+		runExchange(t, a, "on "+hop.name)
+	}
+
+	assertServedOnItsPrefix(t, "the home server", home)
+	for _, hop := range hops {
+		assertServedOnItsPrefix(t, hop.name, hop.srv)
 	}
 }
