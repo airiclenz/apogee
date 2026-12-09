@@ -1,10 +1,12 @@
 ---
 title: "A server entry cannot reach GitHub Copilot: apogee always prefixes /v1"
-status: open
+status: done
 type: feature
 priority: 2
 plan: 2026-12-09 - 00 - api-prefix-server-entry-plan
 created: 2026-12-09T09:24:08Z
+closed: 2026-12-09T15:23:04Z
+reason: "Resolved by plan '2026-12-09 - 00 - api-prefix-server-entry-plan' (archived at 19fb7edfc): per-entry api-prefix for chat, discovery, heartbeat and probe; Copilot context window read from /models; 4xx JSON errors shown as message and code; unprefixed stubllm Turn test; Copilot section in configuration.md."
 ---
 
 apogee cannot use GitHub Copilot's chat API (`https://api.githubcopilot.com`, OpenAI-compatible) as a `servers:` entry, because the request paths do not match. apogee always appends `/v1/chat/completions` and `/v1/models` to `endpoint` (`internal/provider/client.go` `defaultChatPath`, `modelsPath`). Copilot serves `/chat/completions` and `/models` and answers `404` on the `/v1/...` paths.
