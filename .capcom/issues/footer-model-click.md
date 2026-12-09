@@ -1,10 +1,12 @@
 ---
 title: Clicking the model in the footer does nothing; it should open the model picker
-status: open
+status: done
 type: task
 priority: 3
 plan: 2026-12-09 - 01 - skill-folders-and-footer-model-click-plan.md
 created: 2026-12-09T16:30:31Z
+closed: 2026-12-09T18:02:40Z
+reason: "Resolved by plan '2026-12-09 - 01 - skill-folders-and-footer-model-click-plan' items 4-6 (archived at 7077ef21b): footer model segment click opens the /model picker via one shared hit predicate for click and pointer shape, gated with /model's notes, driven e2e tests, layout.md/commands.md/README updated."
 ---
 
 Clicking the model name in the footer (the status bar row `host ✦ model ✦ effort ✦ …`) does nothing. Two footer segments already answer a click: the mode marker opens the mode picker (`handleFooterModeClick` / `footerModeHit`), and the git segment opens the git actions picker (`handleFooterGitClick` / `footerGitHit`). Both are in `internal/tui/mouse.go`.

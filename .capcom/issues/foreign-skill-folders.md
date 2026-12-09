@@ -1,10 +1,12 @@
 ---
 title: Load skills from .claude/skills and .copilot/skills as well
-status: open
+status: done
 type: task
 priority: 3
 plan: 2026-12-09 - 01 - skill-folders-and-footer-model-click-plan.md
 created: 2026-12-09T16:26:36Z
+closed: 2026-12-09T18:02:40Z
+reason: "Resolved by plan '2026-12-09 - 01 - skill-folders-and-footer-model-click-plan' items 1-3 (archived at 7077ef21b): .claude/skills and .copilot/skills discovered under the Project root behind use-project-skills, labelled claude/copilot, deduped by id with shadowed copies in /skills, fenced and mounted read-only, documented."
 ---
 
 apogee looks for skills (folders holding a `SKILL.md`) in only three places, from highest priority to lowest: `~/.apogee/skills/`, the workspace's bare `skills/` (when `use-project-skills:` is on) and `<project root>/.apogee/skills/` (`sourceAnchors`, `internal/skills/load.go`). Skills that a repository or the user already keep for Claude Code (`.claude/skills/`) or GitHub Copilot (`.copilot/skills/`) do not appear in apogee. To use them, the user has to copy them or point to them from `.apogee/skills/`, as this repo does the other way round for Claude Code.
