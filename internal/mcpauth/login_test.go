@@ -206,11 +206,16 @@ func (f *fakeOAuth) fetcher(state string) CodeFetcher {
 }
 
 // loopbackClient is a client that reaches the test servers: the flow tests stand in for the
-// vetted endpoint client and NewAuthClient, which refuse loopback by design.
+// vetted endpoint client and NewAuthClient, which refuse loopback by design. It owns its
+// transport: every httptest.Server.Close drops http.DefaultTransport's idle connections, which
+// broke a parallel test's in-flight POST when the client shared that transport.
 func loopbackClient() *http.Client {
-	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
+	return &http.Client{
+		Transport: http.DefaultTransport.(*http.Transport).Clone(),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 // loginConfig is a DCR login against f, saving into store.

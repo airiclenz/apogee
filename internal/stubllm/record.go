@@ -107,6 +107,9 @@ func NewRecorder(upstream, out string) (*Recorder, error) {
 		warnings:    io.Discard,
 	}
 	recorder.proxy = &httputil.ReverseProxy{
+		// An own transport: every httptest.Server.Close drops http.DefaultTransport's idle
+		// connections, which would break a request forwarded at that moment.
+		Transport: http.DefaultTransport.(*http.Transport).Clone(),
 		Rewrite: func(request *httputil.ProxyRequest) {
 			request.SetURL(target)
 			request.Out.Host = target.Host

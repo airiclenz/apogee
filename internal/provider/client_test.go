@@ -1011,7 +1011,7 @@ func TestClientNeverFollowsARedirect(t *testing.T) {
 		t.Parallel()
 		upstream := newRedirectingUpstream(t, http.StatusTemporaryRedirect)
 
-		client := NewClient(upstream.URL, "m", WithHTTPClient(&http.Client{}))
+		client := NewClient(upstream.URL, "m", WithHTTPClient(&http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}))
 		resp, err := client.Respond(context.Background(), Request{
 			Messages: []Message{{Role: "user", Content: "hi"}},
 		})

@@ -113,7 +113,7 @@ const testAuthorizeURL = "https://auth.example/authorize?state=" + testState
 // returns the status the callback answered with.
 func getCallback(t *testing.T, redirectURL string, query url.Values) int {
 	t.Helper()
-	response, err := http.Get(redirectURL + "?" + query.Encode())
+	response, err := (&http.Client{Transport: loopbackTransport}).Get(redirectURL + "?" + query.Encode())
 	if err != nil {
 		t.Fatalf("GET the callback: %v", err)
 	}

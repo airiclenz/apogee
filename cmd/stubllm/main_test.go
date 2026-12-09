@@ -18,6 +18,11 @@ import (
 	"github.com/airiclenz/apogee/internal/testtime"
 )
 
+// testClient sends every request these tests make. It is not http.DefaultClient: every
+// httptest.Server.Close drops http.DefaultTransport's idle connections, which would break a
+// parallel test's in-flight request.
+var testClient = &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+
 // exampleFixture is the checked-in worked example of the script format. Serving it here pins
 // two things at once: that the binary plays a fixture off disk, and that the example the design
 // doc points a newcomer at is still a script this build can load.
@@ -292,7 +297,7 @@ func postStream(t *testing.T, url string) string {
 		t.Fatalf("build request: %v", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -341,7 +346,7 @@ func get(t *testing.T, url string) string {
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("get %s: %v", url, err)
 	}

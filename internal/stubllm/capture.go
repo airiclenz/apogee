@@ -83,6 +83,9 @@ func NewCassetteRecorder(upstream, keyEnv string) (*CassetteRecorder, error) {
 		}
 	}
 	recorder.proxy = &httputil.ReverseProxy{
+		// An own transport: every httptest.Server.Close drops http.DefaultTransport's idle
+		// connections, which would break a request forwarded at that moment.
+		Transport:      http.DefaultTransport.(*http.Transport).Clone(),
 		Rewrite:        recorder.rewrite,
 		ModifyResponse: recorder.capture,
 		// Every write is flushed through at once: a buffering proxy would invent the timing the

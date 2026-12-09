@@ -1394,12 +1394,13 @@ func newOAuthServer(t *testing.T, accepted string) *oauthServer {
 func (o *oauthServer) endpoint() string { return o.mcp.URL + "/mcp" }
 
 // oauthHost is a Host whose token store is store and whose authorization-server client reaches
-// the loopback test servers (the real one refuses loopback by design).
+// the loopback test servers (the real one refuses loopback by design). The client owns its
+// transport: every httptest.Server.Close drops http.DefaultTransport's idle connections.
 func oauthHost(store *mcpauth.Store) Host {
 	return Host{
 		OAuthStore: store,
 		NewOAuthClient: func(security.URLGuard, func(*http.Request) (*url.URL, error)) *http.Client {
-			return &http.Client{Timeout: 10 * time.Second}
+			return &http.Client{Timeout: 10 * time.Second, Transport: http.DefaultTransport.(*http.Transport).Clone()}
 		},
 	}
 }

@@ -121,7 +121,7 @@ func TestRecorderRecordsAFailureAsAnHTTPTurn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fixture.yaml")
 	proxy := recorderProxy(t, origin.URL, path)
 
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	client := &http.Client{Transport: testClient.Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	if status := postTo(t, client, proxy.URL, origin.Model, "hi", false); status != http.StatusPermanentRedirect {
@@ -224,7 +224,7 @@ func TestRecorderRecordsANonStreamedReplyAsText(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fixture.yaml")
 	proxy := recorderProxy(t, origin.URL, path)
 
-	postTo(t, http.DefaultClient, proxy.URL, origin.Model, "hi", false)
+	postTo(t, testClient, proxy.URL, origin.Model, "hi", false)
 	if err := proxy.recorder.Close(); err != nil {
 		t.Fatalf("close recorder: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestRecorderCapturesTheSpellingTheChannelArrivedIn(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "fixture.yaml")
 			proxy := recorderProxy(t, origin.URL, path)
 
-			postTo(t, http.DefaultClient, proxy.URL, origin.Model, "look around", tc.stream)
+			postTo(t, testClient, proxy.URL, origin.Model, "look around", tc.stream)
 			if err := proxy.recorder.Close(); err != nil {
 				t.Fatalf("close recorder: %v", err)
 			}
@@ -301,7 +301,7 @@ func TestRecorderLeavesTheDefaultSpellingUnwritten(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fixture.yaml")
 	proxy := recorderProxy(t, origin.URL, path)
 
-	postTo(t, http.DefaultClient, proxy.URL, origin.Model, "look around", true)
+	postTo(t, testClient, proxy.URL, origin.Model, "look around", true)
 	if err := proxy.recorder.Close(); err != nil {
 		t.Fatalf("close recorder: %v", err)
 	}
@@ -384,7 +384,7 @@ func TestRecorderCapturesDiscovery(t *testing.T) {
 				t.Fatalf("GET %s through the proxy = %d, want 200", probe, status)
 			}
 		}
-		postTo(t, http.DefaultClient, proxy.URL, origin.Model, "hi", false)
+		postTo(t, testClient, proxy.URL, origin.Model, "hi", false)
 		if err := proxy.recorder.Close(); err != nil {
 			t.Fatalf("close recorder: %v", err)
 		}
@@ -411,7 +411,7 @@ func TestRecorderCapturesDiscovery(t *testing.T) {
 		if status := getStatusAt(t, proxy.URL+propsPath); status != http.StatusNotFound {
 			t.Fatalf("GET /props through the proxy = %d, want the upstream's 404", status)
 		}
-		postTo(t, http.DefaultClient, proxy.URL, origin.Model, "hi", false)
+		postTo(t, testClient, proxy.URL, origin.Model, "hi", false)
 		if err := proxy.recorder.Close(); err != nil {
 			t.Fatalf("close recorder: %v", err)
 		}
@@ -451,7 +451,7 @@ func TestRecorderRecordsACompressingUpstream(t *testing.T) {
 				t.Fatalf("GET %s through the proxy = %d, want 200", probe, status)
 			}
 		}
-		postTo(t, http.DefaultClient, proxy.URL, "rec-model", "hi", false)
+		postTo(t, testClient, proxy.URL, "rec-model", "hi", false)
 		if err := proxy.recorder.Close(); err != nil {
 			t.Fatalf("close recorder: %v", err)
 		}
@@ -620,7 +620,7 @@ func TestRecorderWarnsAboutUndecodableStreamEvents(t *testing.T) {
 			warnings := &strings.Builder{}
 			proxy.recorder.WarnTo(warnings)
 
-			postTo(t, http.DefaultClient, proxy.URL, "rec-model", "hi", true)
+			postTo(t, testClient, proxy.URL, "rec-model", "hi", true)
 			if err := proxy.recorder.Close(); err != nil {
 				t.Fatalf("close recorder: %v", err)
 			}
@@ -694,7 +694,7 @@ func postBodyTo(t *testing.T, baseURL, model, prompt string) string {
 	}
 	request.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -710,7 +710,7 @@ func postBodyTo(t *testing.T, baseURL, model, prompt string) string {
 func getStatusAt(t *testing.T, url string) int {
 	t.Helper()
 
-	resp, err := http.Get(url)
+	resp, err := testClient.Get(url)
 	if err != nil {
 		t.Fatalf("get %s: %v", url, err)
 	}
@@ -735,7 +735,7 @@ func postStreamToleratingADrop(t *testing.T, baseURL, model, prompt string) {
 	}
 	request.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}

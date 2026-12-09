@@ -59,7 +59,7 @@ func fetch(t *testing.T, ctx context.Context, method, url, body string) (int, st
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
 	}
@@ -135,7 +135,7 @@ func TestReplayerReplaysTheRecordedStatusAndHeader(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestReplayerStreamsDifferentKeysConcurrently(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("post slow: %v", err)
 	}
@@ -294,7 +294,7 @@ func TestReplayerDropsTheConnectionOfATruncatedExchange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}

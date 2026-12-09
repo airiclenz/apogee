@@ -17,6 +17,11 @@ import (
 	"github.com/airiclenz/apogee/internal/testtime"
 )
 
+// testClient sends every request these tests make. It is not http.DefaultClient: every
+// httptest.Server.Close drops http.DefaultTransport's idle connections, which would break a
+// parallel test's in-flight request.
+var testClient = &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+
 // TestServerStreamsTextInConfiguredChunks pins the two halves of the text turn: the exact rune
 // chunking the script asked for on the wire, and the same text reassembled by the real
 // provider client. The stub is only useful if both hold — a chunking bug that the client
@@ -223,7 +228,7 @@ func TestServerHTTPTurnWritesNoStream(t *testing.T) {
 		HTTP: &HTTPReply{Status: http.StatusPermanentRedirect, Location: location, Body: "moved"},
 	}}})
 
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	client := &http.Client{Transport: testClient.Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	resp := postWith(t, client, server, `{"model":"stub-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
@@ -254,7 +259,7 @@ func TestServerHangEndsWithTheRequestContext(t *testing.T) {
 
 		started := time.Now()
 		request := newRequest(t, ctx, server, `{"model":"stub-model","messages":[{"role":"user","content":"hi"}]}`)
-		if _, err := http.DefaultClient.Do(request); err == nil {
+		if _, err := testClient.Do(request); err == nil {
 			t.Fatal("request succeeded, want the cancelled context to end it")
 		}
 		if elapsed := time.Since(started); elapsed > 10*time.Second {
@@ -473,7 +478,7 @@ func TestServerAPIKeyGateRefusesAnUnauthenticatedRequest(t *testing.T) {
 
 	request := newRequest(t, t.Context(), server, body)
 	request.Header.Set("Authorization", "Bearer s3cret")
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("authenticated request: %v", err)
 	}
@@ -584,7 +589,7 @@ func TestServerModelsStatusAndHang(t *testing.T) {
 
 		server := New(t, Script{Discovery: Discovery{Status: http.StatusServiceUnavailable, Body: "loading"}})
 
-		resp, err := http.Get(server.URL + modelsPath)
+		resp, err := testClient.Get(server.URL + modelsPath)
 		if err != nil {
 			t.Fatalf("get models: %v", err)
 		}
@@ -609,7 +614,7 @@ func TestServerModelsStatusAndHang(t *testing.T) {
 
 		done := make(chan error, 1)
 		go func() {
-			_, err := http.DefaultClient.Do(request)
+			_, err := testClient.Do(request)
 			done <- err
 		}()
 		testtime.Eventually(t, testtime.Budget(5*time.Second), func() bool { return len(server.Probes()) > 0 },
@@ -811,7 +816,7 @@ func getJSON(t *testing.T, server *Server, path string, header http.Header) stri
 	for name, values := range header {
 		request.Header[name] = values
 	}
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("get %s: %v", path, err)
 	}
@@ -834,7 +839,7 @@ func getJSON(t *testing.T, server *Server, path string, header http.Header) stri
 func getStatus(t *testing.T, server *Server, path string) int {
 	t.Helper()
 
-	resp, err := http.Get(server.URL + path)
+	resp, err := testClient.Get(server.URL + path)
 	if err != nil {
 		t.Fatalf("get %s: %v", path, err)
 	}
@@ -1043,7 +1048,7 @@ func newRequestAt(t *testing.T, ctx context.Context, server *Server, path, body 
 // post sends one chat-completions request with the default client and reads the whole reply.
 func post(t *testing.T, server *Server, body string) reply {
 	t.Helper()
-	return postWith(t, http.DefaultClient, server, body)
+	return postWith(t, testClient, server, body)
 }
 
 // postWith is post with a caller-supplied client, for the redirect case.
@@ -1103,7 +1108,7 @@ func postStream(t *testing.T, server *Server, prompt string) []string {
 	t.Helper()
 
 	body := fmt.Sprintf(`{"model":%q,"stream":true,"messages":[{"role":"user","content":%q}]}`, server.Model, prompt)
-	resp, err := http.DefaultClient.Do(newRequest(t, t.Context(), server, body))
+	resp, err := testClient.Do(newRequest(t, t.Context(), server, body))
 	if err != nil {
 		t.Fatalf("post stream: %v", err)
 	}
@@ -1282,7 +1287,7 @@ func TestServeListensAndStopsWithItsContext(t *testing.T) {
 
 	cancel()
 	waitUntil(t, func() bool {
-		_, err := http.Get(server.URL + "/v1/models")
+		_, err := testClient.Get(server.URL + "/v1/models")
 		return err != nil
 	})
 }
@@ -1313,7 +1318,7 @@ func TestServerAwaitHoldsTheReplyUntilReleased(t *testing.T) {
 		answered := make(chan string, 1)
 		failed := make(chan error, 1)
 		go func() {
-			resp, err := http.DefaultClient.Do(request)
+			resp, err := testClient.Do(request)
 			if err != nil {
 				failed <- err
 				return
@@ -1624,7 +1629,7 @@ func TestMessagesRouteRendersTheErrorBodyAndReadsXAPIKey(t *testing.T) {
 
 	request := newRequestAt(t, t.Context(), server, "/v1/messages", body)
 	request.Header.Set("x-api-key", "s3cret")
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("authenticated request: %v", err)
 	}
@@ -1657,7 +1662,7 @@ func TestMessagesRouteRendersTheErrorBodyAndReadsXAPIKey(t *testing.T) {
 func postMessages(t *testing.T, server *Server, body string) reply {
 	t.Helper()
 
-	resp, err := http.DefaultClient.Do(newRequestAt(t, t.Context(), server, "/v1/messages", body))
+	resp, err := testClient.Do(newRequestAt(t, t.Context(), server, "/v1/messages", body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -1692,7 +1697,7 @@ func postMessagesStream(t *testing.T, server *Server, body string) []anthropicEv
 func readMessagesEvents(t *testing.T, request *http.Request) []anthropicEvent {
 	t.Helper()
 
-	resp, err := http.DefaultClient.Do(request)
+	resp, err := testClient.Do(request)
 	if err != nil {
 		t.Fatalf("post stream: %v", err)
 	}

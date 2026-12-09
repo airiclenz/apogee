@@ -211,7 +211,7 @@ func browser() func(name string, args ...string) error {
 		// The answer page is not awaited: the fetch closes the listener as soon as the code is
 		// delivered, which may cut the page off; the login is complete either way.
 		go func() {
-			if response, err := http.Get(callback); err == nil {
+			if response, err := (&http.Client{Transport: loopbackTransport}).Get(callback); err == nil {
 				_ = response.Body.Close()
 			}
 		}()
@@ -219,10 +219,16 @@ func browser() func(name string, args ...string) error {
 	}
 }
 
+// loopbackTransport carries every request these tests send to their loopback servers. It is not
+// http.DefaultTransport: every httptest.Server.Close drops that one's idle connections, which would
+// break a parallel test's in-flight request.
+var loopbackTransport = http.DefaultTransport.(*http.Transport).Clone()
+
 // loopbackAuthClient reaches the loopback test servers; the real authorization-server client
 // refuses loopback by design.
 func loopbackAuthClient(security.URLGuard, func(*http.Request) (*url.URL, error)) *http.Client {
 	return &http.Client{
+		Transport:     loopbackTransport,
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
