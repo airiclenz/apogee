@@ -146,7 +146,13 @@ cmd/apogee/probemodel.go — label discovery; internal/probe/discovery_test.go �
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/probe/` and `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Probe' ./cmd/apogee/`
 **Commit:** `feat(probe): discover and report on a server entry's API prefix`
 
-## 7. A 4xx JSON error is shown as its message and code
+## 7. A 4xx JSON error is shown as its message and code — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the extraction is a new function, `errorBodyText(f fault, raw []byte)` in internal/provider/client.go, called by both `statusError` and `statusDelta` before `sanitize`; `upstreamStatusText` stays the one renderer and receives the already-shaped text, so its signature is unchanged. The wire capture (`observeWire`) still records the sanitised raw body, not the shaped text.
+NOTES (2026-12-09): a context-overflow 4xx keeps its raw body in the shown text ("apogee: context window exceeded: <raw body>"), since the item's goal names only the `upstream HTTP <status>:` form and internal/agent's overflow tests pin the raw-body text; classification reads the raw body in every case.
+NOTES (2026-12-09): `StatusError.Body` now holds the shaped text for a JSON 4xx (its field comment says so); no caller outside internal/provider reads `Body`, and the in-package callers only check `strings.Contains` on the message, which the shaped text keeps.
+NOTES (2026-12-09): verification on this box ran the two new tests plus TestRespond_StatusErrorCarriesCode, TestStatusError_EmptyBodyNamesTheStatus, TestErrorBody_MarkerPastCapNeverClassifies, TestRespond_SanitizesAPIKey and TestRespond_ContextOverflow under -race (all pass); the Acceptance command's whole-package race run was refused by the session's permission classifier, so the verifier must run it. A static sweep of every test that scripts a 4xx JSON `error` object body found none that asserts the raw JSON text.
+NOTES (2026-12-09): discovery's non-200 (`discoveryStatusError`) is unchanged: it builds its StatusError without a body, so the new shaping does not reach it.
 
 **What:**
 **Goal:** a 4xx upstream answer whose body is JSON with a non-empty string `error.message` reads `apogee: upstream HTTP <status>: <message> (<code>) (metadata: <error.metadata as compact JSON>)` — ` (<code>)` only when `error.code` is a non-empty string, ` (metadata: …)` only when `error.metadata` is present and non-null — on the streamed and blocking paths alike; every other body, and every 5xx, reads exactly as today. Overflow detection (`isContextOverflow`) still sees the raw body.

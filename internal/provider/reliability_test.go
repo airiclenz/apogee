@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/airiclenz/apogee/internal/stubllm"
 	"github.com/airiclenz/apogee/internal/testtime"
 )
 
@@ -416,6 +417,132 @@ func TestStatusError_EmptyBodyNamesTheStatus(t *testing.T) {
 			t.Errorf("Error() = %q, want %q", err.Error(), want)
 		}
 	})
+}
+
+// TestStatusError_JSONErrorShowsMessageAndCode pins how a non-2xx body reads on both surfaces:
+// a 4xx whose JSON error member carries a string message shows that message, its string code
+// and its metadata instead of the raw JSON; any other body, and every 5xx, reads as the server
+// sent it. The key a server echoes into the message is still redacted.
+func TestStatusError_JSONErrorShowsMessageAndCode(t *testing.T) {
+	t.Parallel()
+
+	const secret = "sk-super-secret-key"
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{
+			name:   "copilot model_not_supported",
+			status: http.StatusBadRequest,
+			body:   `{"error":{"message":"The requested model is not supported.","code":"model_not_supported","param":"model","type":"invalid_request_error"}}`,
+			want:   "apogee: upstream HTTP 400: The requested model is not supported. (model_not_supported)",
+		},
+		{
+			name:   "no code shows the message alone",
+			status: http.StatusBadRequest,
+			body:   `{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: must be positive"}}`,
+			want:   "apogee: upstream HTTP 400: max_tokens: must be positive",
+		},
+		{
+			name:   "openrouter numeric code keeps its metadata",
+			status: http.StatusTooManyRequests,
+			body:   `{"error":{"message":"Provider returned error","code":429,"metadata":{ "raw": "upstream is rate-limited", "provider_name": "Example" }}}`,
+			want:   `apogee: upstream HTTP 429: Provider returned error (metadata: {"raw":"upstream is rate-limited","provider_name":"Example"})`,
+		},
+		{
+			name:   "null metadata is left out",
+			status: http.StatusNotFound,
+			body:   `{"error":{"message":"No such model","code":"","metadata":null}}`,
+			want:   "apogee: upstream HTTP 404: No such model",
+		},
+		{
+			name:   "key echoed in the message is redacted",
+			status: http.StatusUnauthorized,
+			body:   `{"error":{"message":"Incorrect API key provided: ` + secret + `","code":"invalid_api_key"}}`,
+			want:   "apogee: upstream HTTP 401: Incorrect API key provided: [REDACTED] (invalid_api_key)",
+		},
+		{
+			name:   "non-JSON body is unchanged",
+			status: http.StatusNotFound,
+			body:   "404 page not found",
+			want:   "apogee: upstream HTTP 404: 404 page not found",
+		},
+		{
+			name:   "string error member is unchanged",
+			status: http.StatusBadRequest,
+			body:   `{"error":"unknown field 'chat_template_kwargs'"}`,
+			want:   `apogee: upstream HTTP 400: {"error":"unknown field 'chat_template_kwargs'"}`,
+		},
+		{
+			name:   "empty message is unchanged",
+			status: http.StatusBadRequest,
+			body:   `{"error":{"message":"","code":"bad_request"}}`,
+			want:   `apogee: upstream HTTP 400: {"error":{"message":"","code":"bad_request"}}`,
+		},
+		{
+			name:   "5xx is unchanged",
+			status: http.StatusInternalServerError,
+			body:   `{"error":{"message":"internal failure","code":"server_error"}}`,
+			want:   `apogee: upstream HTTP 500: {"error":{"message":"internal failure","code":"server_error"}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			turn := stubllm.Turn{Repeat: true, HTTP: &stubllm.HTTPReply{
+				Status:      tt.status,
+				Body:        tt.body,
+				ContentType: "application/json",
+			}}
+			srv := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{turn}})
+			client := NewClient(srv.URL, "m", WithAPIKey(secret), WithMaxRetries(0))
+
+			_, err := client.Respond(context.Background(), Request{})
+			var statusErr *StatusError
+			if !errors.As(err, &statusErr) {
+				t.Fatalf("Respond error = %v (%T), want *StatusError", err, err)
+			}
+			if statusErr.Code != tt.status {
+				t.Errorf("Code = %d, want %d", statusErr.Code, tt.status)
+			}
+			if err.Error() != tt.want {
+				t.Errorf("Respond Error() = %q, want %q", err.Error(), tt.want)
+			}
+
+			deltas := collectStream(client, Request{})
+			if len(deltas) != 1 || deltas[0].Kind != DeltaError {
+				t.Fatalf("Stream deltas = %+v, want exactly one DeltaError", deltas)
+			}
+			if deltas[0].Err != tt.want {
+				t.Errorf("Stream Err = %q, want %q (identical to Respond)", deltas[0].Err, tt.want)
+			}
+		})
+	}
+}
+
+// TestStatusError_JSONOverflowClassifiesOverTheRawBody proves the overflow verdict still reads
+// the raw body: a 400 whose overflow marker sits only in error.code — outside the message a 4xx
+// JSON error is shown as — is an overflow on both surfaces.
+func TestStatusError_JSONOverflowClassifiesOverTheRawBody(t *testing.T) {
+	t.Parallel()
+
+	turn := stubllm.Turn{Repeat: true, HTTP: &stubllm.HTTPReply{
+		Status:      http.StatusBadRequest,
+		Body:        `{"error":{"message":"Request rejected.","code":"context_length_exceeded"}}`,
+		ContentType: "application/json",
+	}}
+	srv := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{turn}})
+	client := NewClient(srv.URL, "m", WithMaxRetries(0))
+
+	if _, err := client.Respond(context.Background(), Request{}); !errors.Is(err, ErrContextOverflow) {
+		t.Errorf("Respond error = %v, want ErrContextOverflow", err)
+	}
+	deltas := collectStream(client, Request{})
+	if len(deltas) != 1 || deltas[0].Kind != DeltaContextOverflow {
+		t.Errorf("Stream deltas = %+v, want exactly one DeltaContextOverflow", deltas)
+	}
 }
 
 // TestStatusError_Loading503WithRetriesOffPostsOnce pins WithMaxRetries(0) as one POST whatever

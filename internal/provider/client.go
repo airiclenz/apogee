@@ -3,6 +3,7 @@ package provider
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -130,13 +131,14 @@ var ErrContextOverflow = errors.New("apogee: context window exceeded")
 // a transport or 5xx fault.
 type StatusError struct {
 	Code     int    // the HTTP status the Upstream answered with
-	Body     string // the response body, API key redacted and length-capped
+	Body     string // the response body as errorBodyText shows it, API key redacted and length-capped
 	Location string // the response's Location header, "" when absent (in-band errors carry none)
 }
 
-// Error renders the reply through upstreamStatusText: byte-identical to the text this branch
-// produced before the type existed whenever the body is non-empty, so logs and any
-// message-matching caller are unaffected; an empty body names the status instead.
+// Error renders the reply through upstreamStatusText: "apogee: upstream HTTP <code>: <body>"
+// whenever the body is non-empty — the body a 4xx JSON error carries rendered by errorBodyText
+// as its message and code, any other body as the server sent it — and an empty body names the
+// status instead.
 func (e *StatusError) Error() string {
 	return upstreamStatusText(e.Code, e.Body, e.Location)
 }
@@ -148,8 +150,8 @@ const redirectHint = " — redirects are not followed; point endpoint: at the UR
 
 // upstreamStatusText is the ONE renderer for a non-2xx upstream reply, shared by the
 // blocking (StatusError) and streaming (statusDelta) surfaces so both show the same text.
-// A non-empty body keeps the historical "apogee: upstream HTTP <code>: <body>" form; an empty
-// one names the status ("apogee: upstream HTTP 308 Permanent Redirect") rather than ending
+// A non-empty body — already shaped by errorBodyText and sanitised — renders as
+// "apogee: upstream HTTP <code>: <body>"; an empty one names the status ("apogee: upstream HTTP 308 Permanent Redirect") rather than ending
 // in a bare colon, and an unknown code renders with no trailing space. A 3xx additionally
 // carries redirectHint plus the Location header when the server sent one.
 func upstreamStatusText(code int, body, location string) string {
@@ -168,6 +170,45 @@ func upstreamStatusText(code int, body, location string) string {
 	text += redirectHint
 	if location != "" {
 		text += " (Location: " + location + ")"
+	}
+	return text
+}
+
+// errorBodyText is the body a non-2xx reply is shown with, before sanitising. A 4xx that is
+// not a context overflow and whose body is JSON with a non-empty string error.message — the
+// error member OpenAI-compatible servers, GitHub Copilot, OpenRouter and the Messages API all
+// send — shows as "<message> (<error.code>)", the code part only when error.code is a
+// non-empty string, plus " (metadata: <compact JSON>)" when error.metadata is present and
+// non-null, as wireError.render keeps it: OpenRouter's metadata.raw is often the only concrete
+// detail. Any other body, every 5xx and an overflow show as the server sent them. It reads the
+// raw body so the caller sanitises the extracted text, never the JSON around it: a key the
+// server echoed into error.message is still redacted.
+func errorBodyText(f fault, raw []byte) string {
+	if f.overflow || f.code < 400 || f.code > 499 {
+		return string(raw)
+	}
+	var body struct {
+		Error struct {
+			Message  string          `json:"message"`
+			Code     json.RawMessage `json:"code"`
+			Metadata json.RawMessage `json:"metadata"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &body) != nil || body.Error.Message == "" {
+		return string(raw)
+	}
+	text := body.Error.Message
+	var code string
+	if json.Unmarshal(body.Error.Code, &code) == nil && code != "" {
+		text += " (" + code + ")"
+	}
+	if metadata := body.Error.Metadata; len(metadata) > 0 && string(metadata) != "null" {
+		var compact bytes.Buffer
+		if json.Compact(&compact, metadata) != nil {
+			compact.Reset()
+			compact.Write(metadata)
+		}
+		text += " (metadata: " + compact.String() + ")"
 	}
 	return text
 }
@@ -884,15 +925,15 @@ const thinkingEffortHint = "(this request asked for a thinking effort — one th
 
 // statusError reads a non-2xx body — at most maxErrorBodyBytes of it, so an oversized one
 // cannot exhaust memory — classifies it (classify, over the raw bytes) and renders the fault
-// through faultError. The body is sanitised (API key redacted, length capped) before it
-// reaches the caller. carriedEffort reports that the failed request expressed a thinking
-// effort in some dialect.
+// through faultError. The body is shaped by errorBodyText and sanitised (API key redacted,
+// length capped) before it reaches the caller; the wire capture keeps the sanitised body as
+// sent. carriedEffort reports that the failed request expressed a thinking effort in some
+// dialect.
 func (c *Client) statusError(resp *http.Response, carriedEffort bool) error {
 	raw, _, _ := boundedio.ReadPrefix(resp.Body, maxErrorBodyBytes)
-	text := c.sanitize(string(raw))
-	c.observeWire(WireResponse, []byte(text))
+	c.observeWire(WireResponse, []byte(c.sanitize(string(raw))))
 	f := classify(resp.StatusCode, "", string(raw), carriedEffort)
-	return faultError(f, text, resp.Header.Get("Location"))
+	return faultError(f, c.sanitize(errorBodyText(f, raw)), resp.Header.Get("Location"))
 }
 
 // inBandError renders an error member the server wrapped in an HTTP 200 exactly as

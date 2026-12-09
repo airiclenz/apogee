@@ -388,7 +388,7 @@ func newSSEScanner(body io.Reader) *bufio.Scanner {
 
 // statusDelta renders a non-2xx streamed response as a terminal Delta, mirroring statusError
 // on the streaming surface — the same maxErrorBodyBytes read cap, the same classify verdict
-// over the raw body, the same thinking-effort hint: carriedEffort reports that the failed
+// over the raw body, the same errorBodyText shaping, the same thinking-effort hint: carriedEffort reports that the failed
 // request expressed a thinking effort in some dialect, and a turn is where that failure
 // actually lands, since the loop streams. The Delta keeps Retryable false whatever the
 // fault's own verdict: send already retried a 429/5xx before one reached here (see
@@ -396,9 +396,9 @@ func newSSEScanner(body io.Reader) *bufio.Scanner {
 // the in-band case, inBandErrorDelta's).
 func (c *Client) statusDelta(resp *http.Response, carriedEffort bool) Delta {
 	raw, _, _ := boundedio.ReadPrefix(resp.Body, maxErrorBodyBytes)
-	text := c.sanitize(string(raw))
-	c.observeWire(WireResponse, []byte(text))
+	c.observeWire(WireResponse, []byte(c.sanitize(string(raw))))
 	f := classify(resp.StatusCode, "", string(raw), carriedEffort)
+	text := c.sanitize(errorBodyText(f, raw))
 	if f.overflow {
 		return Delta{Kind: DeltaContextOverflow, Err: "apogee: context window exceeded: " + text}
 	}
