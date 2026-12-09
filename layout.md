@@ -194,7 +194,7 @@ and whether the click is spent on closing it:
 | `/sessions` browser, `/model` \| `/server` picker | dismisses the pane, and the click is spent on that — these two are modal |
 | `/workflows` view | dismisses the pane, and the click is spent on that — it is modal; while a recipe is being named (the `^s` name row is up) every click, inside the box or out, is claimed and ignored, and the pane and the name typed so far stay |
 | `/` \| `@` dropdown | dismisses the menu, and the click still lands where it was aimed — the menu decides nothing, and the next keystroke re-derives it |
-| approval prompt, ask prompt | leaves the question standing and is not the pane's at all: it seats the caret, starts a transcript drag, opens the mode picker, answers a click on the footer's git segment with the note that git actions wait for the Turn to end, exactly as it would with no prompt up |
+| approval prompt, ask prompt | leaves the question standing and is not the pane's at all: it seats the caret, starts a transcript drag, opens the mode picker, answers a click on the footer's git segment with the note that git actions wait for the Turn to end and one on its model segment with the note that switching model waits until apogee is idle, exactly as it would with no prompt up |
 
 The last row is why the two decision panes are *soft*-modal to the pointer as they already are to
 the wheel: the prompt stays live under an ask question, and a pane that swallowed every outside
@@ -211,7 +211,7 @@ chain's own order — so the pointer never promises a click the frame would refu
 | Under the pointer | Shape |
 | --- | --- |
 | the input box's text rows while the box is editable; the open `/settings` field's text | `text` (I-beam) |
-| a row a pane's click acts on — a `/settings` key, a session, a picker or `/workflows` row, an approval or ask choice, a `/` \| `@` entry; the footer's mode marker and its git segment; a transcript block that hides something, anywhere on it | `pointer` (hand) |
+| a row a pane's click acts on — a `/settings` key, a session, a picker or `/workflows` row, an approval or ask choice, a `/` \| `@` entry; the footer's mode marker, its git segment and its model segment; a transcript block that hides something, anywhere on it | `pointer` (hand) |
 | any other transcript line — it is drag-selectable | `text` (I-beam) |
 | a pane's chrome and prose, the inside of a report, the outside of a modal list (where a click only dismisses it), and everywhere else, the transcript's rows past its content included | `default` (arrow) |
 
@@ -2127,7 +2127,15 @@ separator. The model is the row's one accent: it wears its own `footer-accent` r
 step out of the muted facts around it — between `muted-bright` and `user-text` in brightness — and
 tested in every shipped scheme to stay apart from the four `mode-*` tones, from `error`, from the git
 tones and from `muted`. A custom scheme that names no `footer-accent` inherits `dark`'s, silently,
-as it does any role it omits. Two segments that are not about the upstream can follow the workdir: the workspace's git
+as it does any role it omits. The model segment is a control as well, the footer's third click target
+beside the mode marker and the git segment: a click anywhere on it — on every cell the fit leaves it,
+a truncated model's `…` included — opens what bare `/model` opens, the launcher's profiles where a
+launcher is wired, else the models the server advertises, or notes what `/model` would note instead.
+It answers on the git segment's terms (a live state, no picker already open, no `/sessions` browser
+and no `/settings` pane owning input): while apogee is busy — a Turn running, a git action, a `/bg`
+launch — or a decision is pending, the click opens nothing and notes `switching model waits until
+apogee is idle`; with a profile load in flight it names that load; and during a watch it raises the
+watch's read-only flash. Two segments that are not about the upstream can follow the workdir: the workspace's git
 state and the session's spend (both below).
 
 **While you watch.** A read-only watch keeps naming your own host, model and effort, the binding
@@ -2140,7 +2148,8 @@ marker is no segment a layout names; it sits just before the workdir in whicheve
 `workdir` (a layout without it shows no marker), at the host's priority 1 below the workdir's 2,
 so a narrowing row elides the path, then drops it, and still says `watching`. A watch whose
 session names no workspace shows the marker alone, with no git segment. The git segment's click
-opens nothing while you watch (below, "And the git state is a control too"). Leaving the watch
+opens nothing while you watch (below, "And the git state is a control too"), and neither does the
+model segment's (above). Leaving the watch
 puts your own folder and branch back, unmarked. Beyond the footer, the status line's context gauge
 is the watched run's too (see "The status line's right slot"), and the staged band shows none of
 your own queued rows while you watch: they stay parked with your session and come back with it on

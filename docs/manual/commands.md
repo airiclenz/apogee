@@ -56,7 +56,7 @@ a typo is visible before you send.
 | `/sessions` | Browse saved sessions — resume, rename, or delete. Resuming one with a background workflow running asks `stop running workflows? (y/n)` first, as `/clear` does. A `● live` row — a session another apogee is running — opens in read-only [watch mode](sessions.md#watching-a-live-session) instead, and asks nothing | ⧖ |
 | `/fork` | Branch a new session from one of this session's prompts — a picker lists them, ⏎ keeps the history through the chosen one and switches to the new session (the one you were in stays saved, and the browser tags the fork with its parent). With a background workflow running it asks `stop running workflows? (y/n)` first, as `/clear` does | ⧖ |
 | `/rename` | Rename this session — `/rename <name>` sets it, bare `/rename` asks the model for one | ⧖ |
-| `/model` | Switch model — the Launch profiles [llama-launcher](configuration.md#local-servers--llama-launcher) defines when one is configured, what this server serves when not; picker, or `/model <name>` | ⧖ |
+| `/model` | Switch model — the Launch profiles [llama-launcher](configuration.md#local-servers--llama-launcher) defines when one is configured, what this server serves when not; picker, or `/model <name>`; a click on the footer's model segment opens the same picker | ⧖ |
 | `/server` | Move this session to another server you configured — picker, or `/server <name>`; each picker row ends on how fast that server has been answering, `· ttft 1.8s · 42 tok/s · 2/20 failed`, or `· no data` under five attempts — see [the picker summary](configuration.md#how-fast-each-server-answers--the-picker-summary) (`server-stats: off` drops it) | ⧖ |
 | `/sub-agents-server` | Pick the `servers:` entry this session's delegations run on — picker, or `/sub-agents-server <name>`; the choice is recorded and the next delegation goes there. Each row names that entry's endpoint and, where it has one, its `description:`, then the same [speed summary](configuration.md#how-fast-each-server-answers--the-picker-summary) `/server` shows. The picker's last row is `auto`, and taking it — or `/sub-agents-server auto` — clears the recorded key and runs delegations on this session's own server — see [configuration](configuration.md#the-servers-you-run-models-on) | ✅ |
 | `/unload-model` | Free the model of the server this session is on — see [configuration](configuration.md#local-servers--llama-launcher) | ⧖ |
@@ -178,9 +178,12 @@ target — opens a picker listing the four rungs, so you can name the one you wa
 of cycling to it; the picker takes the rung through exactly the path `⇧⇥` does. The
 marker answers a click only when the picker could actually be answered — not while
 another picker, the `/sessions` browser or the `/settings` screen is up, and not while a
-call is awaiting approval or a question from the model is up — and `⇧⇥` stays the route that works in every state. The footer's git segment is the
-other click target there: clicking it opens the
-[git actions](#git-actions--git-and-the-footers-git-segment) picker, as `/git` does. When a mode gates a
+call is awaiting approval or a question from the model is up — and `⇧⇥` stays the route that works in every state. The footer's git segment and its
+model segment are the other click targets there: clicking the git segment opens the
+[git actions](#git-actions--git-and-the-footers-git-segment) picker, as `/git` does, and clicking
+the model segment opens what bare `/model` opens. A switch of model waits for idle, so while a run,
+a git action or a `/bg` launch is under way, or a call awaits approval or a question is up, that
+click opens nothing and notes `switching model waits until apogee is idle`. When a mode gates a
 call, the approval prompt's decision keys — `a`, `s`, `d`, and the `⏎` that takes the
 highlighted row — take effect a moment after the prompt appears, so a keystroke already
 in flight cannot answer a call you have not read; `esc` is live from the instant the

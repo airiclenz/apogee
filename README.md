@@ -245,7 +245,7 @@ The full tour is in [the manual](docs/manual/README.md).
   servers at a glance. Pin, fold or resize its sections, or set it with `/panel`
   ([details](docs/manual/configuration.md#the-side-panel)).
 - **Mouse everywhere** — every approval, picker and menu works with two clicks; the
-  footer's mode marker and git segment are clickable. Paths print as plain text, so your
+  footer's mode marker, git segment and model are clickable. Paths print as plain text, so your
   terminal's own cmd/ctrl-click opens them.
 - **Git from the footer** — fetch, pull, push, sync, switch branch or rebase from a click
   or `/git`; the footer keeps the branch's ahead and behind counts current.

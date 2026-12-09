@@ -124,7 +124,10 @@ cmd/apogee/e2e_livestate_test.go — installFakeLauncher, modelPaneMarker; cmd/a
 **Acceptance:** `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestE2EFooterModel' ./cmd/apogee/`
 **Commit:** `test(e2e): drive the footer model click`
 
-## 6. docs: the clickable model segment
+## 6. docs: the clickable model segment — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): no CHANGELOG entry — item 4's sidecar already carries the user-facing entry for the model click; this item only documents it.
+NOTES (2026-12-09): layout.md's "While you watch" paragraph also gains the model segment (it names the git segment's click during a watch), per the stale-prose rule's grep.
 
 **What:** Depends on item 4.
 **Goal:** `layout.md` and `docs/manual/commands.md` name the model segment as a click target beside the mode marker and git segment, with its mid-Turn note.
