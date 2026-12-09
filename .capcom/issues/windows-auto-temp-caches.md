@@ -1,5 +1,5 @@
 ---
-title: "Windows Auto: box-local %TEMP% / toolchain caches"
+title: "Windows Auto: pip, npm and cargo caches outside the box"
 status: parked
 type: feature
 priority: 3
@@ -7,6 +7,23 @@ labels: [windows]
 aliases: [apogee-m3p]
 created: 2026-09-03T18:40:51Z
 ---
+
+**Update 2026-12-09 — scope narrowed.** The box-local answer below was built for temp and the Go
+cache. Every confined child now gets `TMPDIR`, `TMP`, `TEMP` and `GOTMPDIR` pointed at
+`<scratch>/tmp`, `GOCACHE` at `<scratch>/go-build` and `XDG_CACHE_HOME` at `<scratch>/cache`
+(`internal/subprocess/scratchenv.go`), and the session scratch dir is part of the box. Since v0.37.0
+those three folders are created before the Windows label pass, so they get the Low mark too: a
+confined `go build`, `go test` or anything that writes to `%TEMP%` works under the Windows fence.
+
+**What is still open:** caches the redirect does not cover — pip's and npm's folders under
+`%LOCALAPPDATA%` / `%APPDATA%`, `~/.cargo`, and any other toolchain cache with its own variable.
+A confined `pip install`, `npm ci` or `cargo build` on Windows still fails at its first cache
+write. `docs/manual/configuration.md` §Auto mode's blast radius states this limit and cites this
+issue. Picking it up means deciding whether to extend the scratch redirect per toolchain
+(`PIP_CACHE_DIR`, `npm_config_cache`, `CARGO_HOME`, …) or to give `ConfineWritablePaths` its first
+writer; the original record below still frames that choice.
+
+**Original record (2026-07-22), partly superseded by the update above:**
 
 **Status:** recorded 2026-07-22 (Phase 5 review fixes,
 `docs/plans/archived/2026-07-22 - 02 - phase5-review-fixes-plan.md` item 12). Not built by that
@@ -43,3 +60,7 @@ plus box construction, **not** a `Confine` responsibility — so the work lands 
 the execution tools, and the `Confine` contract (§2) is unaffected. Whichever way it goes, it also
 decides whether cache dirs are *probed* per toolchain or named in config, and it is the natural
 moment to give `ConfineWritablePaths` its first writer.
+
+## Log
+
+- 2026-12-09 Airic Lenz: Scope narrowed: %TEMP% and GOCACHE now work under the Windows fence via the scratch redirect (v0.37.0); only pip, npm, cargo and other uncovered caches remain.
