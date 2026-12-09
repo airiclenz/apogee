@@ -12,6 +12,8 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+## [0.37.2] — 2026-12-09
+
 - **Model discovery reads GitHub Copilot's context window.** When a model list entry carries neither `context_length` nor `meta.n_ctx_train`, apogee now takes the window from `capabilities.limits.max_context_window_tokens`, the field GitHub Copilot's `/models` reports; a `capabilities` value of any other shape leaves the window unknown and the list still loads.
 - **A server entry can name its API path prefix.** A `servers:` entry takes an optional `api-prefix:` (default `/v1`; `/` means no prefix) for a server whose standard API does not live under `/v1`. A trailing slash is ignored, and a value that does not start with `/`, or holds whitespace, `?`, `#` or a `..` segment, is refused at startup naming the entry.
 - **A 4xx error with a JSON body is shown as its message and code.** When a server answers 4xx with a JSON `error` member whose `message` is a non-empty string, apogee now shows `apogee: upstream HTTP <status>: <message> (<code>)` instead of the raw JSON — the code only when `error.code` is a non-empty string, plus ` (metadata: …)` when `error.metadata` is present, so OpenRouter's `metadata.raw` is kept. GitHub Copilot's unsupported-model answer, for example, reads `apogee: upstream HTTP 400: The requested model is not supported. (model_not_supported)`. Both the streamed and the blocking path show it; any other body, every 5xx and a context-overflow answer read as before, and an API key the server echoes into the message is still redacted.
