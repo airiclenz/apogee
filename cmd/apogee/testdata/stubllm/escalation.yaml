@@ -1,0 +1,56 @@
+# The upstream TestE2EEscalation* talks to: a model in a confined Auto session that asks, through
+# the escalation arguments of ADR 0113 (`unconfined: true` and a `justification`), to run one
+# `terminal` call outside the workspace confinement.
+#
+# The command touches a marker in the workspace's PARENT directory, which no confined box lets a
+# call write, so on a host with a real box the marker's presence is the proof the call ran
+# unconfined. The path is `..`-relative because a static script cannot hold the test's temp path;
+# the call runs in the workspace root, so `..` is the per-test temp dir around it. The line is one
+# plain `touch`, so an Allow rule of `touch` covers it (internal/security MatchAllowRules: a
+# redirect would ask).
+#
+# The two prompts send the SAME command with a DIFFERENT justification: the session yes is keyed
+# by the call with its justification left out (ADR 0113 decision 5), so a yes to the first answers
+# the second. Each call carries its own id, so the test can read the two results apart.
+#
+# Every turn repeats: apogee's own asides (the title, a summary) would otherwise consume a turn.
+model: escalation-model
+turns:
+    # The session title. apogee asks for one off the first prompt, so this has to be matched BEFORE
+    # the prompt's own turn or it would take it (see smoke.yaml).
+    - when:
+        last_message: The user's first request
+      repeat: true
+      text: Escalated terminal calls
+    # The wrap-up once a DENIED call has come back, matched BEFORE the generic wrap-up below: the
+    # denial is a terminal tool result like any other, told apart by its own text.
+    - when:
+        tool_result: terminal
+        last_message: ^tool call denied by approver
+      repeat: true
+      text: The escalation was refused.
+    # The wrap-up once a call that RAN has come back. Matched BEFORE the prompt turns below so a
+    # result can never be answered as a fresh request.
+    - when:
+        tool_result: terminal
+      repeat: true
+      text: The escalated command ran.
+    # The first escalation.
+    - when:
+        last_message: ^Touch the marker outside the workspace
+      repeat: true
+      tool_calls:
+        - id: escalate-first
+          name: terminal
+          arguments: '{"command":"touch ../escalation-marker","unconfined":true,"justification":"the marker sits beside the workspace, outside the box"}'
+    # The same call again, with a different justification.
+    - when:
+        last_message: ^Touch the marker again
+      repeat: true
+      tool_calls:
+        - id: escalate-second
+          name: terminal
+          arguments: '{"command":"touch ../escalation-marker","unconfined":true,"justification":"a fresh reason the session yes does not key on"}'
+    # Anything apogee asks on its own account.
+    - repeat: true
+      text: Nothing else to add.

@@ -197,7 +197,9 @@ NOTES (2026-12-10): the two tests are TestOnceRunsAnEscalationACoveringRuleAnswe
 **Commit:** `test(run): a covering allow rule answers an escalation in an unattended run`
 Depends on item 5.
 
-## 10. Drive an escalation end to end in the TUI
+## 10. Drive an escalation end to end in the TUI — ✅ DONE (2026-12-10)
+NOTES (2026-12-10): the marker path is `..`-relative (`touch ../escalation-marker`, the workspace's parent = the per-test temp dir), not a stubllm capture; the command is a plain `touch` so the `touch` Allow rule covers it (a redirect would make the rule matcher ask). The session-yes journey removes the marker after the first call so the second call's write is what restores it.
+NOTES (2026-12-10): checked on this macOS host (real seatbelt box): with `unconfined` dropped from the fixture the allow-rule journey fails with `touch: ../escalation-marker: Operation not permitted`, so the marker check discriminates.
 
 **What:** test-only journey per `docs/design/test-drivers.md`.
 **Regression guard.** The allow-rule journey skips on Windows with a reason (a cmd.exe line never matches a rule: `AllowSite.IsPOSIXShell`); the other three journeys run on every OS. The outside-the-box marker is checked only when `installFenceableConfiner` returns `real` true; otherwise the test logs and skips that check, as `TestE2EAnnouncedWorkspaceThroughASymlink` does (`fenceableHost` confines nothing). The marker path reaches the scripted command through a stubllm `captures:` value or a `..`-relative path, since a static YAML cannot hold a `t.TempDir` path.

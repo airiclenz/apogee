@@ -1,0 +1,47 @@
+# The cmd.exe twin of escalation.yaml, which TestE2EEscalation* loads on Windows, where the
+# terminal runs its line under `cmd /c`. The conversation, the ids and the justifications are the
+# POSIX fixture's; only the command is respelled: cmd.exe has no `touch`, so `type nul >` creates
+# the marker in the workspace's parent directory. The backslash is doubled because it sits inside a
+# JSON string.
+#
+# The redirect means no Allow rule could cover this line — and none could anyway, since a cmd.exe
+# line never matches a rule (internal/security AllowSite.IsPOSIXShell) — so the allow-rule journey
+# does not load this twin: it skips on Windows.
+model: escalation-model
+turns:
+    # The session title. apogee asks for one off the first prompt, so this has to be matched BEFORE
+    # the prompt's own turn or it would take it (see smoke.yaml).
+    - when:
+        last_message: The user's first request
+      repeat: true
+      text: Escalated terminal calls
+    # The wrap-up once a DENIED call has come back, matched BEFORE the generic wrap-up below.
+    - when:
+        tool_result: terminal
+        last_message: ^tool call denied by approver
+      repeat: true
+      text: The escalation was refused.
+    # The wrap-up once a call that RAN has come back.
+    - when:
+        tool_result: terminal
+      repeat: true
+      text: The escalated command ran.
+    # The first escalation.
+    - when:
+        last_message: ^Touch the marker outside the workspace
+      repeat: true
+      tool_calls:
+        - id: escalate-first
+          name: terminal
+          arguments: '{"command":"type nul > ..\\escalation-marker","unconfined":true,"justification":"the marker sits beside the workspace, outside the box"}'
+    # The same call again, with a different justification.
+    - when:
+        last_message: ^Touch the marker again
+      repeat: true
+      tool_calls:
+        - id: escalate-second
+          name: terminal
+          arguments: '{"command":"type nul > ..\\escalation-marker","unconfined":true,"justification":"a fresh reason the session yes does not key on"}'
+    # Anything apogee asks on its own account.
+    - repeat: true
+      text: Nothing else to add.
