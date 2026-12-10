@@ -1,10 +1,12 @@
 ---
 title: A credentialed CLI cannot log in under Auto's workspace confinement, and no single call can be approved outside it
-status: open
+status: done
 type: feature
 priority: 2
 plan: 2026-12-10 - 01 - confined-call-escalation-plan
 created: 2026-12-10T09:21:49Z
+closed: 2026-12-10T11:50:34Z
+reason: "Resolved by plan 2026-12-10 - 01 - confined-call-escalation-plan (archived at eddf21b48): terminal unconfined+justification escalation in confined Auto, ordinary gate, covering Allow rule answers headless, repo-local transport-trust guard, labels name escalation. Known gap: the trust guard reads only the model's command line (sh -c wrappers, accepted by ADR 0113 decision 8; a GIT_DIR in the operator's own env is not examined)."
 ---
 
 In Auto with `confine-to-workspace: true`, a credentialed CLI cannot finish inside workspace
