@@ -85,15 +85,15 @@ func (a *Agent) refuseUntrustedEscalation(ctx context.Context, input resolutionI
 	if security.RunsGitElsewhere(args.Command) {
 		return escalationRefusal(escalationMovesMessage, "the command line moves before git"), true
 	}
-	return a.escalationTrustCheck(ctx, args.Workdir)
+	return a.escalationTrustCheck(ctx, input.call.Tool, args.Workdir)
 }
 
-// escalationTrustCheck reads the repository config at workdir (resolved in the workspace root as
-// the terminal tool resolves it) and returns the refusal when the read fails or a local/worktree
-// entry sets a transport-trust key. A workdir no repository reaches has no repo-local config and
-// passes.
-func (a *Agent) escalationTrustCheck(ctx context.Context, workdir string) (resolution, bool) {
-	dir, err := a.escalationWorkdir(workdir)
+// escalationTrustCheck reads the repository config at workdir (resolved by the call's tool as it
+// will resolve it at run time — escalationWorkdir) and returns the refusal when the read fails or
+// a local/worktree entry sets a transport-trust key. A workdir no repository reaches has no
+// repo-local config and passes.
+func (a *Agent) escalationTrustCheck(ctx context.Context, toolName, workdir string) (resolution, bool) {
+	dir, err := a.escalationWorkdir(toolName, workdir)
 	if err != nil {
 		return escalationRefusal(fmt.Sprintf(escalationReadFailedFormat, workdirLabel(workdir), err), err.Error()), true
 	}
@@ -115,13 +115,45 @@ func (a *Agent) escalationTrustCheck(ctx context.Context, workdir string) (resol
 	return escalationRefusal(fmt.Sprintf(escalationTrustKeysFormat, keys), keys), true
 }
 
-// escalationWorkdir resolves the call's workdir in the workspace root exactly as the terminal
-// tool will (an empty workdir is the root itself), so the guard reads the repository the command
-// runs in. A workspace with no root, or a workdir outside it, is an error.
-func (a *Agent) escalationWorkdir(workdir string) (string, error) {
+// escalationTarget is the optional interface a `terminal` tool resolves an escalated call's
+// workdir through ((*tools.Terminal).EscalationWorkdir): against the tool's OWN root, exactly as
+// its Execute will, so the guard reads the repository the command really runs in even where that
+// root and the Agent's WorkspaceDir differ.
+type escalationTarget interface {
+	EscalationWorkdir(workdir string) (string, error)
+}
+
+// escalationWorkdir resolves the call's workdir the way the tool named toolName will run it: by
+// the tool's own resolution (escalationTarget) when it states one, otherwise in the workspace root
+// (an empty workdir is the root itself). Either way an unset root — an empty resolved directory,
+// which would read the process's own working directory — or a workdir outside the root is an
+// error, so the guard fails closed.
+func (a *Agent) escalationWorkdir(toolName, workdir string) (string, error) {
+	resolve := a.workspaceWorkdir
+	if tool, ok := a.lookupTool(toolName); ok {
+		if target, ok := tool.(escalationTarget); ok {
+			resolve = target.EscalationWorkdir
+		}
+	}
+	dir, err := resolve(workdir)
+	if err != nil {
+		return "", err
+	}
+	if dir == "" {
+		return "", errNoWorkspaceRoot
+	}
+	return dir, nil
+}
+
+// errNoWorkspaceRoot is the guard's fail-closed reason when no root resolves the call's workdir.
+var errNoWorkspaceRoot = errors.New("no workspace root is set")
+
+// workspaceWorkdir resolves workdir in the Agent's WorkspaceDir: the guard's resolution for a tool
+// that states none of its own.
+func (a *Agent) workspaceWorkdir(workdir string) (string, error) {
 	root := a.cfg.WorkspaceDir
 	if root == "" {
-		return "", errors.New("no workspace root is set")
+		return "", errNoWorkspaceRoot
 	}
 	if workdir == "" {
 		return root, nil

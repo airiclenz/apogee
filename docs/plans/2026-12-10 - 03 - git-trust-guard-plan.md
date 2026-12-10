@@ -106,7 +106,9 @@ Also: the prose guard covers every text stating that subprocess reads git config
 **Closes:** confined-test-host-gitconfig
 **Commit:** `refactor(subprocess): a handle with no git config reader reads nothing`
 
-## 5. The trust guard reads the workdir the terminal tool resolves
+## 5. The trust guard reads the workdir the terminal tool resolves — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the empty-root refusal sits in both places — `(*tools.Terminal).EscalationWorkdir` refuses a rootless tool ("no workspace root is set"), and the guard's `escalationWorkdir` refuses any resolution that comes back "" (the same error, `errNoWorkspaceRoot`), so a tool double or future implementation cannot make the guard read the process's cwd; the WorkspaceDir fallback for a tool without the interface moved into `workspaceWorkdir`.
 
 **What:**
 **Goal:** The Escalation trust guard reads the repository at the directory the terminal tool itself resolves the call's `workdir` to (against the tool's own root); when the Agent's `WorkspaceDir` and the tool's root differ, the guard reads the tool's.

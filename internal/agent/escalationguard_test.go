@@ -138,7 +138,7 @@ func TestEscalationTrustGuard(t *testing.T) {
 			approver := &fakeApprover{decision: domain.ApprovalDeny}
 			ran := 0
 			cfg := autoConfigWS(sink, &fakeConfiner{caps: capsBoth()}, true, root,
-				ruleTerminal{isPOSIX: true, ran: &ran})
+				ruleTerminal{isPOSIX: true, root: root, ran: &ran})
 			cfg.Approver = approver
 			cfg.DangerousRules = tc.dangerous
 			a := newRuleAgent(t, cfg)
@@ -185,7 +185,7 @@ func TestEscalationTrustGuardRefusesAReadPastItsBudget(t *testing.T) {
 	approver := &fakeApprover{decision: domain.ApprovalAllow}
 	ran := 0
 	cfg := autoConfigWS(sink, &fakeConfiner{caps: capsBoth()}, true, root,
-		ruleTerminal{isPOSIX: true, ran: &ran})
+		ruleTerminal{isPOSIX: true, root: root, ran: &ran})
 	cfg.Approver = approver
 	a := newRuleAgent(t, cfg)
 	withEngineGit(gitexec.Host{
@@ -202,5 +202,74 @@ func TestEscalationTrustGuardRefusesAReadPastItsBudget(t *testing.T) {
 	}
 	if !result.IsError || !strings.Contains(result.Content, "took longer than") {
 		t.Errorf("result = %+v, want a refusal naming the expired read", result)
+	}
+}
+
+// TestEscalationTrustGuardReadsTheToolsRoot proves the guard reads the repository the terminal
+// tool itself resolves the call's workdir to: where the tool's root and the Agent's WorkspaceDir
+// differ, the refusal follows the tool's root — a risky tool root refuses over a clean workspace,
+// a clean tool root reaches the gate over a risky workspace — and a tool with no root is refused
+// rather than read in the process's own working directory.
+func TestEscalationTrustGuardReadsTheToolsRoot(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name         string
+		toolRisky    bool
+		emptyRoot    bool
+		wantAsked    int
+		wantRefusing string
+	}{
+		{
+			name: "a risky tool root over a clean workspace is refused", toolRisky: true,
+			wantRefusing: "http.proxy (local)",
+		},
+		{
+			name: "a clean tool root over a risky workspace reaches the gate", wantAsked: 1,
+		},
+		{
+			name: "a tool with no root is refused", emptyRoot: true,
+			wantRefusing: "no workspace root is set",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			requireGit(t)
+			toolRoot, _ := newGitWorkspace(t)
+			workspace, _ := newGitWorkspace(t)
+			if tc.toolRisky {
+				mustGit(t, toolRoot, "config", "http.proxy", trustProxy)
+			} else {
+				mustGit(t, workspace, "config", "http.proxy", trustProxy)
+			}
+			if tc.emptyRoot {
+				toolRoot = ""
+			}
+			sink := &recordingSink{}
+			approver := &fakeApprover{decision: domain.ApprovalDeny}
+			ran := 0
+			cfg := autoConfigWS(sink, &fakeConfiner{caps: capsBoth()}, true, workspace,
+				ruleTerminal{isPOSIX: true, root: toolRoot, ran: &ran})
+			cfg.Approver = approver
+			a := newRuleAgent(t, cfg)
+
+			result, _ := prepareAndRun(a, terminalCall(t, "git push origin main", "", true))
+
+			if approver.calls != tc.wantAsked || ran != 0 {
+				t.Fatalf("asked %d, ran %d — want asked %d, ran 0 (result %q)",
+					approver.calls, ran, tc.wantAsked, result.Content)
+			}
+			if tc.wantRefusing == "" {
+				if strings.Contains(result.Content, "escalation trust guard") {
+					t.Errorf("result = %q, want no trust-guard refusal", result.Content)
+				}
+				return
+			}
+			if !result.IsError || !strings.Contains(result.Content, "escalation trust guard") ||
+				!strings.Contains(result.Content, tc.wantRefusing) {
+				t.Errorf("result = %+v, want the trust guard's refusal naming %q", result, tc.wantRefusing)
+			}
+		})
 	}
 }

@@ -670,6 +670,45 @@ func TestTerminal_ResultOpensWithTheWorkingDirectory(t *testing.T) {
 	}
 }
 
+// TestTerminal_EscalationWorkdirMatchesExecute pins that the Escalation trust guard's read of the
+// workdir (EscalationWorkdir) lands where Execute runs the line: for the root itself, a relative
+// and an absolute directory inside it the resolved path is Execute's `cwd:` line, a workdir
+// escaping the root fails both, and a tool with no root refuses rather than resolving to "".
+func TestTerminal_EscalationWorkdirMatchesExecute(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell command; covered on unix")
+	}
+	t.Parallel()
+	root := tempRoot(t)
+	sub := filepath.Join(root, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	term := NewTerminal(root, nil)
+
+	for _, workdir := range []string{"", "sub", sub} {
+		got, err := term.EscalationWorkdir(workdir)
+		if err != nil {
+			t.Fatalf("EscalationWorkdir(%q) err = %v", workdir, err)
+		}
+		res, err := term.Execute(context.Background(), callWith(t, "c1", map[string]any{"command": "true", "workdir": workdir}))
+		if err != nil {
+			t.Fatalf("Execute(%q) err = %v", workdir, err)
+		}
+		first, _, _ := strings.Cut(res.Content, "\n")
+		if want := "cwd: " + got; first != want {
+			t.Errorf("workdir %q: Execute opens with %q, EscalationWorkdir resolved %q", workdir, first, got)
+		}
+	}
+
+	if _, err := term.EscalationWorkdir("../../etc"); err == nil {
+		t.Error("EscalationWorkdir accepted a workdir escaping the root")
+	}
+	if _, err := NewTerminal("", nil).EscalationWorkdir(""); err == nil || !strings.Contains(err.Error(), "no workspace root is set") {
+		t.Errorf("rootless EscalationWorkdir err = %v, want the no-root refusal", err)
+	}
+}
+
 // TestSubprocessToolResultShellHint pins the bash-ism hint (2026-09-15): a failed run whose
 // output carries one of sh's tell-tale complaints about a bash-only construct gains the hint on
 // its own line above the exit-code marker; a clean run, and a failure in other words, do not.

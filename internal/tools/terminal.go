@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -235,6 +236,17 @@ func (t *Terminal) Subprocess() bool { return true }
 // since a line it cannot split the way the shell will never matches a rule.
 func (t *Terminal) POSIXShell() bool {
 	return t.host.shell.CommandLine("") == ""
+}
+
+// EscalationWorkdir resolves an escalated call's `workdir` in this tool's own root exactly as
+// Execute does (resolveWorkdirInRoot — an empty workdir is the root itself), so the Escalation
+// trust guard reads the repository the command will really run in. A tool with no root is an
+// error: the guard fails closed rather than read the process's own working directory.
+func (t *Terminal) EscalationWorkdir(workdir string) (string, error) {
+	if t.root == "" {
+		return "", errors.New("no workspace root is set")
+	}
+	return resolveWorkdirInRoot(workdir, t.root)
 }
 
 // ArgRoles declares `command` as the shell command line this tool hands to the shell —

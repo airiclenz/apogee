@@ -3054,9 +3054,11 @@ func TestDispatch_SerialDelegationPanicRecoversAtTheChildBoundary(t *testing.T) 
 // ruleTerminal is a `terminal` double that states its shell the way *tools.Terminal does
 // (POSIXShell), so a test can put the matcher in front of a POSIX shell or of one it cannot read.
 // confined, when set, records whether its last run found a Confinement on its context — how a test
-// tells a boxed run from an unboxed one.
+// tells a boxed run from an unboxed one. root is the tool's own root, against which it resolves an
+// escalated call's workdir (EscalationWorkdir) the way *tools.Terminal does.
 type ruleTerminal struct {
 	isPOSIX  bool
+	root     string
 	ran      *int
 	confined *bool
 }
@@ -3067,6 +3069,15 @@ func (t ruleTerminal) Schema() json.RawMessage { return json.RawMessage(`{"type"
 func (t ruleTerminal) ReadOnly() bool          { return false }
 func (t ruleTerminal) Subprocess() bool        { return true }
 func (t ruleTerminal) POSIXShell() bool        { return t.isPOSIX }
+
+// EscalationWorkdir resolves workdir in the double's root as *tools.Terminal resolves it (an empty
+// workdir is the root itself); an empty root resolves to "", which the guard refuses.
+func (t ruleTerminal) EscalationWorkdir(workdir string) (string, error) {
+	if workdir == "" {
+		return t.root, nil
+	}
+	return security.ResolveInRoot(workdir, t.root)
+}
 
 func (t ruleTerminal) Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error) {
 	if t.ran != nil {
