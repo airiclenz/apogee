@@ -139,7 +139,9 @@
 // `--work-tree`, `--bare`? Pure as well.
 // cmdline_git.go asks the guard's two questions of a line a non-POSIX terminal hands Windows cmd:
 // CmdLineRunsGit unites RunsGit and RunsGitElsewhere with a cmd reading — carets and quotes
-// dropped, `git.exe` by any path, and cmd's own moves (`cd`, `chdir`, a drive word, `start /D`).
+// dropped, `git.exe` by any path, and cmd's own moves (`cd`, `chdir`, a drive word, `start /D`,
+// and a command hidden by a variable expansion before git: a `%…%` or `!…!` word in command
+// position or in an `if` command, followed by a git segment, unless the word names git itself).
 //
 // secrets.go is the one rule whose evidence is not in the call at all but in what git has staged:
 // SecretFindings, the pure scan of a shadow-index staged diff (added lines only, attributed to

@@ -3846,7 +3846,12 @@ The check reads the model's command line only: a script that runs git inside is 
 when you approve the line. On Windows, where the line goes to cmd, it is also read the way cmd
 reads it: carets and double quotes are dropped (`g^it push` is git), `git.exe` counts under any
 path, and `cd`, `chdir` (also glued, as in `cd..`), a bare drive word such as `D:` and
-`start /D` count as moves.
+`start /D` count as moves. So does a command cmd would run before git that a variable hides:
+a word holding `%…%` or `!…!` where cmd expects a command name (`%X% sub & git push`,
+`c%PATH:~0,0%d sub & git push`), or anywhere in an `if` command (`if 1==1 %X% sub & git push`),
+when git runs after it. An expanded word elsewhere (`echo %CD% & git push`,
+`git push origin %BRANCH%`) is no move, and neither is git by an expanded path
+(`"%ProgramFiles%\Git\cmd\git.exe" push`).
 
 ### The dangerous-action guard
 

@@ -160,7 +160,11 @@ docs/manual/configuration.md — "A server still loading its model"
 - `capcom know show "ADR 0105" --with-children | grep -q 'amend-1210'`
 **Commit:** `fix(agent): a fold waits out a loading server and follows a retired Upstream`
 
-## 7. The cmd reading sees a move or git spelled through expansion
+## 7. The cmd reading sees a move or git spelled through expansion — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): `start`'s optional quoted title is invisible to the cmd reading (quotes are dropped first), so `start "title" %X% sub & git push` takes `title` as start's command word and reads no expansion move; the plan's rule names only start's switches.
+
+NOTES (2026-12-10): a later segment "runs git" by the existing any-word rule (cmdWordsRunGit), so the move side over-reads like the runs-git side (`%X% sub & echo git` is elsewhere); cmdWords is unchanged — the new cmdSegments split is used only by the move rule, so no line loses a reading it has today.
 
 **What:** Recast at the regression check (2026-12-10).
 **Goal:** on a cmd terminal `security.CmdLineRunsGit` reports runs-git and elsewhere for `c%PATH:~0,0%d sub & git push`, `%X% sub & git push`, `!X! sub & git push`, `cmd /v:on /c "!X! sub & git push"` and `if 1==1 %X% sub & git push`; still reports `start /D ..\other g%PATH:~0,0%it push` as refused/elsewhere, as today; and does not report elsewhere for `git push origin %BRANCH%`, `git commit -m "%DATE%"`, `echo %CD% & git push` or `"%ProgramFiles%\Git\cmd\git.exe" push`. The Escalation trust guard refuses the elsewhere lines with its moves note.

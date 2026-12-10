@@ -23,11 +23,13 @@ import (
 // to another host, possibly with no human watching when an Allow rule answers the gate. Any git
 // line counts, not only a network verb: a repo-local alias (`alias.x = push`) makes `git x` one
 // that the line's text never names. A terminal whose shell is not POSIX (Windows cmd) has its line
-// read as cmd reads it too (security.CmdLineRunsGit), so `g^it push` is a git line. The guard reads the repository the escalated git will use:
-// the one at the call's workdir, or the one the run's inherited GIT_DIR, GIT_WORK_TREE or
-// GIT_COMMON_DIR names (escalationGitEnv). A line that moves itself (security.RunsGitElsewhere) is
-// refused with a note to set `workdir` instead; and it fails closed — a config read that fails or
-// outlasts its backstop refuses too, with the reason.
+// read as cmd reads it too (security.CmdLineRunsGit), so `g^it push` is a git line and a command
+// word hidden by a variable expansion before git (`%X% sub & git push`) is a move. The guard
+// reads the repository the escalated git will use: the one at the call's workdir, or the one the
+// run's inherited GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR names (escalationGitEnv). A line that
+// moves itself (security.RunsGitElsewhere, or security.CmdLineRunsGit's elsewhere on a cmd
+// terminal) is refused with a note to set `workdir` instead; and it fails closed — a config read
+// that fails or outlasts its backstop refuses too, with the reason.
 //
 // It is dispatch-side I/O precompute beside the commit-secrets pre-check (secretsguard.go):
 // resolve() stays pure. It runs only in the cell escalation applies to (escalationGated), on any

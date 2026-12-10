@@ -59,8 +59,9 @@ func failingGitSpawn() gitexec.Host {
 // the ordinary gate; a non-escalated push over the same risky config is untouched and runs
 // confined; and a Tier-2-forced escalated push is refused all the same. On a terminal whose shell
 // is not POSIX the line is read as cmd reads it: a caret-escaped push is a git line, refused over
-// the risky config and asked in a clean repository, and a glued `cd..` is a move; the same caret
-// line on a POSIX terminal runs no git.
+// the risky config and asked in a clean repository, a glued `cd..` is a move, and so is a command
+// word hidden by a variable expansion before git (`%X% sub & git push`), while an expanded
+// argument (`echo %CD% & git push`) is not; the same caret line on a POSIX terminal runs no git.
 func TestEscalationTrustGuard(t *testing.T) {
 	t.Parallel()
 
@@ -149,6 +150,18 @@ func TestEscalationTrustGuard(t *testing.T) {
 		{
 			name: "a cmd line that moves first is refused", command: "cd..&git push",
 			unconfined: true, cmdShell: true, repo: true, wantRefuse: []string{"workdir"},
+		},
+		{
+			name: "a cmd line whose command word is a variable before git is refused", command: "%X% sub & git push",
+			unconfined: true, cmdShell: true, repo: true, wantRefuse: []string{"workdir"},
+		},
+		{
+			name: "a cmd line that spells its cd through a substring expansion is refused", command: "c%PATH:~0,0%d sub & git push",
+			unconfined: true, cmdShell: true, repo: true, wantRefuse: []string{"workdir"},
+		},
+		{
+			name: "a cmd line with an expanded argument before git reaches the gate", command: "echo %CD% & git push",
+			unconfined: true, cmdShell: true, repo: true, wantAsked: 1,
 		},
 		{
 			name: "a caret-escaped push on a POSIX terminal runs no git and is not examined", command: "g^it push",
