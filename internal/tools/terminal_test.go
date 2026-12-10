@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/gitexec"
 	"github.com/airiclenz/apogee/internal/platform"
 	"github.com/airiclenz/apogee/internal/subprocess"
 	"github.com/airiclenz/apogee/internal/testtime"
@@ -1529,7 +1530,9 @@ func TestTerminal_IgnoresTheEscalationArguments(t *testing.T) {
 //
 // The test owns git's whole config through the environment (no t.Parallel): the system config is
 // off, the global one is a file naming the sleeping helper, and both askpass variables are blank,
-// because git asks an inherited askpass before it honours GIT_TERMINAL_PROMPT=0.
+// because git asks an inherited askpass before it honours GIT_TERMINAL_PROMPT=0. The handle binds
+// the real host-side reader (gitexec.Host.ChildConfigReader), as every handle the Agent builds
+// does: a handle without one reads no git config and would never see the helper.
 func TestTerminal_ConfinedGitFailsFastWithoutTheCredentialManager(t *testing.T) {
 	if !hostShellIsPOSIX() {
 		t.Skip("POSIX shell and a shell-script credential helper")
@@ -1572,9 +1575,11 @@ func TestTerminal_ConfinedGitFailsFastWithoutTheCredentialManager(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(60*time.Second))
 			defer cancel()
+			box := domain.ConfinementBox{WorkspaceRoot: root}
 			ctx = domain.WithConfinement(ctx, domain.Confinement{
-				Confiner: &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
-				Box:      domain.ConfinementBox{WorkspaceRoot: root},
+				Confiner:      &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+				Box:           box,
+				ReadGitConfig: gitexec.OS().ChildConfigReader(box),
 			})
 			call := domain.ToolCall{ID: "c1", Tool: "terminal",
 				Arguments: []byte(fmt.Sprintf(`{"command":%q,"timeout_seconds":600}`, tc.command))}

@@ -1449,7 +1449,9 @@ handed.
 > `subprocess.ConfinementHandoff`'s prepare hook reads the operator's effective credential helpers
 > host-side before `Confine` (`git config --null --get-regexp '^credential\..*helper$'`, run in
 > the child's own directory with the child's own environment, outside the box and outside the
-> funnel — `domain.Confinement.ReadGitConfig`, nil meaning `subprocess`'s own `os/exec` reader),
+> funnel — `domain.Confinement.ReadGitConfig`, which every handle the Agent builds binds to its
+> gitexec Host's `ChildConfigReader`; a nil reader means no read and no override, per
+> `adr-0056-amend-1210b`),
 > and when one names Git Credential Manager (`manager`, `manager-core`, or a program whose base
 > name starts `git-credential-manager`) appends command-scope config
 > (`GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, built by

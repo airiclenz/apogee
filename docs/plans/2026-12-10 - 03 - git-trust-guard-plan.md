@@ -87,7 +87,10 @@ Depends on item 2.
 **Closes:** git-config-reader-duplicated
 **Commit:** `refactor(agent): build every Confinement handle in one place with the Host's git reader`
 
-## 4. A handle without a reader reads no git config
+## 4. A handle without a reader reads no git config — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the new ADR amendment is `adr-0056-amend-1210b` (`adr-0056-amend-1210` already exists from earlier today), named on adr-0056's Status line and reading-order list.
+NOTES (2026-12-10): no CHANGELOG entry — every production handle already binds the gitexec reader (item 3), so no user-visible behaviour changes; subprocess no longer imports internal/security.
 
 Depends on item 3.
 

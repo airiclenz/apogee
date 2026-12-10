@@ -18,10 +18,11 @@
 // unchanged.
 //
 // The package is a LEAF: it imports internal/domain and internal/platform for the confinement values
-// and the per-OS spawn facilities, and internal/security and internal/gitconfigkeys for the one
-// host-side git config read a confined spawn makes (the exec fence that resolves that git, and the
-// Git Credential Manager override built from what it reads) — nothing else in the tree, never
-// internal/tools, never internal/agent (ADR 0010).
+// and the per-OS spawn facilities, and internal/gitconfigkeys for the Git Credential Manager
+// override a confined spawn builds from the handle's host-side git config read — nothing else in
+// the tree, never internal/tools, never internal/agent (ADR 0010). The read itself is the
+// handle's (domain.Confinement.ReadGitConfig, bound by the Agent to gitexec.Host.ChildConfigReader);
+// the package starts no git of its own.
 //
 // # The files, one line each
 //
@@ -29,8 +30,8 @@
 // shapes, the capped output buffer, the teardown seam, and the run functions themselves.
 // scratchenv.go seeds a confined child's temp and cache variables beneath the session scratch dir
 // (ScratchEnv), the one seed the funnel and console_open share.
-// credentialoverride.go reads the operator's credential helpers host-side and builds the git config
-// override that makes a confined child's git skip Git Credential Manager, and holds the empty
+// credentialoverride.go reads the operator's credential helpers host-side through the handle's
+// reader and builds the git config override that makes a confined child's git skip Git Credential Manager, and holds the empty
 // askpass entries every confined spawn carries, so a confined git fails at once where it would
 // otherwise wait on a login.
 // cmdline_unix.go is a no-op because execve takes a real argv; cmdline_other.go hands Windows the

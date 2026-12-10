@@ -357,6 +357,54 @@ func (r *stubGitConfigReader) read(ctx context.Context, dir string, environ []st
 	return []byte(r.output), r.err
 }
 
+// TestConfinedSpawnEnvironmentDependsOnNoHostCredentialHelper pins the nil-reader rule of
+// domain.Confinement.ReadGitConfig: a handle without a reader runs no host git config read, so a
+// confined spawn's environment is the same whatever credential helpers the host's git names. With
+// the host's global config naming Git Credential Manager, the spawn's cmd.Env must equal the one
+// the same spawn gets with an empty global config — no override appended either way.
+//
+// The test owns git's config through the process environment (no t.Parallel): the system config is
+// off and the global one is a file it rewrites between the two spawns. It needs git on PATH, since
+// only a read that could succeed proves that none ran.
+func TestConfinedSpawnEnvironmentDependsOnNoHostCredentialHelper(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	globalConfig := filepath.Join(t.TempDir(), "gitconfig")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", globalConfig)
+	workspace := t.TempDir()
+	spawnEnv := func(config string) []string {
+		t.Helper()
+		if err := os.WriteFile(globalConfig, []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ctx := domain.WithConfinement(context.Background(), domain.Confinement{
+			Confiner: &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+			Box:      domain.ConfinementBox{WorkspaceRoot: workspace},
+		})
+		prepare, _, _, err := ConfinementHandoff(ctx, "sh")
+		if err != nil {
+			t.Fatalf("ConfinementHandoff err = %v, want nil", err)
+		}
+		cmd := exec.Command("sh")
+		cmd.Dir = workspace
+		overrideApplied, err := prepare(cmd)
+		if err != nil || overrideApplied {
+			t.Fatalf("prepare = (%v, %v), want (false, nil) — a handle without a reader adds no override", overrideApplied, err)
+		}
+		return cmd.Env
+	}
+
+	withManager := spawnEnv("[credential]\n\thelper = manager\n")
+	withNothing := spawnEnv("")
+
+	if !slices.Equal(withManager, withNothing) {
+		t.Errorf("cmd.Env with the host naming Git Credential Manager = %q,\nwant it identical to the env with an empty global config = %q",
+			withManager, withNothing)
+	}
+}
+
 // TestRunSubprocessReportsAWedgedDrain pins the second half of the same finding: when something
 // the command left running still holds the output pipe, exec cuts the drain off at the spec's
 // WaitDelay and returns exec.ErrWaitDelay — which is not an *exec.ExitError, so
