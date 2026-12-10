@@ -469,6 +469,77 @@ func TestBeatAnsweredSeparatesADeadBoxFromAnUnusableReply(t *testing.T) {
 	})
 }
 
+// Each beat is classified once into the State a consumer reads, and the classification follows
+// what the server actually did: a usable list is Up, llama-server's loading 503 is Loading while a
+// plain 503 is only a Rejected reply, a 429 is Throttled, every other reply — a 401, a 200 whose
+// body would not decode — is Rejected, and only a dial nothing answered is Absent.
+func TestBeatClassifiesItsState(t *testing.T) {
+	t.Parallel()
+
+	const loadingBody = `{"error":{"code":503,"message":"Loading model","type":"unavailable_error"}}`
+	for _, tc := range []struct {
+		name       string
+		discovery  stubllm.Discovery
+		closeFirst bool
+		wantState  State
+	}{
+		{name: "usable model list", discovery: stubllm.Discovery{Models: []stubllm.DiscoveredModel{{ID: "model-a"}}}, wantState: Up},
+		{name: "loading 503", discovery: stubllm.Discovery{Status: http.StatusServiceUnavailable, Body: loadingBody}, wantState: Loading},
+		{name: "plain 503", discovery: stubllm.Discovery{Status: http.StatusServiceUnavailable, Body: `{"error":{"code":503,"message":"overloaded"}}`}, wantState: Rejected},
+		{name: "rate limited", discovery: stubllm.Discovery{Status: http.StatusTooManyRequests}, wantState: Throttled},
+		{name: "unauthorized", discovery: stubllm.Discovery{Status: http.StatusUnauthorized}, wantState: Rejected},
+		{name: "undecodable 200", discovery: stubllm.Discovery{Status: http.StatusOK, Body: "not a model list"}, wantState: Rejected},
+		{name: "connection refused", discovery: stubllm.Discovery{Models: []stubllm.DiscoveredModel{{ID: "model-a"}}}, closeFirst: true, wantState: Absent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := stubllm.New(t, stubllm.Script{Discovery: tc.discovery})
+			endpoint := srv.URL
+			if tc.closeFirst {
+				srv.Close() // nothing listens on that port any more
+			}
+
+			beat := NewMonitor(endpoint, "", "").Beat(context.Background())
+
+			if beat.State != tc.wantState {
+				t.Errorf("State = %v, want %v (failure: %q)", beat.State, tc.wantState, beat.Failure)
+			}
+		})
+	}
+}
+
+// Answered is the liveness half of the verdict: every State is a server that replied except
+// Absent, which is also the zero value, so a Beat nobody observed never claims a server.
+func TestStateAnsweredIsFalseOnlyWhenAbsent(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		state        State
+		wantName     string
+		wantAnswered bool
+	}{
+		{state: Absent, wantName: "absent", wantAnswered: false},
+		{state: Rejected, wantName: "rejected", wantAnswered: true},
+		{state: Throttled, wantName: "throttled", wantAnswered: true},
+		{state: Loading, wantName: "loading", wantAnswered: true},
+		{state: Up, wantName: "up", wantAnswered: true},
+	} {
+		if got := tc.state.String(); got != tc.wantName {
+			t.Errorf("String() = %q, want %q", got, tc.wantName)
+		}
+		if got := tc.state.Answered(); got != tc.wantAnswered {
+			t.Errorf("%v.Answered() = %v, want %v", tc.state, got, tc.wantAnswered)
+		}
+	}
+
+	var unobserved Beat
+	if unobserved.State != Absent {
+		t.Errorf("zero Beat State = %v, want %v; a beat nobody observed must claim no server",
+			unobserved.State, Absent)
+	}
+}
+
 // TestIntervalOutlastsOneDiscoveryProbe pins the invariant the cadence is DERIVED to hold rather
 // than the numbers it happens to derive to today: one beat's probe must be strictly shorter than
 // the gap between beats, so a server slow enough to spend its whole discovery budget can never have

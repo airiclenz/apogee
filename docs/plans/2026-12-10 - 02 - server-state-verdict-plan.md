@@ -54,7 +54,7 @@ internal/heartbeat/heartbeat.go — beatFailure; internal/probe/discovery.go —
 **Acceptance:** `go build ./... && go test -race -count=1 ./internal/provider/`
 **Commit:** `feat(provider): discovery recognises a server still loading its model`
 
-## 2. Heartbeat classifies a beat into a State
+## 2. Heartbeat classifies a beat into a State — ✅ DONE (2026-12-10)
 
 Depends on item 1.
 

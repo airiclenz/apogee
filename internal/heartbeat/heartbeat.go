@@ -20,6 +20,7 @@ package heartbeat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"slices"
@@ -71,10 +72,66 @@ type ModelSummary struct {
 	EffortSupport domain.EffortSupport
 }
 
+// State is the one verdict a beat reaches about the server, classified once by Monitor.Beat from
+// what the model-list discovery returned. It ranks how far the server got toward serving, from
+// nothing answering at all to a usable model list, so a consumer reads the verdict rather than
+// re-deriving it from a status code or the failure text. The zero value is Absent: a Beat nobody
+// observed — the zero Beat an unbound session's beat source hands back — claims no server.
+type State int
+
+const (
+	// Absent is a beat nothing answered: a refused dial, a timeout, a DNS or TLS failure, an address
+	// that could not even be formed (provider.TransportError). It is the only State in which the
+	// server gave no HTTP reply, and the zero value.
+	Absent State = iota
+	// Rejected is a beat the server answered with a reply that is not a usable model list and is
+	// none of the named answers below: a non-200 status such as 401, 404, 500 or a plain 503, or a
+	// 200 whose body would not decode. The box is present; it declined.
+	Rejected
+	// Throttled is a beat the server answered with HTTP 429: it is present and said "not now", which
+	// says nothing about whether it would serve this session.
+	Throttled
+	// Loading is a beat the server answered with its "still loading the model" reply
+	// (provider.ErrUpstreamLoading): it is up and will serve once the load finishes.
+	Loading
+	// Up is a beat that read a usable model list: the server is serving.
+	Up
+)
+
+// String names the state in lower case, the word a log line or a test failure shows.
+func (s State) String() string {
+	switch s {
+	case Absent:
+		return "absent"
+	case Rejected:
+		return "rejected"
+	case Throttled:
+		return "throttled"
+	case Loading:
+		return "loading"
+	case Up:
+		return "up"
+	default:
+		return fmt.Sprintf("State(%d)", int(s))
+	}
+}
+
+// Answered reports that the server returned an HTTP reply of any kind, which is every State but
+// Absent. It is the liveness half of the verdict: an unattended Driver refuses a Firing only on a
+// server that did not answer, never on one that answered with something it cannot judge.
+func (s State) Answered() bool {
+	return s != Absent
+}
+
 // Beat is one observation of the Upstream. It is never accompanied by an error: an
 // unreachable or wrong-shaped server sets Reachable false and explains itself in Failure,
 // because that is a finding about the server rather than a fault of the observation.
+//
+// State is the one verdict a consumer reads about the server; the flags beside it are the raw
+// facts it is classified from.
 type Beat struct {
+	// State is the beat's verdict about the server (see State), set by Monitor.Beat on every beat.
+	State State
 	// Reachable reports whether GET /v1/models answered with a usable model list.
 	Reachable bool
 	// Failure says why the server could not be read, and is "" when Reachable.
@@ -204,6 +261,7 @@ func (m *Monitor) Beat(ctx context.Context) Beat {
 		// else — every status code, and a reply whose body would not decode — is a box that spoke.
 		var transport *provider.TransportError
 		return Beat{
+			State:     failedState(err),
 			Failure:   beatFailure(err),
 			Throttled: throttled,
 			Answered:  !errors.As(err, &transport),
@@ -211,6 +269,7 @@ func (m *Monitor) Beat(ctx context.Context) Beat {
 	}
 
 	beat := Beat{
+		State:           Up,
 		Reachable:       true,
 		Answered:        true,
 		ActiveModel:     info.ActiveModel,
@@ -229,6 +288,25 @@ func (m *Monitor) Beat(ctx context.Context) Beat {
 		})
 	}
 	return beat
+}
+
+// failedState classifies a failed discovery into the beat's State. A failure the server never saw
+// is Absent; of the replies, the loading one and the 429 are named, and every other reply — any
+// other status, a body that would not decode — is Rejected. The transport check comes first
+// because it is the one class that is not a reply at all.
+func failedState(err error) State {
+	var transport *provider.TransportError
+	if errors.As(err, &transport) {
+		return Absent
+	}
+	if errors.Is(err, provider.ErrUpstreamLoading) {
+		return Loading
+	}
+	var status *provider.StatusError
+	if errors.As(err, &status) && status.Code == http.StatusTooManyRequests {
+		return Throttled
+	}
+	return Rejected
 }
 
 // effortSupportOf converts discovery's view of an effort dial into the domain's spelling — the one
