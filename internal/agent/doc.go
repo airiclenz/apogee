@@ -90,6 +90,10 @@
 // loosen it (ADR 0076 D2). secretsguard.go is the commit-secrets pre-check dispatch runs before
 // a git_commit resolves: the call's staging replayed into a shadow index and diffed, the pure
 // scanner's findings tightening the guard verdict to a forced approval (ADR 0080).
+// escalationguard.go is its twin for an escalated terminal call that runs a git network verb
+// (ADR 0113 decision 8): the trust guard that reads the repository's own config at the call's
+// workdir and refuses — before any gate — a line that moves first, a config it could not read, or
+// a repo-local transport-trust key.
 // treesnapshot.go is the
 // tracked-file mutation floor around subprocess calls — the git-status snapshots taken before
 // and after each run and the warning line naming what changed (always on, ADR 0006 class).

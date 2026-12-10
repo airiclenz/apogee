@@ -1,0 +1,180 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/airiclenz/apogee/internal/gitconfigkeys"
+	"github.com/airiclenz/apogee/internal/gitexec"
+	"github.com/airiclenz/apogee/internal/security"
+)
+
+// The escalation trust guard (ADR 0113 decision 8): before an escalated `terminal` call whose
+// command line runs a git network verb meets its gate, dispatch reads the repository's OWN config
+// at the call's workdir host-side and refuses the call — no gate, no run, an error result naming
+// why — when that config sets a transport-trust key (gitconfigkeys.IsTransportTrustKey). An
+// unconfined git uses the user's login, and a committed repo-local setting (a proxy, a rewritten
+// remote URL, a disabled TLS check) could send that login to another host, possibly with no human
+// watching when an Allow rule answers the gate. The guard reads only the repository at the call's
+// workdir, so a line that moves first (security.RunsGitElsewhere) is refused with a note to set
+// `workdir` instead; and it fails closed — a config read that fails or outlasts its backstop
+// refuses too, with the reason.
+//
+// It is dispatch-side I/O precompute beside the commit-secrets pre-check (secretsguard.go):
+// resolve() stays pure. It runs only in the cell escalation applies to (escalationGated), on any
+// guard verdict but a Tier-1 refuse — a Tier-2 forced look does not excuse the call, since an
+// approver at that look sees the command line and not the config it would follow. A call that
+// asks for no escalation, or asks outside that cell, is untouched.
+
+// escalationTrustTimeout bounds the guard's whole config read — the repository resolution and
+// both listings share one context — so a wedged git can never hold the call's resolution beyond
+// it. It is generous because apogee runs on loaded, throttled machines where a cold git is slow
+// rather than broken; a healthy repository answers in milliseconds. On expiry the read is
+// incomplete and the call is refused (fail closed). It is a package var so a test can lower it.
+var escalationTrustTimeout = 60 * time.Second
+
+// escalationTrustRuleID prefixes the guard's audit reason, so the trail names which rule refused.
+const escalationTrustRuleID = "escalation-trust"
+
+// escalationMovesMessage answers an escalated git network line that runs git elsewhere than the
+// call's workdir: the guard read nothing there, so the call cannot proceed.
+const escalationMovesMessage = "refused by the escalation trust guard: this command runs git in " +
+	"another directory or repository (a cd, pushd, git -C, --git-dir, --work-tree, GIT_DIR= or the " +
+	"like), but the guard checks only the repository at the call's workdir — call terminal again " +
+	"with `workdir` set to that directory and no move inside the command"
+
+// escalationReadFailedFormat answers an escalated git network call whose repository config could
+// not be read: the directory, then why.
+const escalationReadFailedFormat = "refused by the escalation trust guard: the git config of the " +
+	"repository at %s could not be read (%s), so the guard cannot tell where git would send the " +
+	"user's login — an escalated git network command runs only after that check passes"
+
+// escalationTrustKeysFormat answers an escalated git network call over repo-local
+// transport-trust settings: the `key (scope)` list.
+const escalationTrustKeysFormat = "refused by the escalation trust guard: the repository's own " +
+	"git config sets %s, which would decide where an unconfined git sends the user's login — " +
+	"move each to the global git config (`git config --global`), or run the command yourself " +
+	"outside apogee"
+
+// escalatedCommand is the one argument of an escalated terminal call the guard reads: the
+// command line and the workdir it runs in.
+type escalatedCommand struct {
+	Command string `json:"command"`
+	Workdir string `json:"workdir"`
+}
+
+// refuseUntrustedEscalation reports the refusal the trust guard gives the call in input, or false
+// when the call goes on to its gate. It examines only an escalation in its cell (escalationGated)
+// whose guard verdict is not already a Tier-1 refuse and whose command line runs a git network
+// verb; every other call returns at once and spawns no git.
+func (a *Agent) refuseUntrustedEscalation(ctx context.Context, input resolutionInput) (resolution, bool) {
+	if !escalationGated(input) || input.guard.Outcome == security.GuardRefuse {
+		return resolution{}, false
+	}
+	var args escalatedCommand
+	if err := json.Unmarshal(input.call.Arguments, &args); err != nil {
+		return resolution{}, false
+	}
+	if !security.RunsGitNetworkVerb(args.Command) {
+		return resolution{}, false
+	}
+	if security.RunsGitElsewhere(args.Command) {
+		return escalationRefusal(escalationMovesMessage, "the command line moves before git"), true
+	}
+	return a.escalationTrustCheck(ctx, args.Workdir)
+}
+
+// escalationTrustCheck reads the repository config at workdir (resolved in the workspace root as
+// the terminal tool resolves it) and returns the refusal when the read fails or a local/worktree
+// entry sets a transport-trust key. A workdir no repository reaches has no repo-local config and
+// passes.
+func (a *Agent) escalationTrustCheck(ctx context.Context, workdir string) (resolution, bool) {
+	dir, err := a.escalationWorkdir(workdir)
+	if err != nil {
+		return escalationRefusal(fmt.Sprintf(escalationReadFailedFormat, workdirLabel(workdir), err), err.Error()), true
+	}
+
+	readCtx, cancel := context.WithTimeout(ctx, escalationTrustTimeout)
+	defer cancel()
+
+	entries, err := readRepoLocalConfig(readCtx, a.gitHost, dir)
+	if err != nil {
+		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("the read took longer than %s", escalationTrustTimeout)
+		}
+		return escalationRefusal(fmt.Sprintf(escalationReadFailedFormat, dir, err), err.Error()), true
+	}
+	keys := strings.Join(transportTrustKeys(entries), ", ")
+	if keys == "" {
+		return resolution{}, false
+	}
+	return escalationRefusal(fmt.Sprintf(escalationTrustKeysFormat, keys), keys), true
+}
+
+// escalationWorkdir resolves the call's workdir in the workspace root exactly as the terminal
+// tool will (an empty workdir is the root itself), so the guard reads the repository the command
+// runs in. A workspace with no root, or a workdir outside it, is an error.
+func (a *Agent) escalationWorkdir(workdir string) (string, error) {
+	root := a.cfg.WorkspaceDir
+	if root == "" {
+		return "", errors.New("no workspace root is set")
+	}
+	if workdir == "" {
+		return root, nil
+	}
+	return security.ResolveInRoot(workdir, root)
+}
+
+// workdirLabel names a workdir the guard could not resolve in its refusal.
+func workdirLabel(workdir string) string {
+	if workdir == "" {
+		return "the workspace root"
+	}
+	return workdir
+}
+
+// readRepoLocalConfig resolves git through host's fence and lists the repository's own config
+// at dir. A git that cannot be resolved is a read failure: the guard fails closed.
+func readRepoLocalConfig(ctx context.Context, host gitexec.Host, dir string) ([]gitexec.RepoLocalEntry, error) {
+	gitPath, err := host.Resolve(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	return host.RepoLocalConfig(ctx, gitPath, dir, nil)
+}
+
+// transportTrustKeys lists each transport-trust entry of entries as `key (scope)`, once per key
+// and scope, in the order git listed them.
+func transportTrustKeys(entries []gitexec.RepoLocalEntry) []string {
+	var (
+		keys []string
+		seen = map[string]bool{}
+	)
+	for _, entry := range entries {
+		if !gitconfigkeys.IsTransportTrustKey(entry.Key, entry.Value, entry.HasValue) {
+			continue
+		}
+		label := fmt.Sprintf("%s (%s)", entry.Key, entry.Scope)
+		if seen[label] {
+			continue
+		}
+		seen[label] = true
+		keys = append(keys, label)
+	}
+	return keys
+}
+
+// escalationRefusal is the Refuse verdict the guard hands executeRefuse: the model-facing
+// message, and an audit record under the Tier-1 refusal decision whose reason names the rule.
+func escalationRefusal(message, auditDetail string) resolution {
+	return resolution{
+		kind:          resolveRefuse,
+		reason:        message,
+		auditDecision: security.AuditDangerousRefused,
+		auditReason:   escalationTrustRuleID + ": " + auditDetail,
+	}
+}

@@ -1409,16 +1409,26 @@ func gitTargets(operands []string, dropped []int) []string {
 	return targets
 }
 
+// gitGlobalOptionsTakingValue are git's global options that take their value as the next word
+// when written without `=`: `-C <dir>`, `-c <k=v>`, `--git-dir <dir>`, `--work-tree <dir>`,
+// `--namespace <name>`, `--super-prefix <path>`, `--config-env <name=envvar>` and
+// `--attr-source <tree>`.
+var gitGlobalOptionsTakingValue = map[string]bool{
+	"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true,
+	"--super-prefix": true, "--config-env": true, "--attr-source": true,
+}
+
 // gitGlobalOptions splits a git command's operands at its subcommand: options holds the global
 // option words before it, their values left out, and rest the subcommand and every word after
-// it. `-C <dir>` and `-c <k=v>` take a value as the next word; every other global option is
-// one word. The write view (gitTargets) and the network-verb reading (RunsGitNetworkVerb) both
+// it. A gitGlobalOptionsTakingValue option takes a value as the next word; every other global
+// option, and any option spelled with its `=value`, is one word. The write view (gitTargets),
+// the network-verb reading (RunsGitNetworkVerb) and the move reading (RunsGitElsewhere) all
 // find git's subcommand through it.
 func gitGlobalOptions(operands []string) (options, rest []string) {
 	rest = operands
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
 		options = append(options, rest[0])
-		if (rest[0] == "-C" || rest[0] == "-c") && len(rest) > 1 {
+		if gitGlobalOptionsTakingValue[rest[0]] && len(rest) > 1 {
 			rest = rest[2:]
 			continue
 		}

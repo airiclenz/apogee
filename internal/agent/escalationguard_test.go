@@ -1,0 +1,206 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/gitexec"
+	"github.com/airiclenz/apogee/internal/subprocess"
+)
+
+// The escalation trust guard is judged through the dispatch it guards: a real repository under
+// the confined-Auto cell, an escalated terminal call driven through prepareCall and runCall, and
+// the outcome read off the Approver (was a gate reached?), the terminal double (did it run?) and
+// the result the model is answered with.
+
+// trustProxy is the repo-local transport-trust setting the refusing cases install.
+const trustProxy = "http://proxy.invalid:8080"
+
+// terminalCall is a `terminal` call running command in workdir (the workspace root when empty),
+// escalated when unconfined is set.
+func terminalCall(t *testing.T, command, workdir string, unconfined bool) domain.ToolCall {
+	t.Helper()
+	args := map[string]any{"command": command}
+	if workdir != "" {
+		args["workdir"] = workdir
+	}
+	if unconfined {
+		args["unconfined"] = true
+		args["justification"] = "the push needs the user's login"
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return domain.ToolCall{ID: "c1", Tool: shellToolName, Arguments: raw}
+}
+
+// failingGitSpawn is a git Host whose every launch fails: the config read cannot happen.
+func failingGitSpawn() gitexec.Host {
+	return gitexec.Host{
+		Spawn: func(context.Context, subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+			return subprocess.SubprocessResult{}, errors.New("git could not start")
+		},
+	}
+}
+
+// TestEscalationTrustGuard drives the guard's outcomes in confined Auto: an escalated git network
+// line over a repo-local transport-trust key, a line that moves first, or a config read that
+// fails is refused before any gate and never runs; a clean repository, a non-repository workdir,
+// a workdir holding its own clean repository below a risky root repository, and an escalation
+// that runs no network verb reach the ordinary gate; a non-escalated push over
+// the same risky config is untouched and runs confined; and a Tier-2-forced escalated push is
+// refused all the same.
+func TestEscalationTrustGuard(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		command    string
+		workdir    string
+		unconfined bool
+		repo       bool
+		proxy      bool
+		subRepo    bool
+		dangerous  []domain.DangerousRule
+		failRead   bool
+		wantAsked  int
+		wantRan    int
+		wantRefuse []string
+	}{
+		{
+			name: "a local http.proxy refuses an escalated push", command: "git push origin main",
+			unconfined: true, repo: true, proxy: true,
+			wantRefuse: []string{"http.proxy (local)", "global git config"},
+		},
+		{
+			name: "a clean repository reaches the gate", command: "git push origin main",
+			unconfined: true, repo: true, wantAsked: 1,
+		},
+		{
+			name: "a line that moves first is refused", command: "cd sub && git push",
+			unconfined: true, repo: true, wantRefuse: []string{"workdir"},
+		},
+		{
+			name: "a failing config read is refused", command: "git fetch",
+			unconfined: true, repo: true, failRead: true,
+			wantRefuse: []string{"could not be read", "git could not start"},
+		},
+		{
+			name: "a non-escalated push runs confined, unguarded", command: "git push",
+			repo: true, proxy: true, wantRan: 1,
+		},
+		{
+			name: "a Tier-2-forced escalated push is still refused", command: "git push",
+			unconfined: true, repo: true, proxy: true,
+			dangerous:  []domain.DangerousRule{{ID: "pushes", Pattern: `git push`, Tier: domain.DangerousTierAsk, Reason: "push"}},
+			wantRefuse: []string{"http.proxy (local)"},
+		},
+		{
+			name:    "an escalated clone in a non-repository workdir reaches the gate",
+			command: "git clone https://example.invalid/r.git", unconfined: true, wantAsked: 1,
+		},
+		{
+			name: "a workdir holding its own clean repository reaches the gate", command: "git push",
+			workdir: "sub", unconfined: true, repo: true, proxy: true, subRepo: true, wantAsked: 1,
+		},
+		{
+			name: "an escalation that runs no network verb is not examined", command: "cd sub && git status",
+			unconfined: true, repo: true, proxy: true, wantAsked: 1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			requireGit(t)
+			root := t.TempDir()
+			if tc.repo {
+				root, _ = newGitWorkspace(t)
+			}
+			if tc.proxy {
+				mustGit(t, root, "config", "http.proxy", trustProxy)
+			}
+			if tc.subRepo {
+				sub := filepath.Join(root, "sub")
+				if err := os.Mkdir(sub, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				mustGit(t, sub, "init", "-q")
+			}
+			sink := &recordingSink{}
+			approver := &fakeApprover{decision: domain.ApprovalDeny}
+			ran := 0
+			cfg := autoConfigWS(sink, &fakeConfiner{caps: capsBoth()}, true, root,
+				ruleTerminal{isPOSIX: true, ran: &ran})
+			cfg.Approver = approver
+			cfg.DangerousRules = tc.dangerous
+			a := newRuleAgent(t, cfg)
+			if tc.failRead {
+				withEngineGit(failingGitSpawn())(a)
+			}
+
+			result, _ := prepareAndRun(a, terminalCall(t, tc.command, tc.workdir, tc.unconfined))
+
+			if approver.calls != tc.wantAsked || ran != tc.wantRan {
+				t.Fatalf("asked %d, ran %d — want asked %d, ran %d (result %q)",
+					approver.calls, ran, tc.wantAsked, tc.wantRan, result.Content)
+			}
+			if len(tc.wantRefuse) == 0 {
+				if strings.Contains(result.Content, "escalation trust guard") {
+					t.Errorf("result = %q, want no trust-guard refusal", result.Content)
+				}
+				return
+			}
+			if !result.IsError || !strings.Contains(result.Content, "escalation trust guard") {
+				t.Fatalf("result = %+v, want the trust guard's refusal", result)
+			}
+			for _, want := range tc.wantRefuse {
+				if !strings.Contains(result.Content, want) {
+					t.Errorf("refusal %q does not name %q", result.Content, want)
+				}
+			}
+		})
+	}
+}
+
+// TestEscalationTrustGuardRefusesAReadPastItsBudget proves the backstop fails closed: a config
+// read that never answers is cut at escalationTrustTimeout and the call is refused with the
+// reason, never waved through to its gate.
+func TestEscalationTrustGuardRefusesAReadPastItsBudget(t *testing.T) {
+	// No t.Parallel: the budget is process-wide.
+	requireGit(t)
+	orig := escalationTrustTimeout
+	escalationTrustTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { escalationTrustTimeout = orig })
+
+	root, _ := newGitWorkspace(t)
+	sink := &recordingSink{}
+	approver := &fakeApprover{decision: domain.ApprovalAllow}
+	ran := 0
+	cfg := autoConfigWS(sink, &fakeConfiner{caps: capsBoth()}, true, root,
+		ruleTerminal{isPOSIX: true, ran: &ran})
+	cfg.Approver = approver
+	a := newRuleAgent(t, cfg)
+	withEngineGit(gitexec.Host{
+		Spawn: func(ctx context.Context, _ subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+			<-ctx.Done()
+			return subprocess.SubprocessResult{}, ctx.Err()
+		},
+	})(a)
+
+	result, _ := prepareAndRun(a, terminalCall(t, "git push", "", true))
+
+	if approver.calls != 0 || ran != 0 {
+		t.Fatalf("asked %d, ran %d — want the call refused before its gate", approver.calls, ran)
+	}
+	if !result.IsError || !strings.Contains(result.Content, "took longer than") {
+		t.Errorf("result = %+v, want a refusal naming the expired read", result)
+	}
+}

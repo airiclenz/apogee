@@ -382,7 +382,9 @@ func settledIfCancelled(ctx context.Context) dispatchOutcome {
 // commit-secrets shadow-index pre-check in secretsguard.go), the effective mode, the caps probe,
 // and the one on-disk write-target check — and the gate stage then folds the user's gate
 // reactions into it: a deny refuses the call, an ask forces the Approver, an allow leaves the
-// ladder's verdict standing (gate.go). This function holds no ladder, guard-tier or demote
+// ladder's verdict standing (gate.go). Between the two, an escalated git network call meets the
+// escalation trust guard (refuseUntrustedEscalation, escalationguard.go), whose refusal stands
+// ahead of any gate. This function holds no ladder, guard-tier or demote
 // decision of its own: resolve() decides, and a Refuse is carried out here because it has
 // nothing to run; every other verdict is runCall's.
 func (a *Agent) prepareCall(
@@ -451,6 +453,14 @@ func (a *Agent) prepareCall(
 	input := a.resolutionInput(tool, call, guard)
 	input.backgroundSubAgent = slot.request.background
 	slot.tool, slot.writeTarget = tool, input.writeTarget
+	if refusal, refused := a.refuseUntrustedEscalation(ctx, input); refused {
+		// The escalation trust guard (escalationguard.go): an escalated git network line over a
+		// repo-local transport-trust setting, a line that moves first, or a config read that
+		// failed is refused before any gate — nothing for a user or a rule to answer.
+		slot.verdict = refusal
+		slot.result = a.executeRefuse(turn, call, refusal)
+		return slot
+	}
 	slot.verdict = a.applyGates(ctx, turn, call, resolve(input))
 	if slot.verdict.kind == resolveRefuse {
 		// The guard hard-refuse, the depth-bound refusal, a Plan-mode write, a nil-Approver gate,

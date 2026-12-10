@@ -131,7 +131,10 @@
 // RunsGitNetworkVerb reports whether any simple command runs push, fetch, pull, clone,
 // ls-remote, `remote update` or `submodule update`, past wrappers, assignments and git's
 // global options (found through gitGlobalOptions, the subcommand split gitTargets uses too).
-// Pure as well.
+// RunsGitElsewhere answers a fourth for the escalation trust guard (ADR 0113 decision 8): does
+// any git command of the line run against another directory or repository than the line's
+// start — a `cd`, `pushd`, a GIT_DIR-style assignment, `env -C`, `git -C`, `--git-dir`,
+// `--work-tree`, `--bare`? Pure as well.
 //
 // secrets.go is the one rule whose evidence is not in the call at all but in what git has staged:
 // SecretFindings, the pure scan of a shadow-index staged diff (added lines only, attributed to
