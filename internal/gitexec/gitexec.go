@@ -698,17 +698,6 @@ func subcommandAt(args []string) int {
 // because this package imports security and security could never import this one.
 var CommandConfigName = regexp.MustCompile(gitconfigkeys.Anchored(gitconfigkeys.Source))
 
-// FilterConfigScopes are the config scopes a command-valued key is refused from — the
-// REPOSITORY's own files, which is what the workspace bytes can carry. --local is .git/config
-// with whatever it include.path-s — followed only because the probe passes --includes, which a
-// scoped read leaves off by default, so the refusal reaches a key an included file carries and
-// the include's own path joins the fingerprinted set; --worktree is the
-// per-worktree file, read only where the worktreeConfig extension is on and otherwise either a
-// duplicate of --local or an outright error. The operator's --global and --system scopes are
-// deliberately absent: that config is theirs, on the same trust boundary the hardeningEnv
-// comment draws.
-var FilterConfigScopes = []string{"--local", "--worktree"}
-
 // maxNamedCommandKeys caps how many config keys a refusal names, so a repository that defines
 // a thousand of them cannot turn the refusal sentence into the whole result.
 const maxNamedCommandKeys = 5
@@ -1067,9 +1056,10 @@ const probeStepWords = 2
 // with the prints of the files that decided the answer, by asking git itself rather than
 // parsing .git/config — git is the only thing that agrees with git about includes, casing and
 // quoting. Listing config executes none of them: a filter fires on add/checkout/diff and a
-// credential helper on a network call, never on `git config`. One listing per scope yields the
-// names, the include paths and the origins in one subprocess; its -z framing keeps an
-// attacker-chosen VALUE from posing as a key (parseConfigListing).
+// credential helper on a network call, never on `git config`. The listing is listRepoLocal's —
+// the one place the repository's own config is listed — whose one subprocess per scope yields
+// the names, the include paths and the origins; its -z framing keeps an attacker-chosen VALUE
+// from posing as a key (parseConfigListing).
 //
 // The scope files are printed BEFORE the listings, so a write racing a listing shows up as a
 // mismatch on the next call rather than as a stale hit; the includes are only known afterwards.
@@ -1078,7 +1068,9 @@ const probeStepWords = 2
 // no repo-local config to list, and the answer comes back unreached so it is never memoised.
 //
 // A non-zero listing exit is the pass case, not an error: git exits 128 when the scope does not
-// apply (--worktree on a git that refuses the option). The error return is the subprocess
+// apply (--worktree on a git that refuses the option), so the probe reads the entries of the
+// scopes that listed and skips listRepoLocal's exits — the lenient rule RepoLocalConfig does not
+// share. The error return is the subprocess
 // contract's — ctx cancellation or a confinement-unavailable demotion — or probeGit's
 // errIncompleteProbe for a call that timed out, wedged its drain or overran the output cap, and
 // either stops the caller, so a probe that could not run or could not finish never lets the real
@@ -1096,23 +1088,17 @@ func (h Host) repoLocalCommandConfig(ctx context.Context, gitPath, root string, 
 		probe.prints = append(probe.prints, takeFileprint(file))
 	}
 
+	listing, err := h.listRepoLocal(ctx, gitPath, root, env)
+	if err != nil {
+		return commandConfigProbe{}, err
+	}
 	var names, includes orderedSet
-	for _, scope := range FilterConfigScopes {
-		res, err := h.probeGit(ctx, gitPath, root, env,
-			"config", scope, "--includes", "--show-origin", "--list", "-z")
-		if err != nil {
-			return commandConfigProbe{}, err
-		}
-		if res.ExitCode != 0 {
-			continue
-		}
-		for _, entry := range parseConfigListing(res.Stdout) {
-			switch {
-			case CommandConfigName.MatchString(entry.key):
-				names.add(entry.key)
-			case isIncludeKey(entry.key) && entry.value != "":
-				includes.add(resolveInclude(top, entry.origin, entry.value))
-			}
+	for _, entry := range listing.entries {
+		switch {
+		case CommandConfigName.MatchString(entry.Key):
+			names.add(entry.Key)
+		case isIncludeKey(entry.Key) && entry.Value != "":
+			includes.add(resolveInclude(top, entry.Origin, entry.Value))
 		}
 	}
 
@@ -1211,17 +1197,78 @@ type RepoLocalEntry struct {
 	HasValue                  bool
 }
 
-// repoLocalScopes are the scopes [Host.RepoLocalConfig] lists, in order: --local before
-// --worktree, because a --worktree listing on a repository without the worktreeConfig extension
-// is the --local listing again and is told apart by the origins --local already showed.
-var repoLocalScopes = []string{"local", "worktree"}
+// RepoLocalScopes are the config scopes listRepoLocal lists, in order — the REPOSITORY's own
+// files, which is what the workspace bytes can carry, and so the scopes a command-valued key is
+// refused from and the escalation trust guard reads. local is .git/config with whatever it
+// include.path-s — followed only because the listing passes --includes, which a scoped read
+// leaves off by default, so the probe's refusal reaches a key an included file carries and the
+// include's own path joins the fingerprinted set; worktree is the per-worktree file, read only
+// where the worktreeConfig extension is on and otherwise either a duplicate of local or an
+// outright error. local comes first because a worktree listing on a repository without the
+// extension is the local listing again and is told apart by the origins local already showed.
+// The operator's global and system scopes are deliberately absent: that config is theirs, on the
+// same trust boundary the hardeningEnv comment draws.
+var RepoLocalScopes = []string{"local", "worktree"}
+
+// repoLocalListing is listRepoLocal's answer: the entries of every scope whose listing exited
+// zero, in scope order and undeduplicated, and one scopeExit per scope whose listing finished
+// with a non-zero exit. What such an exit means is the caller's call.
+type repoLocalListing struct {
+	entries []RepoLocalEntry
+	exits   []scopeExit
+}
+
+// scopeExit is one scope listing git finished with a non-zero exit: the scope that ran it and the
+// exitError naming it ("config --<scope>").
+type scopeExit struct {
+	scope string
+	err   exitError
+}
+
+// listRepoLocal runs `git config --<scope> --includes --show-origin --list -z` for every scope
+// of RepoLocalScopes, for the run at root under env — the one place the repository's own config
+// is listed. Every scope is listed whatever an earlier one exited, so a failed local listing
+// never hides the worktree one from a caller that reads past it. A non-zero exit is reported,
+// not judged: the command-config probe skips it and passes, RepoLocalConfig fails closed on it.
+//
+// The error return is probeGit's — a launch failure or cancelled ctx, or errIncompleteProbe for
+// a listing that timed out, wedged its drain or overran the output cap — and stops the listing at
+// once: such a listing is no answer, and each caller returns it unchanged.
+//
+// It asks configFiles nothing: each caller has already asked it whether root is reached, and the
+// probe prints the scope files before any listing runs.
+func (h Host) listRepoLocal(ctx context.Context, gitPath, root string, env []string) (repoLocalListing, error) {
+	var listing repoLocalListing
+	for _, scope := range RepoLocalScopes {
+		res, err := h.probeGit(ctx, gitPath, root, env,
+			"config", "--"+scope, "--includes", "--show-origin", "--list", "-z")
+		if err != nil {
+			return repoLocalListing{}, err
+		}
+		if res.ExitCode != 0 {
+			listing.exits = append(listing.exits, scopeExit{scope: scope, err: exitError{
+				subcommand: "config --" + scope,
+				code:       res.ExitCode,
+				output:     strings.TrimSpace(res.CombinedOutput),
+			}})
+			continue
+		}
+		for _, entry := range parseConfigListing(res.Stdout) {
+			listing.entries = append(listing.entries, RepoLocalEntry{
+				Scope: scope, Origin: entry.origin, Key: entry.key, Value: entry.value, HasValue: entry.hasValue,
+			})
+		}
+	}
+	return listing, nil
+}
 
 // RepoLocalConfig lists every entry of the repository's OWN config for the run at root under env
 // — the --local and --worktree scopes, includes followed — with the scope, origin, key and value
 // of each, for a caller that judges keys other than [CommandConfigName]'s (the escalation trust
-// guard of ADR 0113 decision 8). The operator's global and system config is never listed. It is
-// a separate read from the command-config probe: it is not memoised, fingerprints nothing and
-// never refuses a call itself, so it adds no subprocess to an ordinary git call.
+// guard of ADR 0113 decision 8). The operator's global and system config is never listed. It
+// shares the command-config probe's listing (listRepoLocal) but not its answer: it is not
+// memoised, fingerprints nothing and never refuses a call itself, so it adds no subprocess to an
+// ordinary git call.
 //
 // Each listing is -z framed (parseConfigListing), so a value holding a newline and a
 // `key=value` line cannot pose as a key. A --worktree entry whose origin the --local listing
@@ -1245,34 +1292,26 @@ func (h Host) RepoLocalConfig(ctx context.Context, gitPath, root string, env []s
 		return nil, nil
 	}
 
+	listing, err := h.listRepoLocal(ctx, gitPath, root, env)
+	if err != nil {
+		return nil, err
+	}
+	for _, exit := range listing.exits {
+		if exit.scope == "worktree" && !worktreeConfigExists(files) {
+			continue
+		}
+		return nil, exit.err
+	}
+
 	var entries []RepoLocalEntry
 	localOrigins := make(map[string]bool)
-	for _, scope := range repoLocalScopes {
-		res, err := h.probeGit(ctx, gitPath, root, env,
-			"config", "--"+scope, "--includes", "--show-origin", "--list", "-z")
-		if err != nil {
-			return nil, err
+	for _, entry := range listing.entries {
+		if entry.Scope == "local" {
+			localOrigins[entry.Origin] = true
+		} else if localOrigins[entry.Origin] {
+			continue
 		}
-		if res.ExitCode != 0 {
-			if scope == "worktree" && !worktreeConfigExists(files) {
-				continue
-			}
-			return nil, exitError{
-				subcommand: "config --" + scope,
-				code:       res.ExitCode,
-				output:     strings.TrimSpace(res.CombinedOutput),
-			}
-		}
-		for _, entry := range parseConfigListing(res.Stdout) {
-			if scope == "local" {
-				localOrigins[entry.origin] = true
-			} else if localOrigins[entry.origin] {
-				continue
-			}
-			entries = append(entries, RepoLocalEntry{
-				Scope: scope, Origin: entry.origin, Key: entry.key, Value: entry.value, HasValue: entry.hasValue,
-			})
-		}
+		entries = append(entries, entry)
 	}
 	return entries, nil
 }

@@ -38,7 +38,10 @@
 - `sandbox-git-auth-hangs` (owner's macOS hand check), `delegation-notice-debounce-shrunk`.
 - The confined login label and `RunsGitNetworkVerb`'s other callers (ADR 0113 D9) — unchanged.
 
-## 1. One repo-local config listing
+## 1. One repo-local config listing — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): `listRepoLocal` takes no files/top parameters (it uses neither); both callers call `configFiles` first themselves, and `repoLocalCommandConfig` still fingerprints the scope files before it lists. The single scope list is the exported `RepoLocalScopes` (`"local"`, `"worktree"`), replacing `FilterConfigScopes` and `repoLocalScopes`; the probe-memo test reads the new name.
+NOTES (2026-12-10): `RepoLocalConfig` now runs the `--worktree` listing even after a failed `--local` one (the plan's regression guard); it still returns the `--local` exit error, but where the `--worktree` listing then times out or fails to launch, that incomplete-probe error is returned instead. Both fail closed.
 
 **What:**
 **Goal:** `internal/gitexec` runs `git config --<scope> --includes --show-origin --list -z` over the repo-local scopes in exactly one function with one scope list; `RepoLocalConfig` keeps its fail-closed rules and worktree dedupe, and the command-config probe keeps its lenient rule (a non-zero listing is skipped and passes).

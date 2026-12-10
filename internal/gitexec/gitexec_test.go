@@ -156,7 +156,7 @@ func TestCapture_ServesTheCacheWhileTheConfigHolds(t *testing.T) {
 		}
 	}
 
-	wantListings := len(gitexec.FilterConfigScopes) * 2
+	wantListings := len(gitexec.RepoLocalScopes) * 2
 	if listings != wantListings {
 		t.Errorf("config listings = %d, want %d (one per config scope per root; the repeat call on the first root must reuse the memoised answer)", listings, wantListings)
 	}
@@ -1048,6 +1048,51 @@ func TestHost_CapturePassesAWorktreeListingThatExits128(t *testing.T) {
 
 	if err != nil || res.ExitCode != 0 || res.CombinedOutput != "PAYLOAD" {
 		t.Errorf("Capture = %+v (err %v), want the command's own outcome", res, err)
+	}
+}
+
+// TestHost_CaptureListsTheWorktreeScopeAfterAFailedLocalListing pins the probe's lenient rule on
+// the shared listing: a --local listing git finishes with a non-zero exit is skipped, so a clean
+// --worktree listing lets the command run, and a command-valued key the --worktree listing
+// carries still refuses it — the failed --local listing never stops the --worktree one.
+func TestHost_CaptureListsTheWorktreeScopeAfterAFailedLocalListing(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		worktree string
+		want     string
+	}{
+		{name: "clean worktree listing", worktree: "", want: "PAYLOAD"},
+		{
+			name:     "worktree listing carries a filter",
+			worktree: "file:.git/config.worktree\x00filter.x.clean\ntrue\x00",
+			want:     gitexec.CommandConfigRefusal([]string{"filter.x.clean"}),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gitPath := outsideGit(t)
+			host, _ := fakeHost(gitPath, func(argv string) subprocess.SubprocessResult {
+				switch {
+				case strings.Contains(argv, " config --local "):
+					return subprocess.SubprocessResult{ExitCode: 128, CombinedOutput: "fatal: unable to read config file"}
+				case strings.Contains(argv, " config --worktree "):
+					return subprocess.SubprocessResult{Stdout: tc.worktree}
+				case strings.Contains(argv, " rev-parse --git-path "):
+					return subprocess.SubprocessResult{}
+				case isLineEndingRead(argv):
+					return subprocess.SubprocessResult{ExitCode: 1}
+				}
+				return subprocess.SubprocessResult{CombinedOutput: "PAYLOAD"}
+			})
+
+			res, err := host.Capture(context.Background(), gitPath, t.TempDir(), testTimeout, "status")
+
+			if err != nil || res.CombinedOutput != tc.want {
+				t.Errorf("Capture output = %q (err %v), want %q", res.CombinedOutput, err, tc.want)
+			}
+		})
 	}
 }
 
