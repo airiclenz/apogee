@@ -653,6 +653,7 @@ func TestRestoreSessionClearsCompactionLatches(t *testing.T) {
 	a := newSnapshotAgent(t)
 	a.turns.foldFaulted()
 	a.turns.foldSaturated()
+	a.turns.compactSatTokens = 1 << 20
 	a.turns.noteFill(50)
 
 	if err := a.RestoreSession(domain.Session{Version: domain.SessionVersion}); err != nil {
@@ -665,8 +666,37 @@ func TestRestoreSessionClearsCompactionLatches(t *testing.T) {
 	if a.turns.compactSat {
 		t.Error("compactSat still latched after RestoreSession — the incoming session inherits a saturation it never measured")
 	}
+	if a.turns.compactSatTokens != 0 {
+		t.Errorf("compactSatTokens = %d after RestoreSession, want 0 — the damping baseline measured the conversation just swapped out", a.turns.compactSatTokens)
+	}
 	if a.turns.fillRung != 0 {
 		t.Errorf("fillRung = %d after RestoreSession, want 0 — the ladder climbed the conversation just swapped out", a.turns.fillRung)
+	}
+}
+
+// TestClearContextClearsCompactionLatches: /clear drops the history the automatic-fold latches
+// judged, exactly as a restore swaps it out, so a clear over a stood-down or saturated Agent must
+// leave neither latch standing nor the saturation's damping baseline. Before ClearContext shared
+// the restore's reset (turnLifecycle.resetFoldLatches), all three survived the clear, so the first
+// over-budget boundary of the new conversation never folded.
+func TestClearContextClearsCompactionLatches(t *testing.T) {
+	a := newSnapshotAgent(t)
+	a.turns.foldSaturated()
+	a.turns.compactSatTokens = 1 << 20
+	a.turns.foldFaulted()
+
+	if err := a.ClearContext(); err != nil {
+		t.Fatalf("ClearContext: %v", err)
+	}
+
+	if a.turns.compactFailed {
+		t.Error("compactFailed still latched after ClearContext — the new conversation inherits a stand-down it never earned")
+	}
+	if a.turns.compactSat {
+		t.Error("compactSat still latched after ClearContext — the new conversation inherits a saturation it never measured")
+	}
+	if a.turns.compactSatTokens != 0 {
+		t.Errorf("compactSatTokens = %d after ClearContext, want 0 — the damping baseline measured the conversation just cleared", a.turns.compactSatTokens)
 	}
 }
 

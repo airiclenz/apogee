@@ -111,7 +111,9 @@ cmd/apogee/mcp_cmd_test.go — TestMCPCmdLoginSavesTheRecordAndLogoutDeletesIt, 
 - `go test -race -count=1 -run 'TestMCP' ./cmd/apogee/`
 **Commit:** `fix(mcp): login and logout hold the no-startup-server refusal like list`
 
-## 5. /clear resets the compaction latches
+## 5. /clear resets the compaction latches — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): consequential edit — internal/agent/turn.go: resetFoldLatches' doc comment named recalibrate as its one caller; it now also names restore and Agent.ClearContext, made necessary by routing both through it
 
 **What:**
 **Goal:** after `Agent.ClearContext`, `compactSat`, `compactSatTokens` and `compactFailed` are all clear, and clear and restore reset them through one shared function.

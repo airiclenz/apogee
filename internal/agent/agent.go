@@ -2350,6 +2350,10 @@ func (a *Agent) CutSnapshot(dropExchanges int) (domain.Session, error) {
 // An embedder keeping its own accounting reads the cumulative fields as "since this context was
 // opened"; a Driver that wants the closed conversation's totals takes them from its last event
 // before the clear (the TUI's saveAtIdle captures its record before this call).
+//
+// The automatic-fold latches are cleared here too, through the reset a restore makes
+// (turnLifecycle.resetFoldLatches): a fold that faulted against, or could not shrink, the history
+// this call drops says nothing about the new conversation, so a stood-down Agent folds afresh.
 func (a *Agent) ClearContext() error {
 	keep := a.background.takeKeep()
 	a.forkNext.Store(false) // a clear is never a fork, so a mark it meets is dropped (MarkFork)
@@ -2365,7 +2369,8 @@ func (a *Agent) ClearContext() error {
 	a.usage = usageTally{}   // the sums belong to the conversation that just left
 	a.reloadContextFiles()
 	a.conv = *domain.NewConversation(nil)
-	a.rearmFillNotice() // the climb the ladder tracked is gone with the conversation
+	a.rearmFillNotice()        // the climb the ladder tracked is gone with the conversation
+	a.turns.resetFoldLatches() // so is the history a faulted or saturated fold judged
 	a.announceSessionStart(domain.SessionStartClear)
 	return nil
 }

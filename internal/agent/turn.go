@@ -609,12 +609,15 @@ func (l *turnLifecycle) autoFoldArmed(exceedsAllocation func() bool) bool {
 	return !l.compactSat
 }
 
-// resetFoldLatches clears both fold latches together — Agent.recalibrate, the one reset Rebind
-// and SwitchUpstream make, calls it beside the token estimator's: each latch recorded a verdict on
-// a fold against the server and model just departed — that it faulted, or that it could not bring
-// the history under THAT window's allocation — which says nothing about the pair now bound. The
-// Exchange-scoped clear (openExchange) would reach the stand-down at the next Exchange anyway — a
-// rebind is a quiescent boundary — so this keeps the two latches moving together.
+// resetFoldLatches clears both fold latches together, with the saturation latch's damping
+// baseline (compactSatTokens). Agent.recalibrate, the one reset Rebind and SwitchUpstream make,
+// calls it beside the token estimator's: each latch recorded a verdict on a fold against the server
+// and model just departed — that it faulted, or that it could not bring the history under THAT
+// window's allocation — which says nothing about the pair now bound. The Exchange-scoped clear
+// (openExchange) would reach the stand-down at the next Exchange anyway — a rebind is a quiescent
+// boundary — so this keeps the two latches moving together. The two conversation swaps call it too,
+// for the same reason against the history rather than the pair: restore (Resume and
+// RestoreSession) and Agent.ClearContext (/clear) drop the history the latches judged.
 func (l *turnLifecycle) resetFoldLatches() {
 	l.compactSat = false
 	l.compactSatTokens = 0
@@ -680,9 +683,7 @@ func (l *turnLifecycle) restore(s turnSnapshot) {
 	l.exchangeStart = s.exchangeStart
 	l.pendingInput = s.pendingInput
 	l.heldAdvice = nil // it was about the conversation the snapshot replaces
-	l.compactSat = false
-	l.compactSatTokens = 0
-	l.compactFailed = false
+	l.resetFoldLatches()
 	l.rearmFill()
 }
 
