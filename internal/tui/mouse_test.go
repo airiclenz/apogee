@@ -7093,6 +7093,30 @@ func TestClickOnTheFooterModeMarkerIsRefusedWhereThePickerCannotBeAnswered(t *te
 	}
 }
 
+// TestClickOnTheFooterModeMarkerFlashesTheWatchRefusalWhileWatching: during a watch a click on the
+// marker is answered at the click, as the git and model segments' clicks are — the read-only flash
+// alone, no picker and no note — while the marker keeps its pointer, since the click is answered there.
+func TestClickOnTheFooterModeMarkerFlashesTheWatchRefusalWhileWatching(t *testing.T) {
+	t.Parallel()
+	base := newTestModel(t)
+	base.watch.isActive = true
+	y, first, middle, last := footerMarkerCells(t, base)
+
+	for _, x := range []int{first, middle, last} {
+		if shape := base.pointerShapeAt(base.withFrameSpans(), x, y); shape != shapePointer {
+			t.Errorf("column %d of the marker shows shape %v while watching, want the pointer", x, shape)
+		}
+		live := step(t, base, leftClick(x, y))
+		if live.picker.open {
+			t.Errorf("a click at column %d of the marker while watching opened picker %+v", x, live.picker)
+		}
+		if live.flash != watchRefusedFlash || len(noteTexts(live)) != len(noteTexts(base)) {
+			t.Errorf("a click at column %d of the marker while watching gave flash %q and notes %v, want the flash %q alone",
+				x, live.flash, noteTexts(live), watchRefusedFlash)
+		}
+	}
+}
+
 // ----------------------------------------------------------------------------
 // The footer's git segment as a pointer target (handleFooterGitClick, mouse.go)
 // ----------------------------------------------------------------------------

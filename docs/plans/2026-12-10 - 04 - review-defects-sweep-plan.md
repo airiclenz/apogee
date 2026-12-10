@@ -218,7 +218,9 @@ internal/tui/watch.go — leaveWatch, enterStartupWatch; internal/tui/prebound_t
 - `go test -race -count=1 -run 'TestPrebound|TestResumeWatch' ./internal/tui/`
 **Commit:** `fix(tui): open the no-server settings pane after a start-up watch, not over it`
 
-## 10. A footer mode click refuses while watching
+## 10. A footer mode click refuses while watching — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): consequential edit — docs/manual/sessions.md: made necessary by the mode click now raising the watch flash (the watching section listed only the git and model clicks)
 
 **What:**
 **Goal:** a click on the footer's mode marker while watching flashes the read-only watch line and opens no picker, as the git and model footer clicks do.

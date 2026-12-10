@@ -526,9 +526,15 @@ func (m Model) footerRowY(row int) int {
 // sees the four rungs and names one. Whether a click lands on the marker, and whether the picker may
 // open there, is [Model.footerModeHit]'s to say — the one predicate the pointer-shape classifier asks
 // as well (pointershape.go), so the marker never shows a pointer a click there would not honour.
+// During a watch the click is answered there and opens nothing: it raises [Model.watchRefusal]'s
+// flash, as the git and model segments' clicks do, rather than a picker that could only refuse at
+// accept.
 func (m Model) handleFooterModeClick(pre Model, msg tea.MouseClickMsg) (Model, tea.Cmd, bool) {
 	if !m.footerModeHit(pre, msg.X, msg.Y) {
 		return m, nil, false
+	}
+	if flash, refused := m.watchRefusal(); refused {
+		return m, m.showFlash(flash), true
 	}
 	m.picker = picker{open: true, kind: pickerMode}
 	return m, nil, true

@@ -293,7 +293,8 @@ that anyone is watching, and nothing flows back to it. The design is
   never read as your own (the marker alone where that session names no folder); your host, model
   and effort stay, and a click on the git state opens no git actions — it raises the same
   read-only flash, as `/git` does; a click on the model raises it too, rather than opening the
-  `/model` picker. `esc` puts your own folder back.
+  `/model` picker, and so does a click on the mode marker, rather than opening the mode picker.
+  `esc` puts your own folder back.
   The status line's clocks show how long the watched session has been working, not how long you
   have been watching: the activity clock and `[total …]` count from that session's own times, and
   right after you open a quiet session they can run a little behind the owner's. The `tok/s`
