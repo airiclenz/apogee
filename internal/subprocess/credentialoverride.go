@@ -87,7 +87,7 @@ func hostGitConfigReader(box domain.ConfinementBox) domain.GitConfigReader {
 		if err := cmd.Run(); err != nil {
 			return nil, err
 		}
-		if stdout.overran() {
+		if stdout.Overran() {
 			return nil, errors.New("git config listing overran the output cap")
 		}
 		return []byte(stdout.String()), nil

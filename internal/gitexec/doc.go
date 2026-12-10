@@ -1,7 +1,10 @@
 // Package gitexec is the hardened git runner: the single place apogee launches the system git,
 // whoever asked for it. The git TOOLS the model calls, the tracked-file mutation floor's own
 // bookkeeping git and the session-owned snapshot store all come through here, so none of them
-// can spawn a git that misses a hardening measure the others carry.
+// can spawn a git that misses a hardening measure the others carry. The one deliberate exception
+// is [Host.ChildConfigReader]: a host-side read of the config a confined child's git will see,
+// apogee's own and never the model's command, which runs git fenced but unhardened and outside
+// the funnel, because the hardened environment hides the system scope that read exists to see.
 //
 // git is a convenience dependency (§3a) — detected on PATH, degrading gracefully when absent,
 // never required — and it is also the most attackable program apogee runs, because a repository
@@ -101,4 +104,7 @@
 // gitexec.go is the whole runner — the Host value and the resolution seam, the allowlist and
 // hardening values, the spec builder, the entry points, the repo-local command-config probe
 // and refusal, and the repo-local config listing.
+//
+// childconfig.go is [Host.ChildConfigReader], the unhardened host-side read of a confined child's
+// git config.
 package gitexec

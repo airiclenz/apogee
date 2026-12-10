@@ -405,7 +405,7 @@ func run(ctx context.Context, spec SubprocessSpec, streamStdout io.Writer) (Subp
 		if spec.SplitStdout {
 			stdoutHolder = &stdoutOnly
 		}
-		res.Truncated = stdoutHolder.overran()
+		res.Truncated = stdoutHolder.Overran()
 	}
 	res.ExitCode = exitCodeOf(cmd, runErr)
 	// exec.ErrWaitDelay is not an *exec.ExitError, so exitCodeOf falls through to the leader's
@@ -610,8 +610,8 @@ func (b *CappedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// overran reports whether the buffer discarded any bytes past its limit.
-func (b *CappedBuffer) overran() bool {
+// Overran reports whether the buffer discarded any bytes past its limit.
+func (b *CappedBuffer) Overran() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.discarded > 0

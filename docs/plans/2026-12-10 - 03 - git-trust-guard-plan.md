@@ -54,7 +54,10 @@ NOTES (2026-12-10): `RepoLocalConfig` now runs the `--worktree` listing even aft
 **Closes:** repo-config-listed-twice
 **Commit:** `refactor(gitexec): list the repository's own config in one place`
 
-## 2. gitexec reader for a confined child's git config
+## 2. gitexec reader for a confined child's git config — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): consequential edit — internal/subprocess/credentialoverride.go: made necessary by exporting CappedBuffer.overran as Overran (hostGitConfigReader's call site renamed; nothing else changed there)
+NOTES (2026-12-10): no CHANGELOG entry — the new Host.ChildConfigReader has no caller until item 3 binds it, so nothing user-visible changes in this item
 
 **What:**
 **Goal:** `gitexec.Host` offers a method that returns a `domain.GitConfigReader` for a given `domain.ConfinementBox`: it resolves git with the Host's own `Look` and the box (as `Host.Resolve` fences it), runs it directly through `os/exec` with the caller's `environ` as the whole environment (never `runSpec`, whose `SafeEnv` and `GIT_CONFIG_NOSYSTEM` hide system-scope Git Credential Manager), and treats an output over `subprocess.MaxSubprocessOutputBytes` as no read.
