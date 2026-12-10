@@ -106,6 +106,10 @@ type rootDeps struct {
 	// mcpLogin is the terminal, TTY check and authorization-server client the startup login of an
 	// `auth: oauth` MCP server runs over (mcp_cmd.go); its zero value is this process's own.
 	mcpLogin mcpLoginDeps
+	// delegationNoticeDebounce is the notice debounce the Sub-agent server's routing runs on
+	// (delegationWiring.noticeDebounce); zero is the production delegationNoticeDebounce. A driven
+	// test shortens it to watch the debounce run out in seconds rather than a whole heartbeat.Interval.
+	delegationNoticeDebounce time.Duration
 }
 
 // ----------------------------------------------------------------------------
@@ -238,6 +242,9 @@ type rootWiring struct {
 	// mcpLogin is the boot's other half of rootDeps the session reads later: what the startup login
 	// of an `auth: oauth` MCP server talks through (mcpStartupDial).
 	mcpLogin mcpLoginDeps
+	// delegationNoticeDebounce is rootDeps' notice debounce, held until the Sub-agent server's
+	// routing is wired (wireSession); zero leaves the production value.
+	delegationNoticeDebounce time.Duration
 	// reactionHost is this session's Reaction host (ADR 0073, reactions.Host): its observe lane,
 	// whose Runner is the observe-only decorator installed as Config.Events over the Bridge's own
 	// sink, so every engine Event reaches the renderer first and whatever the `reactions:` list

@@ -39,7 +39,10 @@
 - `apogee mcp logout`'s missing `--workspace` flag
 - git spelled wholly through a variable (`%X% push`) — not detected by the cmd reading; file as its own issue
 
-## 1. Driven proof of the delegation notice's time debounce
+## 1. Driven proof of the delegation notice's time debounce — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the override is assigned unconditionally after newDelegationWiring (zero already means delegationNoticeDebounce in delegationWiring.debounce), rather than behind a non-zero check; rootWiring carries it as a delegationNoticeDebounce field beside runner and mcpLogin.
+NOTES (2026-12-10): bite-checked by temporarily setting the debounce to a third of the override (≈8 s): the test failed at 10 s on its "before the debounce ran out" check; reverted. The passing run takes about 31 s.
 
 **What:**
 **Goal:** a driven e2e test runs a session whose own server is offline and whose Sub-agent server stops answering, and shows the "sub-agents: <name> unavailable — delegations run on the session server" notice does not appear before the notice debounce and does appear within debounce + 2 × `heartbeat.OfflineInterval` + `tuitest.DefaultTimeout`; the test shortens the debounce through `delegationWiring.noticeDebounce`.

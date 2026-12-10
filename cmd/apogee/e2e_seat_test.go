@@ -340,6 +340,13 @@ func launchSeatSessionOn(t *testing.T, choice, targetEndpoint, targetModel strin
 // about the block.
 func seatHome(t *testing.T, session *stubllm.Server, choice, targetEndpoint, targetModel string) string {
 	t.Helper()
+	return seatHomeOn(t, choice, session.URL, session.Model, targetEndpoint, targetModel)
+}
+
+// seatHomeOn is [seatHome] with the session's own server named by endpoint and model rather than
+// taken from a live stub, which is how a case reaches a session whose own server is not there.
+func seatHomeOn(t *testing.T, choice, sessionEndpoint, sessionModel, targetEndpoint, targetModel string) string {
+	t.Helper()
 
 	body := "system-prompt-text: |\n" +
 		"  You are apogee, a terminal coding agent.\n" +
@@ -347,8 +354,8 @@ func seatHome(t *testing.T, session *stubllm.Server, choice, targetEndpoint, tar
 		"sub-agents-server: " + seatTargetServer + "\n" +
 		"servers:\n" +
 		"  - name: " + seatSessionServer + "\n" +
-		"    endpoint: " + session.URL + "\n" +
-		"    model: " + session.Model + "\n" +
+		"    endpoint: " + sessionEndpoint + "\n" +
+		"    model: " + sessionModel + "\n" +
 		"    description: " + seatSessionDescription + "\n" +
 		"  - name: " + seatTargetServer + "\n" +
 		"    endpoint: " + targetEndpoint + "\n" +

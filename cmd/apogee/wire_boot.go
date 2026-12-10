@@ -69,6 +69,8 @@ func newRootWiringOn(opts config.Options, mode apogee.Mode, h *driverHost, deps 
 		runner:     deps.runner,
 		mcpLogin:   deps.mcpLogin,
 		reloadWake: newReloadWake(),
+
+		delegationNoticeDebounce: deps.delegationNoticeDebounce,
 	}
 
 	// The one key resolver this run has. Every seam that needs a server's API key — the startup

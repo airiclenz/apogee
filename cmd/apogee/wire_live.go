@@ -462,6 +462,9 @@ func (w *rootWiring) wireSession(ctx context.Context) error {
 	w.delegation = newDelegationWiring(w.opts.SubAgentsServer,
 		w.live.serverList, w.engine, w.live.modelProfileEntries, w.live.streamIdlePin,
 		w.bridge.NotifyRouting, w.keys).withFallback(w.fallback.routedLander)
+	// A driven test's shortened notice debounce, set before the first beat can read it; zero keeps
+	// delegationNoticeDebounce.
+	w.delegation.noticeDebounce = w.delegationNoticeDebounce
 
 	// The `$EDITOR` round trip's own half of the same story (ADR 0037 decision 5): the keys holding a
 	// structure no row can express are edited in the file, and this is what opens it at the right line
