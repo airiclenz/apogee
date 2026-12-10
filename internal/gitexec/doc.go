@@ -54,7 +54,9 @@
 // command whose warning is the only sign its answer is partial. [Host.State] and [Host.StateAt]
 // answer what git is at a root as one [RepoState] — a work tree with its top level, no
 // repository, refused, incomplete, unavailable or unknown — from one rev-parse on the data path,
-// so no caller reads that from an error's text. Every one but Capture takes an
+// so no caller reads that from an error's text. [Host.RepoLocalConfig] lists the repository's
+// own config entries — scope, origin, key and value, includes followed — for the escalation trust
+// guard, as a separate, unmemoised read beside the command-config probe. Every one but Capture takes an
 // env the caller appends — GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, or a captured run's own
 // variables — which redirects the run to an object database of apogee's own without weakening
 // anything the hardening put there, and the probe behind the refusal runs under that same env.
@@ -97,6 +99,6 @@
 // # The files, one line each
 //
 // gitexec.go is the whole runner — the Host value and the resolution seam, the allowlist and
-// hardening values, the spec builder, the entry points, and the repo-local command-config probe
-// and refusal.
+// hardening values, the spec builder, the entry points, the repo-local command-config probe
+// and refusal, and the repo-local config listing.
 package gitexec

@@ -126,7 +126,13 @@ NOTES (2026-12-10): the helper is tools.CanonicalArgsWithout(raw, omitted...); c
 **Commit:** `feat(agent): an escalated terminal call meets an ordinary gate in confined Auto`
 Depends on item 4.
 
-## 6. Catalogue the repo-local transport-trust keys
+## 6. Catalogue the repo-local transport-trust keys — ✅ DONE (2026-12-10)
+NOTES (2026-12-10): API names chosen: `gitconfigkeys.IsTransportTrustKey(key, value string, hasValue bool) bool` and `gitexec.Host.RepoLocalConfig(ctx, gitPath, root string, env []string) ([]gitexec.RepoLocalEntry, error)`; `RepoLocalEntry{Scope ("local"|"worktree"), Origin, Key, Value, HasValue}`.
+NOTES (2026-12-10): the --worktree dedupe drops every --worktree record whose origin the --local listing already showed (not only .git/config itself), because without the extension git also repeats each file .git/config includes; origins are compared as git spells them (both listings run in the same dir).
+NOTES (2026-12-10): fail-closed contract for item 7: an unreached root returns no entries and no error; a launch error, a timed-out/wedged/over-cap listing, a non-zero --local exit, and a non-zero --worktree exit while the per-worktree config file exists are errors; a non-zero --worktree exit with no such file is the pass case.
+NOTES (2026-12-10): sslVerify is matched only when git reads it as false; a value git cannot parse as a boolean (`maybe`, `0b0`, `08`, `0 `) is not matched, since git itself dies on it (table checked against git 2.56.1's `config --type=bool`).
+NOTES (2026-12-10): consequential edit — internal/gitconfigkeys/doc.go: made necessary by the new IsTransportTrustKey (the package doc called itself the catalogue of program keys only).
+NOTES (2026-12-10): consequential edit — internal/gitexec/doc.go: made necessary by the new exported Host.RepoLocalConfig entry point (the entry-point list and the file line).
 
 **What:** read side of ADR 0113 decision 8 (held plan item 7, adapted: no `gitremote` package).
 **Regression guard.** Item 6 must not add to gitexec's FilterConfigScopes or change repoLocalCommandConfig's refusal scope or listing count (TestCapture_ServesTheCacheWhileTheConfigHolds pins it); the scoped listing is a separate exported Host method reusing parseConfigListing. This replaces the Approach's "extend … FilterConfigScopes". `configEntry` and `RepoLocalConfig`'s record carry whether the key had a value: `sslVerify` reads false for an empty value, false/no/off in any case, or any integer git reads as 0 (`00`, `0x0`, `0k`), and true when bare. A `--worktree` record whose origin is the `--local` config file is dropped (without `extensions.worktreeConfig` git lists `.git/config` again there). The matcher takes keys in git's lowercase listing form (`http.sslverify`, `url.<base>.insteadof`), per `keys.go`'s convention.

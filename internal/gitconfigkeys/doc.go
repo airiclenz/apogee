@@ -30,6 +30,11 @@
 // settings internal/gitexec carries past GIT_CONFIG_NOSYSTEM as `-c` pairs, each only with a
 // documented value ([LineEndingValueIsDocumented]).
 //
+// One matcher names keys that reach no program but decide where a git network call sends the
+// user's login: [IsTransportTrustKey], the transport-trust keys of ADR 0113 decision 8 (http
+// proxies, TLS trust and client files, extra headers, sslVerify when false, url rewrites), which
+// the escalation trust guard refuses in a repository's own config.
+//
 // One builder rewrites a key's value rather than judging it: [CredentialManagerOverride] turns
 // the credential.*helper entries [CredentialHelperListArgs] lists into the command-scope
 // environment entries that make a git child skip Git Credential Manager and keep every other

@@ -1171,9 +1171,12 @@ const configFileCount = 3
 
 // configEntry is one record of a `git config --show-origin --list -z` listing: the file it came
 // from as git spells it — relative to the work-tree top, or absolute under GIT_DIR — the key as
-// git canonicalises it, and the value.
+// git canonicalises it, the value, and whether the key had one at all: a bare key (`[http]
+// sslVerify` with no `=`) has none and git reads it as true, while `sslVerify =` has an empty
+// value git reads as false.
 type configEntry struct {
 	origin, key, value string
+	hasValue           bool
 }
 
 // parseConfigListing cuts a -z listing into its records: <origin>\0<key>\n<value>\0, or
@@ -1192,10 +1195,96 @@ func parseConfigListing(listing string) []configEntry {
 		if !ok {
 			continue
 		}
-		key, value, _ := strings.Cut(tokens[i+1], "\n")
-		entries = append(entries, configEntry{origin: origin, key: key, value: value})
+		key, value, hasValue := strings.Cut(tokens[i+1], "\n")
+		entries = append(entries, configEntry{origin: origin, key: key, value: value, hasValue: hasValue})
 	}
 	return entries
+}
+
+// RepoLocalEntry is one entry of the repository's own config as [Host.RepoLocalConfig] lists it:
+// the scope that read it ("local" or "worktree"), the file it came from as git spells it —
+// relative to the work-tree top, an included file's path as the include joined it, or absolute
+// under GIT_DIR — the key in git's listing form (section and variable lowercase, a subsection as
+// written), the value, and whether the key had a value at all (false for a bare key).
+type RepoLocalEntry struct {
+	Scope, Origin, Key, Value string
+	HasValue                  bool
+}
+
+// repoLocalScopes are the scopes [Host.RepoLocalConfig] lists, in order: --local before
+// --worktree, because a --worktree listing on a repository without the worktreeConfig extension
+// is the --local listing again and is told apart by the origins --local already showed.
+var repoLocalScopes = []string{"local", "worktree"}
+
+// RepoLocalConfig lists every entry of the repository's OWN config for the run at root under env
+// — the --local and --worktree scopes, includes followed — with the scope, origin, key and value
+// of each, for a caller that judges keys other than [CommandConfigName]'s (the escalation trust
+// guard of ADR 0113 decision 8). The operator's global and system config is never listed. It is
+// a separate read from the command-config probe: it is not memoised, fingerprints nothing and
+// never refuses a call itself, so it adds no subprocess to an ordinary git call.
+//
+// Each listing is -z framed (parseConfigListing), so a value holding a newline and a
+// `key=value` line cannot pose as a key. A --worktree entry whose origin the --local listing
+// already showed is dropped: without the worktreeConfig extension git lists .git/config — and
+// every file it includes — again under --worktree.
+//
+// A root no repository reaches returns no entries and no error: there is no repo-local config.
+// Otherwise every answer that is not a complete listing is an error, so a caller that must fail
+// closed never reads a partial list as a clean one: a launch failure or cancelled ctx, a listing
+// that timed out, wedged its drain or overran the output cap, a --local listing that exited
+// non-zero, and a --worktree listing that exited non-zero while the per-worktree config file
+// exists. A --worktree listing that exits non-zero with no such file is the pass case — git
+// refuses the scope where the extension is off and several work trees share .git/config, which
+// --local has already listed.
+func (h Host) RepoLocalConfig(ctx context.Context, gitPath, root string, env []string) ([]RepoLocalEntry, error) {
+	files, _, reached, err := h.configFiles(ctx, gitPath, root, env)
+	if err != nil {
+		return nil, err
+	}
+	if !reached {
+		return nil, nil
+	}
+
+	var entries []RepoLocalEntry
+	localOrigins := make(map[string]bool)
+	for _, scope := range repoLocalScopes {
+		res, err := h.probeGit(ctx, gitPath, root, env,
+			"config", "--"+scope, "--includes", "--show-origin", "--list", "-z")
+		if err != nil {
+			return nil, err
+		}
+		if res.ExitCode != 0 {
+			if scope == "worktree" && !worktreeConfigExists(files) {
+				continue
+			}
+			return nil, exitError{
+				subcommand: "config --" + scope,
+				code:       res.ExitCode,
+				output:     strings.TrimSpace(res.CombinedOutput),
+			}
+		}
+		for _, entry := range parseConfigListing(res.Stdout) {
+			if scope == "local" {
+				localOrigins[entry.origin] = true
+			} else if localOrigins[entry.origin] {
+				continue
+			}
+			entries = append(entries, RepoLocalEntry{
+				Scope: scope, Origin: entry.origin, Key: entry.key, Value: entry.value, HasValue: entry.hasValue,
+			})
+		}
+	}
+	return entries, nil
+}
+
+// worktreeConfigExists reports whether the per-worktree config file configFiles named — its
+// second --git-path answer — is present. A git that named fewer files names none.
+func worktreeConfigExists(files []string) bool {
+	if len(files) < 2 {
+		return false
+	}
+	_, err := os.Lstat(files[1])
+	return err == nil
 }
 
 // isIncludeKey reports whether key is an include.path or includeIf.<condition>.path key — the

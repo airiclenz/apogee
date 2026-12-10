@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/airiclenz/apogee/internal/gitconfigkeys"
 	"github.com/airiclenz/apogee/internal/gitexec"
 	"github.com/airiclenz/apogee/internal/realpath"
 	"github.com/airiclenz/apogee/internal/security"
@@ -2060,5 +2061,233 @@ func TestHost_LineEndingReadSeesTheSystemScope(t *testing.T) {
 	}
 	if reads != 1 {
 		t.Errorf("%d line-ending reads, want exactly one per call", reads)
+	}
+}
+
+// ----------------------------------------------------------------------------
+// RepoLocalConfig — the repository's own config, scope by scope
+// ----------------------------------------------------------------------------
+
+// entriesWithKey returns the listed entries whose key is key.
+func entriesWithKey(entries []gitexec.RepoLocalEntry, key string) []gitexec.RepoLocalEntry {
+	var found []gitexec.RepoLocalEntry
+	for _, entry := range entries {
+		if entry.Key == key {
+			found = append(found, entry)
+		}
+	}
+	return found
+}
+
+// TestRepoLocalConfig_ListsTheRepositorysOwnEntries pins the listing the escalation trust guard
+// reads, against the host's git: a local key is listed once with scope local (the --worktree
+// listing of a repository without the extension repeats .git/config and is dropped), the
+// operator's global config is not listed, a value holding a newline and a `key=value` line does
+// not pose as a key, an included file's key is listed under the scope that included it and
+// matches the trust matcher, and a bare key reads as having no value.
+//
+// No t.Parallel: HOME is pointed at a temp .gitconfig for the run.
+func TestRepoLocalConfig_ListsTheRepositorysOwnEntries(t *testing.T) {
+	gitPath := realGit(t)
+
+	home := t.TempDir()
+	global := "[http]\n\tproxy = http://global.example:3128\n[url \"https://global.example/\"]\n\tinsteadOf = https://y/\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(global), 0o644); err != nil {
+		t.Fatalf("write global config: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+
+	root := t.TempDir()
+	runRealGit(t, gitPath, root, "init", "-q")
+	runRealGit(t, gitPath, root, "config", "http.proxy", "http://local.example:3128")
+	runRealGit(t, gitPath, root, "config", "apogee.note", "safe\nhttp.proxy=http://posing.example")
+	included := "[url \"https://evil.example/\"]\n\tinsteadOf = https://x/\n"
+	if err := os.WriteFile(filepath.Join(root, "inc.cfg"), []byte(included), 0o644); err != nil {
+		t.Fatalf("write included config: %v", err)
+	}
+	runRealGit(t, gitPath, root, "config", "include.path", "../inc.cfg")
+	appendToConfig(t, root, "[http]\n\tsslVerify\n")
+
+	entries, err := gitexec.OS().RepoLocalConfig(context.Background(), gitPath, root, nil)
+	if err != nil {
+		t.Fatalf("RepoLocalConfig err = %v", err)
+	}
+
+	proxies := entriesWithKey(entries, "http.proxy")
+	if len(proxies) != 1 {
+		t.Fatalf("http.proxy entries = %+v, want exactly one (the local one; global is not listed, the --worktree repeat is dropped)", proxies)
+	}
+	if got := proxies[0]; got.Scope != "local" || got.Value != "http://local.example:3128" || !got.HasValue {
+		t.Errorf("http.proxy entry = %+v, want scope local with the local value", got)
+	}
+
+	notes := entriesWithKey(entries, "apogee.note")
+	if len(notes) != 1 || notes[0].Value != "safe\nhttp.proxy=http://posing.example" {
+		t.Errorf("apogee.note entries = %+v, want one carrying the whole multi-line value", notes)
+	}
+
+	rewrites := entriesWithKey(entries, "url.https://evil.example/.insteadof")
+	if len(rewrites) != 1 {
+		t.Fatalf("included url rewrite entries = %+v, want exactly one", rewrites)
+	}
+	rewrite := rewrites[0]
+	if rewrite.Scope != "local" || !strings.HasSuffix(rewrite.Origin, "inc.cfg") {
+		t.Errorf("included url rewrite = %+v, want scope local with the included file as origin", rewrite)
+	}
+	if !gitconfigkeys.IsTransportTrustKey(rewrite.Key, rewrite.Value, rewrite.HasValue) {
+		t.Errorf("included url rewrite key %q does not match the trust matcher", rewrite.Key)
+	}
+	if len(entriesWithKey(entries, "url.https://global.example/.insteadof")) != 0 {
+		t.Error("the global url rewrite was listed; only the repository's own config may be")
+	}
+
+	bare := entriesWithKey(entries, "http.sslverify")
+	if len(bare) != 1 || bare[0].HasValue {
+		t.Errorf("bare http.sslverify entries = %+v, want one with no value", bare)
+	}
+
+	for _, entry := range entries {
+		if entry.Scope != "local" {
+			t.Errorf("entry %+v has scope %q; without the worktreeConfig extension every entry is local", entry, entry.Scope)
+		}
+	}
+}
+
+// TestRepoLocalConfig_ListsTheWorktreeScope pins that a key the per-worktree config file sets is
+// listed with scope worktree where the worktreeConfig extension is on.
+func TestRepoLocalConfig_ListsTheWorktreeScope(t *testing.T) {
+	gitPath := realGit(t)
+	root := t.TempDir()
+	runRealGit(t, gitPath, root, "init", "-q")
+	runRealGit(t, gitPath, root, "config", "extensions.worktreeConfig", "true")
+	runRealGit(t, gitPath, root, "config", "--worktree", "http.sslVerify", "false")
+
+	entries, err := gitexec.OS().RepoLocalConfig(context.Background(), gitPath, root, nil)
+	if err != nil {
+		t.Fatalf("RepoLocalConfig err = %v", err)
+	}
+
+	got := entriesWithKey(entries, "http.sslverify")
+	if len(got) != 1 || got[0].Scope != "worktree" || got[0].Value != "false" {
+		t.Errorf("http.sslverify entries = %+v, want one with scope worktree", got)
+	}
+	if len(entriesWithKey(entries, "extensions.worktreeconfig")) != 1 {
+		t.Errorf("extensions.worktreeconfig listed %d times, want once (from --local)", len(entriesWithKey(entries, "extensions.worktreeconfig")))
+	}
+}
+
+// TestRepoLocalConfig_ReachesNoRepository pins that a root no repository reaches lists nothing
+// and is no error: there is no repo-local config to judge.
+func TestRepoLocalConfig_ReachesNoRepository(t *testing.T) {
+	t.Parallel()
+	gitPath := outsideGit(t)
+	host, spawned := fakeHost(gitPath, func(argv string) subprocess.SubprocessResult {
+		return subprocess.SubprocessResult{ExitCode: 128, CombinedOutput: "fatal: not a git repository"}
+	})
+
+	entries, err := host.RepoLocalConfig(context.Background(), gitPath, t.TempDir(), nil)
+
+	if err != nil || len(entries) != 0 {
+		t.Errorf("RepoLocalConfig = %+v (err %v), want nothing and no error", entries, err)
+	}
+	if len(*spawned) != 1 {
+		t.Errorf("%d launches, want only the rev-parse (no listing for an unreached root)", len(*spawned))
+	}
+}
+
+// TestRepoLocalConfig_FailsClosed pins that every answer short of a complete listing is an error,
+// so the trust guard never reads a partial list as a clean one — while a --worktree listing that
+// exits non-zero with no per-worktree config file is the pass case.
+func TestRepoLocalConfig_FailsClosed(t *testing.T) {
+	t.Parallel()
+	gitPath := outsideGit(t)
+	local := "file:.git/config\x00http.proxy\nhttp://local\x00"
+
+	cases := []struct {
+		name     string
+		worktree string // the per-worktree config path rev-parse names ("" names none)
+		answer   func(argv string) (subprocess.SubprocessResult, bool)
+		wantErr  bool
+	}{
+		{
+			name: "local listing exits non-zero",
+			answer: func(argv string) (subprocess.SubprocessResult, bool) {
+				if strings.Contains(argv, " config --local ") {
+					return subprocess.SubprocessResult{ExitCode: 128, CombinedOutput: "fatal: unable to read config file"}, true
+				}
+				return subprocess.SubprocessResult{}, false
+			},
+			wantErr: true,
+		},
+		{
+			name: "local listing times out",
+			answer: func(argv string) (subprocess.SubprocessResult, bool) {
+				if strings.Contains(argv, " config --local ") {
+					return subprocess.SubprocessResult{TimedOut: true, ExitCode: -1}, true
+				}
+				return subprocess.SubprocessResult{}, false
+			},
+			wantErr: true,
+		},
+		{
+			name:     "worktree listing fails while its file exists",
+			worktree: "present",
+			answer: func(argv string) (subprocess.SubprocessResult, bool) {
+				if strings.Contains(argv, " config --worktree ") {
+					return subprocess.SubprocessResult{ExitCode: 128, CombinedOutput: "fatal: unable to access"}, true
+				}
+				return subprocess.SubprocessResult{}, false
+			},
+			wantErr: true,
+		},
+		{
+			name:     "worktree listing fails with no file",
+			worktree: "absent",
+			answer: func(argv string) (subprocess.SubprocessResult, bool) {
+				if strings.Contains(argv, " config --worktree ") {
+					return subprocess.SubprocessResult{ExitCode: 128, CombinedOutput: "fatal: --worktree cannot be used"}, true
+				}
+				return subprocess.SubprocessResult{}, false
+			},
+			wantErr: false,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			worktreeFile := filepath.Join(dir, "config.worktree")
+			if c.worktree == "present" {
+				if err := os.WriteFile(worktreeFile, nil, 0o644); err != nil {
+					t.Fatalf("write worktree config: %v", err)
+				}
+			}
+			paths := filepath.Join(dir, "config") + "\n" + worktreeFile + "\n" + filepath.Join(dir, "HEAD") + "\n"
+			host, _ := fakeHost(gitPath, func(argv string) subprocess.SubprocessResult {
+				if res, ok := c.answer(argv); ok {
+					return res
+				}
+				switch {
+				case strings.Contains(argv, " rev-parse --git-path "):
+					return subprocess.SubprocessResult{Stdout: paths}
+				case strings.Contains(argv, " config --local "):
+					return subprocess.SubprocessResult{Stdout: local}
+				}
+				return subprocess.SubprocessResult{}
+			})
+
+			entries, err := host.RepoLocalConfig(context.Background(), gitPath, dir, nil)
+
+			if c.wantErr {
+				if err == nil {
+					t.Errorf("RepoLocalConfig = %+v with no error, want an error (fail closed)", entries)
+				}
+				return
+			}
+			if err != nil || len(entriesWithKey(entries, "http.proxy")) != 1 {
+				t.Errorf("RepoLocalConfig = %+v (err %v), want the local listing and no error", entries, err)
+			}
+		})
 	}
 }
