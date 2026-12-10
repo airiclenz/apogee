@@ -58,7 +58,10 @@ cmd/apogee/e2e_seat_test.go — seatHome, seatUnreachable; cmd/apogee/e2e_suppor
 - `go test -race -count=1 -run 'TestE2EDelegationNotice|TestDelegationNotice' ./cmd/apogee/`
 **Commit:** `test(apogee): pin the delegation notice's debounce with the session server offline`
 
-## 2. Loading discovery released in place, not by a server swap
+## 2. Loading discovery released in place, not by a server swap — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): TestE2ELoadingServerHoldsSend now runs t.Parallel — its "Not t.Parallel" comment rested only on the address rebinding this item removes; it uses stubllm.New rather than Serve on a reserved port. freePort stays: TestE2EOfflineRecoverySendsOnEnter and wire_settings_test.go still use it.
+NOTES (2026-12-10): a hang the gate opens mid-wait is freed into the list (not left hanging until the client gives up); Discovery.isZero also counts Until, matching yaml omitempty.
 
 **What:**
 **Goal:** a stubllm script can hold a discovery reply (status, body or hang) until a named gate is released, after which `/models` answers the model list; `TestE2ELoadingServerHoldsSend` uses one stub and that gate, with no close-then-serve gap.

@@ -632,6 +632,83 @@ func TestServerModelsStatusAndHang(t *testing.T) {
 	})
 }
 
+// TestServerDiscoveryUntilReleasesTheList pins the `until:` gate on a scripted models failure:
+// the status, or the hang, answers while the gate is shut, the list answers once the test has
+// released it, and a probe held when the gate opens is freed into the list — the loading server
+// that finishes loading on its own address. A gate with no failure to end is refused.
+func TestServerDiscoveryUntilReleasesTheList(t *testing.T) {
+	t.Parallel()
+
+	const label = "loaded"
+	wantList := `"id":"stub-model"`
+
+	t.Run("status", func(t *testing.T) {
+		t.Parallel()
+
+		server := New(t, Script{Model: "stub-model", Discovery: Discovery{
+			Status: http.StatusServiceUnavailable, Body: "loading", Until: label,
+		}})
+
+		if got := getStatus(t, server, modelsPath); got != http.StatusServiceUnavailable {
+			t.Fatalf("GET /v1/models before the release = %d, want 503", got)
+		}
+		server.Release(label)
+		if got := getJSON(t, server, modelsPath, nil); !strings.Contains(got, wantList) {
+			t.Errorf("GET /v1/models after the release = %s, want the list naming stub-model", got)
+		}
+	})
+
+	t.Run("hang", func(t *testing.T) {
+		t.Parallel()
+
+		server := New(t, Script{Model: "stub-model", Discovery: Discovery{Hang: true, Until: label}})
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+modelsPath, nil)
+		if err != nil {
+			t.Fatalf("build request: %v", err)
+		}
+
+		type answer struct {
+			status int
+			body   string
+			err    error
+		}
+		done := make(chan answer, 1)
+		go func() {
+			resp, err := testClient.Do(request)
+			if err != nil {
+				done <- answer{err: err}
+				return
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			done <- answer{status: resp.StatusCode, body: string(body), err: err}
+		}()
+		testtime.Eventually(t, testtime.Budget(5*time.Second), func() bool { return len(server.Probes()) > 0 },
+			"the held probe to reach the log")
+		select {
+		case got := <-done:
+			t.Fatalf("the probe returned %+v while its gate was still shut", got)
+		default:
+		}
+
+		server.Release(label)
+		got := <-done
+		if got.err != nil || got.status != http.StatusOK || !strings.Contains(got.body, wantList) {
+			t.Errorf("the held probe after the release = %+v, want 200 and the list naming stub-model", got)
+		}
+	})
+
+	t.Run("until alone is refused", func(t *testing.T) {
+		t.Parallel()
+
+		err := Script{Model: "stub-model", Discovery: Discovery{Until: label}}.Validate()
+
+		if err == nil || !strings.Contains(err.Error(), "until") {
+			t.Errorf("Validate() = %v, want a refusal naming until", err)
+		}
+	})
+}
+
 // TestServerRendersTheAnthropicModelList pins the wire tell: a probe carrying the header every
 // Messages client sends gets the Messages API's list shape — typed entries with display_name,
 // has_more — and the same Script answers the bare probe in the OpenAI shape.

@@ -144,6 +144,12 @@ scripts the upstream like every other test instead of a handler of its own (ADR 
   value below 100 is a parse error.
 - `hang: true` — hold `GET /v1/models` until the client gives up, writing nothing; refused beside
   `status:`. The probe is logged before it blocks (see [The request log](#the-request-log)).
+- `until: <label>` — end that `status:` or `hang:` failure when the test calls
+  `server.Release("<label>")` (the same gates as [`await:`](#turn-kinds)): the failure answers
+  while the gate is shut, the list answers from then on, and a probe held when the gate opens is
+  freed into the list. It is the server that finishes loading its model on its own address, with
+  no gap where nothing listens (`TestE2ELoadingServerHoldsSend`). Refused without `status:` or
+  `hang:`.
 
 A Script with a non-zero `discovery:` block may carry no `turns:` at all — a discovery-only
 fixture drives a probe, never a completion — while a Script that scripts nothing is still refused

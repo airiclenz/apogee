@@ -133,10 +133,10 @@ type Server struct {
 	requests []Request
 	probes   []Probe
 	strays   []Stray
-	// gates holds one channel per `await:` label, closed by [Server.Release]. Labels are
-	// created on first use from either side, so a Release that runs before the request it
-	// frees — the ordinary case, since the test is watching apogee and not the wire — opens a
-	// gate that is already there when the request arrives.
+	// gates holds one channel per `await:` or `until:` label, closed by [Server.Release].
+	// Labels are created on first use from either side, so a Release that runs before the
+	// request it frees — the ordinary case, since the test is watching apogee and not the
+	// wire — opens a gate that is already there when the request arrives.
 	gates map[string]chan struct{}
 
 	closeOnce sync.Once
@@ -257,7 +257,8 @@ func newServer(s Script, opts ...Option) (*Server, error) {
 	return server, nil
 }
 
-// Release opens the gate label names, so every Turn whose `await:` names it answers from now on.
+// Release opens the gate label names, so every Turn whose `await:` names it answers from now on,
+// and a Discovery whose `until:` names it advertises the model list.
 // It is idempotent and may be called before the held request has even arrived: a test that
 // watches apogee — a frame that has painted, an Event that has been folded — is watching the
 // thing that has to happen FIRST, and the request it frees is by definition still waiting.
@@ -339,20 +340,25 @@ func (s *Server) carriesKey(r *http.Request) bool {
 }
 
 // handleModels answers the models probe from the Discovery block: a scripted failure (a
-// status, or a hang that ends with the request), else the advertised list in the shape of the
-// wire that asked — the Messages list when the request carries the anthropic-version header
-// every Messages client sends, the OpenAI list otherwise. The probe is logged first, before a
-// hang blocks, so a test can see it arrive.
+// status, or a hang that ends with the request) while its `until:` gate is shut, else the
+// advertised list in the shape of the wire that asked — the Messages list when the request
+// carries the anthropic-version header every Messages client sends, the OpenAI list otherwise.
+// A hang the gate opens mid-wait answers the list. The probe is logged first, before a hang
+// blocks, so a test can see it arrive.
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	s.probe(r)
-	if s.discovery.Hang {
-		<-r.Context().Done()
-		return
-	}
-	if s.discovery.Status != 0 {
-		w.WriteHeader(s.discovery.Status)
-		_, _ = io.WriteString(w, s.discovery.Body)
-		return
+	if failing, released := s.discoveryFailing(); failing {
+		if s.discovery.Hang {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-released:
+			}
+		} else {
+			w.WriteHeader(s.discovery.Status)
+			_, _ = io.WriteString(w, s.discovery.Body)
+			return
+		}
 	}
 
 	models := s.discovery.models(s.Model)
@@ -362,6 +368,28 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(openAIModels(models))
+}
+
+// discoveryFailing reports whether the models probe answers with the scripted failure: a Status
+// or Hang whose `until:` gate, if it names one, is still shut. The channel closes when that gate
+// opens — nil when there is no gate, so a plain hang waits on the request alone.
+func (s *Server) discoveryFailing() (bool, <-chan struct{}) {
+	if !s.discovery.Hang && s.discovery.Status == 0 {
+		return false, nil
+	}
+	if s.discovery.Until == "" {
+		return true, nil
+	}
+	s.mu.Lock()
+	gate := s.gate(s.discovery.Until)
+	s.mu.Unlock()
+
+	select {
+	case <-gate:
+		return false, nil
+	default:
+		return true, gate
+	}
 }
 
 // handleProps answers llama.cpp's props probe with the scripted launch facts, or 404s when the

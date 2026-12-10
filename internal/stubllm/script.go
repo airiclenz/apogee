@@ -68,7 +68,9 @@ type Script struct {
 //
 // Status, Body and Hang script a FAILED models probe. Status answers GET /v1/models with that
 // code and Body instead of the list; Hang holds the probe until the client gives up, and is
-// refused beside Status because the two cannot both happen. Both leave GET /props alone.
+// refused beside Status because the two cannot both happen. Both leave GET /props alone. Until
+// makes either failure a phase rather than the whole story: the server that is loading its model
+// and then is not.
 type Discovery struct {
 	// Models is the list GET /v1/models advertises. Empty means the one entry `{id: Model}`
 	// the Script's Model names, which is what every fixture written before this block
@@ -86,6 +88,12 @@ type Discovery struct {
 	// server that accepted the connection and never answered. The probe is logged before it
 	// blocks, so a test can see it arrive.
 	Hang bool `yaml:"hang,omitempty"`
+	// Until names a gate, opened by [Server.Release] like an `await:` label, that ends the
+	// scripted failure: Status or Hang answers GET /v1/models while the gate is shut, and the
+	// list answers from then on — a held probe is freed into the list the moment the gate
+	// opens. It is how a test lets a loading server finish loading on the same address, with
+	// no gap where nothing listens. It needs Status or Hang beside it: alone it holds nothing.
+	Until string `yaml:"until,omitempty"`
 }
 
 // DiscoveredModel is one entry of the advertised model list. The members are exactly what
@@ -460,6 +468,9 @@ func (d Discovery) validate() error {
 	if d.Status != 0 && d.Status < minHTTPStatus {
 		return fmt.Errorf("status %d is not an HTTP status", d.Status)
 	}
+	if d.Until != "" && d.Status == 0 && !d.Hang {
+		return fmt.Errorf("until %q holds nothing — it ends a status or hang reply", d.Until)
+	}
 	return nil
 }
 
@@ -467,7 +478,7 @@ func (d Discovery) validate() error {
 // the block would. It is the same test yaml's omitempty applies, and the one that decides
 // whether a Script may go without Turns.
 func (d Discovery) isZero() bool {
-	return len(d.Models) == 0 && d.Props == nil && d.Status == 0 && d.Body == "" && !d.Hang
+	return len(d.Models) == 0 && d.Props == nil && d.Status == 0 && d.Body == "" && !d.Hang && d.Until == ""
 }
 
 // models is the list GET /v1/models advertises: the scripted entries, or the one entry the

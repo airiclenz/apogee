@@ -100,31 +100,32 @@ var loadingHoldWait = testtime.Budget(60 * time.Second)
 
 // TestE2ELoadingServerHoldsSend: a session started against a server still loading its model shows
 // it as loading — `loading` on the footer and the loading notice in the transcript, never offline
-// — and a message typed then is held rather than refused. The server then finishes its load on the
-// same address, and the next beat sends the held message, whose reply renders with no refusal line.
+// — and a message typed then is held rather than refused. The server then finishes its load in
+// place — the test releases the stub's `until:` gate, so no probe can land on an address nothing
+// listens on — and the next beat sends the held message, whose reply renders with no refusal line.
 //
 // The session states no beat, so it runs on the cadence a loading server gets
 // (heartbeat.OfflineInterval): the held send goes out on that beat, not on a check ⏎ asks for.
-//
-// Not t.Parallel: the address is released by the loading server and taken again by the loaded one,
-// and a parallel test's listener on an ephemeral port could take it in between.
 func TestE2ELoadingServerHoldsSend(t *testing.T) {
+	t.Parallel()
+
 	if loadingHoldWait < 3*heartbeat.OfflineInterval {
 		t.Fatalf("the wait (%s) is not well over the loading cadence (%s): the beat that finds the "+
 			"server up could land after the wait gives up", loadingHoldWait, heartbeat.OfflineInterval)
 	}
 
-	addr := fmt.Sprintf("127.0.0.1:%d", freePort(t))
-	endpoint := "http://" + addr
+	// One server plays both halves: it answers the models probe with the loading 503 until the
+	// test releases the gate, then with the list, and the held message's turn waits behind it.
 	const model = "loading-model"
-	loading, err := stubllm.Serve(context.Background(), addr, stubllm.Script{
-		Model:     model,
-		Discovery: stubllm.Discovery{Status: http.StatusServiceUnavailable, Body: loadingModelBody},
+	const loaded = "model-loaded"
+	stub := stubllm.New(t, stubllm.Script{
+		Model: model,
+		Discovery: stubllm.Discovery{
+			Status: http.StatusServiceUnavailable, Body: loadingModelBody, Until: loaded,
+		},
+		Turns: []stubllm.Turn{{Text: loadingAnswer}},
 	})
-	if err != nil {
-		t.Fatalf("bring the loading server up on %s: %v", addr, err)
-	}
-	t.Cleanup(loading.Close)
+	endpoint := stub.URL
 
 	drv := tuitest.NewDriver(t, e2eSize)
 	sess := launchTUIOn(t, drv, nil, upstreamHome(t, endpoint, model), "")
@@ -137,24 +138,18 @@ func TestE2ELoadingServerHoldsSend(t *testing.T) {
 	}
 
 	// The hold: ⏎ checks the server at once, the check finds it still loading, and nothing is sent.
-	probed := len(loading.Probes())
+	probed := len(stub.Probes())
 	submit(drv, loadingPrompt)
 	awaitNotice(t, drv, "checking "+endpoint, tuitest.Within(loadingHoldWait))
-	drv.WaitFor(func() bool { return len(loading.Probes()) > probed },
+	drv.WaitFor(func() bool { return len(stub.Probes()) > probed },
 		tuitest.Within(loadingHoldWait), tuitest.Awaiting("the check's probe of the loading server"))
-	if reqs := loading.Requests(); len(reqs) != 0 {
+	if reqs := stub.Requests(); len(reqs) != 0 {
 		t.Fatalf("the loading server was sent %d chat requests; a loading server must hold the send", len(reqs))
 	}
 
-	// The load finishes: the same address now serves, and the next beat — a whole cadence after the
-	// check landed — finds it up and sends the held message.
-	loading.Close()
-	stub, err := stubllm.Serve(context.Background(), addr,
-		stubllm.Script{Model: model, Turns: []stubllm.Turn{{Text: loadingAnswer}}})
-	if err != nil {
-		t.Fatalf("bring the loaded server up on %s: %v", addr, err)
-	}
-	t.Cleanup(stub.Close)
+	// The load finishes in place: the same server now advertises its list, and the next beat — a
+	// whole cadence after the check landed — finds it up and sends the held message.
+	stub.Release(loaded)
 
 	awaitNotice(t, drv, loadingAnswer, tuitest.Within(loadingHoldWait))
 	if !slices.ContainsFunc(stub.Requests(), func(r stubllm.Request) bool {
