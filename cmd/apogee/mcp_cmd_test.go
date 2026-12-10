@@ -266,13 +266,24 @@ func (w *syncWriter) Write(p []byte) (int, error) {
 	return w.buffer.Write(p)
 }
 
+// startupServerYAML is the LLM server block a config needs to name a startup server: one
+// `servers:` entry and the `server:` that chooses it.
+const startupServerYAML = "servers:\n  - name: box\n    endpoint: http://127.0.0.1:1111\n    model: fake\nserver: box\n"
+
 // writeMCPConfig writes a config.yaml under home whose `mcp-servers:` block is servers, beside the
-// one LLM server entry every config needs. Each OAuth key — `auth:`, `client-id:`,
-// `client-secret-env:` and `issuer:` — is written only when the server sets it.
+// one LLM server entry a session needs to start (startupServerYAML).
 func writeMCPConfig(t *testing.T, home string, servers ...mcp.ServerConfig) {
 	t.Helper()
+	writeMCPConfigWithLLM(t, home, startupServerYAML, servers...)
+}
+
+// writeMCPConfigWithLLM writes a config.yaml under home whose LLM server keys are llmServers,
+// verbatim — empty for none — and whose `mcp-servers:` block is servers. Each OAuth key — `auth:`,
+// `client-id:`, `client-secret-env:` and `issuer:` — is written only when the server sets it.
+func writeMCPConfigWithLLM(t *testing.T, home, llmServers string, servers ...mcp.ServerConfig) {
+	t.Helper()
 	var body strings.Builder
-	body.WriteString("servers:\n  - name: box\n    endpoint: http://127.0.0.1:1111\n    model: fake\nserver: box\n")
+	body.WriteString(llmServers)
 	body.WriteString("mcp-servers:\n")
 	for _, server := range servers {
 		fmt.Fprintf(&body, "  - name: %s\n    transport: %s\n    endpoint: %s\n", server.Name, server.Transport, server.Endpoint)
@@ -356,6 +367,52 @@ func TestMCPCmdLoginSavesTheRecordAndLogoutDeletesIt(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "had no saved token") {
 		t.Errorf("second mcp logout stdout = %q; want it to say there was nothing to delete", stdout)
+	}
+}
+
+// `apogee mcp login` and `apogee mcp logout` dial no LLM server, so a config that cannot name a
+// startup one — no `servers:`, `servers:` without `server:`, or a `server:` naming no entry — still
+// logs in and out, printing none of the startup-server refusal, as `apogee mcp list` already does.
+func TestMCPCmdLoginAndLogoutNeedNoStartupServer(t *testing.T) {
+	t.Parallel()
+	llmServers := "servers:\n  - name: box\n    endpoint: http://127.0.0.1:1111\n    model: fake\n"
+	tests := []struct {
+		name       string
+		llmServers string
+	}{
+		{name: "no servers", llmServers: ""},
+		{name: "no server chosen", llmServers: llmServers},
+		{name: "stale server name", llmServers: llmServers + "server: gone\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := newFakeOAuthMCP(t, &atomic.Int64{})
+			home := t.TempDir()
+			writeMCPConfigWithLLM(t, home, tt.llmServers, fake.serverConfig("remote"))
+			input := &scriptedInput{scripts: [][]string{{""}}}
+			deps := testMCPLoginDeps(t, input, &bytes.Buffer{}, true)
+
+			stdout, err := runMCPCommand(t, deps, "login", "remote", "--config", home)
+
+			if err != nil {
+				t.Fatalf("mcp login: %v", err)
+			}
+			if !strings.Contains(stdout, `Logged in to MCP server "remote"`) || strings.Contains(stdout, "apogee:") {
+				t.Errorf("mcp login stdout = %q; want the login confirmed and no refusal", stdout)
+			}
+			requireStored(t, home, "remote", fake.endpoint(), true)
+
+			stdout, err = runMCPCommand(t, deps, "logout", "remote", "--config", home)
+
+			if err != nil {
+				t.Fatalf("mcp logout: %v", err)
+			}
+			if !strings.Contains(stdout, "saved token was deleted") || strings.Contains(stdout, "apogee:") {
+				t.Errorf("mcp logout stdout = %q; want the deletion reported and no refusal", stdout)
+			}
+			requireStored(t, home, "remote", fake.endpoint(), false)
+		})
 	}
 }
 

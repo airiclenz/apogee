@@ -176,12 +176,11 @@ const (
 )
 
 // listMCPServers resolves the config the way a session does and prints its servers. A config that
-// names no startup LLM server still lists its MCP servers, as `apogee project adopt` still asks.
+// names no startup LLM server still lists its MCP servers (loadMCPConfig), as `apogee project
+// adopt` still asks.
 func listMCPServers(cmd *cobra.Command, opts *config.Options) error {
-	notify := func(msg string) { cmd.PrintErrln(msg) }
-	offer, err := config.ApplyConfigOffer(opts, cmd.Flags().Changed, os.Getenv, os.ReadFile, notify)
-	var undetermined *config.StartupUndetermined
-	if err != nil && !errors.As(err, &undetermined) {
+	_, offer, err := loadMCPConfig(cmd, opts)
+	if err != nil {
 		return err
 	}
 	rows := mcpServerRows(*opts, offer.Proposals)
@@ -366,11 +365,15 @@ func resolveOAuthServer(cmd *cobra.Command, opts *config.Options, name string) (
 
 // loadMCPConfig resolves opts from the flags, the environment and the config files the way a
 // session does, and returns the roots they name with the Project config's offer the same read
-// resolved (config.ApplyConfigOffer).
+// resolved (config.ApplyConfigOffer). An `apogee mcp` verb dials no LLM server, so a config that
+// cannot name a startup one — no `servers:`, no `server:`, or a stale `server:` — is no refusal
+// here: config.StartupUndetermined arrives with opts and the offer already resolved, and is held
+// silently. Every other error still returns.
 func loadMCPConfig(cmd *cobra.Command, opts *config.Options) (stateRoots, config.ProjectOffer, error) {
 	notify := func(msg string) { cmd.PrintErrln(msg) }
 	offer, err := config.ApplyConfigOffer(opts, cmd.Flags().Changed, os.Getenv, os.ReadFile, notify)
-	if err != nil {
+	var undetermined *config.StartupUndetermined
+	if err != nil && !errors.As(err, &undetermined) {
 		return stateRoots{}, config.ProjectOffer{}, err
 	}
 	roots, _, err := sessionRoots(*opts)

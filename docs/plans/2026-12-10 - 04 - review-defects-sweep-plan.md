@@ -95,7 +95,9 @@ cmd/apogee/wire_verbs.go — recordModelChoice, recordLaunchProfile
 - `go test -race -count=1 -run 'TestE2ELiveStateModelPick|TestE2ELiveStateLauncherMove' ./cmd/apogee/`
 **Commit:** `test(apogee): drive a remembered model pick and profile load past the config watcher`
 
-## 4. MCP login and logout need no startup server
+## 4. MCP login and logout need no startup server — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): consequential edit — docs/manual/configuration.md: made necessary by login and logout now working with no startup server (the manual said so only of `apogee mcp list`)
 
 **What:**
 **Goal:** `apogee mcp login <name>` and `apogee mcp logout <name>` succeed on a config with MCP servers and no `servers:`, with `servers:` but no `server:`, and with a stale `server:` name, printing none of the startup-server refusal text — the same configs `apogee mcp list` already accepts.
