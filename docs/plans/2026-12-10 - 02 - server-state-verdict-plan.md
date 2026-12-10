@@ -113,7 +113,10 @@ internal/tui/picker.go — modelSwitchBlocked; internal/tui/busy.go — busyWait
 **Acceptance:** `go build ./... && go test -race -count=1 ./internal/notice/` and `go test -race -count=1 -run 'Loading|Offline|Footer|Submit' ./internal/tui/`
 **Commit:** `fix(tui): show a loading server as loading and hold the send until it is up`
 
-## 5. Driven test: a loading server holds the send end to end
+## 5. Driven test: a loading server holds the send end to end — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the session states no beat (launchTUIOn, the guard's "beat 0" option), so it runs on heartbeat.OfflineInterval while loading and the held send goes out on that beat; the test checks at its start that each testtime.Budget wait is at least three loading cadences.
+NOTES (2026-12-10): besides the plan's asserts, the test checks the footer never says `offline` while loading and that the final frame carries neither `cannot send` nor `server offline`.
 
 Depends on item 4.
 
