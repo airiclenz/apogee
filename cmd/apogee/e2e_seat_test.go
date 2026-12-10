@@ -74,8 +74,8 @@ const seatUnreachable = "http://127.0.0.1:1"
 
 // seatBeat is the heartbeat cadence of the one case whose claim is what a run of beats leads to
 // ([e2eSession.beat]). A second keeps the run's settle waits clear of the beats between them while
-// the two failed beats the notice owes cost seconds instead of the two minutes heartbeat.Interval
-// would charge.
+// the beats either side of the notice's debounce cost seconds instead of the two minutes
+// heartbeat.Interval would charge.
 const seatBeat = time.Second
 
 // TestE2ESeatChoiceSessionAskKeepsTheChildOnTheSessionServer is the near seat: a delegation that
@@ -242,15 +242,16 @@ func TestE2ESeatDelegationsLineSurvivesATargetDownBeat(t *testing.T) {
 	waitIdle(run.drv)
 	before := seatLastDelegationsLine(t, run.session)
 
-	// The far box goes away, and the notice waits for TWO consecutive failed beats
-	// (delegationFailureThreshold) before it says so. This session beats on seatBeat rather than
-	// heartbeat.Interval — a minute a beat would make the pair cost two — so the wait is given room
-	// for the pair, the second beat landing at most two intervals after the close, plus the kit's
-	// own default for the paint that follows. The allowance is ADDED to the pair rather than
-	// multiplied by the interval, so a slower cadence cannot compound into a wait nothing else bounds.
+	// The far box goes away, and the notice waits until the failed beats have lasted
+	// delegationNoticeDebounce — a duration, not a count of beats — before it says so. This session
+	// beats on seatBeat, so the first failed beat lands at most one beat after the close and the one
+	// that speaks at most one beat after the debounce has run out: the wait is given room for the
+	// debounce and those two beats, plus the kit's own default for the paint that follows. The
+	// allowance is ADDED rather than multiplied, so a slower cadence cannot compound into a wait
+	// nothing else bounds.
 	run.target.Close()
 	awaitNotice(t, run.drv, "sub-agents: "+seatTargetServer+" unavailable",
-		tuitest.Within(testtime.Fixed(2*seatBeat)+tuitest.DefaultTimeout))
+		tuitest.Within(testtime.Fixed(delegationNoticeDebounce+2*seatBeat)+tuitest.DefaultTimeout))
 
 	sent := len(run.session.Requests())
 	submit(run.drv, seatPlainPrompt)

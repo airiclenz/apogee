@@ -177,11 +177,19 @@ type delegationWiring struct {
 	// FIRST resolved state news whichever way it goes — a named server that was never reachable
 	// degrades as visibly as one that stopped being.
 	stated bool
-	// failures counts CONSECUTIVE unusable beats against the currently routed server, and is what
-	// the unavailable NOTICE waits on (delegationFailureThreshold, land). It counts network
-	// verdicts only: a refused key source and a name the list does not carry are facts about the
-	// human's file and bypass it. A usable beat clears it.
-	failures int
+	// failing and firstFailure are the current run of unusable landings against the routed server:
+	// whether one is under way, and when its first failed landing was. The unavailable NOTICE waits
+	// on them (noticeDebounce, land). They count network verdicts only: a refused key source and a
+	// name the list does not carry are facts about the human's file and bypass them. A usable
+	// landing ends the run, and so does a fallover (endFailureRun).
+	failing      bool
+	firstFailure time.Time
+	// noticeDebounce is how long a run of unusable landings must have lasted before an
+	// already-routed server is said to be unavailable; zero ⇒ delegationNoticeDebounce. A field so a
+	// test can shorten what production waits a whole heartbeat.Interval for.
+	noticeDebounce time.Duration
+	// now is the clock the run of failures is measured on; nil ⇒ time.Now.
+	now func() time.Time
 	// dialectAdvised records that this server has already been advised about its missing
 	// `effort-dialect:` — a fact about the ENTRY rather than about the routing state, so it is said
 	// once and not again each time the box goes down and comes back (dialectAdvice).
@@ -331,7 +339,7 @@ func (d *delegationWiring) fallover(from *seatResolver, landing fallbackLanding)
 	d.server = newSubAgentServer(landing.entry)
 	d.target = landing.entry.Name
 	d.generation++
-	d.failures = 0
+	d.endFailureRun()
 	d.hasFallenOver = true
 	if target != nil {
 		d.targetBinding = bindingOfTarget(target)
@@ -486,15 +494,17 @@ func (d *delegationWiring) observe(ctx context.Context) func() {
 			return
 		}
 		observed := server.beat(ctx, apiKey)
-		if observed.State == heartbeat.Throttled {
+		if observed.State == heartbeat.Throttled || observed.State == heartbeat.Loading {
 			// A rate-limited model list is SILENCE, not a verdict: the server answered, it just
 			// declined to answer this question now, which says nothing about whether it can take a
-			// delegation. So the beat is not landed at all — no push, no notice, the failure run
-			// untouched — and the last verdict stays latched until a non-429 beat replaces it. This
-			// differs in KIND from the failure debounce below: a timeout, a 5xx or a refused
-			// connection is an observation that the server is not usable, so it still pushes nil at
-			// once and only its NOTICE waits (see delegationFailureThreshold). A cold-start 429
-			// therefore says nothing at all until some other beat lands.
+			// delegation. A server still loading its model is the same kind of answer — it is up and
+			// will serve once the load finishes. So neither beat is landed at all — no push, no
+			// notice, the failure run untouched — and the last verdict stays latched until some other
+			// beat replaces it. This differs in KIND from the failure debounce below: a timeout, a 5xx
+			// or a refused connection is an observation that the server is not usable, so it still
+			// pushes nil at once and only its NOTICE waits (see delegationNoticeDebounce). A
+			// cold-start 429 or loading reply therefore says nothing at all until some other beat
+			// lands.
 			return
 		}
 		d.land(generation, server.entry.Name,
@@ -503,18 +513,23 @@ func (d *delegationWiring) observe(ctx context.Context) func() {
 	return func() { <-done }
 }
 
-// delegationFailureThreshold is how many CONSECUTIVE unusable beats an already-routed Sub-agent
-// server owes before the human is told it is unavailable. It is the session heartbeat's debounce
-// (internal/tui.offlineFailureThreshold, ADR 0024 D7) applied to the routing notice, and for the
-// same reason: one failed beat is not evidence of an absent server — discovery's own timeout can
-// elapse on a box that is merely saturated — and a pair of notices alternating between
-// "unavailable" and "routing to" every interval tells the human nothing they can act on.
+// delegationNoticeDebounce is how long a run of unusable landings against an already-routed Sub-agent
+// server must have lasted before the human is told it is unavailable. It is the session heartbeat's
+// debounce (ADR 0024 D7) applied to the routing notice, and for the same reason: one failed beat is
+// not evidence of an absent server — discovery's own timeout can elapse on a box that is merely
+// saturated — and a pair of notices alternating between "unavailable" and "routing to" every
+// interval tells the human nothing they can act on.
+//
+// It is measured in TIME, not in beats, because the Sub-agent server's beat rides the session's
+// (rootWiring.beat), and that cadence is not fixed: while the session's own server is offline it
+// beats every heartbeat.OfflineInterval, and a send or command refused offline beats at once. A
+// count of beats would shrink with that cadence; a duration since the first failed landing does not.
 //
 // It debounces the NOTICE ONLY. Every unusable beat still pushes nil into the latch under the lock
 // (land), so a spawn in the debounce window falls back to the session's own Upstream exactly as it
 // did before: an unusable target is not an error (ADR 0045 §4), and holding routing engaged against
 // a server that just failed a beat would be the one change this must not make.
-const delegationFailureThreshold = 2
+const delegationNoticeDebounce = heartbeat.Interval
 
 // land installs what one beat resolved and says so when the routing state moved.
 //
@@ -535,9 +550,10 @@ const delegationFailureThreshold = 2
 // server the file no longer flags. Holding the mutex across the push costs nothing, because the seam
 // behind it takes one short lock of its own and calls nothing back into this holder.
 //
-// The NOTICE, and only the notice, is debounced: an already-routed server owes
-// delegationFailureThreshold consecutive unusable beats before the human is told it is unavailable,
-// and while that run is short the routing state is left unmoved so nothing goes out. The push above
+// The NOTICE, and only the notice, is debounced: an already-routed server is said to be unavailable
+// only on a failed landing at least delegationNoticeDebounce after the first failed landing of the
+// current run, however often beats come, and while that run is short the routing state is left
+// unmoved so nothing goes out. The push above
 // is untouched by it — the nil lands on the first failed beat as it always did — so the debounce
 // buys quieter notices and changes nothing about where a delegation runs.
 //
@@ -559,15 +575,15 @@ func (d *delegationWiring) land(generation int, name string, target *apogee.Dele
 	switch {
 	case target != nil:
 		// A usable beat is the end of any run of failures, whether or not one was ever noticed.
-		d.failures = 0
+		d.endFailureRun()
 		note = d.stateChange(name, target, keyErr)
 	case keyErr == nil && d.missingNotice == "":
 		// An unusable beat: the network verdict, and the only one worth debouncing. The state is
 		// left UNMOVED while the run is short — stateChange is what flips d.routed, so skipping it
 		// keeps the session "routed" for notice purposes even though the nil below has already
-		// unlatched it — and the second consecutive failure says it once.
-		d.failures++
-		if !d.routed || d.failures >= delegationFailureThreshold {
+		// unlatched it — and the first failed landing once the run has lasted the debounce says it
+		// once. A server never routed is exempt: its first state is news whichever way it goes.
+		if !d.routed || d.failingFor() >= d.debounce() {
 			note = d.stateChange(name, target, keyErr)
 		}
 	default:
@@ -605,6 +621,39 @@ func (d *delegationWiring) land(generation int, name string, target *apogee.Dele
 			d.notify(advice)
 		}
 	}
+}
+
+// failingFor records one unusable landing in the current run of failures, starting the run when
+// none is under way, and answers how long the run has lasted. Called with d.mu held.
+func (d *delegationWiring) failingFor() time.Duration {
+	now := d.clock()
+	if !d.failing {
+		d.failing, d.firstFailure = true, now
+	}
+	return now.Sub(d.firstFailure)
+}
+
+// endFailureRun forgets the current run of unusable landings, so the next failure starts a new one
+// and owes the whole debounce again. Called with d.mu held.
+func (d *delegationWiring) endFailureRun() {
+	d.failing, d.firstFailure = false, time.Time{}
+}
+
+// debounce is the wiring's notice debounce: noticeDebounce when set, delegationNoticeDebounce
+// otherwise.
+func (d *delegationWiring) debounce() time.Duration {
+	if d.noticeDebounce > 0 {
+		return d.noticeDebounce
+	}
+	return delegationNoticeDebounce
+}
+
+// clock reads the wiring's clock: now when set, time.Now otherwise.
+func (d *delegationWiring) clock() time.Time {
+	if d.now != nil {
+		return d.now()
+	}
+	return time.Now()
 }
 
 // routedBinding answers the Upstream a ROUTED child's out-of-band naming call is built on — the

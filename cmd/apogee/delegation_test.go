@@ -97,6 +97,18 @@ func testDelegationWiring(
 	return wiring
 }
 
+// testClock is a wiring's clock written down: the test moves it between beats, and the wiring reads
+// it on the beat goroutine observe joins before returning, so no lock is needed.
+type testClock struct{ at time.Time }
+
+func newTestClock() *testClock {
+	return &testClock{at: time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)}
+}
+
+func (c *testClock) now() time.Time { return c.at }
+
+func (c *testClock) advance(d time.Duration) { c.at = c.at.Add(d) }
+
 // A pin is a statement about the server that discovery may not overrule (ADR 0045 decision 4), and
 // every field of a Delegation target follows that one rank order. The beat here disagrees with the
 // entry on all three pinnable facts, so only the ranks can explain the result.
@@ -528,6 +540,8 @@ func TestDelegationNoticesOnlyOnARoutingStateChange(t *testing.T) {
 	down := heartbeat.Beat{Failure: "connection refused"}
 	notices := &noticeSpy{}
 	wiring := testDelegationWiring(entry, up, &delegationSpy{}, notices)
+	clock := newTestClock()
+	wiring.now = clock.now
 
 	beat := func(observed heartbeat.Beat) {
 		t.Helper()
@@ -536,8 +550,9 @@ func TestDelegationNoticesOnlyOnARoutingStateChange(t *testing.T) {
 	}
 	beat(up)   // engaged: said once
 	beat(up)   // still engaged: nothing to say
-	beat(down) // one failure: debounced, nothing to say (delegationFailureThreshold)
-	beat(down) // the second consecutive failure: lost, said once
+	beat(down) // a run of failures starts: debounced, nothing to say (delegationNoticeDebounce)
+	clock.advance(heartbeat.Interval)
+	beat(down) // the run has lasted the debounce: lost, said once
 	beat(up)   // recovered: said again
 
 	// The dialect advice rides the FIRST engagement and is not repeated on the recovery: it
@@ -560,8 +575,8 @@ func TestDelegationNoticesOnlyOnARoutingStateChange(t *testing.T) {
 	}
 }
 
-// One failed beat is not evidence of an absent server (delegationFailureThreshold): the notice waits
-// for a second consecutive failure, so a box that drops a single beat and answers the next one costs
+// One failed beat is not evidence of an absent server (delegationNoticeDebounce): the notice waits
+// until the failures have lasted the debounce, so a box that drops a single beat and answers the next one costs
 // the human nothing to read. The LATCH does not wait with it — the nil push lands on that first
 // failed beat exactly as it always did, so a spawn in the window still falls back to the session's
 // own server (ADR 0045 §4).
@@ -606,9 +621,9 @@ func TestDelegationOneUnusableBeatDoesNotUnroute(t *testing.T) {
 	}
 }
 
-// Two consecutive failures ARE evidence, and then the human is told once. Asserted per beat rather
-// than over an accumulated list, because the whole defect this closes is WHICH beat speaks: a wiring
-// that flips on the first failure would produce the same final list.
+// Failures that have lasted the debounce ARE evidence, and then the human is told once. Asserted per
+// beat rather than over an accumulated list, because the whole defect this closes is WHICH beat
+// speaks: a wiring that flips on the first failure would produce the same final list.
 func TestDelegationTwoUnusableBeatsUnroute(t *testing.T) {
 	t.Parallel()
 
@@ -618,6 +633,8 @@ func TestDelegationTwoUnusableBeatsUnroute(t *testing.T) {
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
 	wiring := testDelegationWiring(entry, up, spy, notices)
+	clock := newTestClock()
+	wiring.now = clock.now
 
 	beat := func(observed heartbeat.Beat) {
 		t.Helper()
@@ -635,6 +652,7 @@ func TestDelegationTwoUnusableBeatsUnroute(t *testing.T) {
 		t.Fatalf("pushes after the first failed beat = %+v; want the nil push to land as before", spy.pushes)
 	}
 
+	clock.advance(heartbeat.Interval)
 	beat(down)
 	const unavailable = "sub-agents: grunt unavailable — delegations run on the session server"
 	if len(notices.notes) != engaged+1 || notices.notes[engaged] != unavailable {
@@ -654,7 +672,7 @@ func TestDelegationTwoUnusableBeatsUnroute(t *testing.T) {
 // A 429 is not a verdict about the server: it answered, it just declined to list its models. Such a
 // beat is not landed at all — nothing pushed, nothing said, the failure run untouched — so the last
 // verdict stays latched however many of them arrive, and a throttled run cannot substitute for the
-// two real failures the unavailable line owes.
+// run of real failures the unavailable line owes.
 func TestDelegationThrottledBeatKeepsTheLastVerdict(t *testing.T) {
 	t.Parallel()
 
@@ -668,6 +686,8 @@ func TestDelegationThrottledBeatKeepsTheLastVerdict(t *testing.T) {
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
 	wiring := testDelegationWiring(entry, up, spy, notices)
+	clock := newTestClock()
+	wiring.now = clock.now
 
 	beat := func(observed heartbeat.Beat) {
 		t.Helper()
@@ -678,6 +698,7 @@ func TestDelegationThrottledBeatKeepsTheLastVerdict(t *testing.T) {
 	engaged, latched := len(notices.notes), len(spy.pushes)
 
 	for i := 1; i <= 3; i++ {
+		clock.advance(heartbeat.Interval)
 		beat(throttled)
 		if len(notices.notes) != engaged {
 			t.Fatalf("notices after throttled beat %d = %q; want nothing new said", i, notices.notes)
@@ -687,12 +708,13 @@ func TestDelegationThrottledBeatKeepsTheLastVerdict(t *testing.T) {
 		}
 	}
 
-	// The throttled run left the failure counter alone, so the unavailable line still owes two real
-	// failures — the same pair it would owe if no 429 had ever arrived.
+	// The throttled run started no run of failures, so the unavailable line still owes a whole
+	// debounce of real ones — the same run it would owe if no 429 had ever arrived.
 	beat(down)
 	if len(notices.notes) != engaged {
 		t.Fatalf("notices after the FIRST failed beat = %q; want nothing new said", notices.notes)
 	}
+	clock.advance(heartbeat.Interval)
 	beat(down)
 	const unavailable = "sub-agents: grunt unavailable — delegations run on the session server"
 	if len(notices.notes) != engaged+1 || notices.notes[engaged] != unavailable {
@@ -710,6 +732,171 @@ func TestDelegationThrottledBeatKeepsTheLastVerdict(t *testing.T) {
 	const engagedLine = "sub-agents: routing to grunt (cheap-7b)"
 	if len(notices.notes) != engaged+2 || notices.notes[engaged+1] != engagedLine {
 		t.Fatalf("notices after the recovery = %q; want %q said once", notices.notes, engagedLine)
+	}
+}
+
+// The unavailable notice is debounced in TIME, not in beats: the Sub-agent server's beat rides the
+// session's, which comes every heartbeat.OfflineInterval while the session's own server is offline,
+// so a count of failed beats would speak long before a heartbeat.Interval of failures. Each case
+// drives a routed server through a schedule of beats on an injected clock and names the one beat,
+// if any, that says it is unavailable.
+func TestDelegationNoticeDebouncesInTime(t *testing.T) {
+	t.Parallel()
+
+	up := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}
+	down := heartbeat.Beat{Failure: "connection refused"}
+	loading := heartbeat.Beat{
+		Failure: "apogee: model discovery: server is loading its model",
+		State:   heartbeat.Loading,
+	}
+	// step is one beat landing at an offset from the first failed one.
+	type step struct {
+		at       time.Duration
+		observed heartbeat.Beat
+	}
+	failures := func(from, to time.Duration) []step {
+		var steps []step
+		for at := from; at <= to; at += heartbeat.OfflineInterval {
+			steps = append(steps, step{at, down})
+		}
+		return steps
+	}
+	cases := []struct {
+		name  string
+		steps []step
+		// speaks is the index of the step that says the server is unavailable, or -1 for none.
+		speaks int
+	}{
+		{
+			name:   "failed landings at the offline cadence say it at the first one an interval in",
+			steps:  failures(0, heartbeat.Interval),
+			speaks: int(heartbeat.Interval / heartbeat.OfflineInterval),
+		},
+		{
+			name:   "failed landings short of an interval say nothing",
+			steps:  failures(0, heartbeat.Interval-time.Second),
+			speaks: -1,
+		},
+		{
+			name: "a usable landing between ends the run",
+			steps: append([]step{
+				{0, down},
+				{heartbeat.Interval - time.Second, up},
+			}, failures(heartbeat.Interval, heartbeat.Interval+heartbeat.Interval-time.Second)...),
+			speaks: -1,
+		},
+		{
+			name: "a loading landing neither starts a run nor ends one",
+			steps: []step{
+				{0, loading},
+				{heartbeat.Interval / 2, down},
+				{heartbeat.Interval, loading},
+				{heartbeat.Interval + time.Second, down},
+				{heartbeat.Interval + heartbeat.Interval/2, down},
+			},
+			speaks: 4,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
+			spy := &delegationSpy{}
+			notices := &noticeSpy{}
+			wiring := testDelegationWiring(entry, up, spy, notices)
+			clock := newTestClock()
+			wiring.now = clock.now
+			wiring.observe(context.Background())()
+			start := clock.at
+			engaged := len(notices.notes)
+
+			const unavailable = "sub-agents: grunt unavailable — delegations run on the session server"
+			for i, s := range tc.steps {
+				clock.at = start.Add(s.at)
+				said, pushed := len(notices.notes), len(spy.pushes)
+				wiring.server.beat = beatSource(s.observed)
+				wiring.observe(context.Background())()
+				news := notices.notes[said:]
+				switch {
+				case i == tc.speaks:
+					if len(news) != 1 || news[0] != unavailable {
+						t.Fatalf("step %d (+%v) said %q; want %q", i, s.at, news, unavailable)
+					}
+				case len(news) != 0 && s.observed.State != heartbeat.Up:
+					t.Fatalf("step %d (+%v) said %q; want nothing until step %d", i, s.at, news, tc.speaks)
+				}
+				switch s.observed.State {
+				case heartbeat.Loading:
+					if len(spy.pushes) != pushed {
+						t.Fatalf("step %d: a loading beat pushed %+v; want the last verdict left latched",
+							i, spy.pushes[pushed:])
+					}
+				case heartbeat.Absent:
+					if len(spy.pushes) != pushed+1 || spy.pushes[pushed] != nil {
+						t.Fatalf("step %d: a failed beat pushed %+v; want one nil push", i, spy.pushes[pushed:])
+					}
+				}
+			}
+			if tc.speaks < 0 && len(notices.notes) > engaged {
+				for _, note := range notices.notes[engaged:] {
+					if note == unavailable {
+						t.Fatalf("notices = %q; want the unavailable line never said", notices.notes)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A fallover onto the seat's fallback ends the run of failures the primary was on: the fallback owes
+// a whole debounce of its own before it is said to be unavailable, however long the primary had been
+// failing when the seat moved.
+func TestDelegationFalloverEndsTheFailureRun(t *testing.T) {
+	t.Parallel()
+
+	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
+	spare := config.ServerEntry{Name: "spare", Endpoint: "http://127.0.0.1:3333"}
+	up := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}
+	down := heartbeat.Beat{Failure: "connection refused"}
+	notices := &noticeSpy{}
+	wiring := testDelegationWiring(entry, up, &delegationSpy{}, notices)
+	clock := newTestClock()
+	wiring.now = clock.now
+	resolver := &seatResolver{}
+	wiring.fallback = resolver
+
+	wiring.observe(context.Background())()
+	engaged := len(notices.notes)
+
+	wiring.server.beat = beatSource(down)
+	wiring.observe(context.Background())()
+	clock.advance(heartbeat.Interval - time.Second)
+	wiring.fallover(resolver, fallbackLanding{entry: spare})
+
+	clock.advance(2 * time.Second)
+	wiring.server.beat = beatSource(down)
+	wiring.observe(context.Background())()
+	if len(notices.notes) != engaged {
+		t.Fatalf("notices after the fallback's first failed beat = %q; want nothing new said",
+			notices.notes[engaged:])
+	}
+}
+
+// A server never routed is exempt from the debounce: its first state is news whichever way it goes,
+// so its first unusable landing is said at once, on any clock.
+func TestDelegationNoticeDebounceSparesTheFirstState(t *testing.T) {
+	t.Parallel()
+
+	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
+	notices := &noticeSpy{}
+	wiring := testDelegationWiring(entry, heartbeat.Beat{Failure: "connection refused"}, &delegationSpy{}, notices)
+	wiring.now = newTestClock().now
+
+	wiring.observe(context.Background())()
+	if len(notices.notes) != 1 ||
+		notices.notes[0] != "sub-agents: grunt unavailable — delegations run on the session server" {
+		t.Fatalf("notices = %q; want the unavailable line once, on the first landing", notices.notes)
 	}
 }
 

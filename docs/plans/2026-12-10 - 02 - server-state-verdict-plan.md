@@ -132,7 +132,12 @@ internal/stubllm/server.go — Serve, Server.Close; internal/stubllm/log.go — 
 **Closes:** loading-server-shown-offline
 **Commit:** `test(e2e): a loading server holds the send until it is up`
 
-## 6. The Sub-agent server's unavailable notice is debounced in time
+## 6. The Sub-agent server's unavailable notice is debounced in time — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the e2e case `TestE2ESeatDelegationsLineSurvivesATargetDownBeat` takes the plan's alternative: its wait is rebudgeted to `delegationNoticeDebounce + 2*seatBeat + DefaultTimeout` rather than shortening the debounce, because shortening it from a driven run needs a `rootDeps` → `rootWiring` → `wire_live.go` seam in files outside this item's Files list; the case therefore runs about a minute longer. The `noticeDebounce` field exists (zero ⇒ `heartbeat.Interval`) and only unit tests set it today.
+NOTES (2026-12-10): `failures int` is replaced by `failing bool` + `firstFailure time.Time` (a bool rather than `firstFailure.IsZero()`, so an injected clock may start anywhere); relist and Retarget did not reset the old count and do not reset the new run either (unchanged behaviour, out of scope).
+NOTES (2026-12-10): consequential edit — cmd/apogee/delegation_test.go: `TestDelegationOneUnusableBeatDoesNotUnroute`'s doc comment named `delegationFailureThreshold` and a second consecutive failure, made false by replacing the count constant.
+NOTES (2026-12-10): consequential edit — cmd/apogee/e2e_seat_test.go: the `seatBeat` doc comment named "the two failed beats the notice owes", made false by the time debounce.
 
 Depends on item 3.
 
