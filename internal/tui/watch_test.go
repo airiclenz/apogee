@@ -3021,3 +3021,134 @@ func TestWatchFoldsMCPServerLines(t *testing.T) {
 		t.Errorf("the owner's parked fold holds %+v, want its own owner-server alone", got)
 	}
 }
+
+// TestWatchFoldToggleReappliesToTheOwnSession pins the ratified fold call of plan
+// "2026-12-10 - 04" (item 8): a task-list or Tools umbrella fold toggled while watching still
+// toggles and writes the viewer's preference, and leaving the watch puts the viewer's own
+// transcript — parked while the toggle swept the watched one — under that preference
+// (reapplyFoldPrefs). Only a preference that moved is swept: a card opened by itself from the
+// side panel's task row keeps its state across a watch with no toggle.
+func TestWatchFoldToggleReappliesToTheOwnSession(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a task-list fold", func(t *testing.T) {
+		t.Parallel()
+		spy := &settingsSpy{}
+		opts := testOpts
+		opts.Settings = spy.host(nil)
+		m := modelWithTaskListBlock(t, opts)
+		f := newWatchFixture(t, "watched", nil, 0)
+		m, cmd := m.enterWatch(f.src)
+		if !m.watch.isActive || cmd == nil {
+			t.Fatal("setup: enterWatch did not enter watch mode")
+		}
+		m = step(t, m, cmd())
+		addTaskListCard(&m, "w1")
+		m.refreshViewport()
+		cards := taskListEntries(m)
+		if len(cards) != 1 || !m.transcript.entries[cards[0]].expanded {
+			t.Fatalf("setup: the watched transcript holds cards %v; want one, open", cards)
+		}
+
+		m = clickCell(t, m, 2, screenRow(t, m, headerLineOf(t, m, cards[0])))
+		if m.opts.UI.TaskListOpen || m.transcript.entries[cards[0]].expanded {
+			t.Fatalf("setup: the click while watching did not fold the watched card (preference open %v)", m.opts.UI.TaskListOpen)
+		}
+		m = step(t, m, keyEsc())
+
+		if m.watch.isActive {
+			t.Fatal("esc did not leave the watch")
+		}
+		for _, at := range taskListEntries(m) {
+			if m.transcript.entries[at].expanded {
+				t.Errorf("the own card at entry %d is still open after the watch; the preference says folded", at)
+			}
+		}
+		if got, want := taskListHeaders(m), []string{"✦ Tasks (1/3) " + defaultGlyphs.collapsed}; !reflect.DeepEqual(got, want) {
+			t.Errorf("the own transcript paints headers %q, want %q", got, want)
+		}
+		if want := []string{domain.UIKeyTaskListOpen + "=false"}; !reflect.DeepEqual(spy.writes, want) {
+			t.Errorf("writes = %v, want exactly %v", spy.writes, want)
+		}
+	})
+
+	t.Run("a Tools umbrella fold", func(t *testing.T) {
+		t.Parallel()
+		spy := &settingsSpy{}
+		opts := testOpts
+		opts.Settings = spy.host(nil)
+		m := modelWithLargeUmbrellas(t, opts)
+		open := []string{umbrellaHeaderRow("Read 2 files, ran 2 commands", glyphExpanded), umbrellaHeaderRow("Read 2 files, ran 2 commands", glyphExpanded)}
+		f := newWatchFixture(t, "watched", nil, 0)
+		m, cmd := m.enterWatch(f.src)
+		if !m.watch.isActive || cmd == nil {
+			t.Fatal("setup: enterWatch did not enter watch mode")
+		}
+		m = step(t, m, cmd())
+		m.transcript.addUser("read the files, then check the build — watched", nil)
+		readCall(&m.transcript, "w-r1", "a.go", 1, 5, 0)
+		readCall(&m.transcript, "w-r2", "b.go", 1, 9, 0)
+		runCall(&m.transcript, "w-t1", "go build ./...", "ok\nbuilt", 0)
+		runCall(&m.transcript, "w-t2", "go test ./...", "ok\nPASS", 0)
+		m.refreshViewport()
+		const watchedHead = 1
+
+		m = clickCell(t, m, 4, screenRow(t, m, umbrellaHeaderLineOf(t, m, watchedHead)))
+		if !m.opts.UI.ToolsOpen || !m.transcript.toolsOpen {
+			t.Fatalf("setup: the click while watching did not open the shared fold (preference %v, watched %v)", m.opts.UI.ToolsOpen, m.transcript.toolsOpen)
+		}
+		m = step(t, m, keyEsc())
+
+		if m.watch.isActive {
+			t.Fatal("esc did not leave the watch")
+		}
+		if !m.transcript.toolsOpen {
+			t.Error("the own transcript's Tools fold is still folded after the watch; the preference says open")
+		}
+		if got := umbrellaHeaders(t, m); !reflect.DeepEqual(got, open) {
+			t.Errorf("the own transcript paints headers %q, want both open %q", got, open)
+		}
+		if want := []string{domain.UIKeyToolsOpen + "=true"}; !reflect.DeepEqual(spy.writes, want) {
+			t.Errorf("writes = %v, want exactly %v", spy.writes, want)
+		}
+	})
+
+	t.Run("a card opened from the task row stays open across a watch with no toggle", func(t *testing.T) {
+		t.Parallel()
+		spy := &settingsSpy{}
+		opts := testOpts
+		opts.UI.TaskListOpen = false
+		opts.UI.SidePanelShow = domain.SidePanelShowAuto
+		opts.UI.SidePanelSections = domain.DefaultSidePanelSections
+		opts.Settings = spy.host(nil)
+		m := newModel(context.Background(), &fakeEngine{}, opts, nil)
+		m = step(t, m, tea.WindowSizeMsg{Width: 140, Height: 30})
+		for _, e := range panelTaskCard() {
+			m = m.foldEvent(e)
+		}
+		m.refreshViewport()
+		m = clickCell(t, m, panelBodyX(m), panelRowY(t, m, "write the code"))
+		cards := taskListEntries(m)
+		if len(cards) != 1 || !m.transcript.entries[cards[0]].expanded || m.opts.UI.TaskListOpen {
+			t.Fatalf("setup: cards %v, preference open %v; want the one card opened by the task row under a folded preference", cards, m.opts.UI.TaskListOpen)
+		}
+		f := newWatchFixture(t, "watched", nil, 0)
+		m, cmd := m.enterWatch(f.src)
+		if !m.watch.isActive || cmd == nil {
+			t.Fatal("setup: enterWatch did not enter watch mode")
+		}
+		m = step(t, m, cmd())
+
+		m = step(t, m, keyEsc())
+
+		if m.watch.isActive {
+			t.Fatal("esc did not leave the watch")
+		}
+		if !m.transcript.entries[cards[0]].expanded {
+			t.Error("the card the task row opened came back folded; leaving a watch swept an unmoved preference")
+		}
+		if len(spy.writes) != 0 {
+			t.Errorf("writes = %v, want none", spy.writes)
+		}
+	})
+}

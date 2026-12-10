@@ -351,8 +351,8 @@ func (m *Model) enterStartupWatch(live *LiveSession) {
 }
 
 // leaveWatch is every way out of a watch — esc, ⏎-resume and quit before they act: the owner's
-// engine, session host and session view come back exactly as parked, the journal's descriptor is
-// closed, and every follower message still in flight — its probe included — is dropped by the
+// engine, session host and session view come back as parked, save the fold preferences a watch
+// lets the viewer move (reapplyFoldPrefs), the journal's descriptor is closed, and every follower message still in flight — its probe included — is dropped by the
 // watch it names. redelivered delivers the owner's held Msgs again, so they fold into the restored
 // session; it is nil when nothing was held or no watch was active. gitRead is the host workspace's
 // status read, issued at once on a fresh generation so a watched read or tick still in flight is
@@ -367,12 +367,28 @@ func (m Model) leaveWatch() (left Model, redelivered, gitRead tea.Cmd) {
 	closeJournal(m.watch.journal)
 	m.eng, m.sessions = m.watch.owner, m.watch.ownerSessions
 	m.swapSessionView(m.watch.parked)
+	m.reapplyFoldPrefs()
 	m.watch = watchState{gen: m.watch.gen}
 	// The block-paint cache is keyed by entry index, and the indices now mean the restored
 	// transcript's entries again, not the watched one's (paintcache.go).
 	m.transcript.paints.clear()
 	gitRead = m.retargetGit()
 	return m, redeliver(held), gitRead
+}
+
+// reapplyFoldPrefs puts the viewer's own transcript, just back from parking, under the task-list
+// and Tools umbrella fold preferences. A toggle of either while watching (toggleTaskListFold,
+// toggleToolsFold), or a settings apply of its key, writes the preference and sweeps the transcript
+// on screen — the watched one — so the parked transcript still holds the fold it was parked with.
+// Only a preference that moved is swept: a card the reader opened by itself, from the side panel's
+// task row under a folded preference, keeps its own state across a watch with no toggle.
+func (m *Model) reapplyFoldPrefs() {
+	if m.transcript.taskListOpen != m.opts.UI.TaskListOpen {
+		m.transcript.setTaskListOpen(m.opts.UI.TaskListOpen)
+	}
+	if m.transcript.toolsOpen != m.opts.UI.ToolsOpen {
+		m.transcript.setToolsOpen(m.opts.UI.ToolsOpen)
+	}
 }
 
 // swapSessionView puts v in place as the session view the Model renders and returns the one it

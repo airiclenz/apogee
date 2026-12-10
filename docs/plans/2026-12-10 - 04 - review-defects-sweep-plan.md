@@ -180,7 +180,11 @@ internal/agent/escalationguard.go — escalationMovesMessage; internal/security/
 - `go test -race -count=1 -run TestEscalationTrustGuard ./internal/agent/`
 **Commit:** `fix(security): the cmd reading counts an expanded command word before git as a move`
 
-## 8. Leaving a watch re-applies the fold preferences
+## 8. Leaving a watch re-applies the fold preferences — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the re-apply lives in a small helper, `Model.reapplyFoldPrefs` (internal/tui/watch.go), called from `leaveWatch` right after `swapSessionView` restores the parked view, rather than two inline calls; behaviour is the plan's guarded sweep exactly.
+
+NOTES (2026-12-10): the task-row case builds its own model with `newModel` + a 140x30 resize + `panelTaskCard()` folded through `foldEvent` (the side panel's tasks section reads the TaskListEvent, which `modelWithTaskListBlock`'s card does not emit); the two toggle cases use `modelWithTaskListBlock` / `modelWithLargeUmbrellas` as planned. All three cases were checked to fail without the re-apply (first two) and without the "only when moved" guard (third).
 
 **What:**
 **Goal:** a task-list or Tools fold toggled while watching still toggles and writes the preference, and after esc the viewer's own transcript shows the task-list cards and the Tools umbrella in the preferred state.
