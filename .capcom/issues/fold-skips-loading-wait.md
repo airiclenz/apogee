@@ -3,6 +3,7 @@ title: A compaction summary on a server with a fallback list skips the loading w
 status: open
 type: bug
 priority: 3
+plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T06:11:25Z
 ---
 

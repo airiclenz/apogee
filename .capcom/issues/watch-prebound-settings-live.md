@@ -4,6 +4,7 @@ status: open
 type: bug
 priority: 4
 labels: [tui]
+plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T07:54:35Z
 ---
 

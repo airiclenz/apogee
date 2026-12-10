@@ -3,6 +3,7 @@ title: /clear leaves the compaction saturation latch of the old conversation sta
 status: open
 type: bug
 priority: 4
+plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T06:11:25Z
 ---
 

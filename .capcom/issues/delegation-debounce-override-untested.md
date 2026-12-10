@@ -4,6 +4,7 @@ status: open
 type: task
 priority: 4
 labels: [testing]
+plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-10T16:39:19Z
 ---
 

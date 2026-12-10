@@ -4,6 +4,7 @@ status: open
 type: bug
 priority: 3
 labels: [flaky-test]
+plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-10T16:39:18Z
 ---
 

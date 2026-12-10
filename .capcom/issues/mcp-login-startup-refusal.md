@@ -3,6 +3,7 @@ title: apogee mcp login and logout refuse on a config that names no startup serv
 status: open
 type: bug
 priority: 3
+plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T06:11:25Z
 ---
 

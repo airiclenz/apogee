@@ -3,6 +3,7 @@ title: A remembered /model pick may come back as an external config edit
 status: open
 type: bug
 priority: 3
+plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T06:11:25Z
 ---
 

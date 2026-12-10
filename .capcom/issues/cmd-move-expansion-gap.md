@@ -3,6 +3,7 @@ title: Escalation trust guard misses a cmd move word spelled through variable ex
 status: open
 type: bug
 priority: 3
+plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-10T18:45:52Z
 ---
 

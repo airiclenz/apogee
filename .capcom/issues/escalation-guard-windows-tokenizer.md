@@ -4,7 +4,7 @@ status: open
 type: bug
 priority: 3
 labels: [security, windows]
-plan: 2026-12-10 - 03 - git-trust-guard-plan
+plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-10T14:44:07Z
 ---
 
