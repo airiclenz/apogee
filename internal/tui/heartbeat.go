@@ -75,6 +75,13 @@ type heartbeatState struct {
 	// start-up box a launch's silence relies on is deep in the scrollback by then, and the human
 	// asked for this move, so the new server's first bind is the answer to it.
 	switched bool
+	// reported records that a beat State has been published through [Options.ReportUpstream] since
+	// this heartbeat state was made, and reportedState is that State. The flag is what says "nothing
+	// published yet" — never reportedState's zero value, which is heartbeat.Absent — so the first
+	// idle-folded beat of a launch, or of a `/server` move (whose wholesale reset clears both),
+	// always publishes, and a session nothing has observed never reads as absent.
+	reported      bool
+	reportedState heartbeat.State
 	// lastFailure is the most recent failure's words, quoted in the offline note and in the
 	// refusal of a send. "" once a beat lands.
 	lastFailure string
@@ -464,9 +471,9 @@ func (m Model) foldBeat(beat heartbeat.Beat) Model {
 	switch beat.State {
 	case heartbeat.Up:
 	case heartbeat.Loading:
-		return m.foldBeatLoading()
+		return m.foldBeatLoading(beat.Failure)
 	default:
-		return m.foldBeatFailure(beat.Failure)
+		return m.foldBeatFailure(beat.State, beat.Failure)
 	}
 	m.hb.failures = 0
 	m.hb.everOnline = true
@@ -477,8 +484,11 @@ func (m Model) foldBeat(beat heartbeat.Beat) Model {
 	m.picker.clampSelection(m.pickerCount())
 	crossed := m.hb.isNotServing()
 	m.hb.offline, m.hb.loading = false, false
-	if crossed {
-		m.reportUpstream(false, "")
+	// The back-online crossing publishes even mid-actuation, where an Up beat still folds; so does
+	// the first beat nothing was published before, and an Up beat after a published State the footer
+	// let go of below the offline threshold (a loading server that then failed once).
+	if crossed || !m.hb.reported || m.hb.reportedState != heartbeat.Up {
+		m.reportUpstream(heartbeat.Up, "")
 	}
 	// A held message waits on this crossing. The fold only records whether the box
 	// still holds what it held at ⏎; the send itself is the landing's ([Model.resolvePendingSend]),
@@ -510,13 +520,24 @@ func (m Model) landingContact() contact {
 	}
 }
 
-// reportUpstream publishes one liveness crossing through [Options.ReportUpstream] — the offline
-// crossing with the monitor's words, the back-online crossing and a `/server` reset with none. It
-// is the ONE call the three crossings share, so the publish and the state it reports cannot drift
-// apart at one site and not another; nil is nobody listening.
-func (m Model) reportUpstream(offline bool, failure string) {
+// reportUpstream publishes the beat State the footer's verdict stands on through
+// [Options.ReportUpstream], with the monitor's words when it had any, and records it as the last one
+// published (heartbeatState.reported). The sites that call it are the publish rule:
+//
+//   - the crossings — offline ([Model.foldBeatFailure]), loading ([Model.foldBeatLoading]), back up
+//     ([Model.foldBeat], mid-actuation included) and the `/server` reset ([Model.foldServerSwitch]);
+//   - an idle-folded beat whose State differs from the last one published while the footer stays
+//     offline (Rejected → Absent, Absent → Rejected), so the latch never goes stale under a footer
+//     that has not moved;
+//   - the first idle-folded beat when nothing has been published yet, whatever its State.
+//
+// A failure the debounce absorbs while the footer says online publishes nothing: the footer has not
+// moved, so neither does what a Firing is refused on. It is the ONE call every publish shares, so the
+// publish and the tracker cannot drift apart at one site and not another; nil is nobody listening.
+func (m *Model) reportUpstream(state heartbeat.State, failure string) {
+	m.hb.reported, m.hb.reportedState = true, state
 	if m.opts.ReportUpstream != nil {
-		m.opts.ReportUpstream(offline, failure)
+		m.opts.ReportUpstream(state, failure)
 	}
 }
 
@@ -874,8 +895,11 @@ func (m Model) foldServerSwitch(from string, result ServerSwitchResult, record c
 	m.hb = heartbeatState{gen: m.hb.gen, switched: true}
 	// The reset is a crossing too: whatever the footer said about the server being LEFT says
 	// nothing about the one being joined, so a listener holding an offline verdict is told to
-	// drop it before the first beat of the new chain has landed.
-	m.reportUpstream(false, "")
+	// drop it before the first beat of the new chain has landed. The tracker the publish sets is
+	// cleared again: nothing has been observed of THIS server, so its first idle-folded beat
+	// publishes whatever it finds.
+	m.reportUpstream(heartbeat.Up, "")
+	m.hb.reported = false
 	// The box's facts were frozen when it was seeded; restate it so the top of the scrollback names
 	// the server this session is now on rather than the one it launched against (applyRebind's own
 	// reason, one level up).
@@ -990,13 +1014,15 @@ func serverSwitchNote(from string, to Options, saved bool) string {
 //     the server, and the human who ran it is owed no second chance for it.
 //   - Otherwise the crossing waits for offlineFailureThreshold consecutive idle failures.
 //
-// The crossing is noted exactly once — and published once, through [Options.ReportUpstream] —
-// every further failed beat is silent until a success crosses back (foldBeat). A cold start's
+// The crossing is noted exactly once — and published, with the beat's State, through
+// [Options.ReportUpstream] — every further failed beat is silent until a success crosses back
+// (foldBeat), save that one whose State differs from the last published is published too (the
+// footer still says offline, but a 401 server that went away is now absent). A cold start's
 // crossing — before any beat has landed, and not on a server `/server` moved to — is part of how
 // the session started ([contactFirst]): re-derived at every launch against a server that is down,
 // so it is display-only and never stashed for a transcript swap (the footer's offline marker
 // carries the state there). Every later crossing is news about the session and is saved.
-func (m Model) foldBeatFailure(failure string) Model {
+func (m Model) foldBeatFailure(state heartbeat.State, failure string) Model {
 	if !m.engineHolds().beatMayCount() {
 		return m
 	}
@@ -1005,7 +1031,13 @@ func (m Model) foldBeatFailure(failure string) Model {
 	m.hb.loading = false
 	m.hb.failures++
 	m.hb.lastFailure = failure
-	if m.hb.offline || (m.hb.everOnline && m.hb.failures < offlineFailureThreshold) {
+	if m.hb.offline {
+		if m.hb.reportedState != state {
+			m.reportUpstream(state, failure)
+		}
+		return m
+	}
+	if m.hb.everOnline && m.hb.failures < offlineFailureThreshold {
 		return m
 	}
 	m.hb.offline = true
@@ -1014,7 +1046,7 @@ func (m Model) foldBeatFailure(failure string) Model {
 		at = contactFirst
 	}
 	m.note(kindOffline, at, offlineNote(failure))
-	m.reportUpstream(true, failure)
+	m.reportUpstream(state, failure)
 	return m
 }
 
@@ -1023,9 +1055,10 @@ func (m Model) foldBeatFailure(failure string) Model {
 // footer that said offline stops saying so. While an Exchange or an actuation is in flight it is
 // ignored, exactly as a failure is ([Model.foldBeatFailure]), so nothing moves under work that holds
 // the engine. The crossing into loading — from online or from offline — is noted once, with the kind
-// the offline crossing uses, and published as not offline, since a Firing is refused only on a
-// server that gave no reply. Every further loading beat is silent until another state crosses out.
-func (m Model) foldBeatLoading() Model {
+// the offline crossing uses, and published as Loading with the beat's words — a server that
+// answered, which no Firing is refused on as absent. Every further loading beat is silent until
+// another state crosses out.
+func (m Model) foldBeatLoading(failure string) Model {
 	if !m.engineHolds().beatMayCount() || m.hb.loading {
 		return m
 	}
@@ -1035,7 +1068,7 @@ func (m Model) foldBeatLoading() Model {
 		at = contactFirst
 	}
 	m.note(kindOffline, at, notice.ServerLoading(m.opts.Endpoint))
-	m.reportUpstream(false, "")
+	m.reportUpstream(heartbeat.Loading, failure)
 	return m
 }
 
@@ -1069,7 +1102,7 @@ func (m Model) blockedUpstream() bool {
 //
 // The offline sentence is SHARED with every unattended Firing, which is refused on the same
 // finding (cmd/apogee/wire_firing.go's raise, off Beat.State.Answered — headless and the daemon
-// hand it a probe, a `/schedule` Firing the verdict THIS fold published through
+// hand it a probe, a `/schedule` Firing the beat State THIS fold published through
 // [Options.ReportUpstream]).
 // All of them READ it from one composer, notice.ServerOffline — the guard, the endpoint and
 // failure sources and the delivery still differ per Driver, only the wording is shared — so the

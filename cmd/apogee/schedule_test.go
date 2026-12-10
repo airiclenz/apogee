@@ -22,6 +22,7 @@ import (
 	"github.com/airiclenz/apogee"
 	"github.com/airiclenz/apogee/internal/config"
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/heartbeat"
 	"github.com/airiclenz/apogee/internal/notice"
 	"github.com/airiclenz/apogee/internal/platform"
 	"github.com/airiclenz/apogee/internal/provider"
@@ -1335,13 +1336,19 @@ func TestScheduleFiringBindsTheSessionsObservedWindow(t *testing.T) {
 	}
 }
 
-// A Firing raised while the footer says the server is OFFLINE is refused up front, with the sentence
-// a send earns at the prompt and `apogee headless` prints (notice.ServerOffline) — never run against
-// a dead endpoint to fail at its first request. The verdict is the TUI's own, latched host-side
-// through the same seam tui.Options.ReportUpstream is wired to (upstreamLatch.report): this Driver
-// re-derives nothing from raw beats. The error fire RETURNS is asserted, as headless's test does —
-// how the transcript renders it is the scheduler's, not this seam's. A latch nothing has reported
-// to, and the back-online report, both let the Firing run: no observation is no refusal.
+// A Firing raised while the latched State says the server is ABSENT — no HTTP reply — is refused up
+// front, with the sentence a send earns at the prompt and `apogee headless` prints
+// (notice.ServerOffline) — never run against a dead endpoint to fail at its first request. The State
+// is the TUI's own, latched host-side through the same seam tui.Options.ReportUpstream is wired to
+// (upstreamLatch.report): this Driver re-derives nothing from raw beats. The error fire RETURNS is
+// asserted, as headless's test does — how the transcript renders it is the scheduler's, not this
+// seam's.
+//
+// The gate is the one headless and the daemon refuse on (Beat.State.Answered), so a server that
+// ANSWERED runs even while the footer says offline: a 401 and a server still loading its model are
+// not absent. A latch that moved from Rejected to Absent while the footer stayed offline refuses
+// on the Absent it now holds. A latch nothing has reported to, and the back-up report, both let the
+// Firing run: no observation is no refusal.
 //
 // Composed against a runner injected on the wiring (scheduleWiring.runner) rather than a live model,
 // exactly as the width test above does.
@@ -1355,14 +1362,30 @@ func TestScheduleFiringRefusesWhenOffline(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "offline, with the monitor's words",
-			report:  func(latch *upstreamLatch) { latch.report(true, "connection refused") },
+			name:    "absent, with the monitor's words",
+			report:  func(latch *upstreamLatch) { latch.report(heartbeat.Absent, "connection refused") },
 			wantErr: notice.ServerOffline(endpoint, "connection refused"),
 		},
 		{
-			name:    "offline, with nothing to say about it",
-			report:  func(latch *upstreamLatch) { latch.report(true, "") },
+			name:    "absent, with nothing to say about it",
+			report:  func(latch *upstreamLatch) { latch.report(heartbeat.Absent, "") },
 			wantErr: notice.ServerOffline(endpoint, ""),
+		},
+		{
+			name: "a 401 server that then went absent, the footer offline throughout",
+			report: func(latch *upstreamLatch) {
+				latch.report(heartbeat.Rejected, "upstream HTTP 401")
+				latch.report(heartbeat.Absent, "connection refused")
+			},
+			wantErr: notice.ServerOffline(endpoint, "connection refused"),
+		},
+		{
+			name:   "offline on a 401 server runs",
+			report: func(latch *upstreamLatch) { latch.report(heartbeat.Rejected, "upstream HTTP 401") },
+		},
+		{
+			name:   "offline on a loading server runs",
+			report: func(latch *upstreamLatch) { latch.report(heartbeat.Loading, "Loading model") },
 		},
 		{
 			name:   "no verdict published yet runs",
@@ -1371,8 +1394,8 @@ func TestScheduleFiringRefusesWhenOffline(t *testing.T) {
 		{
 			name: "back online runs",
 			report: func(latch *upstreamLatch) {
-				latch.report(true, "timeout")
-				latch.report(false, "")
+				latch.report(heartbeat.Absent, "timeout")
+				latch.report(heartbeat.Up, "")
 			},
 		},
 	}
@@ -1409,13 +1432,68 @@ func TestScheduleFiringRefusesWhenOffline(t *testing.T) {
 				return
 			}
 			if stub.called {
-				t.Fatal("the firing ran against a server the footer says is offline; want it refused up front")
+				t.Fatal("the firing ran against a server the latch holds absent; want it refused up front")
 			}
 			if err == nil || err.Error() != tc.wantErr {
 				t.Errorf("err = %v; want %q verbatim — the sentence a send earns and headless prints", err, tc.wantErr)
 			}
 			if out.RecordID != "" {
 				t.Errorf("Outcome.RecordID = %q on a refusal; nothing was sent, so nothing was saved", out.RecordID)
+			}
+		})
+	}
+}
+
+// An unbound session — no model, its first beat not yet bound — against a server that ANSWERED
+// (a 401, a load still running) has nothing to send as, and is refused as headless and the daemon
+// refuse the same Firing: with firingNoActiveModel and the beat's own words, never with the
+// absent-server sentence, since the server is there. Parity with those Drivers is the point: the
+// latched State reaches firingConfig as the beat they would have taken themselves.
+func TestScheduleFiringUnboundAnsweredRefusesNoActiveModel(t *testing.T) {
+	t.Parallel()
+
+	const endpoint = "http://bound.invalid"
+	for _, tc := range []struct {
+		name    string
+		state   heartbeat.State
+		failure string
+	}{
+		{name: "rejected", state: heartbeat.Rejected, failure: "upstream HTTP 401"},
+		{name: "loading", state: heartbeat.Loading, failure: "Loading model"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			roots, err := resolveRoots(t.TempDir(), t.TempDir())
+			if err != nil {
+				t.Fatalf("resolveRoots: %v", err)
+			}
+			stub := &stubRunner{res: run.Result{Turns: 1, FinalText: "the answer"}}
+
+			latch := newUpstreamLatch()
+			latch.report(tc.state, tc.failure)
+			w := scheduleWiring{
+				runner:   stub.once,
+				roots:    roots,
+				live:     newLiveSettings(config.Options{}, config.ProjectOffer{}),
+				binding:  func() upstreamBinding { return upstreamBinding{Endpoint: endpoint} },
+				width:    func() int { return 1 },
+				upstream: latch,
+			}
+
+			_, err = w.fire(context.Background(), schedule.Firing{Prompt: "check the build", Mode: domain.ModePlan})
+
+			if stub.called {
+				t.Fatal("the firing ran with no model bound; want it refused before anything is sent")
+			}
+			if !errors.Is(err, errFiringNoActiveModel) {
+				t.Fatalf("err = %v; want firingNoActiveModel — the server answered, so it is not absent", err)
+			}
+			if !strings.Contains(err.Error(), tc.failure) {
+				t.Errorf("err = %v; want the beat's own words %q appended", err, tc.failure)
+			}
+			if strings.Contains(err.Error(), notice.ServerOffline(endpoint, tc.failure)) {
+				t.Errorf("err = %v; an answered server must not be refused as offline", err)
 			}
 		})
 	}

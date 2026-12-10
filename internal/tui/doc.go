@@ -1078,8 +1078,9 @@
 // the busy/idle fact the binary's Gate holds a due Firing on, computed by [Model.quiescent] (the
 // hold set's question, which deliberately ignores the /bg launch and session-load holds — a Firing
 // builds its own Agent, ADR 0033 decision 5) and sent from a defer in [Model.Update] so no fold
-// can forget a transition (ADR 0033) — the other being [Options.ReportUpstream], the footer's
-// offline verdict the binary refuses a due Firing on, sent from heartbeat.go's three crossings;
+// can forget a transition (ADR 0033) — the other being [Options.ReportUpstream], the beat State
+// behind the footer's verdict, which the binary refuses a due Firing on when it is absent, sent
+// from heartbeat.go's crossings and its idle-folded State changes ([Model.reportUpstream]);
 // autotitle.go the state machine behind a session's NAME — one cosmetic out-of-band completion
 // ([Options.GenerateTitle]) fired at the first prompt's submit, in parallel with the Exchange it
 // starts, which never reaches the Engine (ADR 0011), is not a Turn, enters no transcript, applies

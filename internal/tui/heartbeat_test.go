@@ -698,54 +698,124 @@ func TestBusyFailureNeverFlipsOffline(t *testing.T) {
 
 // upstreamReport is one publish through [Options.ReportUpstream], recorded as the pair it carried.
 type upstreamReport struct {
-	offline bool
+	state   heartbeat.State
 	failure string
 }
 
-// The footer's liveness verdict is PUBLISHED at exactly its three crossings — offline, with the
-// monitor's words; back online; and the cold reset a `/server` switch is — and at nothing else: a
-// first contact, a debounced single failure, a failed beat during a busy Exchange and a repeat
-// failure past the crossing all stay silent. The binary latches this pair to refuse a `/schedule`
-// Firing raised while the server is offline (cmd/apogee/schedule.go), so what it holds must be the
-// footer's own debounced verdict, fold rules and all, and never a re-derivation from raw beats.
+// recordUpstream wires opts.ReportUpstream to append every publish to reports.
+func recordUpstream(opts *Options, reports *[]upstreamReport) {
+	opts.ReportUpstream = func(state heartbeat.State, failure string) {
+		*reports = append(*reports, upstreamReport{state: state, failure: failure})
+	}
+}
+
+// The beat State behind the footer's verdict is PUBLISHED at the footer's crossings — the first
+// contact (nothing published yet), offline with the crossing beat's State and words, back up, and
+// the cold reset a `/server` switch is — and at every idle-folded State change while the footer
+// stays offline (Absent → Rejected → Absent), so the latch never goes stale under a footer that has
+// not moved. A debounced single failure on an online session, a failed beat during a busy Exchange
+// and a repeat of the State already published all stay silent. The binary latches this pair to
+// refuse a `/schedule` Firing on an absent server (cmd/apogee/schedule.go), so what it holds must be
+// the footer's own debounced verdict, fold rules and all, and never a re-derivation from raw beats.
 func TestReportUpstreamPublishesTheThreeCrossingsOnly(t *testing.T) {
 	t.Parallel()
 
 	var reports []upstreamReport
 	opts := testOpts
-	opts.ReportUpstream = func(offline bool, failure string) {
-		reports = append(reports, upstreamReport{offline: offline, failure: failure})
-	}
+	recordUpstream(&opts, &reports)
 	seams := serverSeams(&opts)
 	seams.list, seams.switchTo = staticServers(twoServers), (&fakeSwitch{}).switchTo
 	m := wireRebind(t, opts, &fakeHeartbeat{}, &fakeRebind{})
 
-	m = foldBeatMsg(t, m, upBeat("test-model", 32768)) // first contact: nothing crossed
-	m = foldBeatMsg(t, m, downBeat("timeout"))         // one failure at idle: debounced
-	if len(reports) != 0 {
-		t.Fatalf("reports after a first contact and one debounced failure = %+v, want none", reports)
+	m = foldBeatMsg(t, m, upBeat("test-model", 32768)) // first contact: nothing published yet
+	m = foldBeatMsg(t, m, upBeat("test-model", 32768)) // the State already published: silent
+	m = foldBeatMsg(t, m, downBeat("timeout"))         // one failure at idle, footer online: debounced
+	if want := []upstreamReport{{state: heartbeat.Up}}; !reflect.DeepEqual(reports, want) {
+		t.Fatalf("reports after a first contact and one debounced failure = %+v, want only the first "+
+			"contact %+v", reports, want)
 	}
 
 	startStubWorker(t, &m)
 	m = step(t, m, beatMsg{gen: m.hb.gen, beat: downBeat("timeout")}) // busy: ignored
 	m.state = stateIdle
-	if len(reports) != 0 {
-		t.Fatalf("a failed beat during a busy Exchange published %+v; the fold ignores it", reports)
+	if len(reports) != 1 {
+		t.Fatalf("a failed beat during a busy Exchange published %+v; the fold ignores it", reports[1:])
 	}
 
+	rejected := heartbeat.Beat{State: heartbeat.Rejected, Failure: "HTTP 401"}
 	m = foldBeatMsg(t, m, downBeat("timeout")) // the second idle failure: the offline crossing
-	m = foldBeatMsg(t, m, downBeat("timeout")) // past the crossing: silent
+	m = foldBeatMsg(t, m, downBeat("timeout")) // past the crossing, same State: silent
+	m = foldBeatMsg(t, m, rejected)            // still offline, now answered: published
+	m = foldBeatMsg(t, m, rejected)            // same State again: silent
+	m = foldBeatMsg(t, m, downBeat("timeout")) // still offline, absent again: published
 	m = foldBeatMsg(t, m, upBeat("test-model", 32768))
 	m, _ = typeCommand(t, m, "/server remote")
 
 	want := []upstreamReport{
-		{offline: true, failure: "timeout"},
-		{offline: false},
-		{offline: false},
+		{state: heartbeat.Up},
+		{state: heartbeat.Absent, failure: "timeout"},
+		{state: heartbeat.Rejected, failure: "HTTP 401"},
+		{state: heartbeat.Absent, failure: "timeout"},
+		{state: heartbeat.Up},
+		{state: heartbeat.Up},
 	}
 	if !reflect.DeepEqual(reports, want) {
-		t.Errorf("reports = %+v, want the three crossings %+v — offline with the monitor's words, "+
-			"back online, and the /server reset", reports, want)
+		t.Errorf("reports = %+v, want %+v — the first contact, offline with the beat's State and words, "+
+			"each State change while offline, back up, and the /server reset", reports, want)
+	}
+	if !m.hb.switched {
+		t.Error("the /server move did not land; the reset publish above was not the switch's")
+	}
+}
+
+// The first idle-folded beat of a launch, and the first after a `/server` move, publishes its State
+// whatever it is — an Up one as much as an Absent one — because nothing has been published about
+// that server yet: the tracker starts at "nothing published", never at the State zero value Absent,
+// and the move's wholesale reset clears it again.
+func TestReportUpstreamFirstBeatPublishesItsState(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		moved bool
+		beat  heartbeat.Beat
+		want  upstreamReport
+	}{
+		{name: "launch, up", beat: upBeat("test-model", 32768), want: upstreamReport{state: heartbeat.Up}},
+		{
+			name: "launch, absent", beat: downBeat("connection refused"),
+			want: upstreamReport{state: heartbeat.Absent, failure: "connection refused"},
+		},
+		{name: "after /server, up", moved: true, beat: upBeat("test-model", 32768), want: upstreamReport{state: heartbeat.Up}},
+		{
+			name: "after /server, absent", moved: true, beat: downBeat("connection refused"),
+			want: upstreamReport{state: heartbeat.Absent, failure: "connection refused"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var reports []upstreamReport
+			opts := testOpts
+			recordUpstream(&opts, &reports)
+			seams := serverSeams(&opts)
+			seams.list, seams.switchTo = staticServers(twoServers), (&fakeSwitch{}).switchTo
+			m := wireRebind(t, opts, &fakeHeartbeat{}, &fakeRebind{})
+			if tc.moved {
+				m = foldBeatMsg(t, m, upBeat("test-model", 32768))
+				m, _ = typeCommand(t, m, "/server remote")
+				if !m.hb.switched {
+					t.Fatal("the /server move did not land")
+				}
+				reports = nil
+			}
+
+			foldBeatMsg(t, m, tc.beat)
+
+			if want := []upstreamReport{tc.want}; !reflect.DeepEqual(reports, want) {
+				t.Errorf("reports = %+v, want the first beat's own State %+v", reports, want)
+			}
+		})
 	}
 }
 
@@ -2550,28 +2620,29 @@ func TestSubmitLoadingRefusedOnRejectedOrThrottled(t *testing.T) {
 	}
 }
 
-// Entering loading and leaving it for Up each publish as not offline: a Firing is refused only on a
-// server that gave no reply, and a loading one has replied.
+// Entering loading publishes Loading with the beat's words, and leaving it publishes Up: a Firing is
+// refused only on a server that gave no reply, and a loading one has replied.
 func TestReportUpstreamLoadingPublishesNotOffline(t *testing.T) {
 	t.Parallel()
 	var reports []upstreamReport
 	opts := testOpts
-	opts.ReportUpstream = func(offline bool, failure string) {
-		reports = append(reports, upstreamReport{offline: offline, failure: failure})
-	}
+	recordUpstream(&opts, &reports)
 	m := takeOffline(t, wireHeartbeat(t, opts, &fakeHeartbeat{}))
 
-	m = foldBeatMsg(t, m, loadingBeat())
-	m = foldBeatMsg(t, m, loadingBeat())
+	loading := heartbeat.Beat{State: heartbeat.Loading, Failure: "Loading model"}
+	m = foldBeatMsg(t, m, loading)
+	m = foldBeatMsg(t, m, loading)
 	foldBeatMsg(t, m, upBeat("test-model", 32768))
 
 	want := []upstreamReport{
-		{offline: true, failure: "timeout"},
-		{offline: false},
-		{offline: false},
+		{state: heartbeat.Up},
+		{state: heartbeat.Absent, failure: "timeout"},
+		{state: heartbeat.Loading, failure: "Loading model"},
+		{state: heartbeat.Up},
 	}
 	if !reflect.DeepEqual(reports, want) {
-		t.Errorf("reports = %+v, want offline, then not offline at loading and again at up %+v", reports, want)
+		t.Errorf("reports = %+v, want the first contact, absent, then Loading at loading and Up at up %+v",
+			reports, want)
 	}
 }
 

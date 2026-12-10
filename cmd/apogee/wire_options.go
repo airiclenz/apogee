@@ -275,10 +275,10 @@ func (w *rootWiring) options() tui.Options {
 		OnAutoTitle: w.namer.setEnabled,
 		// The scheduler surface (ADR 0033): the seam /schedule and /schedule-stop drive, the reason
 		// auto is unavailable on this host (empty ⇒ it is available, and the picker offers it), the
-		// activity report the Gate above releases a due Firing on, and the footer's liveness verdict
-		// a due Firing is refused on while the server is offline (upstreamLatch, schedule.go). All
-		// four are wired together or not at all — the renderer's nil check on the seam speaks for
-		// the set.
+		// activity report the Gate above releases a due Firing on, and the beat State behind the
+		// footer's liveness verdict, which a due Firing is refused on while it is absent (upstreamLatch,
+		// schedule.go). All four are wired together or not at all — the renderer's nil check on the
+		// seam speaks for the set.
 		Schedules: w.schedules,
 		ScheduleAutoBlocked: scheduleAutoBlocked(
 			probe.BackendName(w.confiner), w.confiner.Capabilities(), w.opts.ConfineToWorkspace),

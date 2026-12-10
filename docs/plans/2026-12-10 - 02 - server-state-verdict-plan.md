@@ -153,7 +153,10 @@ cmd/apogee/serverstats.go — statsRecorder.now; .capcom/knowledge/decisions/adr
 **Closes:** delegation-notice-debounce-shrunk
 **Commit:** `fix(delegation): debounce the sub-agent unavailable notice in time, not beats`
 
-## 7. Every Driver refuses a Firing only when the server is absent
+## 7. Every Driver refuses a Firing only when the server is absent — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): publish rule placement — the State-change publish while the footer stays offline lives in foldBeatFailure's already-offline branch; an Up beat also publishes when the last published State is not Up (a loading server that then failed once below the threshold clears the footer to online without a publish, and the next Up beat corrects the latch). The `/server` reset publishes Up and then clears the tracker, so the new server's first idle-folded beat publishes whatever it finds.
+NOTES (2026-12-10): the loading publish carries the beat's own Failure text (`(Loading, failure)`); the rewritten loading test uses a loading beat with failure text rather than the shared empty loadingBeat() helper. Test names TestReportUpstreamPublishesTheThreeCrossingsOnly and TestReportUpstreamLoadingPublishesNotOffline kept as the plan names them; new tests TestReportUpstreamFirstBeatPublishesItsState and TestScheduleFiringUnboundAnsweredRefusesNoActiveModel added.
 
 Depends on item 4.
 

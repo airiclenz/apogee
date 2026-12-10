@@ -596,7 +596,6 @@ func firingConfig(ctx context.Context, in firingInputs) (apogee.Config, firingRo
 	// field set inside it would read false for every ordinary Firing and a Driver gating on it would
 	// refuse every run.
 	routing.Beat = beat
-	routing.Reachable = beat.Failure == ""
 
 	// And the Server fallback of the run's own seat (ADR 0105): the resolver the engine consults
 	// before it abandons a Turn for a fault that is this server's own, built from the bound entry's
@@ -734,15 +733,12 @@ type firingRouting struct {
 	fallback *seatResolver
 	// Beat is the ONE observation this run took of its own bound server — the whole Beat rather
 	// than the two fields the composition read off it, so a Driver acting on it can say WHY
-	// (Beat.Failure) and tell a box that is merely rate-limited (Beat.State, State.Answered)
-	// from one that is not there. The zero value is "nothing observed", which is what a Driver that
-	// handed over its own beat with an empty Failure gets back unchanged.
+	// (Beat.Failure) and tell a box that is merely rate-limited from one that is not there. Its
+	// State is the gate, read through State.Answered and nothing else: every Driver refuses a
+	// Firing only when it is heartbeat.Absent, no HTTP reply at all (raise), and a server that
+	// answered — a 401, a 429, a load still running — proceeds. The zero value's State is Absent,
+	// so a Driver handing over its own beat sets State, as a session's upstream latch does.
 	Beat heartbeat.Beat
-	// Reachable is Beat.Failure == "", spelled once here so the Drivers that gate on it cannot
-	// each re-derive it from a different field. It says the server handed back a usable model list;
-	// Beat.State.Answered is the weaker, and for a refusal the more honest, question of whether
-	// anything answered at all.
-	Reachable bool
 }
 
 // resolveFiringRouting answers where an unattended run's delegations go, taking ONE beat against the

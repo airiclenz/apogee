@@ -109,14 +109,15 @@ type scheduleWiring struct {
 	// again (domain.Config.PinMoved). nil drops the cue, which is what a composition test wants.
 	pinMoved func()
 
-	// upstream is the footer's liveness verdict on the bound server, as the TUI last published it
-	// through [tui.Options.ReportUpstream] (upstreamLatch, below) — the pair a Firing's beat carries
-	// so raise can refuse one up front while the server is offline. It is the renderer's OWN
-	// debounced verdict and never a probe of this side's: the fold rules that decide it (a failed
-	// beat during a busy Exchange ignored, a `/server` switch resetting to cold) live in
-	// internal/tui/heartbeat.go, and a re-derivation from raw beats here would latch offline
-	// through a `/load` restart while the footer says online. nil, or a latch nothing has reported
-	// to yet, is "no observation" — the Firing proceeds, exactly as every Firing did before the gate.
+	// upstream is the beat State behind the footer's liveness verdict on the bound server, as the
+	// TUI last published it through [tui.Options.ReportUpstream] (upstreamLatch, below) — the State
+	// and failure a Firing's beat carries so raise can refuse one up front while the server is
+	// absent. It is the renderer's OWN debounced verdict and never a probe of this side's: the fold
+	// rules that decide it (a failed beat during a busy Exchange ignored, a `/server` switch
+	// resetting to cold) live in internal/tui/heartbeat.go, and a re-derivation from raw beats here
+	// would latch absent through a `/load` restart while the footer says online. nil, or a latch
+	// nothing has reported to yet, is "no observation" and reads Up — the Firing proceeds, exactly
+	// as every Firing did before the gate.
 	upstream *upstreamLatch
 
 	// stats is the session's per-server stats recorder (ADR 0085), shared so a Firing's upstream
@@ -133,8 +134,8 @@ type scheduleWiring struct {
 // an unattended run is an unattended run whichever Driver raised it (ADR 0031). What THIS Driver
 // decides is what a live session, rather than a file or a daemon's entry, decides: the settings the
 // human has moved since launch, the server the session has switched to, the width its heartbeat
-// already resolved, the skill catalogue it is sharing, and the footer's own verdict on whether that
-// server is there at all.
+// already resolved, the skill catalogue it is sharing, and the beat State its footer last published
+// on whether that server answers at all.
 //
 // The delegates that assume a human are never handed over: run.Once pins its own fail-safe denier and
 // leaves ask_user and present_document unregistered (ADR 0033, decision 2), and handing it the
@@ -180,12 +181,15 @@ func (w scheduleWiring) fire(ctx context.Context, f schedule.Firing) (schedule.O
 		//
 		// It carries the width this session resolves and the effort wire shape its own heartbeat
 		// observed (ADR 0060) — the session and its Firing are on one server, so the dialect it saw
-		// is the dialect this run must speak. The state and the failure text are the footer's
-		// verdict as the TUI last published it (upstream): a session whose footer says online is
-		// talking to that server, which is a stronger observation than a fresh probe would be, and
-		// one whose footer says offline has every reason raise needs to refuse the Firing before a
-		// prompt is spent on it (the gate is Beat.State.Answered, wire_firing.go). No verdict yet
-		// reads as online, so a session that has never heard from its monitor fires as it always did.
+		// is the dialect this run must speak. The State and the failure text are the ones behind the
+		// footer's verdict as the TUI last published them (upstream): a session whose footer says
+		// online is talking to that server, which is a stronger observation than a fresh probe would
+		// be, and one whose latched State is Absent — no HTTP reply — has every reason raise needs to
+		// refuse the Firing before a prompt is spent on it (the gate is Beat.State.Answered,
+		// wire_firing.go, the one headless and the daemon refuse on). A server that answered — a 401,
+		// a 429, a load still running — is not refused here, exactly as it is not there, even while
+		// the footer says offline. No State yet reads as Up, so a session that has never heard from
+		// its monitor fires as it always did.
 		//
 		// The active model is the one this session is bound to (the entry's own above): an unpinned
 		// Firing binds the model its beat names, and a session's bind already resolved that name.
@@ -195,11 +199,7 @@ func (w scheduleWiring) fire(ctx context.Context, f schedule.Firing) (schedule.O
 		// 0024 decision 6, amended 2026-10-08) — and 0 until a beat has named one, which leaves it
 		// unknown.
 		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
-			offline, failure := w.upstream.verdict()
-			state := heartbeat.Up
-			if offline {
-				state = heartbeat.Absent
-			}
+			state, failure := w.upstream.verdict()
 			return heartbeat.Beat{
 				State:         state,
 				Failure:       failure,
@@ -214,8 +214,8 @@ func (w scheduleWiring) fire(ctx context.Context, f schedule.Firing) (schedule.O
 		stats:    w.stats,
 	}, f.Prompt, &reactions.ScheduleRef{ID: f.ScheduleID, Name: f.ScheduleName}, w.store, nil, nil)
 
-	// A Firing refused before it began — a composition that would not produce a Config, or a footer
-	// that says the server is offline — is this function's ERROR rather than an Outcome: the library
+	// A Firing refused before it began — a composition that would not produce a Config, or a latched
+	// State that says the server is absent — is this function's ERROR rather than an Outcome: the library
 	// lands it as schedule.EventFailed and the transcript's Firing block renders the sentence. It
 	// records no Outcome, because nothing was sent and there is nothing to report. The two stages
 	// are told apart by raise's typed refusal (errNotStarted) rather than by the sentence, and
@@ -344,42 +344,49 @@ func (g *idleGate) wait(ctx context.Context) error {
 }
 
 // upstreamLatch is the host half of [tui.Options.ReportUpstream], the twin of [idleGate] one seam
-// over: the TUI publishes its footer's liveness verdict at each crossing, and a due Firing reads the
-// latched pair here to hand raise the beat it refuses on. It holds the verdict rather than deriving
-// one because the verdict IS the footer's — debounced over offlineFailureThreshold idle beats, deaf
-// to a failure during a busy Exchange, reset to cold by a `/server` switch — and any re-derivation
-// on this side from raw beats would disagree with what the human is looking at.
+// over: the TUI publishes the beat State its footer's verdict stands on — at each crossing and at
+// each idle-folded State change while the footer stays offline — and a due Firing reads the latched
+// State here to hand raise the beat it refuses on. It holds the State rather than deriving one
+// because the verdict IS the footer's — debounced over offlineFailureThreshold idle beats, deaf to a
+// failure during a busy Exchange, reset to cold by a `/server` switch — and any re-derivation on this
+// side from raw beats would disagree with what the human is looking at.
 //
-// It starts with NO observation, which reads as online: a session that has not heard from its
+// It starts with NO observation, which reads as heartbeat.Up: a session that has not heard from its
 // monitor has nothing to refuse on, and a Firing proceeds exactly as every Firing did before the
-// gate existed. The first crossing the TUI publishes is the first verdict held.
+// gate existed. The first State the TUI publishes is the first one held.
 type upstreamLatch struct {
 	mu      sync.Mutex
-	offline bool
+	set     bool
+	state   heartbeat.State
 	failure string
 }
 
 // newUpstreamLatch builds a latch holding no observation.
 func newUpstreamLatch() *upstreamLatch { return &upstreamLatch{} }
 
-// report records the footer's verdict. It is the value wired into [tui.Options.ReportUpstream] and
-// is called from the Update loop at each crossing; a repeat of the value already held is harmless.
-func (l *upstreamLatch) report(offline bool, failure string) {
+// report records the State the footer's verdict stands on, with the monitor's words for it. It is
+// the value wired into [tui.Options.ReportUpstream] and is called from the Update loop; a repeat of
+// the value already held is harmless.
+func (l *upstreamLatch) report(state heartbeat.State, failure string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.offline, l.failure = offline, failure
+	l.set, l.state, l.failure = true, state, failure
 }
 
-// verdict reads the latched pair: offline, and the monitor's words for why when it had any. A nil
+// verdict reads the latched pair: the State, and the monitor's words for it when it had any. A nil
 // latch — a wiring with no TUI publishing to it, every composition test's — is no observation and
-// answers online, which is the same answer a latch nothing has reported to gives.
-func (l *upstreamLatch) verdict() (offline bool, failure string) {
+// answers heartbeat.Up, which is the same answer a latch nothing has reported to gives; the State's
+// own zero value, Absent, is never read as an observation nobody made.
+func (l *upstreamLatch) verdict() (state heartbeat.State, failure string) {
 	if l == nil {
-		return false, ""
+		return heartbeat.Up, ""
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.offline, l.failure
+	if !l.set {
+		return heartbeat.Up, ""
+	}
+	return l.state, l.failure
 }
 
 // scheduleAutoBlocked is the reason a Schedule may not be created in auto mode on this host, or ""

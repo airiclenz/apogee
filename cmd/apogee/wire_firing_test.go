@@ -1137,20 +1137,17 @@ func TestFiringConfigResolvesItsSubAgentSeat(t *testing.T) {
 // beat, and the Driver that must refuse a run rather than send a prompt into a dead endpoint reads
 // the verdict off the value it was handed anyway.
 //
-// The failure text travels whole rather than being reduced to the flag, because a Driver's refusal
+// The failure text travels whole rather than being reduced to a flag, because a Driver's refusal
 // has to SAY why — "the server is unreachable" with nothing after it is the report a human cannot
-// act on. Reachable is `Failure == ""` and nothing else, so an answered-but-unusable server (a 401,
-// a 404) reads false here while Beat.State.Answered still says a box replied.
+// act on.
 func TestFiringConfigCarriesItsPrimaryObservation(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		beat          heartbeat.Beat
-		wantReachable bool
+		name string
+		beat heartbeat.Beat
 	}{
 		{
-			name:          "a server that answered its model list",
-			beat:          heartbeat.Beat{State: heartbeat.Up, TotalSlots: 3},
-			wantReachable: true,
+			name: "a server that answered its model list",
+			beat: heartbeat.Beat{State: heartbeat.Up, TotalSlots: 3},
 		},
 		{
 			name: "a server nothing is listening on",
@@ -1179,10 +1176,6 @@ func TestFiringConfigCarriesItsPrimaryObservation(t *testing.T) {
 				t.Fatalf("firingConfig: %v", err)
 			}
 
-			if routing.Reachable != tc.wantReachable {
-				t.Errorf("routing.Reachable = %v, want %v — it is Beat.Failure == \"\" and nothing else",
-					routing.Reachable, tc.wantReachable)
-			}
 			if routing.Beat.Failure != tc.beat.Failure {
 				t.Errorf("routing.Beat.Failure = %q, want the observation's own %q; a Driver refusing a "+
 					"Firing has to say why, and the sentence is the only thing that can",
