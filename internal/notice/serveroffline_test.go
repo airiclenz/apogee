@@ -40,3 +40,14 @@ func TestServerOfflineNamesAnUnresolvedHost(t *testing.T) {
 		t.Errorf("refusal = %q, want %q", got, want)
 	}
 }
+
+// A server still loading its model is up, so the crossing names the endpoint and says a send waits
+// rather than refusing it. Pinned verbatim: it is the line a session shows at that crossing.
+func TestServerLoadingNamesTheEndpointAndTheWait(t *testing.T) {
+	got := notice.ServerLoading("http://box.invalid:1111")
+
+	want := "server loading its model (http://box.invalid:1111) — a message sent now waits until it is up"
+	if got != want {
+		t.Errorf("loading note = %q, want %q", got, want)
+	}
+}

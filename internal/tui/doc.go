@@ -650,7 +650,10 @@
 // is sent when that check finds the server back with the box unchanged, or refused when it fails
 // ([Model.resolvePendingSend]; the landing that sends arms the next tick through a [beatRearmMsg]
 // rather than batching it beside the send, adr-0024-amend-1205); /continue, /compact and /model start the same check but keep their
-// refusal. Each of them asks the refusing holds first ([Model.exchangeRefusal]), so
+// refusal. A beat the server answers with its "still loading the model" reply ([Model.foldBeatLoading])
+// is no failure: it never counts toward the debounce, the footer says `loading` in offline's slot, the
+// chain beats at heartbeat.OfflineInterval, and a typed message is held the same way and sent when a
+// beat finds the server up — refused only when a beat finds it absent, rejecting or throttling. Each of them asks the refusing holds first ([Model.exchangeRefusal]), so
 // when a hold and an absent server coincide the hold's note is the one said. The interjection
 // auto-flush (ADR 0025) is a FOURTH opener, and its first try is ungated here: it runs inside a
 // natural completion's own fold, where foldBeat's own rule — a failed beat during an in-flight

@@ -21,6 +21,14 @@ func ServerOffline(endpoint, failure string) string {
 	return note
 }
 
+// ServerLoading words the crossing a Driver notes when a server that answers is still loading its
+// model: the server is up, so nothing is refused, and a message sent meanwhile waits for the load
+// rather than failing. It names the endpoint the way [ServerOffline] does, so the two lines a
+// session shows about the same server read as one family.
+func ServerLoading(endpoint string) string {
+	return "server loading its model (" + endpoint + ") — a message sent now waits until it is up"
+}
+
 // UnresolvedHost words the failure detail ServerOffline carries when the beat never reached the
 // server because its host name did not resolve. A bare `lookup … no such host` behind "server
 // offline" reads as a dead box; naming the host and the two ways out — its IP address, or an

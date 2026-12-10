@@ -15,6 +15,7 @@ import (
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/format"
 	"github.com/airiclenz/apogee/internal/heartbeat"
+	"github.com/airiclenz/apogee/internal/notice"
 	"github.com/airiclenz/apogee/internal/scheme"
 	"github.com/airiclenz/apogee/internal/testtime"
 )
@@ -2341,4 +2342,260 @@ func TestBeatIsSettledByTheTail(t *testing.T) {
 		t.Fatal("precondition: two idle failures after first contact did not cross offline")
 	}
 	assertSettled(t, offline)
+}
+
+// ----------------------------------------------------------------------------
+// A server still loading its model
+// ----------------------------------------------------------------------------
+
+// loadingBeat is one observation of a server that answered with its "still loading the model" reply.
+func loadingBeat() heartbeat.Beat { return heartbeat.Beat{State: heartbeat.Loading} }
+
+// takeLoading folds a landed beat and then a loading one, so the returned Model's footer says
+// loading exactly as a session whose server began reloading mid-way would.
+func takeLoading(t *testing.T, m Model) Model {
+	t.Helper()
+	m = foldBeatMsg(t, m, upBeat("test-model", 32768))
+	m = foldBeatMsg(t, m, loadingBeat())
+	if !m.hb.loading {
+		t.Fatal("a loading beat at idle did not take the footer to loading")
+	}
+	return m
+}
+
+// A loading server has answered, so its beats never count toward the offline debounce — however
+// many land, on a cold start or after a landed beat — and the crossing into loading is noted once.
+func TestLoadingBeatsNeverCrossOffline(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		everOnline bool
+	}{
+		{"after a landed beat", true},
+		{"before any beat has landed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := wireHeartbeat(t, testOpts, &fakeHeartbeat{})
+			if tc.everOnline {
+				m = foldBeatMsg(t, m, upBeat("test-model", 32768))
+			}
+
+			for range offlineFailureThreshold + 2 {
+				m = foldBeatMsg(t, m, loadingBeat())
+			}
+
+			if m.hb.offline || !m.hb.loading {
+				t.Errorf("offline=%v loading=%v after loading beats, want loading and never offline", m.hb.offline, m.hb.loading)
+			}
+			if m.hb.failures != 0 {
+				t.Errorf("failure counter = %d, want 0 — a loading beat is no failure", m.hb.failures)
+			}
+			if n := countNotes(m, notice.ServerLoading(testOpts.Endpoint)); n != 1 {
+				t.Errorf("loading notes = %d, want exactly 1 at the crossing; notes = %q", n, noteTexts(m))
+			}
+			if n := countNotes(m, "server offline"); n != 0 {
+				t.Errorf("offline notes = %d, want none; notes = %q", n, noteTexts(m))
+			}
+		})
+	}
+}
+
+// A loading beat while an Exchange runs is ignored, exactly as a failed one is: nothing moves under
+// work that holds the engine.
+func TestLoadingBeatDuringExchangeIsIgnored(t *testing.T) {
+	t.Parallel()
+	m := wireHeartbeat(t, testOpts, &fakeHeartbeat{})
+	m = foldBeatMsg(t, m, upBeat("test-model", 32768))
+	startStubWorker(t, &m)
+
+	busy, cmd := stepCmd(t, m, beatMsg{gen: m.hb.gen, beat: loadingBeat()})
+
+	if cmd == nil {
+		t.Error("a loading beat while busy killed the chain; the monitor must keep beating")
+	}
+	if busy.hb.loading || busy.hb.offline {
+		t.Errorf("loading=%v offline=%v, want a busy-time loading beat ignored", busy.hb.loading, busy.hb.offline)
+	}
+	if n := countNotes(busy, notice.ServerLoading(testOpts.Endpoint)); n != 0 {
+		t.Errorf("a busy-time loading beat was noted (%d)", n)
+	}
+}
+
+// While loading an unstated cadence shortens to heartbeat.OfflineInterval, so the end of the load is
+// noticed within seconds, and the beat that finds the server up restores heartbeat.Interval.
+func TestBeatIntervalLoadingUsesOfflineCadence(t *testing.T) {
+	t.Parallel()
+	m := takeLoading(t, wireHeartbeat(t, testOpts, &fakeHeartbeat{}))
+
+	if got := m.beatInterval(); got != heartbeat.OfflineInterval {
+		t.Errorf("the loading cadence is %v, want heartbeat.OfflineInterval (%v)", got, heartbeat.OfflineInterval)
+	}
+
+	m = foldBeatMsg(t, m, upBeat("test-model", 32768))
+	if got := m.beatInterval(); got != heartbeat.Interval {
+		t.Errorf("the cadence after the load is %v, want heartbeat.Interval (%v)", got, heartbeat.Interval)
+	}
+}
+
+// The footer says `loading` in the offline slot, in the warning tone rather than offline's error
+// tone; before the first bind it says `loading` instead of "connecting…", since the server has
+// answered.
+func TestFooterShowsLoading(t *testing.T) {
+	t.Parallel()
+
+	bound := takeLoading(t, wireHeartbeat(t, testOpts, &fakeHeartbeat{}))
+	footer := bound.footerContent(120)
+	if run := bound.th.footerWarning.Render(" " + defaultGlyphs.assistant + " " + loadingLabel); !strings.Contains(footer, run) {
+		t.Errorf("footer does not carry %q as its own warning-toned run: %q", loadingLabel, footer)
+	}
+	flat := ansiPattern.ReplaceAllString(footer, "")
+	if strings.Contains(flat, offlineLabel) || !strings.Contains(flat, "test-model") {
+		t.Errorf("footer = %q, want the bound model named and no offline word while loading", flat)
+	}
+
+	cold := wireHeartbeat(t, unbound(testOpts), &fakeHeartbeat{})
+	cold = foldBeatMsg(t, cold, loadingBeat())
+	flat = ansiPattern.ReplaceAllString(cold.footerContent(120), "")
+	if !strings.Contains(flat, loadingLabel) || strings.Contains(flat, connectingLabel) {
+		t.Errorf("footer = %q before the first bind, want %q and not %q", flat, loadingLabel, connectingLabel)
+	}
+}
+
+// A loading session is not waiting on a first beat to connect — the server answered — so the busy
+// line narrates no "connecting…"; /model is refused with the loading refusal, never "still
+// connecting", and opens no picker.
+func TestModelAndBusyLineWhileLoading(t *testing.T) {
+	t.Parallel()
+
+	cold := wireHeartbeat(t, unbound(testOpts), &fakeHeartbeat{})
+	cold = foldBeatMsg(t, cold, loadingBeat())
+	if phrase, ok := cold.busyWait(); ok {
+		t.Errorf("a loading session is waiting on %q, want no busy wait", phrase)
+	}
+
+	m := takeLoading(t, wireHeartbeat(t, testOpts, &fakeHeartbeat{}))
+	m, _ = typeCommand(t, m, "/model")
+
+	want := "cannot send — server loading its model (" + testOpts.Endpoint + ")"
+	if n := countNotes(m, want); n != 1 {
+		t.Errorf("/model refusal notes = %d, want exactly 1 %q; notes = %q", n, want, noteTexts(m))
+	}
+	if n := countNotes(m, "still connecting"); n != 0 {
+		t.Errorf("a loading server was called still connecting; notes = %q", noteTexts(m))
+	}
+	if m.picker.open {
+		t.Error("/model opened the picker while the server was loading")
+	}
+}
+
+// A ⏎ while loading holds the message: the check it starts finds the server still loading and the
+// message stays held, then the beat that finds the server up sends it and says it is back online.
+func TestSubmitLoadingHoldsUntilUp(t *testing.T) {
+	t.Parallel()
+	m := takeLoading(t, wireHeartbeat(t, testOpts, &fakeHeartbeat{script: []heartbeat.Beat{loadingBeat()}}))
+	m, cmd := enterOffline(t, m, "hello again")
+
+	m, _ = stepCmd(t, m, firstBeat(t, cmd))
+
+	if m.state != stateIdle || m.input.Value() != "hello again" || !m.hb.sendPending {
+		t.Fatalf("state=%v input=%q pending=%v after a loading check; want idle, the draft kept, the send held",
+			m.state, m.input.Value(), m.hb.sendPending)
+	}
+	if n := countNotes(m, "cannot send"); n != 0 {
+		t.Fatalf("a held send was refused; notes = %q", noteTexts(m))
+	}
+
+	m, _ = stepCmd(t, m, beatMsg{gen: m.hb.gen, beat: upBeat("test-model", 32768)})
+
+	if m.state != stateRunning || m.input.Value() != "" {
+		t.Errorf("state=%v input=%q after the server came up, want the held message sent", m.state, m.input.Value())
+	}
+	if n := countNotes(m, onlineNote); n != 1 {
+		t.Errorf("back-online notes = %d, want exactly 1; notes = %q", n, noteTexts(m))
+	}
+}
+
+// A held send whose check finds the server rejecting or throttling is refused with the offline
+// refusal composed from that beat's own words, though one failure on a session that has landed a
+// beat does not cross the footer offline.
+func TestSubmitLoadingRefusedOnRejectedOrThrottled(t *testing.T) {
+	t.Parallel()
+
+	for _, beat := range []heartbeat.Beat{
+		{State: heartbeat.Rejected, Failure: "HTTP 500"},
+		{State: heartbeat.Throttled, Failure: "HTTP 429"},
+	} {
+		t.Run(beat.State.String(), func(t *testing.T) {
+			t.Parallel()
+			m := takeLoading(t, wireHeartbeat(t, testOpts, &fakeHeartbeat{script: []heartbeat.Beat{beat}}))
+			m, cmd := enterOffline(t, m, "hello again")
+
+			m, _ = stepCmd(t, m, firstBeat(t, cmd))
+
+			want := notice.ServerOffline(testOpts.Endpoint, beat.Failure)
+			if n := countNotes(m, want); n != 1 {
+				t.Errorf("refusal notes = %d, want exactly 1 %q; notes = %q", n, want, noteTexts(m))
+			}
+			if m.state != stateIdle || m.input.Value() != "hello again" || m.hb.sendPending {
+				t.Errorf("state=%v input=%q pending=%v; want idle, the draft kept, nothing pending",
+					m.state, m.input.Value(), m.hb.sendPending)
+			}
+			if m.hb.offline || m.hb.loading {
+				t.Errorf("offline=%v loading=%v after one failure on an online session, want neither",
+					m.hb.offline, m.hb.loading)
+			}
+		})
+	}
+}
+
+// Entering loading and leaving it for Up each publish as not offline: a Firing is refused only on a
+// server that gave no reply, and a loading one has replied.
+func TestReportUpstreamLoadingPublishesNotOffline(t *testing.T) {
+	t.Parallel()
+	var reports []upstreamReport
+	opts := testOpts
+	opts.ReportUpstream = func(offline bool, failure string) {
+		reports = append(reports, upstreamReport{offline: offline, failure: failure})
+	}
+	m := takeOffline(t, wireHeartbeat(t, opts, &fakeHeartbeat{}))
+
+	m = foldBeatMsg(t, m, loadingBeat())
+	m = foldBeatMsg(t, m, loadingBeat())
+	foldBeatMsg(t, m, upBeat("test-model", 32768))
+
+	want := []upstreamReport{
+		{offline: true, failure: "timeout"},
+		{offline: false},
+		{offline: false},
+	}
+	if !reflect.DeepEqual(reports, want) {
+		t.Errorf("reports = %+v, want offline, then not offline at loading and again at up %+v", reports, want)
+	}
+}
+
+// A background workflow's wake asks what a human send asks: while the footer says loading it waits,
+// silently, and goes at the beat that finds the server up.
+func TestWakeWaitsWhileLoading(t *testing.T) {
+	t.Parallel()
+	m, _ := wireLauncher(t, newLauncher())
+	eng := m.eng.(*fakeEngine)
+	eng.wakeFn = func(context.Context) (bool, error) { return true, nil }
+	m = foldBeatMsg(t, m, loadingBeat())
+	if !m.hb.loading {
+		t.Fatal("precondition: the session did not cross to loading")
+	}
+
+	m = finishBackground(t, m)
+
+	if eng.wakes() != 0 || !m.wakePending {
+		t.Fatalf("Wake calls %d, pending %v; want the wake held while loading", eng.wakes(), m.wakePending)
+	}
+
+	m = foldBeatMsg(t, m, twoModelBeat())
+
+	if eng.wakes() != 1 || m.wakePending {
+		t.Errorf("Wake calls %d, pending %v; want one wake once the server came up", eng.wakes(), m.wakePending)
+	}
 }

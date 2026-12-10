@@ -2377,9 +2377,10 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 		//
 		// OFFLINE, the ⏎ is also a question the heartbeat can answer at once: the server is checked
 		// now and the message goes the moment that check finds it back, as long as the box still
-		// holds what it held here; a failed check refuses it then (checkThenSend). Still connecting —
-		// no model bound yet, the first beat already out — the refusal is the whole answer.
-		if m.hb.offline {
+		// holds what it held here; a failed check refuses it then (checkThenSend). LOADING, the same
+		// check holds the message until a beat finds the load finished. Still connecting — no model
+		// bound yet, the first beat already out — the refusal is the whole answer.
+		if m.hb.isNotServing() {
 			return m.checkThenSend(sent)
 		}
 		m.transcript.addNote(m.upstreamBlockNote())
@@ -4388,7 +4389,7 @@ func (m Model) footerRowContent(row, w int) string {
 		offline := m.th.measure.Truncate(layout.offline,
 			max(0, w-m.th.measure.Width(lead)-m.th.measure.Width(info)), "…")
 		spent := m.th.measure.Width(lead) + m.th.measure.Width(info) + m.th.measure.Width(offline)
-		return m.footerLeft(lead, footerLayout{info: info, offline: offline}) +
+		return m.footerLeft(lead, footerLayout{info: info, offline: offline, offlineTone: layout.offlineTone}) +
 			m.th.footerText.Render(strings.Repeat(" ", max(0, w-spent)))
 	}
 	// footerText keeps the black background; only the foreground swaps to the mode's colour. Symbol
@@ -4453,7 +4454,7 @@ func (m Model) footerLeft(lead string, layout footerLayout) string {
 		left += m.th.footerText.Render(plain)
 	}
 	if layout.offline != "" {
-		left += m.th.footerText.Foreground(m.th.errorFg).Render(layout.offline)
+		left += m.th.footerToneStyle(layout.offlineTone).Render(layout.offline)
 	}
 	return left
 }
@@ -4570,7 +4571,7 @@ func (m Model) footerRow(row, w int) footerLayout {
 		for _, name := range lines[row] {
 			id := footerSegmentID(name)
 			if id == footerSegMode {
-				in.offline = all.offline
+				in.offline, in.offlineTone = all.offline, all.offlineTone
 				in.mode = footerModeText(
 					modeMarker(m.th, m.opts.Mode),
 					confinementWord(m.opts.Confinement, m.opts.Mode, m.eng.ConfineToWorkspace()),
@@ -4642,8 +4643,11 @@ func (m Model) footerLeftText() footerInput {
 		},
 		glyphs: m.th.glyphs,
 	}
-	if m.hb.offline {
-		in.offline = offlineLabel
+	switch {
+	case m.hb.offline:
+		in.offline, in.offlineTone = offlineLabel, footerToneError
+	case m.hb.loading:
+		in.offline, in.offlineTone = loadingLabel, footerToneWarning
 	}
 	return in
 }
@@ -4726,7 +4730,7 @@ func (m Model) footerModelSpan(w int) (row, col, cells int, ok bool) {
 	return 0, 0, 0, false
 }
 
-// The two words the footer says about the Upstream that are not facts about a model.
+// The words the footer says about the Upstream that are not facts about a model.
 const (
 	// connectingLabel stands where the model goes while a wired heartbeat has not bound one yet —
 	// the honest word for the seconds between the first paint and the first landed beat (startup
@@ -4734,6 +4738,9 @@ const (
 	connectingLabel = "connecting…"
 	// offlineLabel is the footer's own word for the state a send is refused in.
 	offlineLabel = "offline"
+	// loadingLabel stands in offline's slot while the server is up but still loading its model —
+	// the state a send is held in until the load ends.
+	loadingLabel = "loading"
 	// watchingLabel is the marker a watch puts before the watched workspace, so the path and branch
 	// that follow are never read as apogee's own ([footerSegWatching]).
 	watchingLabel = "watching"
@@ -4756,6 +4763,11 @@ func (m Model) upstreamSegments() []string {
 		return []string{label}
 	}
 	if m.opts.Model == "" && m.observesUpstream() {
+		if m.hb.loading {
+			// The server has answered — the offline slot says `loading` — so "connecting…" would be
+			// untrue, and there is no model yet to name in its place.
+			return nil
+		}
 		return []string{connectingLabel}
 	}
 	return []string{stripEscapes(displayModel(m.opts.Model))}

@@ -39,11 +39,12 @@ type heartbeatState struct {
 	// flight. That beat's landing answers the request; if it failed, it may have been sent before
 	// the server came back, so the landing issues one immediate follow-up instead of the usual tick.
 	wanted bool
-	// sendPending reports that a typed message was refused offline and the immediate check its ⏎
-	// asked for ([Model.checkThenSend]) has not answered yet. It is its own flag rather than a
+	// sendPending reports that a typed message was held — refused offline, or waiting on a server
+	// still loading its model — and the check its ⏎ asked for ([Model.checkThenSend]) has not
+	// answered it yet. It is its own flag rather than a
 	// non-empty sendDraft, because a ⏎ on an empty box that sends held rows or images pends too.
 	// The landing that answers the check resolves it ([Model.resolvePendingSend]): the message is
-	// sent on recovery or refused on failure. Only a server move — the switch fold's wholesale reset,
+	// sent on recovery, held again while the server is still loading, or refused on failure. Only a server move — the switch fold's wholesale reset,
 	// [Model.followFallback], [Model.foldServerBind] — drops it unresolved; a beat being armed or
 	// requested never does.
 	sendPending bool
@@ -59,6 +60,12 @@ type heartbeatState struct {
 	failures int
 	// offline is what the footer says and what a submit is refused against.
 	offline bool
+	// loading reports that the last idle beat found the server up but still loading its model
+	// (heartbeat.Loading). The footer says `loading` in offline's slot, a typed message is held
+	// rather than refused, and the chain beats at heartbeat.OfflineInterval until the load ends. It
+	// never counts toward the offline debounce, and it is never set beside offline: whichever of the
+	// two the last idle beat found is the one that stands.
+	loading bool
 	// everOnline records that at least one beat has landed. Before that there is nothing to weigh a
 	// failure against, so the first one is believed immediately.
 	everOnline bool
@@ -197,6 +204,11 @@ const offlineFailureThreshold = 2
 // transcript with one line every heartbeat.OfflineInterval while a server is down.
 const onlineNote = "server back online"
 
+// isNotServing reports whether the footer says the server cannot take a request right now: offline,
+// or up but still loading its model. It is the one question the crossing back to `Up`, the beat
+// cadence and the send gate ask of the two states alike.
+func (h heartbeatState) isNotServing() bool { return h.offline || h.loading }
+
 // offlineNote words the offline crossing, naming why the server could not be read when the monitor
 // has words for it.
 func offlineNote(failure string) string {
@@ -306,15 +318,15 @@ func (m Model) beatTick() tea.Cmd {
 
 // beatInterval is the cadence the tick chain runs on: the host's [Options.BeatInterval] when it
 // states one, whatever the offline state; otherwise heartbeat.OfflineInterval while the footer says
-// offline — so a server that comes back is noticed within seconds — and heartbeat.Interval while it
-// does not. It is read when a landed beat re-arms the chain, AFTER that beat is folded, so the beat
+// offline or loading — so a server that comes back, or finishes its load, is noticed within
+// seconds — and heartbeat.Interval while it says neither. It is read when a landed beat re-arms the chain, AFTER that beat is folded, so the beat
 // that crosses offline already schedules the short wait and the one that crosses back online the
 // long one.
 func (m Model) beatInterval() time.Duration {
 	if m.opts.BeatInterval > 0 {
 		return m.opts.BeatInterval
 	}
-	if m.hb.offline {
+	if m.hb.isNotServing() {
 		return heartbeat.OfflineInterval
 	}
 	return heartbeat.Interval
@@ -351,18 +363,21 @@ func (m Model) foldBeatMsg(msg beatMsg) (tea.Model, tea.Cmd) {
 			return next, beat
 		}
 	}
-	// A typed message refused offline is answered by the first landing that owes it no follow-up:
-	// a failed in-flight beat with a request outstanding went to its follow-up above, and the send
-	// waits for that one.
+	// A held message is answered by the first landing that owes it no follow-up: a failed
+	// in-flight beat with a request outstanding went to its follow-up above, and the send waits for
+	// that one.
 	if next.hb.sendPending {
-		return next.resolvePendingSend(msg.beat.State == heartbeat.Up)
+		return next.resolvePendingSend(msg.beat)
 	}
 	return next, next.beatTick()
 }
 
-// resolvePendingSend answers a typed message refused offline ([Model.checkThenSend]) with the
-// landing of the check it asked for, and re-arms the chain on its tick. A failed check refuses the
-// send the way submit always did (upstreamBlockNote) and leaves the message in the box. A check
+// resolvePendingSend answers a held message ([Model.checkThenSend]) with the landing of the check it
+// asked for, and re-arms the chain on its tick. A `Loading` landing answers nothing yet: the server
+// is up and finishing its load, so the message stays held for the next beat. A failed check —
+// absent, rejected or throttled — refuses the send with that beat's own words
+// ([notice.ServerOffline]), whether or not the beat crossed the footer offline, and leaves the
+// message in the box. A check
 // that crossed back online with the box still holding the draft sends it as ⏎ would now — through
 // [Model.sendAtIdle], so every gate a ⏎ meets (a refusing hold among them) still applies — but only
 // where a ⏎ would reach a send at all: idle, not watching, not in a run view, no modal pane up.
@@ -371,11 +386,14 @@ func (m Model) foldBeatMsg(msg beatMsg) (tea.Model, tea.Cmd) {
 // The send does not carry the tick in its batch: a batch's goroutine waits on every member, so a
 // tick batched there would park it for a whole beat interval beside the send. It carries a
 // [beatRearmMsg] instead, which returns at once and whose fold arms the tick on its own.
-func (m Model) resolvePendingSend(reachable bool) (tea.Model, tea.Cmd) {
+func (m Model) resolvePendingSend(beat heartbeat.Beat) (tea.Model, tea.Cmd) {
+	if beat.State == heartbeat.Loading {
+		return m, m.beatTick()
+	}
 	due := m.hb.sendDue
 	m.hb.sendPending, m.hb.sendDraft, m.hb.sendDue = false, "", false
-	if !reachable {
-		m.transcript.addNote(m.upstreamBlockNote())
+	if beat.State != heartbeat.Up {
+		m.transcript.addNote(notice.ServerOffline(m.opts.Endpoint, beat.Failure))
 		return m, m.beatTick()
 	}
 	if !due || m.state != stateIdle || m.watch.isActive || m.inRunView() || m.modalPaneOpen() {
@@ -397,10 +415,11 @@ func (m Model) foldBeatRearm(msg beatRearmMsg) (tea.Model, tea.Cmd) {
 	return m, m.beatTick()
 }
 
-// checkThenSend is submit's answer to a typed message while the server is OFFLINE: rather than only
-// refusing, it checks the server now — one `checking <endpoint>…` note and an immediate beat
-// ([Model.requestBeat], so a beat already in flight is waited for rather than stacked) — and pends
-// the send on that check ([Model.resolvePendingSend]). The message stays in the box meanwhile. A
+// checkThenSend is submit's answer to a typed message while the server is OFFLINE or LOADING: rather
+// than only refusing, it checks the server now — one `checking <endpoint>…` note and an immediate
+// beat ([Model.requestBeat], so a beat already in flight is waited for rather than stacked) — and
+// pends the send on that check ([Model.resolvePendingSend]), which holds it for as long as the
+// server is still loading. The message stays in the box meanwhile. A
 // second ⏎ while the check is out adds no note and no beat.
 func (m Model) checkThenSend(draft string) (tea.Model, tea.Cmd) {
 	if m.hb.sendPending {
@@ -442,7 +461,11 @@ func (m Model) checkThenSend(draft string) (tea.Model, tea.Cmd) {
 // note among them, are display-only (ADR 0022 addendum 0801). That too is read before the resets.
 func (m Model) foldBeat(beat heartbeat.Beat) Model {
 	at := m.landingContact()
-	if beat.State != heartbeat.Up {
+	switch beat.State {
+	case heartbeat.Up:
+	case heartbeat.Loading:
+		return m.foldBeatLoading()
+	default:
 		return m.foldBeatFailure(beat.Failure)
 	}
 	m.hb.failures = 0
@@ -452,12 +475,12 @@ func (m Model) foldBeat(beat heartbeat.Beat) Model {
 	m.hb.effort = beat.EffortSupport   // what the menu, the footer and the picker read (effortSupport)
 	// A shorter offering must not leave an open picker highlighting a row that no longer exists.
 	m.picker.clampSelection(m.pickerCount())
-	crossed := m.hb.offline
-	m.hb.offline = false
+	crossed := m.hb.isNotServing()
+	m.hb.offline, m.hb.loading = false, false
 	if crossed {
 		m.reportUpstream(false, "")
 	}
-	// A typed message refused offline waits on this crossing. The fold only records whether the box
+	// A held message waits on this crossing. The fold only records whether the box
 	// still holds what it held at ⏎; the send itself is the landing's ([Model.resolvePendingSend]),
 	// since a fold that returns only a Model has nowhere to put the worker it launches.
 	if crossed && m.hb.sendPending {
@@ -977,6 +1000,9 @@ func (m Model) foldBeatFailure(failure string) Model {
 	if !m.engineHolds().beatMayCount() {
 		return m
 	}
+	// The server that was loading no longer says so; whether it now reads offline is the debounce's
+	// call below, with the count the loading beats left untouched.
+	m.hb.loading = false
 	m.hb.failures++
 	m.hb.lastFailure = failure
 	if m.hb.offline || (m.hb.everOnline && m.hb.failures < offlineFailureThreshold) {
@@ -992,8 +1018,29 @@ func (m Model) foldBeatFailure(failure string) Model {
 	return m
 }
 
+// foldBeatLoading folds a beat the server answered with its "still loading the model" reply. The
+// server is up, so the beat is no failure: the offline debounce's count is left where it was, and a
+// footer that said offline stops saying so. While an Exchange or an actuation is in flight it is
+// ignored, exactly as a failure is ([Model.foldBeatFailure]), so nothing moves under work that holds
+// the engine. The crossing into loading — from online or from offline — is noted once, with the kind
+// the offline crossing uses, and published as not offline, since a Firing is refused only on a
+// server that gave no reply. Every further loading beat is silent until another state crosses out.
+func (m Model) foldBeatLoading() Model {
+	if !m.engineHolds().beatMayCount() || m.hb.loading {
+		return m
+	}
+	m.hb.offline, m.hb.loading = false, true
+	at := contactEvent
+	if !m.hb.everOnline && !m.hb.switched {
+		at = contactFirst
+	}
+	m.note(kindOffline, at, notice.ServerLoading(m.opts.Endpoint))
+	m.reportUpstream(false, "")
+	return m
+}
+
 // blockedUpstream reports whether there is nothing to send to right now: the heartbeat says the
-// server is offline, or no model is bound yet because the first beat has not landed (the async
+// server is offline or still loading its model, or no model is bound yet because the first beat has not landed (the async
 // cold start). It gates the three paths a HUMAN opens an Exchange with — a message, /continue, and
 // /compact — so a send fails loudly at the boundary instead of silently against a dead endpoint.
 // Everything else stays live: scrollback, /clear, /sessions, /version, /confine, Shift+Tab.
@@ -1012,12 +1059,13 @@ func (m Model) foldBeatFailure(failure string) Model {
 // With the monitor unwired it is always false: nothing observes the server, so the TUI has no
 // standing to refuse anything (and every pre-heartbeat test keeps its behaviour).
 func (m Model) blockedUpstream() bool {
-	return m.observesUpstream() && (m.hb.offline || m.opts.Model == "")
+	return m.observesUpstream() && (m.hb.isNotServing() || m.opts.Model == "")
 }
 
 // upstreamBlockNote words the refusal blockedUpstream produced: offline names the endpoint and,
-// when the monitor has them, the failure's own words; the pre-bind case says the truth instead —
-// the server has not answered YET, which on a cold start is a matter of seconds.
+// when the monitor has them, the failure's own words; loading names the endpoint and the load, never
+// "still connecting" — the server has answered; the pre-bind case says the truth instead — the
+// server has not answered YET, which on a cold start is a matter of seconds.
 //
 // The offline sentence is SHARED with every unattended Firing, which is refused on the same
 // finding (cmd/apogee/wire_firing.go's raise, off Beat.State.Answered — headless and the daemon
@@ -1036,7 +1084,10 @@ func (m Model) upstreamBlockNote() string {
 		// itself (submit → preboundRefusal).
 		return preboundNotice(m.opts.Prebound)
 	}
-	if !m.hb.offline {
+	switch {
+	case m.hb.loading:
+		return "cannot send — server loading its model (" + m.opts.Endpoint + ")"
+	case !m.hb.offline:
 		return "cannot send — still connecting to " + m.opts.Endpoint
 	}
 	return notice.ServerOffline(m.opts.Endpoint, m.hb.lastFailure)

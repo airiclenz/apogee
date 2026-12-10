@@ -42,10 +42,11 @@ const sessionLoadPhrase = "loading session…"
 // so it is no busy wait.
 //
 // Connecting is the footer's own condition — no model bound while something observes the Upstream —
-// narrowed by the two states in which no beat is coming soon to end it. An offline session is not
-// waiting on a first beat but refused (the footer says offline beside it), and a pre-bound one has no
+// narrowed by the states in which no beat is coming soon to end it. An offline session is not
+// waiting on a first beat but refused (the footer says offline beside it), a loading one has had its
+// answer — the server is up and finishing its load, and the footer says `loading` — and a pre-bound one has no
 // server for a beat to reach until the human picks one (ADR 0036); [ServerActs.CanObserve] holds in
-// both, so without the narrowing an idle session in either would tick forever for nothing.
+// each, so without the narrowing an idle session in any of them would tick forever for nothing.
 //
 // An MCP dial in flight is one word whatever the count of servers dialling ([MCPReconnectingNote],
 // ADR 0109). It ranks below connecting: with no model bound the session cannot run a Turn at all,
@@ -68,7 +69,7 @@ func (m Model) busyWait() (phrase string, ok bool) {
 	if m.naming {
 		return namingPhrase, true
 	}
-	if m.opts.Model == "" && m.observesUpstream() && !m.hb.offline && !m.prebound() {
+	if m.opts.Model == "" && m.observesUpstream() && !m.hb.isNotServing() && !m.prebound() {
 		return connectingLabel, true
 	}
 	if m.mcp.inFlight > 0 {

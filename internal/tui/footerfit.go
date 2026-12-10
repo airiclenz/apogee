@@ -132,13 +132,16 @@ func gitFooterSegment(pieces []footerSpan) footerSegment {
 // the order the row lays them out, each one empty where nothing has named it; mode is the
 // already-worded mode marker (its symbol, its word, and in Auto the blast radius that word runs
 // with), which the fit treats as ONE atom and never splits, and offline the bare word for the state
-// a send is refused in.
+// a send is refused or held in, with the tone it is painted in.
 //
 // width is the window, margin the width of the row's own lead and trailing margins ([bodyIndent]
 // in the painter's measure), and measure the authority every width in this file is taken with.
 type footerInput struct {
 	segments []footerSegment
 	offline  string
+	// offlineTone is the tone the offline slot's word is painted in: the error tone for `offline`,
+	// the warning tone for `loading`. The fit never reads it; it only rides to the layout.
+	offlineTone footerTone
 
 	mode string
 
@@ -177,7 +180,8 @@ type footerSegmentSpan struct {
 }
 
 // footerLayout is the composed row: the three plain runs the painter styles separately — info on
-// the footer's own tone, offline in the error tone, mode in the mode's colour — plus col, the
+// the footer's own tone, offline in its offlineTone (error for `offline`, warning for `loading`),
+// mode in the mode's colour — plus col, the
 // screen column the marker's first cell lands on, and hasMode, false only in the floor case where
 // the marker cannot seat whole and the row keeps the older truncated shape.
 //
@@ -192,12 +196,13 @@ type footerSegmentSpan struct {
 // 0 and the two left runs are truncated to the window — there is no marker to address, which is
 // why a click on the footer then names nothing.
 type footerLayout struct {
-	info    string
-	offline string
-	spans   []footerSegmentSpan
-	mode    string
-	col     int
-	hasMode bool
+	info        string
+	offline     string
+	offlineTone footerTone
+	spans       []footerSegmentSpan
+	mode        string
+	col         int
+	hasMode     bool
 }
 
 // span is the named segment's entry in the layout's span table, and false where the row does not
@@ -461,7 +466,10 @@ func (in footerInput) seat(info string) (footerLayout, bool) {
 	}
 	offline := in.offlineRun(info)
 	col := in.width - in.margin - in.measure.Width(in.mode)
-	return footerLayout{info: info, offline: offline, mode: in.mode, col: col, hasMode: true}, true
+	return footerLayout{
+		info: info, offline: offline, offlineTone: in.offlineTone,
+		mode: in.mode, col: col, hasMode: true,
+	}, true
 }
 
 // slack is how many columns a candidate left run leaves spare once the marker is seated against it
@@ -482,7 +490,8 @@ func (in footerInput) floorBudget(run string) int {
 		in.measure.Width(in.offlineRun(run)) - in.measure.Width(in.mode) - 1
 }
 
-// offlineRun words the offline segment the way the painter draws it: ✦-led while a left run
+// offlineRun words the offline segment — `offline`, or `loading` in its place — the way the painter
+// draws it: ✦-led while a left run
 // precedes it, and the bare word once the ladder has left it alone on the row, so the separator
 // travels with the segment rather than stranding a dangling ✦ at the row's start.
 func (in footerInput) offlineRun(info string) string {
@@ -508,7 +517,7 @@ func (in footerInput) floor() footerLayout {
 	budget := max(0, in.width-in.margin)
 	info = in.measure.Truncate(info, budget, "…")
 	offline = in.measure.Truncate(offline, max(0, budget-in.measure.Width(info)), "…")
-	return footerLayout{info: info, offline: offline}
+	return footerLayout{info: info, offline: offline, offlineTone: in.offlineTone}
 }
 
 // footerRun joins the left run's segments the way the footer reads, ✦-separated, with every

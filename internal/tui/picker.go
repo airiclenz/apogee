@@ -587,7 +587,8 @@ func (m Model) offeredModels() []heartbeat.ModelSummary {
 }
 
 // modelSwitchBlocked reports the honest line the ADVERTISED offering owes when there is nothing to
-// pick from, in the order the reasons stack: no monitor at all, a server that is not answering, a
+// pick from, in the order the reasons stack: no monitor at all, a server that is not answering or
+// still loading its model, a
 // display-frozen heartbeat (no rebind seam), and a server that has answered but advertised nothing.
 // Each is a note and no overlay — an empty pane would be a worse answer than the sentence explaining
 // it. It is the launcher-less branch's ladder alone: every rung is about what this server has told
@@ -596,9 +597,9 @@ func (m Model) modelSwitchBlocked() (string, bool) {
 	switch {
 	case !m.observesUpstream():
 		return "/model needs the upstream monitor — not wired", true
-	case m.hb.offline:
-		// The offline facts are already worded once (the endpoint, and why the last beat failed);
-		// saying them a second way here would only invite the two to drift.
+	case m.hb.isNotServing():
+		// The offline facts are already worded once (the endpoint, and why the last beat failed), and
+		// so are the loading ones; saying them a second way here would only invite the two to drift.
 		return m.upstreamBlockNote(), true
 	case !m.appliesRebinds():
 		return "model switching is unavailable — the display is read-only", true

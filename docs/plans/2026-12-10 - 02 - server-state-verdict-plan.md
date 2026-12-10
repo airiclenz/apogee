@@ -89,7 +89,14 @@ cmd/apogee/wire_firing.go — firingConfig, firingRouting; cmd/apogee/fallback.g
 **Closes:** beat-flags-composed
 **Commit:** `refactor(heartbeat): consumers read one Beat.State instead of raw flags`
 
-## 4. The TUI shows a loading server as loading and holds the send
+## 4. The TUI shows a loading server as loading and holds the send — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the footer's loading tone rides a new `offlineTone footerTone` field on footerInput/footerLayout (error for `offline`, warning for `loading`), painted by footerLeft through theme.footerToneStyle, rather than inside offlineRun, which returns only text.
+NOTES (2026-12-10): before the first bind while loading, upstreamSegments drops the "connecting…" model stand-in entirely and the offline slot's `loading` is the footer's one word for the state, so the footer never shows `loading` twice.
+NOTES (2026-12-10): upstreamBlockNote's loading branch (the refusal /continue, /compact and /model meet) is worded `cannot send — server loading its model (<endpoint>)`, inline in the TUI; the plan named the branch but not its words.
+NOTES (2026-12-10): entering loading publishes ReportUpstream(false, "") on every entry, from online as well as from offline; leaving it for Up publishes through the existing crossing; leaving it for a failure publishes only if that failure crosses offline.
+NOTES (2026-12-10): a ⏎ while loading reuses checkThenSend unchanged, so it writes the same `checking <endpoint>…` note an offline ⏎ writes before the hold.
+NOTES (2026-12-10): consequential edit — internal/tui/doc.go: made necessary by the loading fold changing the package doc's offline/held-send narration.
 
 Depends on item 3.
 

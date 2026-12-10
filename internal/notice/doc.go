@@ -21,7 +21,8 @@
 //     beat never answered. It was spelled out three times before it lived here, bound only by
 //     comments asking whoever edited one copy to go and visit the other two. UnresolvedHost
 //     (same file) is the detail that sentence carries when the endpoint's host name did not
-//     resolve, in place of a bare `lookup … no such host`.
+//     resolve, in place of a bare `lookup … no such host`. ServerLoading (same file) is the line a
+//     session notes when the server answers but is still loading its model, so a send waits.
 //
 //   - WindowUnknown (window.go) is the honesty line for a binding whose context window nobody
 //     could name — the Budget binds against the window, so with none known it is inactive, and
