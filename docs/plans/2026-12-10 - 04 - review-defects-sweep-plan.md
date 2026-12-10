@@ -76,7 +76,11 @@ cmd/apogee/e2e_offline_recovery_test.go — TestE2ELoadingServerHoldsSend; docs/
 - `go test -race -count=3 -run TestE2ELoadingServerHoldsSend ./cmd/apogee/`
 **Commit:** `test(stubllm): release a held discovery in place; close the loading-hold flake`
 
-## 3. Driven proof that remembered picks are not external edits
+## 3. Driven proof that remembered picks are not external edits — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the barrier waits for an applied-keys row naming `auto-compact` (not just any `appliedNote` row as the plan's `drv.WaitText(appliedNote)` says), so a separate earlier note about `servers` cannot satisfy the wait before the barrier's own note lands; both tests share it through a new helper `assertOwnWriteUnreported`, and a second helper `waitConfigCarries` polls config.yaml for the write (`model: livestate-model-picked`, `launch-profile: beta`) before the barrier.
+NOTES (2026-12-10): the model-pick test uses a home with no model hint (upstreamHome + sidePanelOffConfig + an explicit `remember-model: true`) and waits for the footer to carry the first model before opening `/model`, as TestE2EFooterModelClickListsTheAdvertisedModels does, so the picker's rows have arrived. In the launcher test the assertions sit after `drv.WaitGone("loading beta")` and its existing `waitIdle`, before the first submit.
+NOTES (2026-12-10): bite-checked by commenting out `w.refreshBaseline()` in recordModelChoice and recordLaunchProfile: both tests failed on "applied: servers, auto-compact" and the `servers ~` row; reverted. The key-migration writes (SaveServerKeyCommand, SaveServerPlaintextKeyOK) stay pinned by TestKeyOfferAnswersAreNotExternalEdits — say so in the close reason.
 
 **What:**
 **Goal:** driven e2e tests pick a model with `remember-model` on and load a Launch profile, and assert config.yaml carries the write while the transcript shows no "config changed on disk" note and the `/settings` `servers` row carries no edited-outside mark.

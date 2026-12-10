@@ -389,6 +389,12 @@ func TestE2ELiveStateLauncherMoveKeepsTheSessionWorking(t *testing.T) {
 	// next prompt is answered by the SECOND stub and the first is never asked again.
 	drv.WaitGone("loading beta")
 	waitIdle(drv)
+
+	// The load remembered its profile on the entry (recordLaunchProfile), and that write is apogee's
+	// own: asked here, before the first prompt, while any note the load left is still on screen.
+	waitConfigCarries(t, drv, sess.Home(), "launch-profile: beta")
+	assertOwnWriteUnreported(t, drv, sess.Home())
+
 	before := len(first.Requests())
 	submit(drv, "Hello from the new server.")
 	drv.WaitFor(func() bool { return len(second.Requests()) > 0 },
@@ -415,6 +421,50 @@ func TestE2ELiveStateLauncherMoveKeepsTheSessionWorking(t *testing.T) {
 			t.Errorf("the fan-out has no block for the delegate %q:\n%s", name, fanned)
 		}
 	}
+
+	if err := sess.Quit(); err != nil {
+		t.Fatalf("the run returned %v; want a clean quit", err)
+	}
+}
+
+// livePickedModel is the second model the pick test's stub advertises: the one the picker switches
+// to, and so the one the remembered pick writes onto the session's entry.
+const livePickedModel = "livestate-model-picked"
+
+// TestE2ELiveStateModelPickIsNotAnExternalEdit is ADR 0041 decision 8 driven through a `/model`
+// pick: with `remember-model` on, the pick writes `model:` onto the session's `servers:` entry
+// (recordModelChoice), and the config watcher must not hand that write back as an edit made outside
+// — no "config changed on disk" naming `servers`, and no watcher mark on the `servers` row.
+//
+// The home names no model, so the footer carries one only once the first beat has bound it — and
+// that beat is the one that hands the picker its rows (TestE2EFooterModelClickListsTheAdvertisedModels).
+func TestE2ELiveStateModelPickIsNotAnExternalEdit(t *testing.T) {
+	t.Parallel()
+
+	script := loadScript(t, "livestate")
+	script.Discovery = stubllm.Discovery{
+		Models: []stubllm.DiscoveredModel{{ID: script.Model}, {ID: livePickedModel}},
+	}
+	stub := stubllm.New(t, script)
+	home := upstreamHome(t, stub.URL)
+	appendHomeConfig(t, home, sidePanelOffConfig+"remember-model: true\n")
+
+	drv := tuitest.NewDriver(t, liveStateSize)
+	sess := launchTUIOn(t, drv, stub, home, "")
+	waitIdle(drv)
+	drv.WaitFor(func() bool {
+		_, _, ok := footerModelCell(drv.Frame(), script.Model)
+		return ok
+	}, tuitest.Awaiting("the first beat to bind "+script.Model))
+
+	submit(drv, "/model")
+	drv.WaitText(modelPaneMarker)
+	paneGoTo(t, drv, livePickedModel)
+	drv.Press(tuitest.Enter)
+	drv.WaitGone(modelPaneMarker)
+
+	waitConfigCarries(t, drv, home, "model: "+livePickedModel)
+	assertOwnWriteUnreported(t, drv, home)
 
 	if err := sess.Quit(); err != nil {
 		t.Fatalf("the run returned %v; want a clean quit", err)
@@ -601,6 +651,58 @@ func rowsContaining(f tuitest.Frame, want string) int {
 		}
 	}
 	return n
+}
+
+// waitConfigCarries waits for the home's config.yaml to hold line: the write a test is about to
+// ask the watcher about has landed on disk.
+func waitConfigCarries(t *testing.T, drv *tuitest.Driver, home, line string) {
+	t.Helper()
+
+	path := filepath.Join(home, "config.yaml")
+	drv.WaitFor(func() bool {
+		body, err := os.ReadFile(path)
+		return err == nil && strings.Contains(string(body), line)
+	}, tuitest.Awaiting("config.yaml to carry "+strconv.Quote(line)))
+}
+
+// assertOwnWriteUnreported fails when a write apogee made to the `servers:` list itself came back
+// as an edit made outside (ADR 0041 decision 8): an applied-keys note naming `servers`, or the
+// watcher's mark on the `servers` row.
+//
+// Every claim here is an absence, and an absence polled on its own passes on its first read — so a
+// second process first saves an unrelated live key, and the claims are read only once the note for
+// THAT save is on screen. By then the watcher has re-read past the earlier write, and anything it
+// made of that write is painted: folded into the same note, or a note of its own above it.
+func assertOwnWriteUnreported(t *testing.T, drv *tuitest.Driver, home string) {
+	t.Helper()
+
+	appendHomeConfig(t, home, watchedCompactKey+": false\n")
+	drv.WaitFor(func() bool {
+		for _, row := range drv.Frame().Rows() {
+			if strings.Contains(row, appliedNote) && strings.Contains(row, watchedCompactKey) {
+				return true
+			}
+		}
+		return false
+	}, tuitest.Awaiting("the applied-keys note naming "+watchedCompactKey))
+
+	frame := drv.Frame()
+	if n := rowsContaining(frame, appliedNote); n != 1 {
+		t.Errorf("apogee's own write and one save on disk left %d applied-keys lines; want exactly one:\n%s", n, frame)
+	}
+	note := rowContaining(t, frame, appliedNote)
+	applied := note[strings.Index(note, appliedNote)+len(appliedNote):]
+	for _, key := range strings.Fields(strings.ReplaceAll(applied, ",", " ")) {
+		if key == "servers" {
+			t.Errorf("the applied-keys note %q names servers: apogee's own write came back as an edit", note)
+		}
+	}
+
+	openSettings(drv)
+	if row := settingsRow(t, drv, "servers"); strings.HasSuffix(sansSourceMark(row), watchedMark) {
+		t.Errorf("the row %q carries %q after a write apogee made itself", row, watchedMark)
+	}
+	closePane(drv, settingsHint)
 }
 
 // launcherHome writes an apogee home whose one server entry has the launcher integration ON. It is
