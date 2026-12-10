@@ -70,7 +70,9 @@ Also: `internal/gitexec/doc.go` names the child-config reader as the package's o
 **Acceptance:** `go build ./... && go test -race -count=1 ./internal/gitexec/`
 **Commit:** `feat(gitexec): read a confined child's git config through the Host`
 
-## 3. The Agent builds every Confinement handle in one place
+## 3. The Agent builds every Confinement handle in one place — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): consequential edit — internal/domain/confinement.go: made necessary by binding ReadGitConfig in a.confinement (the field comment said nil is "what every production handle carries")
 
 Depends on item 2.
 

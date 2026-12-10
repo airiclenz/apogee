@@ -1065,6 +1065,21 @@ func (a *Agent) confinementBoxOf(cfg domain.Config) domain.ConfinementBox {
 	return cfg.ConfinementBox()
 }
 
+// confinement is the one place the Agent builds a domain.Confinement handle: confiner and box,
+// plus the host-side git config read the spawner runs before a confined child starts
+// (ReadGitConfig), bound to the Agent's own gitHost so that read resolves and fences git through
+// the same Host as every other git the Agent runs (gitexec.Host.ChildConfigReader).
+//
+// The confiner is a parameter, not a.cfg.Confiner: a sync reaction is confined by the Config its
+// caller was built with (syncPermitCtx), which a Rebind may since have replaced on the live Agent.
+func (a *Agent) confinement(confiner domain.Confiner, box domain.ConfinementBox) domain.Confinement {
+	return domain.Confinement{
+		Confiner:      confiner,
+		Box:           box,
+		ReadGitConfig: a.gitHost.ChildConfigReader(box),
+	}
+}
+
 // errConfinementUnavailable is what syncPermitCtx answers when the operator asked for workspace
 // confinement and the host cannot provide it: there is no permit to mint, so the reaction's
 // command is never spawned. It is the sync lane's one refusal, and it is deliberately a plain
@@ -1108,7 +1123,7 @@ func (a *Agent) syncPermitCtx(ctx context.Context, cfg *domain.Config) (context.
 	if !canConfineFS(cfg.Confiner) {
 		return nil, errConfinementUnavailable
 	}
-	conf := domain.Confinement{Confiner: cfg.Confiner, Box: a.confinementBoxOf(*cfg)}
+	conf := a.confinement(cfg.Confiner, a.confinementBoxOf(*cfg))
 	ctx = domain.WithSubprocessPermit(ctx, domain.SubprocessPermit{Confinement: &conf})
 	return domain.WithConfinement(ctx, conf), nil
 }
@@ -1148,7 +1163,7 @@ func writeEscapeCtx(ctx context.Context, verdict resolution) context.Context {
 func (a *Agent) executeRun(ctx context.Context, turn int, tool domain.Tool, call domain.ToolCall, verdict resolution) (domain.ToolResult, dispatchOutcome) {
 	ctx = writeEscapeCtx(ctx, verdict)
 	if verdict.confineChildren {
-		ctx = domain.WithConfinement(ctx, domain.Confinement{Confiner: a.cfg.Confiner, Box: verdict.box})
+		ctx = domain.WithConfinement(ctx, a.confinement(a.cfg.Confiner, verdict.box))
 	}
 	result, outcome := a.executeTool(ctx, turn, tool, call, nil /* no confinement box */)
 	if outcome == dispatchCancelled {
@@ -1771,10 +1786,7 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 		// Install the Confinement handle so the subprocess tool confines the command it
 		// launches. resolve() chose Confine only after confirming caps (§4), so the Confiner is
 		// non-nil and fs-confinement-capable here.
-		ctx = domain.WithConfinement(ctx, domain.Confinement{
-			Confiner: a.cfg.Confiner,
-			Box:      *box,
-		})
+		ctx = domain.WithConfinement(ctx, a.confinement(a.cfg.Confiner, *box))
 	}
 
 	// The undo journal's PRE image, taken lazily on the first write-capable call of the Exchange

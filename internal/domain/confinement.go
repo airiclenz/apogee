@@ -230,9 +230,10 @@ type Confinement struct {
 	Confiner Confiner
 	Box      ConfinementBox
 	// ReadGitConfig is the host-side git config read the spawner runs before a confined child
-	// starts, to learn which credential helpers that child's git would run. nil — what every
-	// production handle carries — means internal/subprocess's own os/exec reader; a test sets it
-	// to stub the read per handle rather than swapping a package var other tests also read.
+	// starts, to learn which credential helpers that child's git would run. Every handle the
+	// Agent builds carries its gitexec Host's reader (gitexec.Host.ChildConfigReader); nil means
+	// internal/subprocess's own os/exec reader. A test sets it to stub the read per handle rather
+	// than swapping a package var other tests also read.
 	ReadGitConfig GitConfigReader
 }
 
