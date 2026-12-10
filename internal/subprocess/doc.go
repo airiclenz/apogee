@@ -30,8 +30,9 @@
 // scratchenv.go seeds a confined child's temp and cache variables beneath the session scratch dir
 // (ScratchEnv), the one seed the funnel and console_open share.
 // credentialoverride.go reads the operator's credential helpers host-side and builds the git config
-// override that makes a confined child's git skip Git Credential Manager and fail at once where it
-// would otherwise wait on a login.
+// override that makes a confined child's git skip Git Credential Manager, and holds the empty
+// askpass entries every confined spawn carries, so a confined git fails at once where it would
+// otherwise wait on a login.
 // cmdline_unix.go is a no-op because execve takes a real argv; cmdline_other.go hands Windows the
 // raw command line verbatim through SysProcAttr.CmdLine, bypassing the argv joining cmd.exe cannot
 // read.

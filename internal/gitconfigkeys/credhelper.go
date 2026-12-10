@@ -75,7 +75,8 @@ func ParseCredentialHelpers(output []byte) []CredentialHelper {
 // ending with no helper at all. The new entries are numbered after the
 // operator's own GIT_CONFIG_COUNT entries, which stay as they are, and the count is raised to
 // cover both. GIT_TERMINAL_PROMPT=0 closes the list, so git fails at once where a login would
-// otherwise prompt; askpass settings are left alone.
+// otherwise prompt. The askpass variables are not this override's: a confined spawn empties them
+// on its own, with or without Git Credential Manager (internal/subprocess, ConfinementHandoff).
 //
 // An inherited GIT_CONFIG_COUNT git would reject as bogus (not a non-negative decimal) also
 // yields nil: every git the child starts already fails on it, and the override must not hide it.

@@ -231,9 +231,10 @@ func (t *ConsoleOpen) consoleArgv(ctx context.Context, callID, command string) (
 // (subprocess.ConfinementHandoff): no handle on ctx is an unconfined run with nil Prepare (how the
 // process layer spells "nothing to prepare"); a handle carrying no Confiner fails CLOSED as
 // ErrConfinementUnavailable, the same refusal runSubprocess makes; a live handle yields the hook
-// that confines the assembled cmd and seeds the scratch env after it (the Git Credential Manager
-// override ahead of the seed). The box and whether the override was applied ride only on the
-// funnel's result — a Console renders no denial or login label — so both are dropped here.
+// that confines the assembled cmd and seeds the scratch env after it (the empty askpass entries
+// and the Git Credential Manager override ahead of the seed). The box and whether the override
+// was applied ride only on the funnel's result — a Console renders no denial or login label — so
+// both are dropped here.
 func consolePrepare(ctx context.Context, program string) (func(*exec.Cmd) error, bool, error) {
 	prepare, confined, _, err := subprocess.ConfinementHandoff(ctx, program)
 	if prepare == nil {

@@ -167,7 +167,8 @@ type SubprocessResult struct {
 	Confined bool
 	// OverrideApplied reports that the confined spawn appended the git config override that makes
 	// the child's git skip Git Credential Manager (ConfinementHandoff) — the operator's effective
-	// git config named such a helper. A caller's rendering keys on it to explain why a git login
+	// git config named such a helper. The empty askpass entries every confined spawn carries
+	// (ConfinementHandoff) do not set it. A caller's rendering keys on it to explain why a git login
 	// failed inside the box; it is always false on an unconfined run.
 	OverrideApplied bool
 	// Box is the confinement policy the run actually executed under, carried through so the
@@ -472,9 +473,11 @@ func combinedOutput(out *CappedBuffer, spec SubprocessSpec) string {
 //     wrapped, for the same demote), and only then appends the seeded variables, AFTER
 //     cmd.Environ() so they win os/exec's last-wins duplicate resolution and after Confine so the
 //     wrapper the backend interposed inherits them too. Ahead of the seed, so the seed stays last,
-//     it appends the git config override that makes the child's git skip Git Credential Manager
-//     (credentialManagerOverride), read host-side before Confine from the cmd as the spawner
-//     assembled it; prepare reports whether it appended one. confined is true and box is the
+//     it appends the empty askpass entries that make a confined git ask no askpass program for a
+//     login (askpassReset) on every spawn, then the git config override that makes the child's
+//     git skip Git Credential Manager (credentialManagerOverride), read host-side before Confine
+//     from the cmd as the spawner assembled it; prepare reports whether it appended that
+//     override — the askpass entries alone do not count. confined is true and box is the
 //     policy the run executes under, for the spawner's denial labels to name the writable roots
 //     from.
 //
@@ -505,10 +508,9 @@ func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec
 		if err := handle.Confiner.Confine(ctx, handle.Box, cmd); err != nil {
 			return false, fmt.Errorf("confine %s: %w", program, err)
 		}
-		if override != nil || seed != nil {
-			env := append(cmd.Environ(), override...)
-			cmd.Env = append(env, seed...)
-		}
+		env := append(cmd.Environ(), askpassReset()...)
+		env = append(env, override...)
+		cmd.Env = append(env, seed...)
 		return override != nil, nil
 	}
 	return prepare, true, &handle.Box, nil

@@ -63,7 +63,11 @@ NOTES (2026-12-10): no CLOSES — the item text calls itself a fix of the overri
 **Acceptance:** `go test -race -count=1 ./internal/gitconfigkeys/`
 **Commit:** `fix(gitconfigkeys): keep helpers a GCM-only reset would drop in the confined override`
 
-## 2. Confined spawns run git with no askpass program
+## 2. Confined spawns run git with no askpass program — ✅ DONE (2026-12-10)
+NOTES (2026-12-10): askpass entries live in a separate `askpassReset()` in credentialoverride.go, appended by `ConfinementHandoff` on every confined spawn (caller env, askpass, GCM override, seed), instead of inside `credentialManagerOverride`, so that function's nil result still means "no GCM override" and `OverrideApplied` keeps meaning "GCM was skipped".
+NOTES (2026-12-10): consequential edit — internal/subprocess/doc.go: made necessary by credentialoverride.go now also holding the askpass entries (its one-line file description).
+NOTES (2026-12-10): the "unconfined gets none" row is the existing absent-handle row of TestConfinementHandoff (prepare is nil, so nothing can join the env) plus TestRunSubprocessOverrideNeverTouchesAnUnconfinedRun (byte-for-byte env); no new row added for it.
+NOTES (2026-12-10): `sandbox-git-auth-hangs` is not listed under CLOSES: the plan's header closes it, and items after this one still carry parts of it.
 
 **What:** part of `sandbox-git-auth-hangs` (ADR 0113 decision 9, `adr-0056-amend-1210`): a confined git that falls back to an askpass (VS Code's `askpass.sh`) is denied on its bare `mktemp` or waits, and never fails fast. A set-but-empty `GIT_ASKPASS` makes git skip `core.askPass` and `SSH_ASKPASS` (verified against git's prompt.c in the held plan's review).
 **Regression guard.** Every comment saying an askpass program is left alone, or that prepare appends only the GCM override, is rewritten — not only the `CredentialManagerOverride` line (also the `credentialManagerOverride`, `ConfinementHandoff` and `consolePrepare` docs; find them with `grep -rn -i 'askpass\|credential manager override' internal/`). The change costs two things, named here and in item 11's manual paragraph: `SSH_ASKPASS=` also stops a confined ssh, scp, rsync or git-over-ssh from asking a desktop askpass for a key passphrase, and a token-echo `GIT_ASKPASS` that answers a confined push today no longer does. The new test's subtests UNSET the other two askpass variables (`t.Setenv`, then `os.Unsetenv`) and clear an inherited `GIT_ASKPASS` the same way — never set them blank, which is the fix itself and would let the pre-item tree pass.

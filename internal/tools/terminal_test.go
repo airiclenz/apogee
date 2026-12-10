@@ -1381,3 +1381,93 @@ func TestTerminal_ConfinedGitFailsFastWithoutTheCredentialManager(t *testing.T) 
 		})
 	}
 }
+
+// TestTerminal_ConfinedGitSkipsTheAskpassProgram is the other half of sandbox-git-auth-hangs: a
+// confined `git ls-remote` against a remote that asks for a login, where no credential helper
+// answers and the host names an askpass program that never returns (an IDE's askpass script
+// waiting on a window), must not run that program. Every confined spawn empties GIT_ASKPASS and
+// SSH_ASKPASS, so git looks no further than the empty GIT_ASKPASS — not at core.askPass, not at
+// SSH_ASKPASS — and fails at once on the terminal prompt the confined run cannot open.
+//
+// Each subtest names the blocking script in one of git's three askpass sources and UNSETS the
+// other two variables (never blanks them: a blank GIT_ASKPASS is the fix itself, and would let a
+// tree without it pass). The test owns git's whole config through the environment (no
+// t.Parallel): the system config is off and the global one is a file of the subtest's own.
+func TestTerminal_ConfinedGitSkipsTheAskpassProgram(t *testing.T) {
+	if !hostShellIsPOSIX() {
+		t.Skip("POSIX shell and a shell-script askpass program")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="apogee-test"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer remote.Close()
+	command := "git ls-remote " + remote.URL + "/repo.git"
+
+	for _, tc := range []struct {
+		name         string
+		askpassEnv   string
+		globalConfig func(askpass string) string
+	}{
+		{name: "GIT_ASKPASS", askpassEnv: "GIT_ASKPASS", globalConfig: func(string) string { return "" }},
+		{name: "core.askPass", globalConfig: func(askpass string) string { return "[core]\n\taskPass = " + askpass + "\n" }},
+		{name: "SSH_ASKPASS", askpassEnv: "SSH_ASKPASS", globalConfig: func(string) string { return "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scriptDir := t.TempDir()
+			marker := filepath.Join(scriptDir, "askpass-ran")
+			askpass := filepath.Join(scriptDir, "askpass")
+			script := "#!/bin/sh\ntouch " + strconv.Quote(marker) + "\nexec sleep 600\n"
+			if err := os.WriteFile(askpass, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			globalConfig := filepath.Join(scriptDir, "gitconfig")
+			if err := os.WriteFile(globalConfig, []byte(tc.globalConfig(askpass)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			unsetEnvForTest(t, "GIT_ASKPASS")
+			unsetEnvForTest(t, "SSH_ASKPASS")
+			if tc.askpassEnv != "" {
+				t.Setenv(tc.askpassEnv, askpass)
+			}
+			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+			t.Setenv("GIT_CONFIG_GLOBAL", globalConfig)
+			t.Setenv("NO_PROXY", "127.0.0.1")
+			t.Setenv("no_proxy", "127.0.0.1")
+			root := t.TempDir()
+			ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(60*time.Second))
+			defer cancel()
+			ctx = domain.WithConfinement(ctx, domain.Confinement{
+				Confiner: &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+				Box:      domain.ConfinementBox{WorkspaceRoot: root},
+			})
+			call := domain.ToolCall{ID: "c1", Tool: "terminal",
+				Arguments: []byte(fmt.Sprintf(`{"command":%q,"timeout_seconds":600}`, command))}
+
+			res, err := NewTerminal(root, nil).Execute(ctx, call)
+
+			if err != nil {
+				t.Fatalf("Execute err = %v, want nil — git waited on the askpass program past the test's budget", err)
+			}
+			if !res.IsError || strings.Contains(res.Content, "command timed out") {
+				t.Errorf("result = %q (IsError=%v), want git's own login failure, not a timeout", res.Content, res.IsError)
+			}
+			if _, statErr := os.Stat(marker); !errors.Is(statErr, os.ErrNotExist) {
+				t.Errorf("stat %s = %v, want not-exist — the confined git ran the askpass program", marker, statErr)
+			}
+		})
+	}
+}
+
+// unsetEnvForTest removes key from the process environment for the rest of the test and restores
+// its earlier value afterwards: t.Setenv records the restore, os.Unsetenv then clears it.
+func unsetEnvForTest(t *testing.T, key string) {
+	t.Helper()
+	t.Setenv(key, "")
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatalf("unset %s: %v", key, err)
+	}
+}

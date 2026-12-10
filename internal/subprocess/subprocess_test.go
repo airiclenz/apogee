@@ -82,9 +82,11 @@ func TestRunSubprocessNilConfinerFailsClosed(t *testing.T) {
 }
 
 // TestConfinementHandoff pins the one handoff rule both spawners read a handle through: no
-// handle is an unconfined run with nothing to prepare; a handle with no Confiner is refused
-// closed; a live handle yields a hook that confines the cmd and then seeds the scratch env on top
-// of the cmd's own environment — the order the console and the funnel both depend on.
+// handle is an unconfined run with nothing to prepare, so nothing joins its environment; a handle
+// with no Confiner is refused closed; a live handle yields a hook that confines the cmd and then
+// adds the empty askpass entries, any Git Credential Manager override and the scratch seed, in
+// that order, on top of the cmd's own environment — the order the console and the funnel both
+// depend on.
 func TestConfinementHandoff(t *testing.T) {
 	t.Parallel()
 
@@ -137,8 +139,12 @@ func TestConfinementHandoff(t *testing.T) {
 			t.Errorf("Confine called %d times, want 1", confiner.confined)
 		}
 		seeded := "TMPDIR=" + filepath.Join(scratch, "tmp")
-		if len(cmd.Env) < 3 || cmd.Env[0] != "PATH=/usr/bin" || cmd.Env[len(cmd.Env)-len(scratchEnvEntries)] != seeded {
-			t.Errorf("cmd.Env = %q, want the caller's entries first and %q leading the seed", cmd.Env, seeded)
+		seedStart := len(cmd.Env) - len(scratchEnvEntries)
+		if seedStart < 3 || cmd.Env[0] != "PATH=/usr/bin" || cmd.Env[seedStart] != seeded {
+			t.Errorf("cmd.Env = %q, want the caller's entries first and %q leading the seed, last", cmd.Env, seeded)
+		}
+		if seedStart >= 3 && !slices.Contains(cmd.Env[:seedStart], "GIT_ASKPASS=") {
+			t.Errorf("cmd.Env = %q, want the empty askpass entries ahead of the seed", cmd.Env)
 		}
 		if info, err := os.Stat(filepath.Join(scratch, "tmp")); err != nil || !info.IsDir() {
 			t.Errorf("scratch/tmp was not created by the hook: %v", err)
@@ -241,14 +247,16 @@ func TestConfinementHandoff(t *testing.T) {
 			t.Errorf("reader saw dir %q, env %q, handle %v; want the child's dir %q, its env %q and no handle",
 				reader.dir, reader.environ, reader.sawHandle, cmd.Dir, childEnv)
 		}
+		askpass := []string{"GIT_ASKPASS=", "SSH_ASKPASS="}
 		override := []string{
 			"GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=",
 			"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=store",
 			"GIT_CONFIG_COUNT=3", "GIT_TERMINAL_PROMPT=0",
 		}
-		want := append(append(slices.Clone(childEnv), override...), "TMPDIR="+filepath.Join(scratch, "tmp"))
-		if got := cmd.Env[:len(want)]; !slices.Equal(got, want) || len(cmd.Env) != len(childEnv)+len(override)+len(scratchEnvEntries) {
-			t.Errorf("cmd.Env = %q, want the caller's entries, then %q, then the seed", cmd.Env, override)
+		want := slices.Concat(childEnv, askpass, override, []string{"TMPDIR=" + filepath.Join(scratch, "tmp")})
+		wantLength := len(childEnv) + len(askpass) + len(override) + len(scratchEnvEntries)
+		if len(cmd.Env) != wantLength || !slices.Equal(cmd.Env[:len(want)], want) {
+			t.Errorf("cmd.Env = %q, want the caller's entries, then %q, then %q, then the seed", cmd.Env, askpass, override)
 		}
 	})
 
@@ -276,11 +284,53 @@ func TestConfinementHandoff(t *testing.T) {
 			if err != nil || overrideApplied {
 				t.Errorf("%s: prepare = (%v, %v), want (false, nil)", name, overrideApplied, err)
 			}
-			if !slices.Equal(cmd.Env, []string{"PATH=/usr/bin"}) {
-				t.Errorf("%s: cmd.Env = %q, want the caller's env untouched", name, cmd.Env)
+			if want := []string{"PATH=/usr/bin", "GIT_ASKPASS=", "SSH_ASKPASS="}; !slices.Equal(cmd.Env, want) {
+				t.Errorf("%s: cmd.Env = %q, want the caller's env and the empty askpass entries only: %q", name, cmd.Env, want)
 			}
 		}
 	})
+
+	// An askpass program runs inside the box like any other child, so a confined git must never
+	// reach one, Git Credential Manager or not: the empty entries are appended after the caller's
+	// own, so os/exec's last-wins resolution hands the child empty values for both.
+	t.Run("confined without Git Credential Manager still empties both askpass variables", func(t *testing.T) {
+		t.Parallel()
+		reader := &stubGitConfigReader{output: "credential.helper\nosxkeychain\x00"}
+		ctx := domain.WithConfinement(context.Background(), domain.Confinement{
+			Confiner:      &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+			Box:           domain.ConfinementBox{WorkspaceRoot: t.TempDir()},
+			ReadGitConfig: reader.read,
+		})
+		prepare, _, _, err := ConfinementHandoff(ctx, "sh")
+		if err != nil {
+			t.Fatalf("ConfinementHandoff err = %v, want nil", err)
+		}
+		cmd := exec.Command("sh")
+		cmd.Env = []string{"PATH=/usr/bin", "GIT_ASKPASS=/ide/askpass.sh", "SSH_ASKPASS=/usr/bin/ssh-askpass"}
+
+		overrideApplied, err := prepare(cmd)
+
+		if err != nil || overrideApplied {
+			t.Fatalf("prepare = (%v, %v), want (false, nil) — the askpass entries are no override", overrideApplied, err)
+		}
+		for _, variable := range []string{"GIT_ASKPASS", "SSH_ASKPASS"} {
+			if got := lastValue(cmd.Env, variable); got != "" {
+				t.Errorf("the child resolves %s to %q, want it set and empty (cmd.Env = %q)", variable, got, cmd.Env)
+			}
+		}
+	})
+}
+
+// lastValue returns the value os/exec hands a child for key from env, which resolves a duplicate
+// key last-wins, or a sentinel naming the key as missing when env does not set it at all.
+func lastValue(env []string, key string) string {
+	value := "<" + key + " unset>"
+	for _, entry := range env {
+		if name, rest, found := strings.Cut(entry, "="); found && name == key {
+			value = rest
+		}
+	}
+	return value
 }
 
 // stubGitConfigReader is a per-handle domain.GitConfigReader: it answers every read with output
@@ -675,7 +725,8 @@ func TestRunSubprocessUnconfinedRunKeepsTheHostEnv(t *testing.T) {
 // TestRunSubprocessConfinedRunReportsTheCredentialOverride pins the override at the funnel: a
 // confined run whose operator config names Git Credential Manager starts its child with git told
 // to skip it and never to prompt, and says so on the result (OverrideApplied); a config naming no
-// such helper leaves both the child and the result as they were.
+// such helper leaves the prompt, the config count and the result as they were. Either way the
+// child's askpass variables are set and empty.
 func TestRunSubprocessConfinedRunReportsTheCredentialOverride(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell canary; the override it pins is platform-independent")
@@ -688,8 +739,8 @@ func TestRunSubprocessConfinedRunReportsTheCredentialOverride(t *testing.T) {
 		wantOutput   string
 		wantOverride bool
 	}{
-		{name: "manager configured", listing: "credential.helper\nmanager\x00", wantOutput: "0 1", wantOverride: true},
-		{name: "no manager", listing: "credential.helper\nstore\x00", wantOutput: "unset unset"},
+		{name: "manager configured", listing: "credential.helper\nmanager\x00", wantOutput: "0 1 [] []", wantOverride: true},
+		{name: "no manager", listing: "credential.helper\nstore\x00", wantOutput: "unset unset [] []"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -700,7 +751,7 @@ func TestRunSubprocessConfinedRunReportsTheCredentialOverride(t *testing.T) {
 				ReadGitConfig: reader.read,
 			})
 			spec := SubprocessSpec{
-				Argv: []string{"/bin/sh", "-c", `echo "${GIT_TERMINAL_PROMPT-unset} ${GIT_CONFIG_COUNT-unset}"`},
+				Argv: []string{"/bin/sh", "-c", `echo "${GIT_TERMINAL_PROMPT-unset} ${GIT_CONFIG_COUNT-unset} [${GIT_ASKPASS-unset}] [${SSH_ASKPASS-unset}]"`},
 				Env:  []string{"PATH=" + os.Getenv("PATH")},
 			}
 
