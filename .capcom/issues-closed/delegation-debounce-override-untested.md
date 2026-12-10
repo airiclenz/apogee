@@ -1,11 +1,13 @@
 ---
 title: delegationWiring.noticeDebounce override is never set, so debounce()'s override branch is untested
-status: open
+status: done
 type: task
 priority: 4
 labels: [testing]
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-10T16:39:19Z
+closed: 2026-12-10T21:58:15Z
+reason: "Item 1 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27): rootDeps.delegationNoticeDebounce sets delegationWiring.noticeDebounce, and the driven offline test shortens the debounce through it."
 ---
 
 Deferred out of the 2026-12-10 - 02 - server-state-verdict-plan run (item 6).

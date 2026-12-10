@@ -1,10 +1,12 @@
 ---
 title: A compaction summary on a server with a fallback list skips the loading wait but never consults the fallback
-status: open
+status: done
 type: bug
 priority: 3
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T06:11:25Z
+closed: 2026-12-10T21:58:16Z
+reason: "Item 6 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27): a fold waits out a loading server and follows a retired Upstream's binding, pinned by stubllm tests; ADR 0105 amend-1210 states the rule."
 ---
 
 Unconfirmed: found by reading code in the 2026-12-01 architecture review (docs/reviews/architecture-review-2026-12-01.html, card 8); not reproduced.

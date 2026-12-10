@@ -1,10 +1,12 @@
 ---
 title: A remembered /model pick may come back as an external config edit
-status: open
+status: done
 type: bug
 priority: 3
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T06:11:25Z
+closed: 2026-12-10T21:58:16Z
+reason: "Item 3 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27): driven tests pin a remembered /model pick and a Launch profile load as no external edit; the key-migration writes stay pinned by TestKeyOfferAnswersAreNotExternalEdits."
 ---
 
 Unconfirmed: found by reading code in the 2026-12-01 architecture review (docs/reviews/architecture-review-2026-12-01.html, card 2); not reproduced.

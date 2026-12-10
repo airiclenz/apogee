@@ -1,11 +1,13 @@
 ---
 title: The Sub-agent server's unavailable notice may fire after ~20 s instead of ~120 s while the session's server is offline
-status: open
+status: done
 type: bug
 priority: 1
 labels: [regression]
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-10T21:58:15Z
+reason: "Item 1 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27): TestE2EDelegationNoticeWaitsItsDebounceWhileTheSessionIsOffline drives the session server offline and pins the time debounce of the Sub-agent unavailable notice."
 ---
 
 Unconfirmed: found by reading code in the 2026-12-10 architecture review (docs/reviews/architecture-review-2026-12-10.html, suspected defect 1), at c0b391cd1; not reproduced. If confirmed it is a regression (ADR 0101): it would date from the offline-recovery plan (2026-12-05, v0.37.x).

@@ -1,11 +1,13 @@
 ---
 title: On Windows the Escalation trust guard reads a cmd line with the POSIX tokenizer
-status: open
+status: done
 type: bug
 priority: 3
 labels: [security, windows]
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-10T21:58:17Z
+reason: Item 7 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27) closed the gap left open (a move word hidden by variable expansion now gets the moves refusal); the cmd reading itself landed in plan 2026-12-10 - 03 item 8.
 ---
 
 Unconfirmed: found by reading code in the 2026-12-10 architecture review (docs/reviews/architecture-review-2026-12-10.html, suspected defect 7), at c0b391cd1; not reproduced.

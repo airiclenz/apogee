@@ -1,10 +1,12 @@
 ---
 title: apogee mcp login and logout refuse on a config that names no startup server
-status: open
+status: done
 type: bug
 priority: 3
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T06:11:25Z
+closed: 2026-12-10T21:58:16Z
+reason: "Item 4 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27): apogee mcp login and logout hold the no-startup-server refusal like list, pinned by a table test over three configs."
 ---
 
 Unconfirmed: found by reading code in the 2026-12-01 architecture review (docs/reviews/architecture-review-2026-12-01.html, card 9); not reproduced.

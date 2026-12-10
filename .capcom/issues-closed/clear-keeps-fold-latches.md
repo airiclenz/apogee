@@ -1,10 +1,12 @@
 ---
 title: /clear leaves the compaction saturation latch of the old conversation standing
-status: open
+status: done
 type: bug
 priority: 4
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T06:11:25Z
+closed: 2026-12-10T21:58:16Z
+reason: "Item 5 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27): ClearContext and restore reset the compaction latches through resetFoldLatches; TestClearContextClearsCompactionLatches pins it."
 ---
 
 Found by reading code in the 2026-12-01 architecture review (docs/reviews/architecture-review-2026-12-01.html, card 6). The missing reset is plain in the code; its effect is not reproduced.

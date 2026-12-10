@@ -1,11 +1,13 @@
 ---
 title: A --resume watch on a config with no servers may leave the settings pane live over the watch
-status: open
+status: done
 type: bug
 priority: 4
 labels: [tui]
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T07:54:35Z
+closed: 2026-12-10T21:58:17Z
+reason: "Item 9 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27): the no-server settings pane is deferred until the start-up watch ends; a Model test pins it closed while watching, no write, and open on esc."
 ---
 
 Unconfirmed: found by reading code during the 2026-12-01 watch-mode design session; not reproduced, and it is not verified that the binary can deliver both conditions together.

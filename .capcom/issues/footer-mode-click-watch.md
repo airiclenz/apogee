@@ -15,3 +15,7 @@ Unconfirmed: found by reading code in the 2026-12-10 architecture review (docs/r
 ## Acceptance
 
 - A mode click while watching refuses at the click as the git and model clicks do, with a test
+
+## Log
+
+- 2026-12-10 Airic Lenz: Item 10 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27) landed: a footer mode click while watching flashes the watch line and opens no picker (TestClickOnTheFooterMode*). Left open: layout.md §"And it is a control" still says a mode-marker click opens the picker with no watch clause, unlike the git and model paragraphs.

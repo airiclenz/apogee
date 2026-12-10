@@ -1,11 +1,13 @@
 ---
 title: Folding the task list or Tools block while watching leaves the parked session's fold stale
-status: open
+status: done
 type: bug
 priority: 4
 labels: [tui]
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-01T07:54:35Z
+closed: 2026-12-10T21:58:17Z
+reason: "Item 8 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27): leaving a watch re-applies the moved fold preferences to the own transcript; driven Model tests cover both folds."
 ---
 
 Unconfirmed: found by reading code during the 2026-12-01 watch-mode design session; not reproduced.

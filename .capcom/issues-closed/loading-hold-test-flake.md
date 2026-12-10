@@ -1,11 +1,13 @@
 ---
 title: TestE2ELoadingServerHoldsSend can fail on a probe landing between the loading stub's Close and the new Serve
-status: open
+status: done
 type: bug
 priority: 3
 labels: [flaky-test]
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-10T16:39:18Z
+closed: 2026-12-10T21:58:16Z
+reason: "Item 2 of 2026-12-10 - 04 - review-defects-sweep-plan (archived at fd350de27): stubllm holds a discovery reply until a named gate is released, so TestE2ELoadingServerHoldsSend uses one stub with no close-then-serve gap."
 ---
 
 Deferred out of the 2026-12-10 - 02 - server-state-verdict-plan run (item 5).
