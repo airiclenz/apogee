@@ -1,11 +1,13 @@
 ---
 title: "Every heartbeat consumer composes its own server verdict from raw Beat flags (architecture review 2026-12-10 #5)"
-status: open
+status: done
 type: task
 priority: 3
 labels: [architecture]
 plan: 2026-12-10 - 02 - server-state-verdict-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-10T16:57:07Z
+reason: "Pursued: Beat carries one State, consumers read it, raw flags removed — item 3 by 2026-12-10 - 02 - server-state-verdict-plan (archived at 783079308)"
 ---
 
 Found by docs/reviews/architecture-review-2026-12-10.html (card 5), read at c0b391cd1, not built or run.

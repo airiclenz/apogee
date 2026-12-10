@@ -1,11 +1,13 @@
 ---
 title: E2E goldens race the first heartbeat's unknown-window line
-status: open
+status: done
 type: task
 priority: 3
 labels: [flaky, windows]
 plan: 2026-12-10 - 02 - server-state-verdict-plan
 created: 2026-12-10T13:02:23Z
+closed: 2026-12-10T16:57:07Z
+reason: awaitWindowNote helper called by every golden test showing the unknown-window line — item 8 by 2026-12-10 - 02 - server-state-verdict-plan (archived at 783079308)
 ---
 
 The TUI prints the "context window unknown" line when the first heartbeat lands (internal/tui/heartbeat.go, applyRebind). That beat runs on its own clock. An e2e test that waits only for the idle prompt (waitIdle) and then submits can see the line land before the prompt or after the whole turn, so a golden that shows it above the prompt fails on a slow box.

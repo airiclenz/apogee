@@ -1,11 +1,13 @@
 ---
 title: An in-session Firing is refused on a server headless and the daemon would run on
-status: open
+status: done
 type: bug
 priority: 3
 labels: [driver-parity]
 plan: 2026-12-10 - 02 - server-state-verdict-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-10T16:57:07Z
+reason: Every Driver refuses a Firing only when Beat.State is Absent; latch carries the published State — item 7 by 2026-12-10 - 02 - server-state-verdict-plan (archived at 783079308)
 ---
 
 Unconfirmed: found by reading code in the 2026-12-10 architecture review (docs/reviews/architecture-review-2026-12-10.html, suspected defect 2), at c0b391cd1; not reproduced.

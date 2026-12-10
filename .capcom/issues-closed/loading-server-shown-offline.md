@@ -1,10 +1,12 @@
 ---
 title: A server that is still loading its model is shown as offline and sends are refused
-status: open
+status: done
 type: bug
 priority: 3
 plan: 2026-12-10 - 02 - server-state-verdict-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-10T16:57:07Z
+reason: Loading server shown as loading, send held until up, driven test TestE2ELoadingServerHoldsSend — items 4, 5 by 2026-12-10 - 02 - server-state-verdict-plan (archived at 783079308)
 ---
 
 Unconfirmed: found by reading code in the 2026-12-10 architecture review (docs/reviews/architecture-review-2026-12-10.html, suspected defect 3), at c0b391cd1; not reproduced. Assumes llama-server answers `/v1/models` with its 503 "Loading model" while loading.

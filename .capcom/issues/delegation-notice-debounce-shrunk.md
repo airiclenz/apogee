@@ -20,3 +20,7 @@ A notice that fires six times sooner than designed reports a sub-agent server as
 
 - A driven test with the session's server offline and the Sub-agent server failing shows when the unavailable notice fires
 - The notice keeps its pre-2026-12-05 debounce in time, or the change is recorded as intended and this is closed with the reason
+
+## Log
+
+- 2026-12-10 Airic Lenz: Item 6 of 2026-12-10 - 02 - server-state-verdict-plan (archived at 783079308) landed the time debounce (delegationNoticeDebounce, unit tests with injected clock). Still open: no driven test with the session's server offline, and the noticeDebounce override field is never set, so its branch is untested.
