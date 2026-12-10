@@ -350,6 +350,55 @@ func TestPreboundNoServersOpensSettings(t *testing.T) {
 	}
 }
 
+// A no-server start that opens watching (Options.Watch) holds its settings pane back until the watch
+// ends: up over the watch, the pane would take every key to a settings write. While watching the
+// pane stays closed and the ⏎ that toggles a bool row on it writes nothing; esc leaves the watch and
+// the pane comes up as a plain no-server start opens it — where the same ⏎ then writes.
+func TestPreboundNoServersSettingsWaitForTheStartupWatch(t *testing.T) {
+	t.Parallel()
+
+	f := newWatchFixture(t, "", recordHeadEntries(), 0)
+	log := &settingsWriteLog{}
+	opts := preboundOpts(PreboundNoServers, "")
+	seams := serverSeams(&opts)
+	seams.list, seams.bind = nil, (&fakeBind{}).bind
+	opts.Settings = fakeSettingsHost{
+		rows:  func() []SettingRow { return []SettingRow{settingsBoolRow()} },
+		write: log.write, reset: log.reset, apply: log.apply,
+		saveTo: log.saveTo, resetIn: log.resetIn,
+	}
+	opts.Watch = &LiveSession{
+		ID:          f.src.id,
+		RecordPath:  f.src.recordPath,
+		JournalPath: f.src.journalPath,
+		openJournal: f.src.openJournal,
+	}
+	m := newTestModelEng(t, watchEngine(), opts)
+
+	if !m.watch.isActive {
+		t.Fatal("setup: newModel did not open watching the live session")
+	}
+	if m.settings.open {
+		t.Fatal("the settings pane opened over the start-up watch")
+	}
+	m = step(t, m, m.startupWatchRead())
+	m = step(t, m, keyEnter())
+	if m.settings.open || len(log.writes) != 0 {
+		t.Fatalf("while watching: pane open %v, writes %+v; want closed and none", m.settings.open, log.writes)
+	}
+
+	m = step(t, m, keyEsc())
+
+	if m.watch.isActive || !m.settings.open {
+		t.Fatalf("after esc: watching %v, pane open %v; want the watch left and the pane up",
+			m.watch.isActive, m.settings.open)
+	}
+	m = step(t, m, keyEnter())
+	if want := []settingEdit{{path: "auto-title", value: "false"}}; !reflect.DeepEqual(log.writes, want) {
+		t.Errorf("writes on the pane after the watch = %+v, want %+v", log.writes, want)
+	}
+}
+
 // With no pane to open — no rows provider, the same degrade /settings itself takes — the guidance is
 // still said, and a message typed against it earns the same sentence rather than a picker over
 // nothing.

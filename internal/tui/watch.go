@@ -334,7 +334,9 @@ func readRecordOnly(src watchSource, gen int) watchBatchMsg {
 // running, or to one of a watched home (Options.Watch). The follower's first read is kept for Init
 // to send. The box names the
 // journal frame's title, else the session id — the record that might name one is the owner's, and
-// this run does not load it. A nil live, or a start the watch refuses, leaves the fresh session.
+// this run does not load it. A nil live, or a start the watch refuses, leaves the fresh session —
+// and the settings pane a no-server start held back for the watch opens on it at once
+// (openOwedSettings).
 //
 // No git read rides in startupWatchRead: Init's own status read, issued on the generation newModel
 // armed, reads [Model.gitRoot] — the watched workspace by then — so it IS the watched read and one
@@ -342,6 +344,7 @@ func readRecordOnly(src watchSource, gen int) watchBatchMsg {
 // re-derived here: a watch of an unknown workspace issues no read and leaves the chain idle.
 func (m *Model) enterStartupWatch(live *LiveSession) {
 	if live == nil || !m.canWatch() {
+		m.openOwedSettings()
 		return
 	}
 	next, read := m.startWatch(watchSourceOf(*live, cmp.Or(live.Title, live.ID)))
@@ -352,7 +355,8 @@ func (m *Model) enterStartupWatch(live *LiveSession) {
 
 // leaveWatch is every way out of a watch — esc, ⏎-resume and quit before they act: the owner's
 // engine, session host and session view come back as parked, save the fold preferences a watch
-// lets the viewer move (reapplyFoldPrefs), the journal's descriptor is closed, and every follower message still in flight — its probe included — is dropped by the
+// lets the viewer move (reapplyFoldPrefs), the settings pane a no-server start owes opens
+// (openOwedSettings), the journal's descriptor is closed, and every follower message still in flight — its probe included — is dropped by the
 // watch it names. redelivered delivers the owner's held Msgs again, so they fold into the restored
 // session; it is nil when nothing was held or no watch was active. gitRead is the host workspace's
 // status read, issued at once on a fresh generation so a watched read or tick still in flight is
@@ -368,6 +372,7 @@ func (m Model) leaveWatch() (left Model, redelivered, gitRead tea.Cmd) {
 	m.eng, m.sessions = m.watch.owner, m.watch.ownerSessions
 	m.swapSessionView(m.watch.parked)
 	m.reapplyFoldPrefs()
+	m.openOwedSettings()
 	m.watch = watchState{gen: m.watch.gen}
 	// The block-paint cache is keyed by entry index, and the indices now mean the restored
 	// transcript's entries again, not the watched one's (paintcache.go).

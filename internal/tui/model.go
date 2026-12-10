@@ -419,6 +419,11 @@ type Model struct {
 	// entered at construction (enterStartupWatch, watch.go), for Init to send; nil otherwise.
 	startupWatchRead tea.Cmd
 
+	// isPreboundSettingsOwed records that a no-server start's settings pane (openPrebound) waits for
+	// the start-up watch to end: a pane up over a watch would take every settings key to a write. The
+	// way out of the watch (leaveWatch), or a start the watch refuses (enterStartupWatch), opens it.
+	isPreboundSettingsOwed bool
+
 	// adoption is the adoption pane's session state (adoption.go, ADR 0096 §4): the proposed project
 	// rules waiting for the next idle fold with nothing else up, and every rule a pane has already
 	// raised, so a later config change offers only what is new.
@@ -934,7 +939,9 @@ func newModel(parent context.Context, eng Engine, opts Options, notify func(tea.
 	}
 	// A --resume of a session another instance is running opens watching it (enterStartupWatch,
 	// watch.go). It goes last, over the fresh session built above — the one esc goes back to — and
-	// after the asks, which stay open over the watch exactly as they would over that session.
+	// after the asks. The `/server` picker of the two askable pre-bound reasons stays open over the
+	// watch (its accept refuses while watching); the no-server reason's settings pane does not — it is
+	// owed (isPreboundSettingsOwed) and comes up when the watch ends.
 	m.enterStartupWatch(opts.Watch)
 	return m
 }

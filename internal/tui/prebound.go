@@ -101,21 +101,30 @@ func (m Model) preboundPhrase() string {
 	return m.th.statusBar.Render(fact)
 }
 
-// openPrebound puts the ask up at construction, before the first frame is ever painted. It runs in
-// newModel rather than Init for the reason the input's focus does: Init holds a COPY of the Model
-// and returns only a Cmd, so overlay STATE has to be set on the stored value.
+// openPrebound puts the ask up at construction — before the first frame is ever painted, save for
+// a start that opens watching (Options.Watch), whose settings pane waits for the watch to end. It
+// runs in newModel rather than Init for the reason the input's focus does: Init holds a COPY of the
+// Model and returns only a Cmd, so overlay STATE has to be set on the stored value.
 //
 // Which pane comes up is the reason's own answer. The two reasons with something to pick open the
 // `/server` picker under a notice saying why it came up unasked. Nothing configured opens `/settings`
 // instead, where the read-only `servers` row's ⏎-opens-an-editor pointer is the guidance — and
 // where that pane cannot open (no rows provider, the same degrade /settings itself takes) the notice
 // stands in for it, because a start-up that said nothing at all would read as a broken build.
+//
+// Over a start-up watch the settings pane is owed rather than opened (isPreboundSettingsOwed): up
+// over the watch, it would take every key to a settings write of a session the human is only
+// looking at. The picker needs no such wait — its accept refuses while watching.
 func (m *Model) openPrebound() {
 	switch m.opts.Prebound.Reason {
 	case "":
 		return
 	case PreboundNoServers:
 		if len(m.settingRows()) > 0 {
+			if m.opts.Watch != nil {
+				m.isPreboundSettingsOwed = true
+				return
+			}
 			m.settings = settingsPane{open: true}
 			return
 		}
@@ -125,6 +134,17 @@ func (m *Model) openPrebound() {
 		m.picker = picker{open: true, kind: pickerServer,
 			listSurface: listSurface{listCursor: listCursor{selected: m.currentServerRow()}}}
 	}
+}
+
+// openOwedSettings opens the settings pane a no-server start owes (openPrebound) and clears the
+// debt: on the way out of the start-up watch (leaveWatch), or at once when that watch never started
+// (enterStartupWatch). With nothing owed it does nothing.
+func (m *Model) openOwedSettings() {
+	if !m.isPreboundSettingsOwed {
+		return
+	}
+	m.isPreboundSettingsOwed = false
+	m.settings = settingsPane{open: true}
 }
 
 // preboundRefusal answers an act that needed an engine the session has not got — a typed message,

@@ -200,7 +200,9 @@ internal/tui/blocktarget_test.go — modelWithTaskListBlock, addTaskListCard; in
 - `grep -q 'Amended 2026-12-10' .capcom/knowledge/decisions/adr-0103/adr-0103-amend-1201.md`
 **Commit:** `fix(tui): leaving a watch re-applies the fold preferences to the own session`
 
-## 9. The prebound settings pane waits until the watch ends
+## 9. The prebound settings pane waits until the watch ends — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the debt is paid at one helper (openOwedSettings, prebound.go) called from leaveWatch and also from enterStartupWatch's refusal path, so a start-up watch that never starts still opens the pane at once; Model.isPreboundSettingsOwed holds the debt.
 
 **What:**
 **Goal:** a TUI started with no servers configured (`PreboundNoServers`) and a start-up watch does not show the settings pane while watching, so no settings key reaches a write; when the user leaves the watch, the settings pane opens as a plain no-server start opens it.

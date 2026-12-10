@@ -289,7 +289,9 @@ func (w *rootWiring) options() tui.Options {
 		// appends the interrupted note and /continue picks the work back up. A pre-bound start has
 		// no Agent to ask, and answers false: nothing is open until something is bound.
 		Resumed: resumedSession(w.resumed, w.engine.InExchange()),
-		// The live session a --resume start opens watching (resolveResume), nil otherwise.
+		// The live session a --resume start opens watching (resolveResume), nil otherwise. It may
+		// arrive with Prebound above — a watch needs no server of this run's own — and the renderer
+		// then keeps the pre-bound ask's settings pane closed until the watch ends.
 		Watch: w.watch,
 		// The live MCP servers' seam (wire_mcp.go, ADR 0109): the dials a `mcp-servers:` apply
 		// queued, which the renderer runs off its Update loop and commits at its idle point.
