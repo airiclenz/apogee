@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/platform"
 	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/subprocess"
 )
@@ -187,14 +188,63 @@ func confinementWritableRoots(box domain.ConfinementBox) string {
 	}
 }
 
-// gitLoginLabel is the line a failed confined git login carries (gitLoginFailed), on its own line
-// above the exit-code line like the denial labels. The confined spawn's git config override
-// (subprocess.SubprocessResult.OverrideApplied) skips Git Credential Manager so git fails at once
-// instead of waiting on a helper the box will not let write its files; the label tells the model
-// why the login failed and that retrying inside confinement cannot help.
-const gitLoginLabel = "[git could not log in to the remote: workspace confinement skips Git Credential" +
-	" Manager, which must write outside the workspace, so a push, pull or fetch that needs a login" +
-	" cannot succeed in a confined call; ask the user to run it outside confinement]"
+// gitLoginLabelStem is the opening of the line a failed confined git login carries (gitLoginFailed),
+// on its own line above the exit-code line like the denial labels: the box keeps git from every
+// login helper — the confined spawn's override skips Git Credential Manager, every confined spawn
+// empties both askpass variables, and no terminal is there to prompt on — so the label tells the
+// model why the login failed and that retrying inside confinement cannot help. gitLoginLabel
+// closes it with where the model goes next.
+const gitLoginLabelStem = "[git could not log in to the remote: workspace confinement blocks git's" +
+	" login helpers, so a push, pull or fetch that needs a login cannot succeed in a confined call"
+
+// escalationHint is the clause a confinement label closes with when the Agent offers escalation
+// (domain.EscalationOffered, ADR 0113): the one move that gets the call out of the box, which the
+// model makes itself and the user approves.
+const escalationHint = "; to run it outside confinement, call terminal again with unconfined: true" +
+	" and a justification — the user is asked to approve"
+
+// askUserToRunOutsideHint is the git login label's closing clause where no escalation is offered:
+// the user is the only way out of the box.
+const askUserToRunOutsideHint = "; ask the user to run it outside confinement"
+
+// gitLoginLabel renders the git login label, pointing the model at escalation when the Agent
+// offers it and at the user otherwise.
+func gitLoginLabel(escalationOffered bool) string {
+	if escalationOffered {
+		return gitLoginLabelStem + escalationHint + "]"
+	}
+	return gitLoginLabelStem + askUserToRunOutsideHint + "]"
+}
+
+// withEscalationHint appends escalationHint inside a bracketed confinement label, ahead of its
+// closing bracket, so the denial labels keep one rendering whether or not escalation is offered.
+func withEscalationHint(label string) string {
+	return strings.TrimSuffix(label, "]") + escalationHint + "]"
+}
+
+// confinementFailureLabel is the label line a failed run carries above its exit-code line, or ""
+// when none applies: the stop label when the kill-on-denial watch stopped the run, else the
+// likely-denial label for a confined run whose output reads as an OS denial, else the git login
+// label (gitLoginFailed). escalationOffered says whether the calling tool's Agent offers
+// escalation; only terminal ever passes true, so the denial labels gain escalationHint for it
+// alone and the git login label picks its closing clause from it.
+func confinementFailureLabel(res subprocess.SubprocessResult, ranGitNetworkVerb, escalationOffered bool) string {
+	var label string
+	switch {
+	case res.DenialStopped:
+		label = confinementDenialStopLabel(res.Box)
+	case res.Confined && platform.LooksLikeConfinementDenial(res.CombinedOutput):
+		label = confinementDenialLabel(res.Box)
+	case gitLoginFailed(res, ranGitNetworkVerb):
+		return gitLoginLabel(escalationOffered)
+	default:
+		return ""
+	}
+	if escalationOffered {
+		return withEscalationHint(label)
+	}
+	return label
+}
 
 // gitLoginFailureTexts are git's own words for a login it could not ask for: the username prompt
 // it could not read, and the prompt GIT_TERMINAL_PROMPT=0 turned off.
@@ -204,22 +254,26 @@ var gitLoginFailureTexts = []string{"could not read Username", "terminal prompts
 // error, an error, a rejected ref — read on a line with its leading space trimmed.
 var gitOtherFailurePrefixes = []string{"fatal:", "error:", "! [rejected]"}
 
-// gitLoginFailed reports whether a failed run is a git login the confinement override made
-// impossible: the override was applied and the run failed, and either its output carries git's
-// login-failure text or — on a non-zero exit that was not a timeout — the line ran a git network
-// verb (ranGitNetworkVerb) and its output names no other failure. The verb-only arm covers a line
-// that discarded git's stderr; a timeout needs the login text, since a fetch that ran out of time
-// while transferring is no login failure.
+// gitLoginFailed reports whether a failed run is a git login the box made impossible: a confined
+// run whose output carries git's login-failure text, or — on a non-zero exit that was not a
+// timeout — a run whose confined git override was applied (OverrideApplied: Git Credential Manager
+// skipped, terminal prompts off) where the line ran a git network verb (ranGitNetworkVerb) and the
+// output names no other failure. The verb-only arm covers a line that discarded git's stderr, and
+// stays with the override because only there is a silent failure of a network verb known to be a
+// login; a timeout needs the login text, since a fetch that ran out of time while transferring is
+// no login failure.
 func gitLoginFailed(res subprocess.SubprocessResult, ranGitNetworkVerb bool) bool {
-	if !res.OverrideApplied || res.ExitCode == 0 {
+	if res.ExitCode == 0 {
 		return false
 	}
-	for _, text := range gitLoginFailureTexts {
-		if strings.Contains(res.CombinedOutput, text) {
-			return true
+	if res.Confined {
+		for _, text := range gitLoginFailureTexts {
+			if strings.Contains(res.CombinedOutput, text) {
+				return true
+			}
 		}
 	}
-	return ranGitNetworkVerb && !res.TimedOut && !hasGitOtherFailureLine(res.CombinedOutput)
+	return res.OverrideApplied && ranGitNetworkVerb && !res.TimedOut && !hasGitOtherFailureLine(res.CombinedOutput)
 }
 
 // hasGitOtherFailureLine reports whether output carries a line git writes for a failure other

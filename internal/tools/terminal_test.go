@@ -687,7 +687,7 @@ func TestSubprocessToolResultShellHint(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			content := subprocessToolResult("c1", tc.res, false).Content
+			content := subprocessToolResult("c1", tc.res, false, false).Content
 			if got := strings.Contains(content, shellHintLine); got != tc.wantHint {
 				t.Errorf("hint present = %v, want %v: %q", got, tc.wantHint, content)
 			}
@@ -910,7 +910,7 @@ func TestSubprocessToolResultFailFastNote(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res, false)
+			res := subprocessToolResult("c1", tc.res, false, false)
 
 			if got := strings.Contains(res.Content, failFastExitNote); got != tc.wantNote {
 				t.Errorf("fail-fast note present = %v, want %v (content = %q)", got, tc.wantNote, res.Content)
@@ -965,7 +965,7 @@ func TestSubprocessToolResultNamesTheStoppedCommandPerShell(t *testing.T) {
 				t.Fatalf("%s: `%s` exited 0, want `set -e` to stop it", tc.shell, command)
 			}
 
-			res := subprocessToolResult("c1", subprocess.SubprocessResult{CombinedOutput: string(out), ExitCode: 1, FailFast: true}, false)
+			res := subprocessToolResult("c1", subprocess.SubprocessResult{CombinedOutput: string(out), ExitCode: 1, FailFast: true}, false, false)
 
 			lines := strings.Split(res.Content, "\n")
 			last := lines[len(lines)-1]
@@ -1037,7 +1037,7 @@ func TestSubprocessToolResultDenialLabel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res, false)
+			res := subprocessToolResult("c1", tc.res, false, false)
 			if got := strings.Contains(res.Content, confinementDenialLabel(tc.res.Box)); got != tc.wantLabel {
 				t.Errorf("label present = %v, want %v (content = %q)", got, tc.wantLabel, res.Content)
 			}
@@ -1058,7 +1058,7 @@ func TestSubprocessToolResultDenialLabelBlamesNoWrite(t *testing.T) {
 	box := domain.ConfinementBox{WorkspaceRoot: "/ws", WritablePaths: []string{"/scratch/s1"}}
 	res := subprocessToolResult("c1", subprocess.SubprocessResult{
 		CombinedOutput: "ps: Operation not permitted", ExitCode: 1,
-		Confined: true, DenialStopped: false, Box: box}, false)
+		Confined: true, DenialStopped: false, Box: box}, false, false)
 
 	if !res.IsError {
 		t.Errorf("IsError = false, want the failed ps to stay an error (content = %q)", res.Content)
@@ -1144,7 +1144,7 @@ func TestSubprocessToolResultDenialStopLabel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res, false)
+			res := subprocessToolResult("c1", tc.res, false, false)
 			if got := strings.Contains(res.Content, confinementDenialStopLabel(tc.res.Box)); got != tc.wantStopLabel {
 				t.Errorf("stop label present = %v, want %v (content = %q)", got, tc.wantStopLabel, res.Content)
 			}
@@ -1163,11 +1163,14 @@ func TestSubprocessToolResultDenialStopLabel(t *testing.T) {
 }
 
 // TestTerminal_GitLoginLabel pins when a confined terminal result says a git login cannot
-// succeed (gitLoginLabel): only where the run had the confined git override applied and failed,
-// and either git printed its login-failure text or the line ran a git network verb and its output
-// names no other failure. A timeout needs the login text, and an OS denial keeps its own label.
-// Where the label is rendered it sits on its own line directly above the exit-code line, which the
-// TUI's end-anchored exitCodeMarker reads.
+// succeed (gitLoginLabel): only where the run failed and either a confined run printed git's
+// login-failure text — whether or not the Git Credential Manager override was applied — or the
+// override was applied, the line ran a git network verb and its output names no other failure. A
+// timeout needs the login text, an OS denial keeps its own label, and a confined failure that is
+// no login (a failing test, a merge conflict) carries none. Where the label is rendered it sits on
+// its own line directly above the exit-code line, which the TUI's end-anchored exitCodeMarker
+// reads, and ends by the escalation offer: an unconfined retry where it is offered, the user
+// otherwise.
 func TestTerminal_GitLoginLabel(t *testing.T) {
 	t.Parallel()
 	box := domain.ConfinementBox{WorkspaceRoot: "/ws"}
@@ -1192,8 +1195,15 @@ func TestTerminal_GitLoginLabel(t *testing.T) {
 		{"network verb with another fatal error", subprocess.SubprocessResult{
 			CombinedOutput: "fatal: 'origin' does not appear to be a git repository\n",
 			ExitCode:       128, Confined: true, OverrideApplied: true, Box: box}, true, false},
-		{"override not applied", subprocess.SubprocessResult{
-			CombinedOutput: loginFailure, ExitCode: 128, Confined: true, Box: box}, true, false},
+		{"confined login failure text without the override", subprocess.SubprocessResult{
+			CombinedOutput: loginFailure, ExitCode: 128, Confined: true, Box: box}, true, true},
+		{"confined network verb without the override and a failing test", subprocess.SubprocessResult{
+			CombinedOutput: "--- FAIL: TestPush (0.00s)\nFAIL\n", ExitCode: 1, Confined: true, Box: box}, true, false},
+		{"confined network verb without the override and a merge conflict", subprocess.SubprocessResult{
+			CombinedOutput: "CONFLICT (content): Merge conflict in main.go\nAutomatic merge failed; fix conflicts and then commit the result.\n",
+			ExitCode:       1, Confined: true, Box: box}, true, false},
+		{"unconfined login failure text", subprocess.SubprocessResult{
+			CombinedOutput: loginFailure, ExitCode: 128}, true, false},
 		{"timed-out network verb with progress output and no login text", subprocess.SubprocessResult{
 			CombinedOutput: "remote: Counting objects:  10% (1/10)\n",
 			ExitCode:       -1, TimedOut: true, Confined: true, OverrideApplied: true, Box: box}, true, false},
@@ -1206,17 +1216,115 @@ func TestTerminal_GitLoginLabel(t *testing.T) {
 			ExitCode:       1, Confined: true, OverrideApplied: true, Box: box}, true, false},
 	}
 	for _, tc := range cases {
+		for _, escalationOffered := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/escalation offered %v", tc.name, escalationOffered), func(t *testing.T) {
+				t.Parallel()
+
+				res := subprocessToolResult("c1", tc.res, tc.ranGitNetworkVerb, escalationOffered)
+
+				if got := strings.Contains(res.Content, gitLoginLabelStem); got != tc.wantLabel {
+					t.Errorf("label present = %v, want %v (content = %q)", got, tc.wantLabel, res.Content)
+				}
+				aboveMarker := fmt.Sprintf("\n%s\n[exit code %d]", gitLoginLabel(escalationOffered), tc.res.ExitCode)
+				if tc.wantLabel && !strings.HasSuffix(res.Content, aboveMarker) {
+					t.Errorf("content = %q, want the label ending %q on its own line directly above the exit-code line",
+						res.Content, aboveMarker)
+				}
+			})
+		}
+	}
+}
+
+// TestGitLoginLabelEndsByTheEscalationOffer pins the git login label's two exact endings (ADR 0113
+// decision 9): it blames the box for blocking git's login helpers rather than one helper, and
+// points the model at an unconfined retry of the call where escalation is offered, at the user
+// where it is not.
+func TestGitLoginLabelEndsByTheEscalationOffer(t *testing.T) {
+	t.Parallel()
+	const stem = "[git could not log in to the remote: workspace confinement blocks git's login helpers," +
+		" so a push, pull or fetch that needs a login cannot succeed in a confined call"
+	cases := []struct {
+		escalationOffered bool
+		want              string
+	}{
+		{true, stem + "; to run it outside confinement, call terminal again with unconfined: true and a" +
+			" justification — the user is asked to approve]"},
+		{false, stem + "; ask the user to run it outside confinement]"},
+	}
+	for _, tc := range cases {
+		if got := gitLoginLabel(tc.escalationOffered); got != tc.want {
+			t.Errorf("gitLoginLabel(%v) = %q, want %q", tc.escalationOffered, got, tc.want)
+		}
+	}
+}
+
+// TestSubprocessToolResultDenialLabelsNameEscalationWhenOffered pins that both confinement denial
+// labels close by the escalation offer inside their brackets only when the caller says escalation
+// is offered, and keep today's text otherwise; either way the label stays on its own line above
+// the exit-code line.
+func TestSubprocessToolResultDenialLabelsNameEscalationWhenOffered(t *testing.T) {
+	t.Parallel()
+	box := domain.ConfinementBox{WorkspaceRoot: "/ws", WritablePaths: []string{"/scratch/s1"}}
+	const suffix = "; to run it outside confinement, call terminal again with unconfined: true and a" +
+		" justification — the user is asked to approve]"
+	cases := []struct {
+		name  string
+		res   subprocess.SubprocessResult
+		label string
+	}{
+		{"likely denial", subprocess.SubprocessResult{
+			CombinedOutput: "touch: /etc/f: Operation not permitted", ExitCode: 1, Confined: true, Box: box},
+			confinementDenialLabel(box)},
+		{"denial stop", subprocess.SubprocessResult{
+			CombinedOutput: "touch: /etc/f: Operation not permitted", ExitCode: -1, Confined: true,
+			DenialStopped: true, Box: box}, confinementDenialStopLabel(box)},
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			offered := strings.TrimSuffix(tc.label, "]") + suffix
+			marker := fmt.Sprintf("\n[exit code %d]", tc.res.ExitCode)
 
-			res := subprocessToolResult("c1", tc.res, tc.ranGitNetworkVerb)
+			withOffer := subprocessToolResult("c1", tc.res, false, true).Content
+			withoutOffer := subprocessToolResult("c1", tc.res, false, false).Content
 
-			if got := strings.Contains(res.Content, gitLoginLabel); got != tc.wantLabel {
-				t.Errorf("label present = %v, want %v (content = %q)", got, tc.wantLabel, res.Content)
+			if !strings.HasSuffix(withOffer, "\n"+offered+marker) {
+				t.Errorf("offered content = %q, want the label %q above the exit-code line", withOffer, offered)
 			}
-			aboveMarker := fmt.Sprintf("\n%s\n[exit code %d]", gitLoginLabel, tc.res.ExitCode)
-			if tc.wantLabel && !strings.HasSuffix(res.Content, aboveMarker) {
-				t.Errorf("content = %q, want the label on its own line directly above the exit-code line", res.Content)
+			if !strings.HasSuffix(withoutOffer, "\n"+tc.label+marker) || strings.Contains(withoutOffer, "unconfined: true") {
+				t.Errorf("unoffered content = %q, want today's label %q with no escalation hint", withoutOffer, tc.label)
+			}
+		})
+	}
+}
+
+// TestTerminal_LabelsFollowTheEscalationOfferOnTheContext proves Terminal.Execute reads
+// domain.EscalationOffered off its ctx: the same confined login failure, returned by the host's
+// run, ends by the unconfined retry under an Agent that offers escalation and by asking the user
+// under one that does not.
+func TestTerminal_LabelsFollowTheEscalationOfferOnTheContext(t *testing.T) {
+	t.Parallel()
+	failure := subprocess.SubprocessResult{
+		CombinedOutput: "fatal: could not read Username for 'https://example.test': No such device or address\n",
+		ExitCode:       128, Confined: true, Box: domain.ConfinementBox{WorkspaceRoot: "/ws"},
+	}
+	for _, escalationOffered := range []bool{true, false} {
+		t.Run(fmt.Sprintf("escalation offered %v", escalationOffered), func(t *testing.T) {
+			t.Parallel()
+			h := defaultExecHost()
+			h.run = func(context.Context, subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+				return failure, nil
+			}
+			ctx := domain.WithEscalationOffered(context.Background(), escalationOffered)
+
+			res, err := newTerminal(t.TempDir(), nil, h).Execute(ctx, terminalCall("c1", "git push"))
+
+			if err != nil {
+				t.Fatalf("Execute err = %v, want nil", err)
+			}
+			want := "\n" + gitLoginLabel(escalationOffered) + "\n[exit code 128]"
+			if !res.IsError || !strings.HasSuffix(res.Content, want) {
+				t.Errorf("result = %q (IsError=%v), want it to end %q", res.Content, res.IsError, want)
 			}
 		})
 	}
@@ -1255,7 +1363,7 @@ func TestSubprocessToolResultCarriesItsEnding(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res, false)
+			res := subprocessToolResult("c1", tc.res, false, false)
 			if res.IsError != tc.wantErr {
 				t.Errorf("IsError = %v, want %v (content = %q)", res.IsError, tc.wantErr, res.Content)
 			}
@@ -1482,7 +1590,7 @@ func TestTerminal_ConfinedGitFailsFastWithoutTheCredentialManager(t *testing.T) 
 			if !strings.Contains(res.Content, tc.wantMessage) {
 				t.Errorf("result = %q, want it to carry %q", res.Content, tc.wantMessage)
 			}
-			if !strings.Contains(res.Content, "\n"+gitLoginLabel+"\n[exit code ") {
+			if !strings.Contains(res.Content, "\n"+gitLoginLabel(false)+"\n[exit code ") {
 				t.Errorf("result = %q, want the git login label on its own line above the exit-code line", res.Content)
 			}
 		})
@@ -1564,6 +1672,10 @@ func TestTerminal_ConfinedGitSkipsTheAskpassProgram(t *testing.T) {
 			}
 			if _, statErr := os.Stat(marker); !errors.Is(statErr, os.ErrNotExist) {
 				t.Errorf("stat %s = %v, want not-exist — the confined git ran the askpass program", marker, statErr)
+			}
+			if !strings.Contains(res.Content, "\n"+gitLoginLabel(false)+"\n[exit code ") {
+				t.Errorf("result = %q, want the git login label asking the user on its own line above the exit-code line",
+					res.Content)
 			}
 		})
 	}

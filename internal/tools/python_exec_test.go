@@ -358,6 +358,58 @@ func TestPythonExecLeavesConsoleDecodeOff(t *testing.T) {
 	}
 }
 
+// TestPythonExec_ConfinementLabelsNeverNameEscalation pins that python_exec's confined failures
+// keep the labels' plain text even under an Agent that offers escalation: escalation is the
+// terminal tool's alone (ADR 0113), so a python_exec result never points the model at an
+// unconfined retry, and its git login label asks the user instead.
+func TestPythonExec_ConfinementLabelsNeverNameEscalation(t *testing.T) {
+	t.Parallel()
+	box := domain.ConfinementBox{WorkspaceRoot: "/ws"}
+	cases := []struct {
+		name      string
+		res       subprocess.SubprocessResult
+		wantLabel string
+	}{
+		{"git login text", subprocess.SubprocessResult{
+			CombinedOutput: "fatal: could not read Username for 'https://example.test': terminal prompts disabled\n",
+			ExitCode:       1, Confined: true, Box: box}, gitLoginLabel(false)},
+		{"likely denial", subprocess.SubprocessResult{
+			CombinedOutput: "PermissionError: [Errno 1] Operation not permitted: '/etc/f'\n",
+			ExitCode:       1, Confined: true, Box: box}, confinementDenialLabel(box)},
+		{"denial stop", subprocess.SubprocessResult{
+			CombinedOutput: "PermissionError: [Errno 1] Operation not permitted: '/etc/f'\n",
+			ExitCode:       -1, Confined: true, DenialStopped: true, Box: box}, confinementDenialStopLabel(box)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, _, look := candidatePaths(t)
+			h := defaultExecHost()
+			h.look = look
+			h.run = func(context.Context, subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+				return tc.res, nil
+			}
+			h = withFakePythonProbe(h, func(string) subprocess.SubprocessResult {
+				return pythonVersionAnswer(3, 12)
+			})
+			ctx := domain.WithEscalationOffered(context.Background(), true)
+
+			res, err := newPythonExec(t.TempDir(), nil, h).Execute(ctx, pythonCall("c1", "import os"))
+
+			if err != nil {
+				t.Fatalf("Execute err = %v, want nil", err)
+			}
+			want := fmt.Sprintf("\n%s\n[exit code %d]", tc.wantLabel, tc.res.ExitCode)
+			if !strings.HasSuffix(res.Content, want) {
+				t.Errorf("result = %q, want it to end %q", res.Content, want)
+			}
+			if strings.Contains(res.Content, "unconfined: true") {
+				t.Errorf("result = %q, want no escalation hint on a python_exec result", res.Content)
+			}
+		})
+	}
+}
+
 // TestPythonExec_FallsBackWhenNoProbeSucceeds pins the version-manager case: when every
 // candidate's probe fails, the first resolved candidate still runs the snippet, isolated, rather
 // than the tool reporting no Python at all.

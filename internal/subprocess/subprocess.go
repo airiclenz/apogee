@@ -168,8 +168,9 @@ type SubprocessResult struct {
 	// OverrideApplied reports that the confined spawn appended the git config override that makes
 	// the child's git skip Git Credential Manager (ConfinementHandoff) — the operator's effective
 	// git config named such a helper. The empty askpass entries every confined spawn carries
-	// (ConfinementHandoff) do not set it. A caller's rendering keys on it to explain why a git login
-	// failed inside the box; it is always false on an unconfined run.
+	// (ConfinementHandoff) do not set it. A caller's git login rendering keys on it only for a failed
+	// git network verb whose output names no failure at all (its stderr discarded); git's own login
+	// text labels any Confined run, override or not. It is always false on an unconfined run.
 	OverrideApplied bool
 	// Box is the confinement policy the run actually executed under, carried through so the
 	// denial labels can name the writable roots BY PATH instead of describing them. It is the

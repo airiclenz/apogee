@@ -350,7 +350,7 @@ func (t *Terminal) Execute(ctx context.Context, call domain.ToolCall) (domain.To
 	if err != nil {
 		return domain.ToolResult{}, err
 	}
-	return subprocessToolResult(call.ID, res, security.RunsGitNetworkVerb(args.Command)), nil
+	return subprocessToolResult(call.ID, res, security.RunsGitNetworkVerb(args.Command), domain.EscalationOffered(ctx)), nil
 }
 
 // preflightCommandLine reports why the target shell could not parse command, so an
@@ -474,12 +474,15 @@ func looksLikeBashism(output string) bool {
 // domain.ProcessEnding (processEndingOf) beside the prose, so a host — the TUI's slot, a recipe's
 // script code — reads the ending off the value rather than parsing the marker back.
 //
-// Any other error result whose run had the confined git override applied and that reads as a
-// login git could not make (gitLoginFailed) carries gitLoginLabel on that same line above the
-// exit-code line. ranGitNetworkVerb says whether the model's own line ran a git network verb
+// Any other error result that reads as a login git could not make inside the box (gitLoginFailed)
+// carries gitLoginLabel on that same line above the exit-code line (confinementFailureLabel picks
+// the one label). ranGitNetworkVerb says whether the model's own line ran a git network verb
 // (security.RunsGitNetworkVerb): Terminal.Execute reads it off the command line, and a tool whose
 // input is no shell line (python_exec) passes false, so only git's login text can label its run.
-func subprocessToolResult(callID string, res subprocess.SubprocessResult, ranGitNetworkVerb bool) domain.ToolResult {
+// escalationOffered says whether the calling Agent offers escalation (domain.EscalationOffered):
+// Terminal.Execute reads it off ctx, so a label it renders points the model at an unconfined retry
+// of the call; python_exec, which has no escalation, passes false and keeps the labels' plain text.
+func subprocessToolResult(callID string, res subprocess.SubprocessResult, ranGitNetworkVerb, escalationOffered bool) domain.ToolResult {
 	var b strings.Builder
 	if res.Dir != "" {
 		b.WriteString(domain.CwdLinePrefix + res.Dir + "\n")
@@ -508,13 +511,8 @@ func subprocessToolResult(callID string, res subprocess.SubprocessResult, ranGit
 		if stoppedAt != "" {
 			fmt.Fprintf(&b, "\n"+failFastStoppedLine, stoppedAt)
 		}
-		switch {
-		case res.DenialStopped:
-			b.WriteString("\n" + confinementDenialStopLabel(res.Box))
-		case res.Confined && platform.LooksLikeConfinementDenial(res.CombinedOutput):
-			b.WriteString("\n" + confinementDenialLabel(res.Box))
-		case gitLoginFailed(res, ranGitNetworkVerb):
-			b.WriteString("\n" + gitLoginLabel)
+		if label := confinementFailureLabel(res, ranGitNetworkVerb, escalationOffered); label != "" {
+			b.WriteString("\n" + label)
 		}
 		fmt.Fprintf(&b, "\n[exit code %d%s]", res.ExitCode, note)
 		return errSummary(callID, b.String(), processEndingOf(res))
