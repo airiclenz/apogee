@@ -1,11 +1,13 @@
 ---
 title: The Escalation trust guard does not see a git alias that runs a network verb
-status: open
+status: done
 type: bug
 priority: 3
 labels: [security]
 plan: 2026-12-10 - 03 - git-trust-guard-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-10T19:04:45Z
+reason: "Owner decided to resolve: item 7 of plan 2026-12-10 - 03 - git-trust-guard-plan (archived 941a81d37) runs the guard on every escalated git line (alias row tested); adr-0113-amend-1210"
 ---
 
 Unconfirmed: found by reading code in the 2026-12-10 architecture review (docs/reviews/architecture-review-2026-12-10.html, suspected defect 6), at c0b391cd1; not reproduced.

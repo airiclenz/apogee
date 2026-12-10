@@ -1,11 +1,13 @@
 ---
 title: The escalation trust guard does not see a GIT_DIR in apogee's own environment
-status: open
+status: done
 type: bug
 priority: 3
 labels: [security]
 plan: 2026-12-10 - 03 - git-trust-guard-plan
 created: 2026-12-10T11:43:03Z
+closed: 2026-12-10T19:04:45Z
+reason: "Item 6 of plan 2026-12-10 - 03 - git-trust-guard-plan (archived 941a81d37): the guard's read carries the run's inherited GIT_DIR/GIT_WORK_TREE/GIT_COMMON_DIR, pinned in escalationguard_test.go; ADR 0113 amend-1210b (b143eedef)"
 ---
 
 Deferred out of plan `2026-12-10 - 01 - confined-call-escalation-plan` (item 7, the escalation trust guard, ADR 0113 decision 8).

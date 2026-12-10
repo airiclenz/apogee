@@ -1,11 +1,13 @@
 ---
 title: The Escalation trust guard and the terminal tool may resolve workdir against different roots
-status: open
+status: done
 type: bug
 priority: 4
 labels: [security]
 plan: 2026-12-10 - 03 - git-trust-guard-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-10T19:04:45Z
+reason: "Item 5 of plan 2026-12-10 - 03 - git-trust-guard-plan (archived 941a81d37): the guard reads the workdir the terminal tool resolves against its own root, tested with differing roots"
 ---
 
 Unconfirmed: found by reading code in the 2026-12-10 architecture review (docs/reviews/architecture-review-2026-12-10.html, suspected defect 8), at c0b391cd1; not reproduced.

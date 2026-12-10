@@ -1,11 +1,13 @@
 ---
 title: "The host-side git config read has no production adapter (architecture review 2026-12-10 #2)"
-status: open
+status: done
 type: task
 priority: 3
 labels: [architecture]
 plan: 2026-12-10 - 03 - git-trust-guard-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-10T19:04:44Z
+reason: "Pursued: item 3 of plan 2026-12-10 - 03 - git-trust-guard-plan (archived 941a81d37) builds every Confinement handle in one Agent constructor with the gitexec Host's reader"
 ---
 
 Found by docs/reviews/architecture-review-2026-12-10.html (card 2), read at c0b391cd1, not built or run.

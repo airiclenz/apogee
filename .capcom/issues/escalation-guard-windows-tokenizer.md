@@ -15,3 +15,7 @@ On Windows the Low-token backend fences writes (internal/platform/confiner_windo
 ## Acceptance
 
 - The guard reads a Windows command line by its shell class, or refuses to judge one it cannot read; a test covers a caret-escaped git network verb
+
+## Log
+
+- 2026-12-10 Airic Lenz: Item 8 of plan 2026-12-10 - 03 - git-trust-guard-plan (archived 941a81d37) landed: on a non-POSIX terminal the guard ORs a cmd reading (security.CmdLineRunsGit) with the POSIX one; caret-escaped git push tested. Left open: the cmd reading misses a move word hidden by variable expansion (c%PATH:~0,0%d sub & git push), which gets the trust read instead of the moves refusal.
