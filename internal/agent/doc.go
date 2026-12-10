@@ -80,7 +80,11 @@
 // capability check, and the precomputed fallback for what only run time can reveal.
 // dispatch.go executes it: the per-call prepare/run/commit pipeline with width as its one parameter
 // (1 for leaves and inline delegations, the Parallel agents cap for a depth-0 group), the
-// run/gate/confine/delegate/refuse arms, Approval, result clamping, and the audit records. gate.go is the user's stage of
+// run/gate/confine/delegate/refuse arms, Approval, result clamping, and the audit records.
+// escalation.go is the one answer to whether this Agent offers escalation (ADR 0113): the cell
+// predicate — effective Auto, confinement on, a fencing backend — that the tool menu, the
+// ignored-argument note and the tool's context all read, and the schema each tool publishes for
+// that answer. gate.go is the user's stage of
 // that Approver — the gate reactions asked after resolve() and before anything runs, their
 // allow/deny/ask protocol, and the fold that lets them tighten the ladder's verdict and never
 // loosen it (ADR 0076 D2). secretsguard.go is the commit-secrets pre-check dispatch runs before

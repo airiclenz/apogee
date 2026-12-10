@@ -95,7 +95,7 @@ NOTES (2026-12-10): per the item's regression guard, terminalArgs is unchanged (
 **Acceptance:** `go test -race -count=1 ./internal/tools/` ; `go build ./...`
 **Commit:** `feat(tools): an escalation variant of the terminal schema`
 
-## 4. The menu offers escalation only in confined Auto
+## 4. The menu offers escalation only in confined Auto — ✅ DONE (2026-12-10)
 
 **What:** agent side of ADR 0113 decision 3.
 **Regression guard.** add internal/agent/doc.go to Files and name the new internal/agent/escalation.go in it (internal/agent/docmap_test.go requires it).

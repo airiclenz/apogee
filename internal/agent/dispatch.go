@@ -1815,8 +1815,10 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 	// its result gains one line naming it. Appended here — once, on the one leaf path every
 	// dispatch outcome runs through, and before the tree warning, audit, reactions and the clamp
 	// — so the session record and transcript carry the same line the model reads. A declared-only
-	// call, an MCP or host tool and finish come back unchanged.
-	res = tools.NoteIgnoredArguments(tool, tool.Schema(), call, res)
+	// call, an MCP or host tool and finish come back unchanged. The declared keys are those of the
+	// schema the menu offers this Agent now (offeredSchema): terminal's escalation arguments are
+	// noted as ignored under the plain schema and never under the escalation variant.
+	res = tools.NoteIgnoredArguments(tool, offeredSchema(tool, a.offersEscalation()), call, res)
 	if watchTree {
 		warning, expired := a.tree.mutationWarning(floorCtx, preTree)
 		a.noteTreeSnapshotExpiry(turn, expired)
@@ -1846,9 +1848,12 @@ func (a *Agent) noteTreeSnapshotExpiry(turn int, expired bool) {
 // The context the tool runs under records whether THIS Agent offers fan_out
 // (domain.WithFanOutOffered): one tool instance may serve a parent and its children, whose menus
 // differ, so a tool that words its answer by the caller's menu — load_skill naming how a recipe is
-// started — reads the caller's own answer here rather than one bound when it was built.
+// started — reads the caller's own answer here rather than one bound when it was built. It records
+// whether THIS Agent offers escalation (domain.WithEscalationOffered, offersEscalation — ADR 0113)
+// the same way and for the same reason.
 func (a *Agent) runTool(ctx context.Context, tool domain.Tool, call domain.ToolCall) (domain.ToolResult, error) {
 	ctx = domain.WithFanOutOffered(ctx, a.offersTool(tools.FanOutToolName))
+	ctx = domain.WithEscalationOffered(ctx, a.offersEscalation())
 	if _, isExternal := tool.(domain.ExternalEffectTool); isExternal && a.cfg.ExternalEffects != nil {
 		return a.cfg.ExternalEffects.Do(ctx, call)
 	}

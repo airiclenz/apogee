@@ -1601,6 +1601,27 @@ func FanOutOffered(ctx context.Context) bool {
 	return offered
 }
 
+// escalationOfferedCtxKey carries whether the Agent running a tool call offers escalation.
+type escalationOfferedCtxKey struct{}
+
+// WithEscalationOffered records on ctx whether the Agent dispatching a tool call offers escalation
+// (ADR 0113 — one terminal call run outside Auto's confinement on a user act): its effective mode is
+// Auto, confine-to-workspace is on and the host can fence the filesystem. Like WithFanOutOffered it
+// always overrides what ctx carries: the answer belongs to the calling Agent, whose live mode and
+// confinement may differ from its parent's. A tool reads it to word its answer by the menu the
+// model was shown — one tool instance serves a parent and every child, so the answer cannot be
+// bound when the tool is built.
+func WithEscalationOffered(ctx context.Context, offered bool) context.Context {
+	return context.WithValue(ctx, escalationOfferedCtxKey{}, offered)
+}
+
+// EscalationOffered reports whether the Agent running the call under ctx offers escalation; false
+// when no Agent recorded it (a tool called outside a running Agent).
+func EscalationOffered(ctx context.Context) bool {
+	offered, _ := ctx.Value(escalationOfferedCtxKey{}).(bool)
+	return offered
+}
+
 // SkillLookupResult is one lookup's answer, in the three shapes load_skill can return.
 //
 // Found ⇒ Skill carries the body to hand the model, and Also names any OTHER skill the query

@@ -2231,8 +2231,13 @@ func (a *Agent) maxOutputTokensFor(b domain.Budget) int {
 // classes, the delegation seats pass by name (planOffersDelegation): sub_agent always, fan_out
 // and workflow iff a scratch dir is set, since resolve() refuses both in Plan without one.
 //
-// The mode and the scratch dir are each read ONCE, before the loop: a mid-build tighten or
-// session move must not compose a menu from two different states (both are live — agent.go).
+// Each tool publishes the schema offeredSchema answers: terminal's escalation variant exactly when
+// this Agent offers escalation (offersEscalation, escalation.go — ADR 0113), its plain schema
+// otherwise, and every other tool its one Schema.
+//
+// The mode, the scratch dir and the escalation answer are each read ONCE, before the loop: a
+// mid-build tighten or session move must not compose a menu from two different states (all are
+// live — agent.go).
 func (a *Agent) toolMenu() []domain.ToolDef {
 	if a.tools == nil {
 		return nil
@@ -2265,6 +2270,7 @@ func (a *Agent) toolMenu() []domain.ToolDef {
 	}
 	planMode := a.Mode() == domain.ModePlan
 	scratchSet := a.ScratchDir() != ""
+	escalation := a.offersEscalation()
 	all := a.tools.All()
 	menu := make([]domain.ToolDef, 0, len(all))
 	for _, t := range all {
@@ -2280,7 +2286,7 @@ func (a *Agent) toolMenu() []domain.ToolDef {
 		menu = append(menu, domain.ToolDef{
 			Name:        t.Name(),
 			Description: t.Description(),
-			Schema:      t.Schema(),
+			Schema:      offeredSchema(t, escalation),
 			ReadOnly:    domain.IsReadOnly(t),
 		})
 	}

@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -379,5 +380,26 @@ func TestRecipeLaunchLine(t *testing.T) {
 				t.Errorf("Line() = %q, want %q", got, testCase.want)
 			}
 		})
+	}
+}
+
+// TestEscalationOfferedReadsWhatTheAgentRecorded proves the escalation context pair: a ctx no Agent
+// stamped reads false, the stamped answer reads back, and a later stamp overrides an earlier one —
+// a child's answer is its own, never its parent's.
+func TestEscalationOfferedReadsWhatTheAgentRecorded(t *testing.T) {
+	t.Parallel()
+	bare := context.Background()
+	if domain.EscalationOffered(bare) {
+		t.Error("EscalationOffered on a ctx no Agent stamped = true, want false")
+	}
+	offered := domain.WithEscalationOffered(bare, true)
+	if !domain.EscalationOffered(offered) {
+		t.Error("EscalationOffered after WithEscalationOffered(true) = false, want true")
+	}
+	if domain.EscalationOffered(domain.WithEscalationOffered(offered, false)) {
+		t.Error("EscalationOffered after a child's WithEscalationOffered(false) = true, want the child's false")
+	}
+	if domain.FanOutOffered(offered) {
+		t.Error("FanOutOffered read the escalation stamp; the two keys must stay apart")
 	}
 }
