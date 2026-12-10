@@ -117,6 +117,7 @@ func toolsFoldFrame(t *testing.T, config string) (*tuitest.Driver, *e2eSession) 
 	stub := stubllm.New(t, loadScript(t, "toolsfold"))
 	drv := tuitest.NewDriver(t, e2eSize)
 	sess := launchTUIConfigured(t, drv, stub, config)
+	awaitWindowNote(t, drv)
 
 	submit(drv, toolsFoldPrompt)
 	drv.WaitText(toolsFoldWrapUp)

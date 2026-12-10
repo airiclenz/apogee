@@ -84,10 +84,9 @@ func TestE2EWorkflowStages(t *testing.T) {
 	drv := tuitest.NewDriver(t, e2eSize)
 	sess := launchTUIIn(t, drv, stub, stagesWorkspace(t), "")
 	waitIdle(drv)
-	// The golden places the unknown-window line above the prompt. That line rides the first
-	// heartbeat, which lands on its own clock: on a slow box it can arrive after the whole workflow,
-	// so the launch waits for it rather than racing it.
-	drv.WaitText("context window unknown")
+	// The golden places the unknown-window line above the prompt, so the launch waits for it rather
+	// than racing the first heartbeat.
+	awaitWindowNote(t, drv)
 
 	submit(drv, stagesLaunch)
 	drv.WaitText(stagesAnswer)

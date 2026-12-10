@@ -103,6 +103,7 @@ func TestE2EPopupFramesLists(t *testing.T) {
 	drv := tuitest.NewDriver(t, e2eSize)
 	sess := launchTUI(t, drv, stub)
 	waitIdle(drv)
+	awaitWindowNote(t, drv)
 
 	// The `/` dropdown.
 	drv.Type("/")
@@ -132,6 +133,7 @@ func TestE2EPopupFramesLists(t *testing.T) {
 	}
 	next := sess.Relaunch()
 	waitIdle(next)
+	awaitWindowNote(t, next)
 	typeSubmit(next, "/sessions")
 	next.WaitText(browserHint)
 	next.WaitQuiet(settled)
@@ -465,6 +467,7 @@ func TestE2EPopupFramesPrompts(t *testing.T) {
 	drv := tuitest.NewDriver(t, e2eSize)
 	sess := launchTUI(t, drv, stub)
 	waitIdle(drv)
+	awaitWindowNote(t, drv)
 	// Every ask golden is taken while its Ask User block's star is frozen at either blink phase.
 	askRedactions := append(goldenRedactions(sess), liveStarRedaction("Ask User"))
 

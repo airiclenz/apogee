@@ -172,7 +172,9 @@ cmd/apogee/schedule_test.go — TestScheduleFiringRefusesWhenOffline; cmd/apogee
 **Closes:** firing-refusal-drivers-disagree; firing-reachable-dead-field
 **Commit:** `fix(schedule): refuse an in-session Firing only when the server is absent, as every Driver does`
 
-## 8. E2E goldens wait for the unknown-window line
+## 8. E2E goldens wait for the unknown-window line — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): cmd/apogee/e2e_outcome_test.go needed no edit — its only golden driver comes from restoreNewestSession, which now waits inside itself; the helper's wait text is the head of notice.WindowUnknown cut at " —" (the full sentence wraps across rows).
 
 **What:**
 **Goal:** One shared e2e helper waits for the `notice.WindowUnknown` line, and every e2e test whose golden under `cmd/apogee/testdata/frames/` shows that line calls it on each driver it frames (fresh launch, relaunch, restore) before its first submit.

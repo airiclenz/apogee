@@ -238,6 +238,7 @@ func TestE2EDelegationStepCap(t *testing.T) {
 		stub := stubllm.New(t, loadScript(t, "delegate-cap"))
 		drv := tuitest.NewDriver(t, e2eSize)
 		sess := launchTUIConfigured(t, drv, stub, "delegate-max-steps: 3\n")
+		awaitWindowNote(t, drv)
 
 		// Steps 3 and 4 — the delegation opens and ends by itself, short of the four turns its
 		// script would have run.
@@ -778,6 +779,10 @@ func restoreNewestSession(t *testing.T, sess *e2eSession) *tuitest.Driver {
 
 	next := sess.Relaunch()
 	next.WaitText("Send a message")
+	// Every caller's restored frame shows the unknown-window line, and it must land before the
+	// /sessions submit: after the resume, replaceFirstContactLines re-places the line the relaunch's
+	// first beat put up, so a wait once this helper returns would prove nothing.
+	awaitWindowNote(t, next)
 	submit(next, "/sessions")
 	next.WaitText("⏎ resume")
 	next.Press(tuitest.Enter)

@@ -28,6 +28,7 @@ import (
 	"github.com/airiclenz/apogee/internal/adoption"
 	"github.com/airiclenz/apogee/internal/config"
 	"github.com/airiclenz/apogee/internal/judge"
+	"github.com/airiclenz/apogee/internal/notice"
 	"github.com/airiclenz/apogee/internal/stubllm"
 	"github.com/airiclenz/apogee/internal/testtime"
 	"github.com/airiclenz/apogee/internal/tuitest"
@@ -584,6 +585,21 @@ const promptPlaceholder = "Send a message…"
 // would be satisfied by the exchange before it and race the one under test. It also asserts, in
 // passing, that no pane is standing — a pane that appeared would still be waiting to be answered.
 func waitIdle(drv driven) { drv.WaitText(promptPlaceholder) }
+
+// windowNoteHead is the unknown-window line's opening words, cut from [notice.WindowUnknown] itself
+// rather than retyped. The whole sentence wraps across rows on a framed screen, so a wait on it
+// would never match; its head fits on one.
+var windowNoteHead, _, _ = strings.Cut(notice.WindowUnknown, " —")
+
+// awaitWindowNote blocks until the unknown-window line is on screen. A golden that shows the line
+// above the first prompt needs it there before that prompt goes out: the line rides the first
+// heartbeat, which lands on its own clock, so on a slow box it can arrive after the whole turn. Each
+// driver a golden frames — a fresh launch, a relaunch, a restore — waits here before its first
+// submit or golden capture, whichever comes first.
+func awaitWindowNote(t *testing.T, drv driven) {
+	t.Helper()
+	drv.WaitText(windowNoteHead)
+}
 
 // awaitRecorded blocks until the session store under home carries text. A painted reply is no
 // proof the record holds it, and neither is the idle prompt: the idle save is a Cmd queued behind
