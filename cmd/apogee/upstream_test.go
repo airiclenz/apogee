@@ -52,7 +52,7 @@ func TestUpstreamHolderBeatFollowsTheSwap(t *testing.T) {
 	holder := newUpstreamHolder()
 	holder.Bind(upstreamBinding{Endpoint: first.URL, APIKey: "key-a", Model: "model-a"}, heartbeat.NewMonitor(first.URL, "", ""))
 
-	if beat := holder.Beat(context.Background()); !beat.Reachable || beat.ActiveModel != "model-a" {
+	if beat := holder.Beat(context.Background()); beat.State != heartbeat.Up || beat.ActiveModel != "model-a" {
 		t.Fatalf("first beat = %+v; want a reachable model-a from the seeded Monitor", beat)
 	}
 	if got := holder.Endpoint(); got != first.URL {
@@ -67,7 +67,7 @@ func TestUpstreamHolderBeatFollowsTheSwap(t *testing.T) {
 
 	holder.Swap(upstreamBinding{Endpoint: second.URL, APIKey: "key-b"}, heartbeat.NewMonitor(second.URL, "", ""))
 
-	if beat := holder.Beat(context.Background()); !beat.Reachable || beat.ActiveModel != "model-b" {
+	if beat := holder.Beat(context.Background()); beat.State != heartbeat.Up || beat.ActiveModel != "model-b" {
 		t.Errorf("beat after Swap = %+v; want a reachable model-b — the holder still observes the old server", beat)
 	}
 	// The endpoint moves with the Monitor, because "which server is this session on" is the question
@@ -403,7 +403,7 @@ func TestMonitorsAreDialledWithTheEntrysWire(t *testing.T) {
 		t.Fatalf("runRoot: %v", err)
 	}
 
-	if beat := rec.opts.Server.Beat(context.Background()); !beat.Reachable || beat.ActiveModel != "claude-a" {
+	if beat := rec.opts.Server.Beat(context.Background()); beat.State != heartbeat.Up || beat.ActiveModel != "claude-a" {
 		t.Fatalf("beat on the startup server = %+v; want a reachable claude-a", beat)
 	}
 	first.assertAnthropicRequests(t, "key-a")
@@ -411,14 +411,14 @@ func TestMonitorsAreDialledWithTheEntrysWire(t *testing.T) {
 	if _, err := rec.opts.Server.Switch("second"); err != nil {
 		t.Fatalf("Switch: %v", err)
 	}
-	if beat := rec.opts.Server.Beat(context.Background()); !beat.Reachable || beat.ActiveModel != "claude-b" {
+	if beat := rec.opts.Server.Beat(context.Background()); beat.State != heartbeat.Up || beat.ActiveModel != "claude-b" {
 		t.Fatalf("beat after the switch = %+v; want a reachable claude-b", beat)
 	}
 	second.assertAnthropicRequests(t, "key-b")
 
 	// The Sub-agent server's Monitor is built from ITS entry, so its wire is that entry's too.
 	beat := subAgentBeat(config.ServerEntry{Name: "grunt", Endpoint: grunt.URL, Model: "claude-grunt", Wire: "anthropic"})
-	if observed := beat(context.Background(), "key-grunt"); !observed.Reachable || observed.ActiveModel != "claude-grunt" {
+	if observed := beat(context.Background(), "key-grunt"); observed.State != heartbeat.Up || observed.ActiveModel != "claude-grunt" {
 		t.Fatalf("sub-agent beat = %+v; want a reachable claude-grunt", observed)
 	}
 	grunt.assertAnthropicRequests(t, "key-grunt")
@@ -435,7 +435,7 @@ func TestSubAgentBeatCarriesTheForcedDialect(t *testing.T) {
 	entry := config.ServerEntry{Name: "grunt", Endpoint: stub.URL, EffortDialect: "kwargs"}
 
 	observed := subAgentBeat(entry)(context.Background(), "")
-	if !observed.Reachable {
+	if observed.State != heartbeat.Up {
 		t.Fatalf("sub-agent beat was unreachable: %s", observed.Failure)
 	}
 	want := domain.EffortSupport{Supported: true, Dialect: domain.EffortDialectKwargs}

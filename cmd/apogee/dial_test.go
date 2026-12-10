@@ -13,6 +13,7 @@ import (
 	"github.com/airiclenz/apogee"
 	"github.com/airiclenz/apogee/internal/config"
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/heartbeat"
 	"github.com/airiclenz/apogee/internal/probe"
 	"github.com/airiclenz/apogee/internal/provider"
 	"github.com/airiclenz/apogee/internal/stubllm"
@@ -79,7 +80,7 @@ func TestDial_MonitorCarriesTheForcedDialect(t *testing.T) {
 	}
 
 	beat := forced.Monitor().Beat(context.Background())
-	if !beat.Reachable {
+	if beat.State != heartbeat.Up {
 		t.Fatalf("the forced binding's beat was unreachable: %s", beat.Failure)
 	}
 	if got := beat.EffortSupport; !got.Supported || got.Dialect != domain.EffortDialectReasoning {
@@ -95,7 +96,7 @@ func TestDial_MonitorCarriesTheForcedDialect(t *testing.T) {
 
 	anthropic := upstreamServerWithKey(t)
 	onMessages := upstreamBinding{Endpoint: anthropic.URL, APIKey: dialKey, Wire: string(provider.WireAnthropic)}
-	if beat := onMessages.Monitor().Beat(context.Background()); !beat.Reachable {
+	if beat := onMessages.Monitor().Beat(context.Background()); beat.State != heartbeat.Up {
 		t.Fatalf("the Messages-wire beat was unreachable: %s", beat.Failure)
 	}
 	probes := anthropic.Probes()
@@ -143,9 +144,9 @@ func TestDial_ClientAndMonitorCarryTheAPIPrefix(t *testing.T) {
 			}
 
 			beat := binding.Monitor().Beat(context.Background())
-			if !beat.Reachable || beat.ActiveModel != "dial-model" {
-				t.Errorf("beat reachable %v model %q (failure %q); want online on dial-model",
-					beat.Reachable, beat.ActiveModel, beat.Failure)
+			if beat.State != heartbeat.Up || beat.ActiveModel != "dial-model" {
+				t.Errorf("beat state %v model %q (failure %q); want up on dial-model",
+					beat.State, beat.ActiveModel, beat.Failure)
 			}
 			if strays := stub.Strays(); len(strays) != 0 {
 				t.Errorf("strays = %+v; the binding dialled a path its server does not serve", strays)

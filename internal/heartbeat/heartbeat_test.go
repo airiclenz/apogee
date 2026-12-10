@@ -32,8 +32,8 @@ func TestBeatCarriesDiscovery(t *testing.T) {
 
 	beat := NewMonitor(srv.URL, "", "").Beat(context.Background())
 
-	if !beat.Reachable || beat.Failure != "" {
-		t.Fatalf("Reachable = %v Failure = %q, want true / \"\"", beat.Reachable, beat.Failure)
+	if beat.State != Up || beat.Failure != "" {
+		t.Fatalf("State = %v Failure = %q, want up / \"\"", beat.State, beat.Failure)
 	}
 	if beat.ActiveModel != "model-a" {
 		t.Errorf("ActiveModel = %q, want model-a", beat.ActiveModel)
@@ -288,8 +288,8 @@ func TestMonitorSendsAPIKey(t *testing.T) {
 
 	beat := NewMonitor(srv.URL, "", "tok").Beat(context.Background())
 
-	if !beat.Reachable {
-		t.Fatalf("Reachable = false against a keyed server (Failure = %q)", beat.Failure)
+	if beat.State != Up {
+		t.Fatalf("State = %v against a keyed server (Failure = %q), want up", beat.State, beat.Failure)
 	}
 	probes := srv.Probes()
 	if len(probes) == 0 {
@@ -312,8 +312,8 @@ func TestMonitorWithoutAPIKeySendsNoAuthHeader(t *testing.T) {
 		Models: []stubllm.DiscoveredModel{{ID: "model-a", ContextLength: 4096}},
 	}})
 
-	if beat := NewMonitor(srv.URL, "", "").Beat(context.Background()); !beat.Reachable {
-		t.Fatalf("Reachable = false (Failure = %q)", beat.Failure)
+	if beat := NewMonitor(srv.URL, "", "").Beat(context.Background()); beat.State != Up {
+		t.Fatalf("State = %v (Failure = %q), want up", beat.State, beat.Failure)
 	}
 	probes := srv.Probes()
 	if len(probes) == 0 {
@@ -335,8 +335,8 @@ func TestBeatUnreachableIsObservation(t *testing.T) {
 
 	beat := NewMonitor(endpoint, "", "").Beat(context.Background())
 
-	if beat.Reachable {
-		t.Fatalf("Reachable = true against a closed listener, want false")
+	if beat.State == Up {
+		t.Fatalf("State = up against a closed listener, want not up")
 	}
 	if beat.Failure == "" {
 		t.Error("Failure is empty, want the reason the server could not be read")
@@ -369,7 +369,7 @@ func TestNewMonitorPassesProviderOptionsToDiscovery(t *testing.T) {
 
 // A 429 on the model list is marked on the observation so an observer can treat it as silence
 // rather than as a verdict; every other non-200 stays a plain unusable beat. Either way the beat
-// is unreachable and keeps its sentence — Throttled says why, it does not excuse the failure.
+// is not up and keeps its sentence — the Throttled state says why, it does not excuse the failure.
 func TestBeatMarksA429Throttled(t *testing.T) {
 	t.Parallel()
 
@@ -388,22 +388,22 @@ func TestBeatMarksA429Throttled(t *testing.T) {
 
 			beat := NewMonitor(srv.URL, "", "").Beat(context.Background())
 
-			if beat.Reachable {
-				t.Errorf("Reachable = true on HTTP %d, want false", tc.status)
+			if beat.State == Up {
+				t.Errorf("State = up on HTTP %d, want not up", tc.status)
 			}
 			if beat.Failure == "" {
 				t.Errorf("Failure is empty on HTTP %d, want the reason", tc.status)
 			}
-			if beat.Throttled != tc.wantThrottled {
-				t.Errorf("Throttled = %v on HTTP %d, want %v", beat.Throttled, tc.status, tc.wantThrottled)
+			if isThrottled := beat.State == Throttled; isThrottled != tc.wantThrottled {
+				t.Errorf("State = %v on HTTP %d, want throttled %v", beat.State, tc.status, tc.wantThrottled)
 			}
 		})
 	}
 }
 
-// Answered is the liveness half of an observation, and it is deliberately NOT Reachable: a box that
+// State.Answered is the liveness half of an observation, and it is deliberately NOT Up: a box that
 // answers 404 on its model list, or 429, is present and declining, while a refused dial is nothing
-// at all. The unattended Drivers refuse a Firing on this field rather than on a status code, which
+// at all. The unattended Drivers refuse a Firing on this verdict rather than on a status code, which
 // is why a rate-limited or unauthenticated server must still read as answered — refusing a scheduled
 // run over a 429 would turn a busy minute into a silent gap in the record.
 func TestBeatAnsweredSeparatesADeadBoxFromAnUnusableReply(t *testing.T) {
@@ -418,12 +418,12 @@ func TestBeatAnsweredSeparatesADeadBoxFromAnUnusableReply(t *testing.T) {
 
 		beat := NewMonitor(endpoint, "", "").Beat(context.Background())
 
-		if beat.Answered {
-			t.Error("Answered = true against a closed listener; nothing replied, so the Driver that " +
+		if beat.State.Answered() {
+			t.Error("State.Answered() = true against a closed listener; nothing replied, so the Driver that " +
 				"gates on this would send a prompt into a dead endpoint")
 		}
-		if beat.Reachable {
-			t.Error("Reachable = true against a closed listener")
+		if beat.State == Up {
+			t.Error("State = up against a closed listener")
 		}
 	})
 
@@ -443,12 +443,12 @@ func TestBeatAnsweredSeparatesADeadBoxFromAnUnusableReply(t *testing.T) {
 
 			beat := NewMonitor(srv.URL, "", "").Beat(context.Background())
 
-			if !beat.Answered {
-				t.Errorf("Answered = false on HTTP %d (failure: %q); the server replied, which is "+
-					"the whole distinction this field carries", tc.status, beat.Failure)
+			if !beat.State.Answered() {
+				t.Errorf("State.Answered() = false on HTTP %d (failure: %q); the server replied, which is "+
+					"the whole distinction this verdict carries", tc.status, beat.Failure)
 			}
-			if beat.Reachable {
-				t.Errorf("Reachable = true on HTTP %d; no usable model list came back", tc.status)
+			if beat.State == Up {
+				t.Errorf("State = up on HTTP %d; no usable model list came back", tc.status)
 			}
 			if beat.Failure == "" {
 				t.Errorf("Failure is empty on HTTP %d; an answered-but-unusable beat still explains itself", tc.status)
@@ -463,8 +463,8 @@ func TestBeatAnsweredSeparatesADeadBoxFromAnUnusableReply(t *testing.T) {
 
 		beat := NewMonitor(srv.URL, "", "").Beat(context.Background())
 
-		if !beat.Answered || !beat.Reachable {
-			t.Errorf("beat = %+v; a server that served its model list is both answered and reachable", beat)
+		if !beat.State.Answered() || beat.State != Up {
+			t.Errorf("beat = %+v; a server that served its model list is both answered and up", beat)
 		}
 	})
 }
@@ -594,8 +594,8 @@ func TestBeatNamesAnUnresolvedHost(t *testing.T) {
 			Err: "no such host", Name: "Apollo-II.local", IsNotFound: true,
 		}).Beat(context.Background())
 
-		if beat.Answered {
-			t.Error("Answered = true on an unresolved host; nothing replied")
+		if beat.State.Answered() {
+			t.Error("State.Answered() = true on an unresolved host; nothing replied")
 		}
 		wantFailure := "host name Apollo-II.local did not resolve — use the server's IP address or add it to /etc/hosts"
 		if beat.Failure != wantFailure {
@@ -614,8 +614,8 @@ func TestBeatNamesAnUnresolvedHost(t *testing.T) {
 		dialErr := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 		beat := dialFailingMonitor(endpoint, dialErr).Beat(context.Background())
 
-		if beat.Answered {
-			t.Error("Answered = true on a refused dial; nothing replied")
+		if beat.State.Answered() {
+			t.Error("State.Answered() = true on a refused dial; nothing replied")
 		}
 		if !strings.HasSuffix(beat.Failure, dialErr.Error()) {
 			t.Errorf("Failure = %q, want the raw dial error %q carried through", beat.Failure, dialErr.Error())
@@ -630,8 +630,8 @@ func TestBeatNamesAnUnresolvedHost(t *testing.T) {
 		}
 		beat := dialFailingMonitor(endpoint, dialErr).Beat(context.Background())
 
-		if beat.Answered {
-			t.Error("Answered = true on a cancelled lookup; nothing replied")
+		if beat.State.Answered() {
+			t.Error("State.Answered() = true on a cancelled lookup; nothing replied")
 		}
 		if !strings.HasSuffix(beat.Failure, dialErr.Error()) {
 			t.Errorf("Failure = %q, want the raw lookup error %q carried through", beat.Failure, dialErr.Error())
@@ -651,8 +651,8 @@ func TestMonitorWithAPIPrefixObservesAnUnprefixedServer(t *testing.T) {
 
 	beat := NewMonitor(srv.URL, "", "", provider.WithAPIPrefix("/")).Beat(context.Background())
 
-	if !beat.Reachable || beat.Failure != "" {
-		t.Fatalf("Reachable = %v Failure = %q, want true / \"\"", beat.Reachable, beat.Failure)
+	if beat.State != Up || beat.Failure != "" {
+		t.Fatalf("State = %v Failure = %q, want up / \"\"", beat.State, beat.Failure)
 	}
 	if beat.ActiveModel != "copilot-model" {
 		t.Errorf("ActiveModel = %q, want copilot-model", beat.ActiveModel)

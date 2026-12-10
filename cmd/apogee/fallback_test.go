@@ -347,7 +347,7 @@ func TestFallbackLanderRoutedBindsAsTheDelegationTarget(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			backup := config.ServerEntry{Name: "backup", Endpoint: "http://127.0.0.1:4444"}
-			beat := heartbeat.Beat{Reachable: true, ActiveModel: "backup-model", ContextWindow: tc.beatWindow}
+			beat := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "backup-model", ContextWindow: tc.beatWindow}
 			lander := fallbackLander{
 				opts: config.Options{ContextWindow: 131072, WorkingWindow: 65536, ResponseReserve: 0.4,
 					StreamIdleTimeout: idleRoot, Servers: []config.ServerEntry{backup}},
@@ -592,7 +592,7 @@ func TestTUIFallbackFalloverRunsTheHeartbeatTail(t *testing.T) {
 	if got := seat.holder.Binding(); got.Endpoint != seat.backup.URL || got.Model != "backup-model" {
 		t.Errorf("holder binding = %+v, want backup with its model bound", got)
 	}
-	if got := seat.holder.Beat(ctx); !got.Reachable {
+	if got := seat.holder.Beat(ctx); got.State != heartbeat.Up {
 		t.Errorf("the holder's beat = %+v, want it observing the live backup", got)
 	}
 	if got := seat.stamper.models; len(got) == 0 || got[len(got)-1] != "backup-model" {

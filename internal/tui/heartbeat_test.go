@@ -43,7 +43,7 @@ func (f *fakeHeartbeat) beat(context.Context) heartbeat.Beat {
 	defer f.mu.Unlock()
 	f.calls++
 	if len(f.script) == 0 {
-		return heartbeat.Beat{Reachable: true, ActiveModel: "test-model", ContextWindow: 32768}
+		return heartbeat.Beat{State: heartbeat.Up, ActiveModel: "test-model", ContextWindow: 32768}
 	}
 	return f.script[min(f.calls-1, len(f.script)-1)]
 }
@@ -65,7 +65,7 @@ func wireHeartbeat(t *testing.T, opts Options, hb *fakeHeartbeat) Model {
 // upBeat is one observation of a reachable server serving model in window tokens.
 func upBeat(model string, window int) heartbeat.Beat {
 	return heartbeat.Beat{
-		Reachable:       true,
+		State:           heartbeat.Up,
 		ActiveModel:     model,
 		ContextWindow:   window,
 		AvailableModels: []heartbeat.ModelSummary{{ID: model, ContextWindow: window}},
@@ -197,7 +197,7 @@ func TestInitFiresImmediateBeat(t *testing.T) {
 	if landed.gen != 1 {
 		t.Errorf("first beat carries generation %d, want the armed 1", landed.gen)
 	}
-	if !landed.beat.Reachable || landed.beat.ActiveModel != "served-model" {
+	if landed.beat.State != heartbeat.Up || landed.beat.ActiveModel != "served-model" {
 		t.Errorf("first beat = %+v, want the scripted reachable observation", landed.beat)
 	}
 	if got := fake.count(); got != 1 {
@@ -1823,7 +1823,7 @@ func TestZeroWindowBeatIsNotAChange(t *testing.T) {
 	m := wireRebind(t, testOpts, &fakeHeartbeat{}, rb)
 	m = foldBeatMsg(t, m, upBeat("test-model", 32768))
 
-	m = foldBeatMsg(t, m, heartbeat.Beat{Reachable: true, ActiveModel: "test-model"})
+	m = foldBeatMsg(t, m, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "test-model"})
 
 	if len(rb.calls) != 1 {
 		t.Errorf("rebind calls = %+v, want the window-less beat to have asked for nothing", rb.calls)
@@ -2042,7 +2042,7 @@ func TestRebindRetryOnWindowlessBeatKeepsKnownWindow(t *testing.T) {
 
 	m = foldBeatMsg(t, m, upBeat("model-a", 16384))
 	failing = false
-	m = foldBeatMsg(t, m, heartbeat.Beat{Reachable: true, ActiveModel: "model-a"})
+	m = foldBeatMsg(t, m, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "model-a"})
 
 	if len(rb.calls) != 2 || rb.calls[1] != (rebindCall{model: "model-a", window: 16384}) {
 		t.Fatalf("rebind calls = %+v, want the windowless retry to ask for the last known 16384", rb.calls)
@@ -2159,7 +2159,7 @@ func TestUnknownWindowNotedOnBind(t *testing.T) {
 	rb := &fakeRebind{}
 	m := wireRebind(t, unbound(testOpts), &fakeHeartbeat{}, rb)
 
-	m = foldBeatMsg(t, m, heartbeat.Beat{Reachable: true, ActiveModel: "served-model"})
+	m = foldBeatMsg(t, m, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "served-model"})
 
 	if n := countNotes(m, unknownWindowNote); n != 1 {
 		t.Errorf("unknown-window notes = %d, want exactly 1; notes = %q", n, noteTexts(m))

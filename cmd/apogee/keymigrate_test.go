@@ -690,7 +690,7 @@ func TestSubAgentsMigratorRewritesThenRetargets(t *testing.T) {
 	w.opts.ConfigDir = home
 	w.externalEdits = newExternalEdit(w.opts, config.ProjectOffer{}, home, func(string) string { return "" })
 	w.delegation = retargetableWiring(t, entries[0], entries,
-		heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, &delegationSpy{}, &noticeSpy{})
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, &delegationSpy{}, &noticeSpy{})
 	w.prepareSubAgentsMigration()
 
 	path, err := w.subAgentsMigrator()("cheaper")
@@ -735,7 +735,7 @@ func TestSubAgentsMigratorRefusesAnUnknownEntry(t *testing.T) {
 	w.opts.ConfigDir = home
 	w.externalEdits = newExternalEdit(w.opts, config.ProjectOffer{}, home, func(string) string { return "" })
 	w.delegation = retargetableWiring(t, entries[0], entries,
-		heartbeat.Beat{Reachable: true}, &delegationSpy{}, &noticeSpy{})
+		heartbeat.Beat{State: heartbeat.Up}, &delegationSpy{}, &noticeSpy{})
 	w.subAgentsFlagged = []string{"gone"}
 
 	if _, err := w.subAgentsMigrator()("gone"); err == nil {

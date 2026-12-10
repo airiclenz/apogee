@@ -31,7 +31,7 @@ import (
 // upBeat's sibling for the picker, whose rows are derived from AvailableModels.
 func offerBeat(active string, window int, models ...heartbeat.ModelSummary) heartbeat.Beat {
 	return heartbeat.Beat{
-		Reachable:       true,
+		State:           heartbeat.Up,
 		ActiveModel:     active,
 		ContextWindow:   window,
 		AvailableModels: models,
@@ -649,7 +649,7 @@ func TestModelCommandDegradesWithAnHonestNote(t *testing.T) {
 	t.Run("nothing advertised yet", func(t *testing.T) {
 		t.Parallel()
 		m := wireRebind(t, testOpts, &fakeHeartbeat{}, &fakeRebind{})
-		m = foldBeatMsg(t, m, heartbeat.Beat{Reachable: true, ActiveModel: "test-model", ContextWindow: 32768})
+		m = foldBeatMsg(t, m, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "test-model", ContextWindow: 32768})
 
 		m, _ = typeCommand(t, m, "/model")
 

@@ -66,7 +66,7 @@ func firingRoots(t *testing.T) stateRoots {
 // it serves because an unpinned Firing binds that model, and one that answered naming none is
 // refused before anything is composed.
 func firingBeat(context.Context, string, string, string, apiprovider.Wire, string) heartbeat.Beat {
-	return heartbeat.Beat{Reachable: true, Answered: true, ActiveModel: "beat-model"}
+	return heartbeat.Beat{State: heartbeat.Up, ActiveModel: "beat-model"}
 }
 
 // Every field an unattended run's Config carries, asserted in one place — which is the whole point
@@ -112,8 +112,7 @@ func TestFiringConfigSetsEveryUnattendedField(t *testing.T) {
 	}
 	provider := skills.NewProvider(skills.Sources{Home: roots.config, Workspace: roots.workspace})
 	beats := &stubBeat{beat: heartbeat.Beat{
-		Reachable:     true,
-		Answered:      true,
+		State:         heartbeat.Up,
 		TotalSlots:    9,
 		EffortSupport: domain.EffortSupport{Dialect: domain.EffortDialectOpenAI},
 	}}
@@ -530,9 +529,9 @@ func TestFiringConfigBeatsAnEntryOnItsAPIPrefix(t *testing.T) {
 	if strays := srv.Strays(); len(strays) != 0 {
 		t.Errorf("strays = %+v; the beat dialled a path the server does not serve", strays)
 	}
-	if !routing.Beat.Answered || cfg.Model != "copilot-model" {
+	if !routing.Beat.State.Answered() || cfg.Model != "copilot-model" {
 		t.Errorf("beat answered %v (failure %q), Config.Model %q; want the server online serving copilot-model",
-			routing.Beat.Answered, routing.Beat.Failure, cfg.Model)
+			routing.Beat.State.Answered(), routing.Beat.Failure, cfg.Model)
 	}
 	if cfg.APIPrefix != "/" {
 		t.Errorf("Config.APIPrefix = %q; want the entry's %q", cfg.APIPrefix, "/")
@@ -1141,7 +1140,7 @@ func TestFiringConfigResolvesItsSubAgentSeat(t *testing.T) {
 // The failure text travels whole rather than being reduced to the flag, because a Driver's refusal
 // has to SAY why — "the server is unreachable" with nothing after it is the report a human cannot
 // act on. Reachable is `Failure == ""` and nothing else, so an answered-but-unusable server (a 401,
-// a 404) reads false here while Beat.Answered still says a box replied.
+// a 404) reads false here while Beat.State.Answered still says a box replied.
 func TestFiringConfigCarriesItsPrimaryObservation(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -1150,7 +1149,7 @@ func TestFiringConfigCarriesItsPrimaryObservation(t *testing.T) {
 	}{
 		{
 			name:          "a server that answered its model list",
-			beat:          heartbeat.Beat{Reachable: true, Answered: true, TotalSlots: 3},
+			beat:          heartbeat.Beat{State: heartbeat.Up, TotalSlots: 3},
 			wantReachable: true,
 		},
 		{
@@ -1159,7 +1158,7 @@ func TestFiringConfigCarriesItsPrimaryObservation(t *testing.T) {
 		},
 		{
 			name: "a server that answered, unusably",
-			beat: heartbeat.Beat{Failure: "apogee: model discovery: upstream HTTP 401", Answered: true},
+			beat: heartbeat.Beat{Failure: "apogee: model discovery: upstream HTTP 401", State: heartbeat.Rejected},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1189,10 +1188,10 @@ func TestFiringConfigCarriesItsPrimaryObservation(t *testing.T) {
 					"Firing has to say why, and the sentence is the only thing that can",
 					routing.Beat.Failure, tc.beat.Failure)
 			}
-			if routing.Beat.Answered != tc.beat.Answered {
-				t.Errorf("routing.Beat.Answered = %v, want %v — the weaker liveness question travels "+
+			if routing.Beat.State.Answered() != tc.beat.State.Answered() {
+				t.Errorf("routing.Beat.State.Answered() = %v, want %v — the weaker liveness question travels "+
 					"whole, so a Driver can tell a declining box from an absent one",
-					routing.Beat.Answered, tc.beat.Answered)
+					routing.Beat.State.Answered(), tc.beat.State.Answered())
 			}
 		})
 	}
@@ -1206,7 +1205,7 @@ func TestFiringConfigBindsTheServedModelWhenNoneIsConfigured(t *testing.T) {
 	t.Parallel()
 
 	beats := &stubBeat{beat: heartbeat.Beat{
-		Reachable: true, Answered: true,
+		State:       heartbeat.Up,
 		ActiveModel: "served", ContextWindow: 65536,
 		Resolution: apiprovider.HintFirstAdvertised,
 	}}
@@ -1268,12 +1267,12 @@ func TestFiringConfigRefusesWhenTheServerNamesNoModel(t *testing.T) {
 	}{
 		{
 			name:    "answered with nothing to name",
-			beat:    heartbeat.Beat{Reachable: true, Answered: true},
+			beat:    heartbeat.Beat{State: heartbeat.Up},
 			wantErr: errFiringNoActiveModel.Error(),
 		},
 		{
 			name:    "answered a 401",
-			beat:    heartbeat.Beat{Answered: true, Failure: "apogee: model discovery: upstream HTTP 401"},
+			beat:    heartbeat.Beat{State: heartbeat.Rejected, Failure: "apogee: model discovery: upstream HTTP 401"},
 			wantErr: errFiringNoActiveModel.Error() + ": apogee: model discovery: upstream HTTP 401",
 		},
 	} {
@@ -1316,7 +1315,7 @@ func TestFiringConfigBindsThePinElseTheObservedWindow(t *testing.T) {
 		{
 			name: "a pin outranks the observed window",
 			beat: heartbeat.Beat{
-				Reachable: true, Answered: true,
+				State:       heartbeat.Up,
 				ActiveModel: "served-model", ContextWindow: 1048576,
 				Resolution: apiprovider.HintExact,
 			},
@@ -1326,7 +1325,7 @@ func TestFiringConfigBindsThePinElseTheObservedWindow(t *testing.T) {
 		{
 			name: "an unpinned run binds the observed window",
 			beat: heartbeat.Beat{
-				Reachable: true, Answered: true,
+				State:       heartbeat.Up,
 				ActiveModel: "served-model", ContextWindow: 1048576,
 				Resolution: apiprovider.HintExact,
 			},
@@ -1399,7 +1398,7 @@ func TestFiringConfigSaysWhenTheModelIsNotAdvertised(t *testing.T) {
 		{
 			name: "an unadvertised model with no pin names the window it bound",
 			beat: heartbeat.Beat{
-				Reachable: true, Answered: true,
+				State:       heartbeat.Up,
 				ActiveModel: "my-alias", ContextWindow: 131072,
 				Resolution: apiprovider.HintTrusted,
 			},
@@ -1409,7 +1408,7 @@ func TestFiringConfigSaysWhenTheModelIsNotAdvertised(t *testing.T) {
 		{
 			name: "a variant slug credits the base entry for the window it bound",
 			beat: heartbeat.Beat{
-				Reachable: true, Answered: true,
+				State:       heartbeat.Up,
 				ActiveModel: "vendor/model:variant", ContextWindow: 131072,
 				Resolution: apiprovider.HintBaseSlug,
 			},
@@ -1419,7 +1418,7 @@ func TestFiringConfigSaysWhenTheModelIsNotAdvertised(t *testing.T) {
 		{
 			name: "an unadvertised model whose beat named no window has none to report",
 			beat: heartbeat.Beat{
-				Reachable: true, Answered: true,
+				State:       heartbeat.Up,
 				ActiveModel: "my-alias",
 				Resolution:  apiprovider.HintTrusted,
 			},
@@ -1428,7 +1427,7 @@ func TestFiringConfigSaysWhenTheModelIsNotAdvertised(t *testing.T) {
 		{
 			name: "an entry that pins a window states the pin",
 			beat: heartbeat.Beat{
-				Reachable: true, Answered: true,
+				State:       heartbeat.Up,
 				ActiveModel: "my-alias", ContextWindow: 131072,
 				Resolution: apiprovider.HintTrusted,
 			},
@@ -1441,7 +1440,7 @@ func TestFiringConfigSaysWhenTheModelIsNotAdvertised(t *testing.T) {
 			// one bound, so there is neither a hint nor an unknown window to say.
 			name: "an advertised model with an observed window says nothing",
 			beat: heartbeat.Beat{
-				Reachable: true, Answered: true,
+				State:       heartbeat.Up,
 				ActiveModel: "my-alias", ContextWindow: 131072,
 				Resolution: apiprovider.HintExact,
 			},
@@ -1453,7 +1452,7 @@ func TestFiringConfigSaysWhenTheModelIsNotAdvertised(t *testing.T) {
 			// window to manage its history against would never be said at all.
 			name: "an advertised model is unremarkable but its unknown window is not",
 			beat: heartbeat.Beat{
-				Reachable: true, Answered: true,
+				State:       heartbeat.Up,
 				ActiveModel: "my-alias",
 				Resolution:  apiprovider.HintExact,
 			},
@@ -1462,7 +1461,7 @@ func TestFiringConfigSaysWhenTheModelIsNotAdvertised(t *testing.T) {
 		{
 			name: "a pin leaves nothing to say about the window",
 			beat: heartbeat.Beat{
-				Reachable: true, Answered: true,
+				State:       heartbeat.Up,
 				ActiveModel: "my-alias", ContextWindow: 131072,
 				Resolution: apiprovider.HintExact,
 			},
@@ -1575,7 +1574,7 @@ func TestFiringConfigBeatsTheSubAgentServerOnItsOwnEndpoint(t *testing.T) {
 		Model:    "grunt-model",
 		APIKey:   "sk-grunt",
 	}
-	primary := &stubBeat{beat: heartbeat.Beat{Reachable: true, Answered: true, TotalSlots: 1}}
+	primary := &stubBeat{beat: heartbeat.Beat{State: heartbeat.Up, TotalSlots: 1}}
 
 	_, routing, _, err := firingConfig(context.Background(), firingInputs{
 		opts: config.Options{
@@ -1793,7 +1792,7 @@ func TestFiringSessionStartedFiresOnceWithSchedule(t *testing.T) {
 		Timeout: testtime.Budget(10 * time.Second),
 	}}
 	stub := stubllm.New(t, loadScript(t, "hooks"))
-	in := raiseInputs(t, &stubRunner{}, heartbeat.Beat{Reachable: true, Answered: true})
+	in := raiseInputs(t, &stubRunner{}, heartbeat.Beat{State: heartbeat.Up})
 	in.runner = run.Once
 	in.opts.Reactions = list
 	in.entry.Endpoint, in.entry.Model = stub.URL, stub.Model
@@ -1944,7 +1943,7 @@ func raiseInputs(t *testing.T, stub *stubRunner, beat heartbeat.Beat) firingInpu
 // before a prompt is spent on it, with the sentence every Driver reads (notice.ServerOffline) and
 // the composition's notices still handed back — a Driver prints them before it reads the error.
 // A server that answered ANYTHING runs, because a 429 or a 404 is an answer this host has no
-// standing to judge (internal/heartbeat's Answered).
+// standing to judge (internal/heartbeat's State.Answered).
 func TestRaiseRefusesWhenOffline(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -1964,7 +1963,7 @@ func TestRaiseRefusesWhenOffline(t *testing.T) {
 		},
 		{
 			name:    "answered but throttled runs",
-			beat:    heartbeat.Beat{Answered: true, Throttled: true, Failure: "429"},
+			beat:    heartbeat.Beat{State: heartbeat.Throttled, Failure: "429"},
 			wantRun: true,
 		},
 	}
@@ -2007,7 +2006,7 @@ func TestRaiseRefusesWhenOffline(t *testing.T) {
 // was exactly the drift this act exists to make impossible.
 func TestRaiseMintsOneIDForRecordAndScratch(t *testing.T) {
 	stub := &stubRunner{res: run.Result{Turns: 1}}
-	in := raiseInputs(t, stub, heartbeat.Beat{Reachable: true, Answered: true})
+	in := raiseInputs(t, stub, heartbeat.Beat{State: heartbeat.Up})
 	var seen []string
 
 	_, _, err := raise(context.Background(), in, "a prompt", nil, nil,
@@ -2039,7 +2038,7 @@ func TestRaiseMintsTheIDFromTheFiringsClock(t *testing.T) {
 	t.Run("a fixed clock pins the id prefix and the runner's Now", func(t *testing.T) {
 		fixed := time.Date(2026, 9, 20, 14, 30, 5, 0, time.UTC)
 		stub := &stubRunner{res: run.Result{Turns: 1}}
-		in := raiseInputs(t, stub, heartbeat.Beat{Reachable: true, Answered: true})
+		in := raiseInputs(t, stub, heartbeat.Beat{State: heartbeat.Up})
 		in.now = func() time.Time { return fixed }
 
 		_, _, err := raise(context.Background(), in, "a prompt", nil, nil, nil, nil)
@@ -2067,7 +2066,7 @@ func TestRaiseMintsTheIDFromTheFiringsClock(t *testing.T) {
 			t.Error("clockNow(clock) is nil; a real clock must be handed through")
 		}
 		stub := &stubRunner{res: run.Result{Turns: 1}}
-		in := raiseInputs(t, stub, heartbeat.Beat{Reachable: true, Answered: true})
+		in := raiseInputs(t, stub, heartbeat.Beat{State: heartbeat.Up})
 		in.now = nil
 
 		_, _, err := raise(context.Background(), in, "a prompt", nil, nil, nil, nil)
@@ -2090,7 +2089,7 @@ func TestRaiseMintsTheIDFromTheFiringsClock(t *testing.T) {
 // budget on in the runner it passes raise (budgetedRunner), which this test does not go through.
 func TestRaiseCarriesNoBudgetFromOptions(t *testing.T) {
 	stub := &stubRunner{res: run.Result{Turns: 1}}
-	in := raiseInputs(t, stub, heartbeat.Beat{Reachable: true, Answered: true})
+	in := raiseInputs(t, stub, heartbeat.Beat{State: heartbeat.Up})
 	in.opts.HeadlessMaxTurns = 5
 	in.opts.HeadlessMaxWallTime = time.Hour
 
@@ -2127,7 +2126,7 @@ func TestRaiseCallsOnIDBeforeRefusingAndLatchesTheSchedule(t *testing.T) {
 
 	t.Run("the Schedule reaches the Spec", func(t *testing.T) {
 		stub := &stubRunner{res: run.Result{Turns: 1}}
-		in := raiseInputs(t, stub, heartbeat.Beat{Reachable: true, Answered: true})
+		in := raiseInputs(t, stub, heartbeat.Beat{State: heartbeat.Up})
 
 		_, _, err := raise(context.Background(), in, "a prompt",
 			&reactions.ScheduleRef{ID: "sch-1", Name: "Nightly"}, nil, nil, nil)
@@ -2150,7 +2149,7 @@ func TestRaiseCallsOnIDBeforeRefusingAndLatchesTheSchedule(t *testing.T) {
 func TestRaiseDecoratesTheSinkAfterTheGate(t *testing.T) {
 	t.Run("a raised run is driven with the decorated sink", func(t *testing.T) {
 		stub := &stubRunner{res: run.Result{Turns: 1}}
-		in := raiseInputs(t, stub, heartbeat.Beat{Reachable: true, Answered: true})
+		in := raiseInputs(t, stub, heartbeat.Beat{State: heartbeat.Up})
 		sink := &recordingSink{}
 		var sawID string
 
@@ -2212,7 +2211,7 @@ func TestRaiseNotStartedIsTyped(t *testing.T) {
 			shape: func(_ *testing.T, in *firingInputs) {
 				in.opts.SystemPrompt = config.SystemPromptSettings{Global: config.PromptSource{Text: "hi {{bogus}}"}}
 			},
-			beat:      heartbeat.Beat{Reachable: true, Answered: true},
+			beat:      heartbeat.Beat{State: heartbeat.Up},
 			wantStage: stageCompose,
 		},
 		{
@@ -2228,7 +2227,7 @@ func TestRaiseNotStartedIsTyped(t *testing.T) {
 				t.Setenv("HOME", "")
 				in.roots.workspace = "~/nowhere"
 			},
-			beat:      heartbeat.Beat{Reachable: true, Answered: true},
+			beat:      heartbeat.Beat{State: heartbeat.Up},
 			wantStage: stageCompose,
 		},
 		{
@@ -2267,7 +2266,7 @@ func TestRaiseNotStartedIsTyped(t *testing.T) {
 
 	t.Run("a run that started passes its error through untyped", func(t *testing.T) {
 		stub := &stubRunner{res: run.Result{Turns: 1}, err: errors.New("apogee: the firing was cancelled")}
-		in := raiseInputs(t, stub, heartbeat.Beat{Reachable: true, Answered: true})
+		in := raiseInputs(t, stub, heartbeat.Beat{State: heartbeat.Up})
 
 		res, _, err := raise(context.Background(), in, "a prompt", nil, nil, nil, nil)
 
@@ -2490,7 +2489,7 @@ func TestFiringLeavesAdviseAndObserveMCPEntriesInert(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			stub := &stubRunner{res: run.Result{Turns: 1}}
-			in := raiseInputs(t, stub, heartbeat.Beat{Reachable: true, Answered: true})
+			in := raiseInputs(t, stub, heartbeat.Beat{State: heartbeat.Up})
 			notices := &noticeRecorder{}
 			in.report = notices.report
 			command := domain.Reaction{
@@ -2536,7 +2535,7 @@ func TestFiringMCPGateRefusesEveryCallItGates(t *testing.T) {
 		{ToolCalls: []stubllm.ToolCall{{Name: "read_file", Arguments: `{"path":"README.md"}`}}},
 		{Repeat: true, Text: "done"},
 	}})
-	in := raiseInputs(t, &stubRunner{}, heartbeat.Beat{Reachable: true, Answered: true})
+	in := raiseInputs(t, &stubRunner{}, heartbeat.Beat{State: heartbeat.Up})
 	in.entry.Endpoint, in.entry.Model = up.URL, "gate-model"
 	notices := &noticeRecorder{}
 	in.report = notices.report

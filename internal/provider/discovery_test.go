@@ -1113,7 +1113,7 @@ func TestDiscover_LoadingReply(t *testing.T) {
 // A failure the SERVER never saw is labelled at the source rather than left for every caller to
 // re-derive by string-matching a sentence: a refused dial is a *TransportError, while every reply
 // with a status line — including the ones that fail discovery — is not. That is the distinction
-// heartbeat.Beat.Answered carries, and the one the unattended Drivers refuse a Firing on: a 404 or
+// heartbeat.State.Answered carries, and the one the unattended Drivers refuse a Firing on: a 404 or
 // a 429 is a box that is up and declining, which is not the same finding as nothing listening.
 //
 // The rendered text is asserted alongside because the type wraps a message every surface already

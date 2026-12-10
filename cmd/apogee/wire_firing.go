@@ -364,8 +364,8 @@ func bindFiringConfig(in firingInputs) (firingBinding, error) {
 // answer the zero Beat, whose slot count ResolveParallelAgents turns into the entry's own default
 // width — one for an unkeyed server, four for a keyed one (config.DefaultParallelAgents) — and whose
 // dialect is the historical `chat_template_kwargs` shape every unattended run spoke before it
-// existed. What the failure MEANS is on the Beat itself (Failure, Answered, Throttled) for the
-// Driver that gates on it.
+// existed. What the failure MEANS is on the Beat itself (Failure and State) for the Driver that
+// gates on it.
 //
 // It serves the run's OWN server only: firingConfig beats it through here when no Driver hands over
 // a beat (firingInputs.beat). The Sub-agent server is a different box with its own endpoint, model
@@ -459,7 +459,7 @@ func firingConfig(ctx context.Context, in firingInputs) (apogee.Config, firingRo
 				return apogee.Config{}, firingRouting{}, nil, err
 			}
 			cfg, spec, notices = rebound.cfg, rebound.spec, rebound.notices
-		} else if beat.Answered {
+		} else if beat.State.Answered() {
 			return apogee.Config{}, firingRouting{}, notices, firingNoActiveModel(beat.Failure)
 		}
 	}
@@ -471,7 +471,7 @@ func firingConfig(ctx context.Context, in firingInputs) (apogee.Config, firingRo
 	// managed the run as a 3072-token window. A beat that never answered, or answered without naming
 	// a window, binds the 0 that leaves the window unknown. The spec moves with the Config because
 	// the hint below reads the window the run actually bound off it.
-	if spec.MaxContextTokens == 0 && beat.Answered {
+	if spec.MaxContextTokens == 0 && beat.State.Answered() {
 		spec.MaxContextTokens = beat.ContextWindow
 		cfg.Context.MaxContextTokens = beat.ContextWindow
 	}
@@ -500,7 +500,7 @@ func firingConfig(ctx context.Context, in firingInputs) (apogee.Config, firingRo
 	// daemon, burn the once-per-process latch on a Firing that never ran.
 	if hint := hintNotice(spec.Model, beat.Resolution, beat.ContextWindow, spec.MaxContextTokens); hint != "" {
 		notices = append(notices, hint)
-	} else if spec.MaxContextTokens == 0 && beat.Answered {
+	} else if spec.MaxContextTokens == 0 && beat.State.Answered() {
 		notices = append(notices, notice.WindowUnknown)
 	}
 
@@ -734,14 +734,14 @@ type firingRouting struct {
 	fallback *seatResolver
 	// Beat is the ONE observation this run took of its own bound server — the whole Beat rather
 	// than the two fields the composition read off it, so a Driver acting on it can say WHY
-	// (Beat.Failure) and tell a box that is merely rate-limited (Beat.Throttled, Beat.Answered)
+	// (Beat.Failure) and tell a box that is merely rate-limited (Beat.State, State.Answered)
 	// from one that is not there. The zero value is "nothing observed", which is what a Driver that
 	// handed over its own beat with an empty Failure gets back unchanged.
 	Beat heartbeat.Beat
 	// Reachable is Beat.Failure == "", spelled once here so the Drivers that gate on it cannot
 	// each re-derive it from a different field. It says the server handed back a usable model list;
-	// Beat.Answered is the weaker, and for a refusal the more honest, question of whether anything
-	// answered at all.
+	// Beat.State.Answered is the weaker, and for a refusal the more honest, question of whether
+	// anything answered at all.
 	Reachable bool
 }
 
@@ -862,7 +862,7 @@ func firingSubAgentsSource(
 ) seatSource {
 	return seatSource{
 		primary:   server.entry,
-		recovered: func(ctx context.Context) bool { return server.beat(ctx, apiKey).Reachable },
+		recovered: func(ctx context.Context) bool { return server.beat(ctx, apiKey).State == heartbeat.Up },
 		lander:    firingLander(in, keys, parent),
 		landed: func(_ *seatResolver, landing fallbackLanding) *apogee.DelegationTarget {
 			return resolveDelegationTarget(landing.entry, landing.dial.APIKey, landing.observed,
@@ -987,10 +987,10 @@ func clockNow(c schedule.Clock) func() time.Time {
 //
 // A refusal before the run is an errNotStarted, stageCompose for a Config that would not compose
 // (a `reactions:` list this root cannot resolve counts — it is structural configuration, exactly as
-// an unreadable prompt is) and stageOffline for the gate. That gate is Beat.Answered and nothing
-// else: false ONLY for a transport-level failure — a refused dial, a timeout, a DNS or TLS failure —
-// never for a server that answered something this host has no standing to judge; a 401, a 500 and a
-// 429 all ANSWER and keep the proceed-and-degrade every Firing has always had (internal/heartbeat).
+// an unreadable prompt is) and stageOffline for the gate. That gate is Beat.State.Answered and
+// nothing else: false ONLY for a transport-level failure — a refused dial, a timeout, a DNS or TLS
+// failure — never for a server that answered something this host has no standing to judge; a 401, a
+// 500 and a 429 all ANSWER and keep the proceed-and-degrade every Firing has always had (internal/heartbeat).
 // The round trip was already taken by the composition, so the question costs nothing of its own.
 // Whatever the runner returns passes through untouched: a run that started is the Driver's to report,
 // exit code and all.
@@ -1048,7 +1048,7 @@ func raise(
 	if err != nil {
 		return run.Result{}, notices, errNotStarted{Stage: stageCompose, Err: err}
 	}
-	if !routing.Beat.Answered {
+	if !routing.Beat.State.Answered() {
 		return run.Result{}, notices, errNotStarted{
 			Stage: stageOffline,
 			Err:   errors.New(notice.ServerOffline(in.entry.Endpoint, routing.Beat.Failure)),

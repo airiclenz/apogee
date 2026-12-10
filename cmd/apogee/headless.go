@@ -1129,9 +1129,9 @@ func runHeadlessBody(
 	}
 
 	// A refusal that stopped the Firing before it was raised is exit 2, not exit 1: the composition
-	// would not produce a Config, or the bound server answered NOTHING — Beat.Answered false only for
-	// a transport-level failure, never for a 401, a 404 or a 429, which are answers this Driver cannot
-	// judge (raise carries the gate's whole reasoning). Nothing was sent, no session record was
+	// would not produce a Config, or the bound server answered NOTHING — Beat.State.Answered false
+	// only for a transport-level failure, never for a 401, a 404 or a 429, which are answers this
+	// Driver cannot judge (raise carries the gate's whole reasoning). Nothing was sent, no session record was
 	// written and no token was spent, so what a script must do about it is fix the invocation, not
 	// read an outcome. The sentence is the composer's own, verbatim (errNotStarted), and for the gate
 	// it is notice.ServerOffline — the one composer all three Drivers read, so a human who has seen a

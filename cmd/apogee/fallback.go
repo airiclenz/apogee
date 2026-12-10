@@ -298,7 +298,7 @@ func (l fallbackLander) arrive(ctx context.Context, name string) (fallbackLandin
 		return fallbackLanding{}, false
 	}
 	observed := l.beat(ctx, bindingOfEntry(entry, apiKey))
-	if !observed.Reachable {
+	if observed.State != heartbeat.Up {
 		return fallbackLanding{}, false
 	}
 	model := entry.Model
@@ -574,7 +574,7 @@ func firingSessionSource(in firingInputs, keys *config.KeyResolver, apiKey, mode
 	monitor := primary.Monitor()
 	return seatSource{
 		primary:   in.entry,
-		recovered: func(ctx context.Context) bool { return monitor.Beat(ctx).Reachable },
+		recovered: func(ctx context.Context) bool { return monitor.Beat(ctx).State == heartbeat.Up },
 		lander:    firingLander(in, keys, delegationParent{}),
 		width: func(landing fallbackLanding) int {
 			return firingWidth(landing.entry, landing.observed.TotalSlots)
@@ -662,7 +662,7 @@ func (f *sessionFallback) resolver() *seatResolver {
 	monitor := f.binding().Monitor()
 	f.current = newSeatResolver(sessionSeat, seatSource{
 		primary:   entry,
-		recovered: func(ctx context.Context) bool { return monitor.Beat(ctx).Reachable },
+		recovered: func(ctx context.Context) bool { return monitor.Beat(ctx).State == heartbeat.Up },
 		lander:    f.lander,
 		landed: func(_ *seatResolver, landing fallbackLanding) *apogee.DelegationTarget {
 			f.remember(landing)

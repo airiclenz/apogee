@@ -535,9 +535,10 @@ func (w *daemonWiring) fire(ctx context.Context, f schedule.Firing) (schedule.Ou
 	// sentence, and mapped by the one helper both Firing-landing Drivers share (firingRefusal,
 	// wire_firing.go): a composition refusal is wrapped under this Driver's own schedule-named
 	// clause, so a supervisor reading the journal days later sees which entry would not compose,
-	// and the gate's refusal passes bare — raise carries the gate's whole reasoning (Beat.Answered
-	// false only for a transport-level failure, never for a 401, a 500 or a 429). Each Driver keeps
-	// its own delivery — this one's is a failed Firing — and takes only the words.
+	// and the gate's refusal passes bare — raise carries the gate's whole reasoning
+	// (Beat.State.Answered false only for a transport-level failure, never for a 401, a 500 or a
+	// 429). Each Driver keeps its own delivery — this one's is a failed Firing — and takes only the
+	// words.
 	var refused errNotStarted
 	if errors.As(err, &refused) {
 		return schedule.Outcome{}, firingRefusal(

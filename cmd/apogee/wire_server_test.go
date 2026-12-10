@@ -306,7 +306,7 @@ func TestRunRootBindsADeterminedStartupBeforeLaunch(t *testing.T) {
 	if _, err := rec.engine.Snapshot(); err != nil {
 		t.Errorf("Snapshot on the launched engine: %v; want a constructed Agent behind the seam", err)
 	}
-	if beat := rec.opts.Server.Beat(context.Background()); !beat.Reachable || beat.ActiveModel != "model-a" {
+	if beat := rec.opts.Server.Beat(context.Background()); beat.State != heartbeat.Up || beat.ActiveModel != "model-a" {
 		t.Errorf("beat = %+v; want the startup server's Monitor, installed before launch", beat)
 	}
 }
@@ -369,7 +369,7 @@ func TestRunRootStartsPreboundWithoutAnEngine(t *testing.T) {
 				t.Error("InExchange = true with nothing bound")
 			}
 			beat := rec.opts.Server.Beat(context.Background())
-			if beat.Reachable || beat.Failure != "" || beat.ActiveModel != "" || len(beat.AvailableModels) != 0 {
+			if beat.State != heartbeat.Absent || beat.Failure != "" || beat.ActiveModel != "" || len(beat.AvailableModels) != 0 {
 				t.Errorf("beat = %+v; want the zero Beat — there is no server to observe yet", beat)
 			}
 			// And the way out is wired: the picker's rows are the configured list (no synthesized
@@ -432,7 +432,7 @@ func TestBindServerConstructsOnceAndFlipsBothSeams(t *testing.T) {
 	if _, err := rec.engine.Snapshot(); err != nil {
 		t.Errorf("Snapshot after the bind: %v; want a constructed Agent", err)
 	}
-	if beat := rec.opts.Server.Beat(context.Background()); !beat.Reachable || beat.ActiveModel != "model-a" {
+	if beat := rec.opts.Server.Beat(context.Background()); beat.State != heartbeat.Up || beat.ActiveModel != "model-a" {
 		t.Errorf("beat after the bind = %+v; want model-a from the bound server's Monitor", beat)
 	}
 

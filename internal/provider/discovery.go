@@ -325,7 +325,7 @@ func (e *discoveryStatusError) Unwrap() []error {
 // TLS failure — or a request that could not even be built. It exists so a caller can tell "nothing
 // is listening there" from "something answered, and the answer was unusable": a 404, a 401, a 429
 // and a body that would not decode are all replies from a box that IS up, while these are not.
-// heartbeat.Beat.Answered is that distinction on the observation, and the unattended Drivers refuse
+// heartbeat.State.Answered is that distinction on the observation, and the unattended Drivers refuse
 // a Firing on it rather than on any status code (ADR 0031's Driver parity).
 //
 // It carries the already-rendered failure rather than re-wording it, so the text every surface

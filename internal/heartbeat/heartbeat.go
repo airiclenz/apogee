@@ -89,7 +89,9 @@ const (
 	// 200 whose body would not decode. The box is present; it declined.
 	Rejected
 	// Throttled is a beat the server answered with HTTP 429: it is present and said "not now", which
-	// says nothing about whether it would serve this session.
+	// says nothing about whether it would serve this session, so an observer that must not take a
+	// rate-limited probe as a verdict about the server (cmd/apogee's Sub-agent routing) reads it
+	// as silence.
 	Throttled
 	// Loading is a beat the server answered with its "still loading the model" reply
 	// (provider.ErrUpstreamLoading): it is up and will serve once the load finishes.
@@ -124,38 +126,19 @@ func (s State) Answered() bool {
 }
 
 // Beat is one observation of the Upstream. It is never accompanied by an error: an
-// unreachable or wrong-shaped server sets Reachable false and explains itself in Failure,
+// unreachable or wrong-shaped server reads a State other than Up and explains itself in Failure,
 // because that is a finding about the server rather than a fault of the observation.
 //
-// State is the one verdict a consumer reads about the server; the flags beside it are the raw
-// facts it is classified from.
+// State is the one verdict a consumer reads about the server: whether it is serving (Up), whether
+// it answered at all (State.Answered), and which named answer it gave are all read off it rather
+// than re-derived from the failure text.
 type Beat struct {
 	// State is the beat's verdict about the server (see State), set by Monitor.Beat on every beat.
+	// The zero value, Absent, is the safe default for the zero Beat: a beat nobody observed claims
+	// no server.
 	State State
-	// Reachable reports whether GET /v1/models answered with a usable model list.
-	Reachable bool
-	// Failure says why the server could not be read, and is "" when Reachable.
+	// Failure says why the server could not be read, and is "" when State is Up.
 	Failure string
-	// Throttled reports that the model list came back HTTP 429: the server ANSWERED, it just would
-	// not answer THIS question now. Reachable stays false and Failure keeps the text — a throttled
-	// list is no more a usable model list than a timed-out one — but the distinction is there for an
-	// observer that treats a rate-limited probe as silence rather than as a verdict about the
-	// server (cmd/apogee's Sub-agent routing). Nothing else reads it, and false is the safe default:
-	// an observer that ignores the field behaves exactly as it did before the field existed.
-	Throttled bool
-	// Answered reports that the server returned an HTTP response of ANY kind — a 200 whose body
-	// would not decode, a 401, a 404, a 500, a 429 — and is false only when nothing answered at
-	// all: a refused dial, a timeout, a DNS or TLS failure, an address that could not even be
-	// formed (provider.TransportError). It is the LIVENESS half of an observation, which Reachable
-	// deliberately is not: Reachable says "this server handed me a usable model list", and a box
-	// that is up but answering 401 fails that while being perfectly present.
-	//
-	// It exists because the unattended Drivers must refuse a Firing before spending a prompt on a
-	// server that is not there, and must NOT refuse one over an auth or rate-limit answer they
-	// cannot judge — a 429 is the server saying "not now", not "not here". Nothing else reads it,
-	// and false is the safe default for the zero Beat: an observer that ignores the field behaves
-	// exactly as it did before the field existed.
-	Answered bool
 	// ActiveModel is the model the Upstream resolves to — the monitor's hint whenever one is
 	// configured, trusted verbatim even when the server does not advertise it (provider.Discover's
 	// rule), and the first model advertised only when no hint is configured.
@@ -251,27 +234,11 @@ func (m *Monitor) SetModel(model string) {
 func (m *Monitor) Beat(ctx context.Context) Beat {
 	info, err := m.client.Discover(ctx)
 	if err != nil {
-		// A 429 is singled out on the observation rather than left for every caller to re-derive by
-		// string-matching the failure text: the code is a fact the probe HAS, and reading it back
-		// out of a sentence is the sort of thing that breaks the day the sentence is reworded.
-		var status *provider.StatusError
-		throttled := errors.As(err, &status) && status.Code == http.StatusTooManyRequests
-		// Answered is the negation of ONE named class rather than a list of the failures that count
-		// as a reply: discovery labels the failures that never reached the server, so everything
-		// else — every status code, and a reply whose body would not decode — is a box that spoke.
-		var transport *provider.TransportError
-		return Beat{
-			State:     failedState(err),
-			Failure:   beatFailure(err),
-			Throttled: throttled,
-			Answered:  !errors.As(err, &transport),
-		}
+		return Beat{State: failedState(err), Failure: beatFailure(err)}
 	}
 
 	beat := Beat{
 		State:           Up,
-		Reachable:       true,
-		Answered:        true,
 		ActiveModel:     info.ActiveModel,
 		ContextWindow:   info.ContextWindow,
 		TotalSlots:      info.TotalSlots,
@@ -293,7 +260,10 @@ func (m *Monitor) Beat(ctx context.Context) Beat {
 // failedState classifies a failed discovery into the beat's State. A failure the server never saw
 // is Absent; of the replies, the loading one and the 429 are named, and every other reply — any
 // other status, a body that would not decode — is Rejected. The transport check comes first
-// because it is the one class that is not a reply at all.
+// because it is the one class that is not a reply at all: Absent is the negation of ONE named
+// class rather than a list of the failures that count as a reply, since discovery labels the
+// failures that never reached the server. The codes are read off the typed error, never
+// string-matched out of the failure text, which would break the day the sentence is reworded.
 func failedState(err error) State {
 	var transport *provider.TransportError
 	if errors.As(err, &transport) {

@@ -150,7 +150,7 @@ func (s rankScenario) options() config.Options {
 
 // observation is the server's beat: answered either way, naming its facts only when present.
 func (s rankScenario) observation() heartbeat.Beat {
-	beat := heartbeat.Beat{Reachable: true, Answered: true}
+	beat := heartbeat.Beat{State: heartbeat.Up}
 	if s.beat {
 		beat.ActiveModel = rankBeatModel
 		beat.ContextWindow = rankBeatWindow
@@ -546,8 +546,7 @@ func resolveSessionFiring(t *testing.T, s rankScenario) entryRanks {
 		apiKey: binding.APIKey,
 		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
 			return heartbeat.Beat{
-				Reachable:     true,
-				Answered:      true,
+				State:         heartbeat.Up,
 				ActiveModel:   binding.Model,
 				ContextWindow: live.observed(),
 				TotalSlots:    caps.current(),
@@ -742,7 +741,7 @@ func firingOnPrimary(t *testing.T, s rankScenario) (apogee.Config, firingInputs,
 		mode:     domain.ModePlan,
 		recordID: rankRecordID,
 		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
-			return heartbeat.Beat{Reachable: true, Answered: true, ActiveModel: rankPrimaryModel}
+			return heartbeat.Beat{State: heartbeat.Up, ActiveModel: rankPrimaryModel}
 		},
 	}
 	cfg, routing, _, err := firingConfig(context.Background(), in)

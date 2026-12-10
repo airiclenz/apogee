@@ -897,10 +897,10 @@ func refusedDialTail() string {
 // expected. The refusal is the never-started exit (2), the TUI's own wording, and no call to the
 // runner at all.
 //
-// The condition is Beat.Answered and nothing weaker: false ONLY for a transport-level failure. Every
-// server that returned ANY HTTP response keeps today's proceed-and-degrade, which the two rows below
-// pin from the other side — a 429 on the model list, and a completions-only endpoint that serves no
-// list at all, both of which answer completions perfectly well today.
+// The condition is Beat.State.Answered and nothing weaker: false ONLY for a transport-level failure.
+// Every server that returned ANY HTTP response keeps today's proceed-and-degrade, which the two rows
+// below pin from the other side — a 429 on the model list, and a completions-only endpoint that
+// serves no list at all, both of which answer completions perfectly well today.
 //
 // The sentence is pinned by its two ends even though all three Drivers now compose it through one
 // helper (notice.ServerOffline): the composer keeps the wording identical, and this pin is what says
@@ -913,7 +913,7 @@ func refusedDialTail() string {
 // each output format is TestHeadlessOfflineRefusalIsOneSentenceOnEveryFormat below.
 func TestHeadlessRefusesAServerThatAnsweredNothing(t *testing.T) {
 	// A server that was there and is gone: the stub's port is known and nothing listens on it, so
-	// the beat's dial is refused — the transport-level failure Answered is false for.
+	// the beat's dial is refused — the transport-level failure State.Answered is false for.
 	srv := headlessBeatServer(t)
 	srv.Close()
 
@@ -951,14 +951,14 @@ func TestHeadlessRefusesAServerThatAnsweredNothing(t *testing.T) {
 // It is asserted on what the command wrote, not on what the composer was fed: a pin on the routing's
 // Beat.Failure handed to notice.ServerOffline says nothing about the line an operator sees.
 //
-// The zero Beat — Answered false with no Failure, the colon-less sentence — is not reachable from
+// The zero Beat — State Absent with no Failure, the colon-less sentence — is not reachable from
 // here: a real Monitor always carries the discovery error's text in Failure (internal/heartbeat), so
 // no stubllm Script produces it. It is pinned where a Beat can be dictated, at the act that composes
 // the refusal (TestRaiseRefusesWhenOffline, wire_firing_test.go).
 func TestHeadlessOfflineRefusalIsOneSentenceOnEveryFormat(t *testing.T) {
 	// The server was there and is gone: its port is known and nothing listens on it, so the beat's
-	// dial is refused — the transport-level failure Answered is false for, reached without waiting
-	// out the discovery timeout a held probe would cost (stubllm's Hang).
+	// dial is refused — the transport-level failure State.Answered is false for, reached without
+	// waiting out the discovery timeout a held probe would cost (stubllm's Hang).
 	srv := headlessBeatServer(t)
 	srv.Close()
 	wantLead := notice.ServerOffline(srv.URL, "") + ": "
@@ -1015,8 +1015,8 @@ func TestHeadlessOfflineRefusalIsOneSentenceOnEveryFormat(t *testing.T) {
 }
 
 // The other side of the gate: a server that ANSWERED runs, whatever it answered. A 429 on the model
-// list is the server saying "not now" rather than "not here" (internal/heartbeat's Throttled), and a
-// completions-only endpoint that advertises no list at all was never unreachable — both served
+// list is the server saying "not now" rather than "not here" (internal/heartbeat's Throttled state),
+// and a completions-only endpoint that advertises no list at all was never unreachable — both served
 // completions before this gate existed and both must go on serving them. The home pins the model,
 // because a server that answered without naming one has nothing for an unpinned run to bind
 // (TestHeadlessRefusesAnUnpinnedRunTheServerNamedNoModelFor) and this test is about the gate.

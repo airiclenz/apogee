@@ -502,7 +502,7 @@ func TestFiringConfigCarriesTheDelegationNamer(t *testing.T) {
 				// question this test does not ask: the fixture's server answers naming calls, not
 				// discovery.
 				beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
-					return heartbeat.Beat{Reachable: true, Answered: true}
+					return heartbeat.Beat{State: heartbeat.Up}
 				},
 				recordID: "2026-09-01T09-00-00-firing",
 			})
@@ -581,7 +581,7 @@ func TestFiringConfigNamesARoutedChildOnTheSubAgentServer(t *testing.T) {
 		// naming call and would fail the test on the beat's empty GET. The Sub-agent server is
 		// beaten for real.
 		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
-			return heartbeat.Beat{Reachable: true, Answered: true}
+			return heartbeat.Beat{State: heartbeat.Up}
 		},
 		recordID: "2026-09-02T10-00-00-firing",
 	})
@@ -702,7 +702,7 @@ func TestFiringNamerFollowsTheSessionSeatFallover(t *testing.T) {
 		// The run's own beat, handed over: its server is a naming stub that decodes every body as a
 		// naming call and would fail the test on the beat's empty GET. The fallback is beaten for real.
 		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
-			return heartbeat.Beat{Reachable: true, Answered: true}
+			return heartbeat.Beat{State: heartbeat.Up}
 		},
 		recordID: "2026-11-02T10-00-00-firing",
 	})

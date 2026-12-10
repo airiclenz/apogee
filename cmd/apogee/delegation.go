@@ -486,7 +486,7 @@ func (d *delegationWiring) observe(ctx context.Context) func() {
 			return
 		}
 		observed := server.beat(ctx, apiKey)
-		if observed.Throttled {
+		if observed.State == heartbeat.Throttled {
 			// A rate-limited model list is SILENCE, not a verdict: the server answered, it just
 			// declined to answer this question now, which says nothing about whether it can take a
 			// delegation. So the beat is not landed at all — no push, no notice, the failure run
@@ -861,7 +861,7 @@ func (d *delegationWiring) rearmLocked(server *subAgentServer) {
 			if err != nil {
 				return false
 			}
-			return server.beat(ctx, apiKey).Reachable
+			return server.beat(ctx, apiKey).State == heartbeat.Up
 		},
 		lander: d.lander,
 		landed: d.fallover,
@@ -973,7 +973,7 @@ func resolveDelegationTarget(
 	userProfiles []profiles.Entry,
 	streamIdleRoot time.Duration,
 ) *apogee.DelegationTarget {
-	if !observed.Reachable {
+	if observed.State != heartbeat.Up {
 		return nil
 	}
 	model := entry.Model

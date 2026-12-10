@@ -113,7 +113,7 @@ func TestResolveDelegationTargetPinsOutrankTheBeat(t *testing.T) {
 		Wire:           "anthropic",
 	}
 	observed := heartbeat.Beat{
-		Reachable:     true,
+		State:         heartbeat.Up,
 		ActiveModel:   "whatever-is-loaded",
 		ContextWindow: 4096,
 		TotalSlots:    8,
@@ -150,7 +150,7 @@ func TestResolveDelegationTargetObservesWhatIsNotPinned(t *testing.T) {
 	t.Parallel()
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
-	observed := heartbeat.Beat{Reachable: true, ActiveModel: "loaded-model", ContextWindow: 8192}
+	observed := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "loaded-model", ContextWindow: 8192}
 
 	target := resolveDelegationTarget(entry, "", observed, nil, testIdleRoot)
 	if target == nil {
@@ -180,7 +180,7 @@ func TestResolveDelegationTargetObservesWhatIsNotPinned(t *testing.T) {
 func TestResolveDelegationTargetCarriesTheEntrysResponseReserve(t *testing.T) {
 	t.Parallel()
 
-	observed := heartbeat.Beat{Reachable: true, ActiveModel: "loaded-model", ContextWindow: 8192}
+	observed := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "loaded-model", ContextWindow: 8192}
 
 	stated := config.ServerEntry{
 		Name:            "grunt",
@@ -216,7 +216,7 @@ func TestResolveDelegationTargetResolvesTheProfileForTheBoundModel(t *testing.T)
 	t.Parallel()
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
-	observed := heartbeat.Beat{Reachable: true, ActiveModel: "cheap-thinker-7b"}
+	observed := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-thinker-7b"}
 	user := []profiles.Entry{{
 		Pattern: "cheap-thinker",
 		Profile: domain.ModelProfile{Thinking: domain.ThinkingProfile{Style: domain.ThinkingDelimited}},
@@ -231,7 +231,7 @@ func TestResolveDelegationTargetResolvesTheProfileForTheBoundModel(t *testing.T)
 	}
 	// A model no tier knows keeps the zero profile — native tool calls, no inline thinking — which is
 	// how an unprofiled delegation has always parsed.
-	unmatched := resolveDelegationTarget(entry, "", heartbeat.Beat{Reachable: true, ActiveModel: "nobody-knows"}, user, testIdleRoot)
+	unmatched := resolveDelegationTarget(entry, "", heartbeat.Beat{State: heartbeat.Up, ActiveModel: "nobody-knows"}, user, testIdleRoot)
 	if !reflect.DeepEqual(unmatched.Profile, domain.ModelProfile{}) {
 		t.Errorf("Profile for an unmatched model = %+v; want the zero profile", unmatched.Profile)
 	}
@@ -245,7 +245,7 @@ func TestResolveDelegationTargetCarriesThePostureVerbatim(t *testing.T) {
 	t.Parallel()
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
-	observed := heartbeat.Beat{Reachable: true, ActiveModel: "loaded-model"}
+	observed := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "loaded-model"}
 
 	// Nothing on the entry: both postures are absent, and absent is what makes a child inherit.
 	bare := resolveDelegationTarget(entry, "", observed, nil, testIdleRoot)
@@ -271,7 +271,7 @@ func TestResolveDelegationTargetTakesTheBeatsEffortDialect(t *testing.T) {
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
 	observed := heartbeat.Beat{
-		Reachable:     true,
+		State:         heartbeat.Up,
 		ActiveModel:   "loaded-model",
 		EffortSupport: domain.EffortSupport{Supported: true, Dialect: domain.EffortDialectReasoning},
 	}
@@ -298,9 +298,9 @@ func TestResolveDelegationTargetRefusesAnUnusableBeat(t *testing.T) {
 	if target := resolveDelegationTarget(entry, "", unreachable, nil, testIdleRoot); target != nil {
 		t.Errorf("an unreachable server resolved to %+v; want no target", target)
 	}
-	// Reachable but serving nothing this session can name, and no pin to name it with: a delegation
+	// Up but serving nothing this session can name, and no pin to name it with: a delegation
 	// that cannot say which model it is talking to is not a usable target either.
-	nameless := heartbeat.Beat{Reachable: true}
+	nameless := heartbeat.Beat{State: heartbeat.Up}
 	if target := resolveDelegationTarget(entry, "", nameless, nil, testIdleRoot); target != nil {
 		t.Errorf("a server with no model bound resolved to %+v; want no target", target)
 	}
@@ -405,7 +405,7 @@ func TestDelegationWiringObservePushesWhatTheBeatResolvedTo(t *testing.T) {
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222", ParallelAgents: 2}
 	spy := &delegationSpy{}
 	wiring := testDelegationWiring(entry,
-		heartbeat.Beat{Reachable: true, ActiveModel: "loaded-model", ContextWindow: 8192}, spy, nil)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "loaded-model", ContextWindow: 8192}, spy, nil)
 
 	wiring.observe(context.Background())()
 	if len(spy.pushes) != 1 || spy.pushes[0] == nil {
@@ -454,7 +454,7 @@ func TestDelegationRelistSaysWhenTheNamedEntryLeavesTheList(t *testing.T) {
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
-	wiring := testDelegationWiring(entry, heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, notices)
+	wiring := testDelegationWiring(entry, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, notices)
 	wiring.observe(context.Background())()
 
 	remaining := []config.ServerEntry{{Name: "here", Endpoint: "http://127.0.0.1:1111"}}
@@ -524,7 +524,7 @@ func TestDelegationNoticesOnlyOnARoutingStateChange(t *testing.T) {
 	t.Parallel()
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
-	up := heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}
+	up := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}
 	down := heartbeat.Beat{Failure: "connection refused"}
 	notices := &noticeSpy{}
 	wiring := testDelegationWiring(entry, up, &delegationSpy{}, notices)
@@ -569,7 +569,7 @@ func TestDelegationOneUnusableBeatDoesNotUnroute(t *testing.T) {
 	t.Parallel()
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
-	up := heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}
+	up := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}
 	down := heartbeat.Beat{Failure: "connection refused"}
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
@@ -613,7 +613,7 @@ func TestDelegationTwoUnusableBeatsUnroute(t *testing.T) {
 	t.Parallel()
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
-	up := heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}
+	up := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}
 	down := heartbeat.Beat{Failure: "connection refused"}
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
@@ -659,11 +659,11 @@ func TestDelegationThrottledBeatKeepsTheLastVerdict(t *testing.T) {
 	t.Parallel()
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
-	up := heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}
+	up := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}
 	down := heartbeat.Beat{Failure: "connection refused"}
 	throttled := heartbeat.Beat{
-		Failure:   "apogee: model discovery: upstream HTTP 429 Too Many Requests",
-		Throttled: true,
+		Failure: "apogee: model discovery: upstream HTTP 429 Too Many Requests",
+		State:   heartbeat.Throttled,
 	}
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
@@ -740,7 +740,7 @@ func TestDelegationDropsALandingFromASupersededServer(t *testing.T) {
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
-	wiring := testDelegationWiring(entry, heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, notices)
+	wiring := testDelegationWiring(entry, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, notices)
 
 	wiring.land(wiring.generation-1, "grunt", &apogee.DelegationTarget{Model: "cheap-7b"}, nil)
 	if len(spy.pushes) != 0 || len(notices.notes) != 0 {
@@ -800,7 +800,7 @@ func TestDelegationLandLosesToAnEditThatDropsTheServer(t *testing.T) {
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
 	gate := &gatedDelegationSpy{arrived: make(chan struct{}), release: make(chan struct{})}
-	wiring := testDelegationWiring(entry, heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, gate, nil)
+	wiring := testDelegationWiring(entry, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, gate, nil)
 	generation := wiring.generation
 
 	landed := make(chan struct{})
@@ -863,7 +863,7 @@ func TestDelegationRelistNamesATarget(t *testing.T) {
 			spy.pushes, notices.notes)
 	}
 
-	wiring.server.beat = beatSource(heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"})
+	wiring.server.beat = beatSource(heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"})
 	wiring.observe(context.Background())()
 	if len(spy.pushes) != 1 || spy.pushes[0] == nil || spy.pushes[0].Endpoint != "http://127.0.0.1:2222" {
 		t.Fatalf("pushes after the first beat = %+v; want the new server's target", spy.pushes)
@@ -882,7 +882,7 @@ func TestDelegationRelistClearsTheTarget(t *testing.T) {
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
 	spy := &delegationSpy{}
-	wiring := testDelegationWiring(entry, heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, nil)
+	wiring := testDelegationWiring(entry, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, nil)
 	wiring.observe(context.Background())()
 
 	if err := wiring.relist("", []config.ServerEntry{{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}}); err != nil {
@@ -910,7 +910,7 @@ func TestDelegationRelistRePointsTheTarget(t *testing.T) {
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
-	wiring := testDelegationWiring(entry, heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, notices)
+	wiring := testDelegationWiring(entry, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, notices)
 	wiring.observe(context.Background())()
 
 	moved := []config.ServerEntry{
@@ -927,7 +927,7 @@ func TestDelegationRelistRePointsTheTarget(t *testing.T) {
 		t.Fatalf("pushes = %+v; want the old server's target cleared by the edit", spy.pushes)
 	}
 
-	wiring.server.beat = beatSource(heartbeat.Beat{Reachable: true, ActiveModel: "tiny-3b"})
+	wiring.server.beat = beatSource(heartbeat.Beat{State: heartbeat.Up, ActiveModel: "tiny-3b"})
 	wiring.observe(context.Background())()
 	// Four: each server announced itself and then advised about its own missing dialect — the
 	// advice latch is forgotten with the rest of the routing state when the target moves.
@@ -946,7 +946,7 @@ func TestDelegationRelistEditsTheNamedEntryInPlace(t *testing.T) {
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
-	wiring := testDelegationWiring(entry, heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, notices)
+	wiring := testDelegationWiring(entry, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, notices)
 	wiring.observe(context.Background())()
 	if pushed := spy.pushes[0]; pushed.Bypass != nil || pushed.ContextWindow != 0 {
 		t.Fatalf("the first target = %+v; want no posture and no window before the edit", pushed)
@@ -962,7 +962,7 @@ func TestDelegationRelistEditsTheNamedEntryInPlace(t *testing.T) {
 		t.Fatalf("pushes = %+v; want routing left engaged by an edit to the same server", spy.pushes)
 	}
 
-	wiring.server.beat = beatSource(heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"})
+	wiring.server.beat = beatSource(heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"})
 	wiring.observe(context.Background())()
 	next := spy.pushes[len(spy.pushes)-1]
 	if next == nil || next.Bypass == nil || !*next.Bypass || next.ContextWindow != 16384 {
@@ -981,7 +981,7 @@ func TestDelegationRelistIgnoresAnEditElsewhereInTheList(t *testing.T) {
 
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
 	spy := &delegationSpy{}
-	wiring := testDelegationWiring(entry, heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, nil)
+	wiring := testDelegationWiring(entry, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, nil)
 	wiring.observe(context.Background())()
 	server, generation := wiring.server, wiring.generation
 
@@ -1080,7 +1080,7 @@ func TestDelegationRetargetMovesTheNextSpawnsServer(t *testing.T) {
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
 	wiring := retargetableWiring(t, entries[0], entries,
-		heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, notices)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, notices)
 	wiring.observe(context.Background())()
 
 	if err := wiring.Retarget("cheaper"); err != nil {
@@ -1093,7 +1093,7 @@ func TestDelegationRetargetMovesTheNextSpawnsServer(t *testing.T) {
 		t.Fatalf("pushes = %+v; want the old server unlatched by the pick itself", spy.pushes)
 	}
 
-	wiring.server.beat = beatSource(heartbeat.Beat{Reachable: true, ActiveModel: "tiny-3b"})
+	wiring.server.beat = beatSource(heartbeat.Beat{State: heartbeat.Up, ActiveModel: "tiny-3b"})
 	wiring.observe(context.Background())()
 	if len(spy.pushes) != 3 || spy.pushes[2] == nil || spy.pushes[2].Endpoint != "http://127.0.0.1:3333" {
 		t.Fatalf("pushes = %+v; want the next beat latching the picked server", spy.pushes)
@@ -1126,7 +1126,7 @@ func TestDelegationRetargetMidRunDropsTheOldServersLanding(t *testing.T) {
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
 	wiring := retargetableWiring(t, entries[0], entries,
-		heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, notices)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, notices)
 	wiring.observe(context.Background())()
 	inFlight := wiring.generation
 
@@ -1202,7 +1202,7 @@ func TestDelegationRetargetPushesTheClearedTargetUnderTheLock(t *testing.T) {
 	}
 	gate := &gatedDelegationSpy{arrived: make(chan struct{}), release: make(chan struct{})}
 	wiring := retargetableWiring(t, entries[0], entries,
-		heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, gate, nil)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, gate, nil)
 
 	pushes := racedClearAgainstALanding(t, wiring, gate,
 		func() error { return wiring.Retarget("cheaper") }, "cheaper")
@@ -1223,7 +1223,7 @@ func TestDelegationRelistPushesTheClearedTargetUnderTheLock(t *testing.T) {
 	moved := []config.ServerEntry{{Name: "grunt", Endpoint: "http://127.0.0.1:4444"}}
 	gate := &gatedDelegationSpy{arrived: make(chan struct{}), release: make(chan struct{})}
 	wiring := retargetableWiring(t, entries[0], entries,
-		heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, gate, nil)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, gate, nil)
 
 	pushes := racedClearAgainstALanding(t, wiring, gate,
 		func() error { return wiring.relist("grunt", moved) }, "grunt")
@@ -1246,7 +1246,7 @@ func TestDelegationRetargetRefusesANameNoEntryCarries(t *testing.T) {
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
 	wiring := retargetableWiring(t, entries[0], entries,
-		heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, notices)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, notices)
 	wiring.observe(context.Background())()
 
 	err := wiring.Retarget("chaper")
@@ -1273,7 +1273,7 @@ func TestDelegationRetargetToNoServerFallsBackToTheSession(t *testing.T) {
 	entries := []config.ServerEntry{{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}}
 	spy := &delegationSpy{}
 	wiring := retargetableWiring(t, entries[0], entries,
-		heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, nil)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, nil)
 	wiring.observe(context.Background())()
 
 	if err := wiring.Retarget(""); err != nil {
@@ -1305,7 +1305,7 @@ func TestDelegationRelistKeepsTheRetargetedServer(t *testing.T) {
 	}
 	spy := &delegationSpy{}
 	wiring := retargetableWiring(t, entries[0], entries,
-		heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, nil)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, nil)
 	wiring.observe(context.Background())()
 	if err := wiring.Retarget("cheaper"); err != nil {
 		t.Fatalf("Retarget onto a configured entry: %v", err)
@@ -1357,9 +1357,9 @@ func TestDelegationBeatAndTargetCarryTheResolvedKey(t *testing.T) {
 		APIKeyCmd: keyCommandFor(t, "sk-grunt-from-the-keychain"),
 	}
 	spy := &delegationSpy{}
-	wiring := testDelegationWiring(entry, heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, nil)
+	wiring := testDelegationWiring(entry, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, nil)
 	var beatenWith string
-	wiring.server.beat = keyedBeatSource(heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, &beatenWith)
+	wiring.server.beat = keyedBeatSource(heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, &beatenWith)
 
 	wiring.observe(context.Background())()
 
@@ -1389,11 +1389,11 @@ func TestDelegationKeySourceFailureStopsRoutingAndSaysWhy(t *testing.T) {
 	}
 	spy := &delegationSpy{}
 	notices := &noticeSpy{}
-	wiring := testDelegationWiring(entry, heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, notices)
+	wiring := testDelegationWiring(entry, heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, notices)
 	beaten := 0
 	wiring.server.beat = func(context.Context, string) heartbeat.Beat {
 		beaten++
-		return heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}
+		return heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}
 	}
 
 	wiring.observe(context.Background())()
@@ -1441,7 +1441,7 @@ func TestResolveDelegationTargetCarriesTheWorkingWindow(t *testing.T) {
 		ContextWindow: 131072,
 		WorkingWindow: 32768,
 	}
-	observed := heartbeat.Beat{Reachable: true, ActiveModel: "pinned-model", ContextWindow: 131072}
+	observed := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "pinned-model", ContextWindow: 131072}
 
 	bounded := resolveDelegationTarget(entry, "", observed, nil, testIdleRoot)
 	if bounded == nil {
@@ -1469,7 +1469,7 @@ func TestResolveDelegationTargetCarriesTheWorkingWindow(t *testing.T) {
 func TestResolveDelegationTargetStatesTheStreamIdleWindow(t *testing.T) {
 	t.Parallel()
 
-	observed := heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b", ContextWindow: 32768}
+	observed := heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b", ContextWindow: 32768}
 	tests := []struct {
 		name   string
 		window string
@@ -1509,7 +1509,7 @@ func TestDelegationTargetStreamIdleRootIsReadPerBeat(t *testing.T) {
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
 	spy := &delegationSpy{}
 	wiring := testDelegationWiring(entry,
-		heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, spy, nil)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, spy, nil)
 	root := testIdleRoot
 	wiring.streamIdleRoot = func() time.Duration { return root }
 
@@ -1542,7 +1542,7 @@ func TestDelegationAdvisesWhenTheTargetNamesNoDialect(t *testing.T) {
 	entry := config.ServerEntry{Name: "grunt", Endpoint: "http://127.0.0.1:2222"}
 	notices := &noticeSpy{}
 	wiring := testDelegationWiring(entry,
-		heartbeat.Beat{Reachable: true, ActiveModel: "cheap-7b"}, &delegationSpy{}, notices)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "cheap-7b"}, &delegationSpy{}, notices)
 
 	wiring.observe(context.Background())()
 
@@ -1570,7 +1570,7 @@ func TestDelegationSaysNothingWhenTheTargetNamesADialect(t *testing.T) {
 	notices := &noticeSpy{}
 	// The beat a Monitor dialled with the entry's forced dialect reports (bindingOfEntry).
 	wiring := testDelegationWiring(entry, heartbeat.Beat{
-		Reachable: true, ActiveModel: "cheap-7b",
+		State: heartbeat.Up, ActiveModel: "cheap-7b",
 		EffortSupport: domain.EffortSupport{Supported: true, Dialect: domain.EffortDialectKwargs},
 	}, &delegationSpy{}, notices)
 
@@ -1717,10 +1717,10 @@ func newSeatFallbackRig(t *testing.T) *seatFallbackRig {
 	r := &seatFallbackRig{
 		spy:     &delegationSpy{},
 		entries: []config.ServerEntry{grunt, spare},
-		spare:   heartbeat.Beat{Reachable: true, ActiveModel: "spare-model", ContextWindow: 8192},
+		spare:   heartbeat.Beat{State: heartbeat.Up, ActiveModel: "spare-model", ContextWindow: 8192},
 	}
 	r.wiring = testDelegationWiring(grunt,
-		heartbeat.Beat{Reachable: true, ActiveModel: "grunt-model", ContextWindow: 8192}, r.spy, nil)
+		heartbeat.Beat{State: heartbeat.Up, ActiveModel: "grunt-model", ContextWindow: 8192}, r.spy, nil)
 	r.wiring.servers = staticServerList(r.entries)
 	roots := stateRoots{config: t.TempDir(), probe: t.TempDir()}
 	r.wiring.withFallback(func() fallbackLander {
@@ -1807,7 +1807,7 @@ func TestDelegationFallbackRoutedSeatFallsOverOneWay(t *testing.T) {
 		t.Errorf("seat pushes = %d; want the fallover to call no SetDelegationSeat", len(r.spy.seats))
 	}
 
-	r.wiring.server.beat = beatSource(heartbeat.Beat{Reachable: true, ActiveModel: "spare-model"})
+	r.wiring.server.beat = beatSource(heartbeat.Beat{State: heartbeat.Up, ActiveModel: "spare-model"})
 	r.wiring.observe(context.Background())()
 	if got := r.lastPush(t); got == nil || got.Endpoint != seatSpareEndpoint || got.Fallback != resolver {
 		t.Errorf("next beat latched %+v; want spare's target, not the dead primary's", got)

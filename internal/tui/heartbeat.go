@@ -346,7 +346,7 @@ func (m Model) foldBeatMsg(msg beatMsg) (tea.Model, tea.Cmd) {
 	next.hb.inFlight = false
 	if next.hb.wanted {
 		next.hb.wanted = false
-		if !msg.beat.Reachable {
+		if msg.beat.State != heartbeat.Up {
 			beat := next.armBeat()
 			return next, beat
 		}
@@ -355,7 +355,7 @@ func (m Model) foldBeatMsg(msg beatMsg) (tea.Model, tea.Cmd) {
 	// a failed in-flight beat with a request outstanding went to its follow-up above, and the send
 	// waits for that one.
 	if next.hb.sendPending {
-		return next.resolvePendingSend(msg.beat.Reachable)
+		return next.resolvePendingSend(msg.beat.State == heartbeat.Up)
 	}
 	return next, next.beatTick()
 }
@@ -442,7 +442,7 @@ func (m Model) checkThenSend(draft string) (tea.Model, tea.Cmd) {
 // note among them, are display-only (ADR 0022 addendum 0801). That too is read before the resets.
 func (m Model) foldBeat(beat heartbeat.Beat) Model {
 	at := m.landingContact()
-	if !beat.Reachable {
+	if beat.State != heartbeat.Up {
 		return m.foldBeatFailure(beat.Failure)
 	}
 	m.hb.failures = 0
@@ -1020,8 +1020,9 @@ func (m Model) blockedUpstream() bool {
 // the server has not answered YET, which on a cold start is a matter of seconds.
 //
 // The offline sentence is SHARED with every unattended Firing, which is refused on the same
-// finding (cmd/apogee/wire_firing.go's raise, off Beat.Answered — headless and the daemon hand it
-// a probe, a `/schedule` Firing the verdict THIS fold published through [Options.ReportUpstream]).
+// finding (cmd/apogee/wire_firing.go's raise, off Beat.State.Answered — headless and the daemon
+// hand it a probe, a `/schedule` Firing the verdict THIS fold published through
+// [Options.ReportUpstream]).
 // All of them READ it from one composer, notice.ServerOffline — the guard, the endpoint and
 // failure sources and the delivery still differ per Driver, only the wording is shared — so the
 // wording is edited there and nowhere else. Each Driver keeps its own test spelling the sentence

@@ -180,11 +180,11 @@ func (w scheduleWiring) fire(ctx context.Context, f schedule.Firing) (schedule.O
 		//
 		// It carries the width this session resolves and the effort wire shape its own heartbeat
 		// observed (ADR 0060) — the session and its Firing are on one server, so the dialect it saw
-		// is the dialect this run must speak. The two liveness flags and the failure text are the
-		// footer's verdict as the TUI last published it (upstream): a session whose footer says
-		// online is talking to that server, which is a stronger observation than a fresh probe would
-		// be, and one whose footer says offline has every reason raise needs to refuse the Firing
-		// before a prompt is spent on it (the gate is Beat.Answered, wire_firing.go). No verdict yet
+		// is the dialect this run must speak. The state and the failure text are the footer's
+		// verdict as the TUI last published it (upstream): a session whose footer says online is
+		// talking to that server, which is a stronger observation than a fresh probe would be, and
+		// one whose footer says offline has every reason raise needs to refuse the Firing before a
+		// prompt is spent on it (the gate is Beat.State.Answered, wire_firing.go). No verdict yet
 		// reads as online, so a session that has never heard from its monitor fires as it always did.
 		//
 		// The active model is the one this session is bound to (the entry's own above): an unpinned
@@ -196,9 +196,12 @@ func (w scheduleWiring) fire(ctx context.Context, f schedule.Firing) (schedule.O
 		// unknown.
 		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
 			offline, failure := w.upstream.verdict()
+			state := heartbeat.Up
+			if offline {
+				state = heartbeat.Absent
+			}
 			return heartbeat.Beat{
-				Reachable:     !offline,
-				Answered:      !offline,
+				State:         state,
 				Failure:       failure,
 				ActiveModel:   binding.Model,
 				ContextWindow: w.live.observed(),

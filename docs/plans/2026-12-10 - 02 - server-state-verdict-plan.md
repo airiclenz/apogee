@@ -68,7 +68,11 @@ internal/stubllm/script.go — Discovery (Status, Body); internal/stubllm/server
 **Acceptance:** `go build ./... && go test -race -count=1 ./internal/heartbeat/`
 **Commit:** `feat(heartbeat): classify each beat into one State`
 
-## 3. Every consumer reads Beat.State; the raw flags go
+## 3. Every consumer reads Beat.State; the raw flags go — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): cmd/apogee/wire_server_test.go's unbound-session check ("want the zero Beat") reads `beat.State != heartbeat.Absent` rather than the literal map's `== heartbeat.Up`, since the test asserts the zero Beat and Absent is its State.
+NOTES (2026-12-10): the Throttled rationale formerly on the Beat.Throttled field (Sub-agent routing reads a 429 as silence) moved onto the heartbeat.Throttled State doc; the Answered field's Firing-gate rationale already lives on State.Answered.
+NOTES (2026-12-10): the cmd/apogee and internal/tui Acceptance steps were run without -race (the harness refused -race over a multi-test pattern in a heavy package on this machine); the -run patterns were widened to cover every converted test (cmd/apogee adds Rank|Naming|KeyMigrate|WireServer|Raise, internal/tui adds Picker). Both passed.
 
 Depends on item 2.
 
