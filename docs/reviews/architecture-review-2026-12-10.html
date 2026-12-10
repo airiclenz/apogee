@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Architecture review for apogee — 2026-12-10</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+</script>
+<style>
+  .seam { border-left: 2px dashed #64748b; }
+  .seam-b { border-bottom: 2px dashed #64748b; }
+  .seam-t { border-top: 2px dashed #64748b; }
+  .leak { color: #dc2626; }
+  .leakbox { border: 1.5px solid #dc2626; color: #991b1b; background: #fef2f2; }
+  .deep { background: linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; }
+  .faded { color: #94a3b8; }
+  .lbl { font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; }
+  .diagram { min-height: 300px; }
+  .mod { border: 1px solid #94a3b8; background: #fff; border-radius: .375rem; padding: .35rem .6rem; }
+  .chip { display: inline-block; border-radius: 9999px; padding: .05rem .55rem; font-size: .7rem; margin: .1rem; }
+  pre.mermaid { background: transparent; }
+</style>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans">
+<main class="max-w-5xl mx-auto px-4 sm:px-6 py-12 space-y-12">
+
+<header class="space-y-4">
+  <p class="lbl text-slate-500">apogee · architecture review</p>
+  <h1 class="font-serif text-4xl">Deepening opportunities — 2026-12-10</h1>
+  <p class="text-sm text-slate-600 max-w-3xl">Scope: what moved since the 2026-12-01 review (116 commits) — the confinement and git cluster
+    (three plans in ten days: confined auth, <code>git_sync</code>, Escalation), the dial path (<code>api-prefix:</code>) and server liveness
+    (offline recovery), and <code>internal/tui</code>. Three explorers read them; key counts were re-checked against HEAD <code>c0b391cd1</code>.
+    Nothing was built or run: every "suspected defect" is from reading only.</p>
+  <div class="flex flex-wrap gap-4 text-xs text-slate-600">
+    <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 border border-slate-400 bg-white"></span>module</span>
+    <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 seam"></span>seam</span>
+    <span class="flex items-center gap-2"><span class="leak font-bold">→</span>leakage</span>
+    <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 deep rounded"></span>deep module</span>
+  </div>
+  <nav class="text-sm grid sm:grid-cols-2 gap-x-8 gap-y-1 pt-2">
+    <a class="hover:underline" href="#c1">1 · A confined git login is prepared and recognised in one module</a>
+    <a class="hover:underline" href="#c2">2 · The host-side git config read has one production adapter</a>
+    <a class="hover:underline" href="#c3">3 · An entry's dial facts are one engine value</a>
+    <a class="hover:underline" href="#c4">4 · Where the reader stands is a request the tail lands</a>
+    <a class="hover:underline" href="#c5">5 · The Beat states one classified server state</a>
+    <a class="hover:underline" href="#c6">6 · Leaving a server is one heartbeat transition</a>
+    <a class="hover:underline" href="#c7">7 · A footer control is one row</a>
+    <a class="hover:underline" href="#c8">8 · The transcript paint knows which rows each block drew</a>
+    <a class="hover:underline" href="#c9">9 · The discovery seams take the binding whole</a>
+    <a class="hover:underline" href="#c10">10 · The repository's own config is listed by one reader</a>
+    <a class="hover:underline" href="#rest">Also seen · landed · still open · suspected defects</a>
+    <a class="hover:underline" href="#top">Top recommendation</a>
+  </nav>
+</header>
+
+<section id="candidates" class="space-y-14">
+
+<!-- 1 -->
+<article id="c1" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <h2 class="font-serif text-2xl">1 · A confined git login is prepared and recognised in one module</h2>
+  <div class="flex flex-wrap gap-2">
+    <span class="chip bg-indigo-50 text-indigo-800 font-mono">capcom: confined-git-login-scattered</span>
+    <span class="chip bg-emerald-100 text-emerald-800 font-semibold">Strong</span>
+    <span class="chip bg-slate-100 text-slate-700">local-substitutable</span>
+  </div>
+  <p class="font-mono text-sm text-slate-600 leading-6">internal/gitconfigkeys/credhelper.go:62-104 (CredentialManagerOverride) · internal/subprocess/credentialoverride.go:30-60 (askpassReset) · subprocess.go:168-174 (OverrideApplied), :486-520 · internal/tools/exec_common.go:191-289 (gitLoginFailureTexts, gitLoginFailed) · tools/terminal.go:353</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50 space-y-3">
+      <p class="lbl text-slate-500">Before — cause and recognition in three packages</p>
+      <div class="grid grid-cols-3 gap-2 text-xs">
+        <div class="mod space-y-1"><p class="lbl">gitconfigkeys</p><p>sets <code>GIT_TERMINAL_PROMPT=0</code></p><p>credential reset</p></div>
+        <div class="mod space-y-1 seam"><p class="lbl">subprocess</p><p>empties askpass</p><p class="leakbox rounded px-1"><code>OverrideApplied</code> bool — carried, never read</p></div>
+        <div class="mod space-y-1 seam"><p class="lbl">tools</p><p>matches <code>"terminal prompts disabled"</code></p><p>label wording</p></div>
+      </div>
+      <p class="text-xs leak">→ a string tools must recognise only exists because gitconfigkeys set a variable</p>
+      <div class="text-xs text-slate-600 space-y-1">
+        <p>5 fix commits in 8 days: <code>f20585422</code> (8 files) · <code>91e2bf654</code> · <code>18a232a48</code> (8 files, 3 pkgs) · <code>e4ef7e566</code> · <code>c4c437442</code></p>
+        <p>ADR 0056 D3 amended twice in a week · open <code>sandbox-git-auth-hangs</code></p>
+      </div>
+    </div>
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50 space-y-3">
+      <p class="lbl text-slate-500">After — one module owns both halves</p>
+      <div class="deep rounded-lg p-4 space-y-2">
+        <p class="lbl text-slate-300">confined git login</p>
+        <p class="text-xs text-slate-400">env entries a confined git child gets · askpass reset · prompt off · "this failed run was a box-blocked login"</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div class="mod seam-t"><p class="lbl">subprocess</p><p>appends what it is given</p></div>
+        <div class="mod seam-t"><p class="lbl">tools</p><p>asks the verdict, keeps the wording</p></div>
+      </div>
+      <p class="text-xs text-slate-600">Tests: one table — env in, run outcome in, verdict out — against real git.</p>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> "A confined child's git cannot log in, so it fails fast and says why" is one rule split across three packages, and every fix this fortnight touched all three.</p>
+  <p><strong>Solution.</strong> One module produces the confined git child's login env and reads a failed run's outcome as a box-blocked login; subprocess and tools become callers.</p>
+  <ul class="grid sm:grid-cols-3 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: login rule in one place</li>
+    <li><code>OverrideApplied</code> leaves the subprocess seam</li>
+    <li>Failure strings sit beside their cause</li>
+    <li>Exact-env test fixes stop repeating</li>
+    <li>Deletion test: three fragments, one change</li>
+  </ul>
+  <p class="text-sm rounded bg-amber-50 border border-amber-200 px-3 py-2">Keeps ADR 0056 D3 (with amendments 1203, 1210) and ADR 0113 D9. Composes with candidate 2, its port half.</p>
+</article>
+
+<!-- 2 -->
+<article id="c2" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <h2 class="font-serif text-2xl">2 · The host-side git config read has one production adapter</h2>
+  <div class="flex flex-wrap gap-2">
+    <span class="chip bg-indigo-50 text-indigo-800 font-mono">capcom: git-config-reader-duplicated</span>
+    <span class="chip bg-emerald-100 text-emerald-800 font-semibold">Strong</span>
+    <span class="chip bg-slate-100 text-slate-700">ports &amp; adapters</span>
+    <span class="chip bg-slate-100 text-slate-700">small</span>
+  </div>
+  <p class="font-mono text-sm text-slate-600 leading-6">internal/domain/confinement.go:232-243 (ReadGitConfig) · internal/subprocess/credentialoverride.go:68-95 (hostGitConfigReader) · internal/agent/dispatch.go:1111, :1151, :1774 (hand-built handles) · internal/gitexec/gitexec.go:225 (Host.Look)</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-white">
+      <p class="lbl text-slate-500 mb-2">Before — the port exists only for tests</p>
+      <pre class="mermaid">
+flowchart TB
+  D1[dispatch.go:1111] --> H[Confinement handle]
+  D2[dispatch.go:1151] --> H
+  D3[dispatch.go:1774] --> H
+  H -->|ReadGitConfig = nil in prod| F[subprocess falls back]
+  F --> R[hostGitConfigReader<br/>second git runner,<br/>lookup = nil]
+  T[test stub] -.-> H
+  R -.forgotten stub reads<br/>the host's real config.-> X[developer / CI gitconfig]
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class R,X leak
+      </pre>
+    </div>
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-white">
+      <p class="lbl text-slate-500 mb-2">After — two adapters, one constructor</p>
+      <pre class="mermaid">
+flowchart TB
+  A[Agent] --> C[one handle constructor]
+  C -->|binds| G[gitexec.Host adapter<br/>resolved + fenced git]
+  S[test stub adapter] -.-> C
+  N[nil reader] --> Z[no read: hermetic by default]
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a;
+  class C deep
+      </pre>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Production never sets the reader, so subprocess runs its own git ("fenced exactly as gitexec.Host.Resolve fences it"), and a test that forgets the stub reads the machine's real git config — open issue <code>confined-test-host-gitconfig</code>.</p>
+  <p><strong>Solution.</strong> The Agent builds every Confinement handle in one place and binds the reader to its <code>gitexec.Host</code>; a nil reader means "no read".</p>
+  <ul class="grid sm:grid-cols-3 gap-x-6 text-sm list-disc pl-5">
+    <li>Two adapters justify the seam</li>
+    <li>Delete the duplicate git runner</li>
+    <li>Closes <code>confined-test-host-gitconfig</code></li>
+    <li>Three construction sites become one</li>
+  </ul>
+  <p class="text-sm rounded bg-amber-50 border border-amber-200 px-3 py-2">Keeps ADR 0012 (the read stays host-side and fenced) and ADR 0031. No import cycle: agent already imports gitexec and subprocess.</p>
+</article>
+
+<!-- 3 -->
+<article id="c3" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <h2 class="font-serif text-2xl">3 · An entry's dial facts are one engine value</h2>
+  <div class="flex flex-wrap gap-2">
+    <span class="chip bg-indigo-50 text-indigo-800 font-mono">capcom: dial-facts-per-field</span>
+    <span class="chip bg-emerald-100 text-emerald-800 font-semibold">Strong</span>
+    <span class="chip bg-slate-100 text-slate-700">in-process</span>
+  </div>
+  <p class="font-mono text-sm text-slate-600 leading-6">internal/domain/config.go:23-121 · internal/agent/rebind.go:278-316 (UpstreamSpec) · delegationtarget.go:46-73 · serverbinding.go:32-46, :80-101 (applyTo), :179-189, :221-229 · construct.go:648-656 (dialOptions) · cmd/apogee/dial.go:94-207</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50">
+      <p class="lbl text-slate-500 mb-3">Before — five fields × four carriers, one reader</p>
+      <table class="text-xs w-full border-separate border-spacing-1">
+        <thead><tr class="lbl text-slate-500"><th></th><th>endpoint</th><th>key</th><th>wire</th><th>req-extra</th><th>api-prefix</th></tr></thead>
+        <tbody>
+          <tr><td class="font-mono">Config</td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-200 rounded"></td></tr>
+          <tr><td class="font-mono">UpstreamSpec</td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-200 rounded"></td></tr>
+          <tr><td class="font-mono">DelegationTarget</td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-200 rounded"></td></tr>
+          <tr><td class="font-mono">serverBinding</td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-100 rounded"></td><td class="bg-red-200 rounded"></td></tr>
+        </tbody>
+      </table>
+      <p class="text-xs text-slate-600 mt-3">+ 3 field-by-field projections in serverBinding · + 5 host copy lines in <code>dial.go</code></p>
+      <p class="text-xs mt-1">only reader: <code>dialOptions</code></p>
+      <p class="text-xs text-slate-600 mt-3"><code>request-extra</code> (5e41fe152) and <code>api-prefix</code> (838cf9d0c) edited the identical engine files with the identical shape.</p>
+    </div>
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50 space-y-3">
+      <p class="lbl text-slate-500">After — the value travels whole</p>
+      <div class="deep rounded-lg p-4">
+        <p class="lbl text-slate-300">dial facts</p>
+        <p class="text-xs text-slate-400">endpoint · key · wire · request-extra · api-prefix · (next key)</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div class="mod faded">Config carries it</div><div class="mod faded">UpstreamSpec carries it</div>
+        <div class="mod faded">DelegationTarget carries it</div><div class="mod faded">upstreamBinding embeds it</div>
+      </div>
+      <div class="mod text-xs seam-t">read field by field only in <code>dialOptions</code></div>
+      <p class="text-xs text-slate-600">A new dial key: ~13 code files → ~5.</p>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> ADR 0083 part 4's host-side <code>upstreamBinding</code> held, but the engine still spells each dial fact as a separate field in four carriers, so every new key pays ~8 engine edits.</p>
+  <p><strong>Solution.</strong> One plain dial-facts value, carried whole by each carrier, opened only by <code>dialOptions</code>; serverBinding keeps its absent-versus-zero rule for the ranked half.</p>
+  <ul class="grid sm:grid-cols-3 gap-x-6 text-sm list-disc pl-5">
+    <li>Leverage: new key, one field</li>
+    <li>Locality: one reader of dial facts</li>
+    <li>Three projections collapse to one copy</li>
+    <li>Host copies one value, not five</li>
+  </ul>
+  <p class="text-sm rounded bg-amber-50 border border-amber-200 px-3 py-2">Outside ADR 0083 part 4 (its engine half is "new and not covered") — no amendment. Touches ADR 0031: <code>apogee.Config</code>, <code>UpstreamSpec</code>, <code>DelegationTarget</code> are public aliases, so Driver composite literals change. Keeps ADR 0010 and ADR 0078 D7.</p>
+</article>
+
+<!-- 4 -->
+<article id="c4" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <h2 class="font-serif text-2xl">4 · Where the reader stands is a request the Update tail lands</h2>
+  <div class="flex flex-wrap gap-2">
+    <span class="chip bg-indigo-50 text-indigo-800 font-mono">capcom: viewport-position-repaints</span>
+    <span class="chip bg-emerald-100 text-emerald-800 font-semibold">Strong</span>
+    <span class="chip bg-slate-100 text-slate-700">in-process</span>
+    <span class="chip bg-sky-100 text-sky-800">promoted from 12-01 "also seen"</span>
+  </div>
+  <p class="font-mono text-sm text-slate-600 leading-6">internal/tui/model.go:3583 (refreshViewportAnchored) · blockcursor.go:347-366 (followBlockCursor) · sidepanel.go:1528-1537 · runview.go:303-358 (pushView, upRun) · mouse.go:984 · doc.go:1391-1412</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50 space-y-1">
+      <p class="lbl text-slate-500 mb-2">Before — a cursor move pays a full repaint</p>
+      <div class="h-10 border-l-4 border-slate-400 bg-white pl-3 flex items-center text-xs">block cursor moves</div>
+      <div class="h-10 border-l-4 border-slate-400 bg-white pl-3 flex items-center text-xs font-mono">refreshViewportAnchored</div>
+      <div class="h-10 border-l-4 border-red-500 bg-red-50 pl-3 flex items-center text-xs leak">refreshViewport — walks every block, no paint input changed</div>
+      <div class="h-10 border-l-4 border-slate-400 bg-white pl-3 flex items-center text-xs font-mono">SetYOffset</div>
+      <p class="text-xs text-slate-600 pt-3"><code>m.detached</code>: 12 writers in 6 files · 8 viewport-offset writes in 3 files · 8 repaint-to-position calls · doc.go lists 5 named exceptions to "arm mutates; tail repaints"</p>
+    </div>
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50 space-y-1">
+      <p class="lbl text-slate-500 mb-2">After — position is a request</p>
+      <div class="h-10 border-l-4 border-slate-400 bg-white pl-3 flex items-center text-xs">block cursor moves → asks for anchor (line, row)</div>
+      <div class="h-24 deep rounded pl-3 flex flex-col justify-center text-xs">
+        <p class="lbl text-slate-300">reading position</p>
+        <p class="text-slate-400">anchor or "follow the tail" · landed by <code>settle</code> after whatever repaint the frame key demands — or none</p>
+      </div>
+      <p class="text-xs text-slate-600 pt-3">A cursor move becomes an O(1) offset write. The five doc.go exceptions fold into the rule.</p>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Moving the view onto a line goes through a repaint even when nothing to paint changed, and the follow-the-tail flag is written from a dozen sites.</p>
+  <p><strong>Solution.</strong> One stated reading position, set as a request by any handler and landed once by the Update tail.</p>
+  <ul class="grid sm:grid-cols-3 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: 12 writers, one request</li>
+    <li>Fixes <code>cursor-move-repaints</code></li>
+    <li>Tail invariant loses its exceptions</li>
+    <li>Test: "cache not rebuilt" through the interface</li>
+  </ul>
+  <p class="text-sm rounded bg-amber-50 border border-amber-200 px-3 py-2">Keeps ADR 0011 (plain values) and the <code>settle</code> tail order. Evidence grew since 12-01 by one concrete issue. Independent of candidate 8.</p>
+</article>
+
+<!-- 5 -->
+<article id="c5" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <h2 class="font-serif text-2xl">5 · The Beat states one classified server state, "loading" included</h2>
+  <div class="flex flex-wrap gap-2">
+    <span class="chip bg-indigo-50 text-indigo-800 font-mono">capcom: beat-flags-composed</span>
+    <span class="chip bg-amber-100 text-amber-800 font-semibold">Worth exploring</span>
+    <span class="chip bg-slate-100 text-slate-700">local-substitutable (stubllm)</span>
+  </div>
+  <p class="font-mono text-sm text-slate-600 leading-6">internal/heartbeat/heartbeat.go:77-101, :194-209 · internal/provider/discovery.go:347-349 · provider/client.go:818-838 (isLoadingReply) · internal/tui/heartbeat.go:193, :445, :976-993 · cmd/apogee/schedule.go:198-201 · delegation.go:489, :517, :976 · fallback.go:301, :577, :665 · wire_firing.go:599, :1051</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-white">
+      <p class="lbl text-slate-500 mb-2">Before — each consumer composes raw flags</p>
+      <pre class="mermaid">
+flowchart LR
+  B[Beat<br/>Reachable · Answered<br/>Throttled · Failure] --> T[TUI footer<br/>offline threshold]
+  B --> DL[delegation<br/>its own threshold]
+  B --> FB[fallback ×3]
+  B --> WF[Firing gate]
+  T -.fake Beat:<br/>Reachable→Answered.-> SC[schedule latch]
+  P[provider<br/>isLoadingReply] -.completion path only.-> X[ ]
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class SC leak
+  style X fill:none,stroke:none
+      </pre>
+    </div>
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-white">
+      <p class="lbl text-slate-500 mb-2">After — discovery classifies once</p>
+      <pre class="mermaid">
+flowchart LR
+  B[Beat state<br/>up · loading · throttled<br/>answered-with-error · absent] --> T[TUI]
+  B --> DL[delegation]
+  B --> FB[fallback]
+  B --> WF[Firing gate]
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a;
+  class B deep
+      </pre>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Reachable is read at 12 code sites, two debounce thresholds are stated separately, and discovery cannot tell "loading" from "broken" while the completion path waits up to 10 minutes on a loading server.</p>
+  <p><strong>Solution.</strong> Discovery classifies a server once, reusing the provider's loading rule; consumers pick a state instead of composing flags.</p>
+  <ul class="grid sm:grid-cols-3 gap-x-6 text-sm list-disc pl-5">
+    <li>Leverage: six consumers, one verdict</li>
+    <li>"Loading" stops reading as offline</li>
+    <li>Drivers agree on Firing refusal</li>
+    <li>stubllm drives each state</li>
+  </ul>
+  <p class="text-sm rounded bg-amber-50 border border-amber-200 px-3 py-2">Offline recovery made observation better (<code>requestBeat</code> is single-flight and deep) and the verdicts worse (+2 raw Reachable reads, a cadence rule that now also drives the Sub-agent server). Keeps ADR 0024 D7. Sibling of the still-open 12-01 #8 (fault ladder), which no commit has touched since.</p>
+</article>
+
+<!-- 6 -->
+<article id="c6" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <h2 class="font-serif text-2xl">6 · Leaving a server is one heartbeat transition</h2>
+  <div class="flex flex-wrap gap-2">
+    <span class="chip bg-indigo-50 text-indigo-800 font-mono">capcom: server-move-resets-scattered</span>
+    <span class="chip bg-amber-100 text-amber-800 font-semibold">Worth exploring</span>
+    <span class="chip bg-slate-100 text-slate-700">in-process</span>
+  </div>
+  <p class="font-mono text-sm text-slate-600 leading-6">internal/tui/heartbeat.go:42-49 (field doc lists the sites), :851 (/server switch), :906-915 (followFallback) · internal/tui/prebound.go:186 (foldServerBind)</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50">
+      <p class="lbl text-slate-500 mb-3">Before — three recipes for "what survives a move"</p>
+      <div class="grid grid-cols-3 gap-2 text-xs">
+        <div class="mod"><p class="lbl">/server switch</p><p>resets everything</p></div>
+        <div class="mod"><p class="lbl">followFallback</p><p>hand-picked subset</p><p class="leak">keeps old failure count, failure text, model list, effort</p></div>
+        <div class="mod"><p class="lbl">foldServerBind</p><p>send-pending fields only</p></div>
+      </div>
+      <p class="text-xs text-slate-600 mt-4">Each new per-server field visits all three: <code>c5351553d</code> (sendPending/sendDraft/sendDue), <code>lastRebindFailed</code> (adr-0024-amend-1111).</p>
+    </div>
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50 space-y-3">
+      <p class="lbl text-slate-500">After</p>
+      <div class="deep rounded-lg p-4">
+        <p class="lbl text-slate-300">heartbeatState · leave this server (kind of move)</p>
+        <p class="text-xs text-slate-400">which fields reset, per kind, stated once beside the fields</p>
+      </div>
+      <div class="grid grid-cols-3 gap-2 text-xs"><div class="mod faded">switch</div><div class="mod faded">fallback</div><div class="mod faded">bind</div></div>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> A per-server field's lifetime is written three ways, so a new field is correct only if its author finds all three sites.</p>
+  <p><strong>Solution.</strong> heartbeatState owns one "leave this server" transition, parameterised by the kind of move.</p>
+  <ul class="grid sm:grid-cols-3 gap-x-6 text-sm list-disc pl-5">
+    <li>Locality: field lifetime beside field</li>
+    <li>One table test per move kind</li>
+    <li>Hand-kept site list in the doc retires</li>
+  </ul>
+  <p class="text-sm rounded bg-amber-50 border border-amber-200 px-3 py-2">Keeps ADR 0011 and ADR 0024 (with amendments 1111, 1205). Whether followFallback <em>should</em> keep the old server's model list is an owner call the transition would make visible.</p>
+</article>
+
+<!-- 7 -->
+<article id="c7" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <h2 class="font-serif text-2xl">7 · A footer control is one row, and its click runs through the command door</h2>
+  <div class="flex flex-wrap gap-2">
+    <span class="chip bg-indigo-50 text-indigo-800 font-mono">capcom: footer-controls-hand-wired</span>
+    <span class="chip bg-amber-100 text-amber-800 font-semibold">Worth exploring</span>
+    <span class="chip bg-slate-100 text-slate-700">in-process</span>
+  </div>
+  <p class="font-mono text-sm text-slate-600 leading-6">internal/tui/mouse.go:473-490, :529-650 · pointershape.go:68 · model.go:4694, :4705, :4720 (span readers) · picker.go:515 · gitactions.go:148 · commandrun.go:406-428 · panes.go:78 (paneSpecs, the precedent)</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50">
+      <p class="lbl text-slate-500 mb-3">Before — five pieces per control</p>
+      <table class="text-xs w-full border-separate border-spacing-1">
+        <thead><tr class="lbl text-slate-500"><th></th><th>span</th><th>hit</th><th>handler</th><th>2 regs</th><th>gates</th></tr></thead>
+        <tbody>
+          <tr><td>mode</td><td class="mod"></td><td class="mod"></td><td class="mod"></td><td class="mod"></td><td class="leakbox rounded text-center">no watch</td></tr>
+          <tr><td>git</td><td class="mod"></td><td class="mod"></td><td class="mod"></td><td class="mod"></td><td class="mod text-center">own</td></tr>
+          <tr><td>model</td><td class="mod"></td><td class="mod"></td><td class="mod"></td><td class="mod"></td><td class="mod text-center">retyped</td></tr>
+        </tbody>
+      </table>
+      <p class="text-xs text-slate-600 mt-3">Each hit retypes the modal gate instead of <code>modalPaneOpen()</code>; the actuation gate is spelled at 3 sites; <code>footerGitSpan</code> ≡ <code>footerModelSpan</code> but for the id. Last control (<code>bba571ccd</code>) touched 5 files + doc.go.</p>
+    </div>
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50 space-y-3">
+      <p class="lbl text-slate-500">After — a table like <code>paneSpecs</code></p>
+      <div class="deep rounded-lg p-3 text-xs space-y-1 font-mono">
+        <p class="lbl text-slate-300 font-sans">footer controls</p>
+        <p class="text-slate-400">mode  · /mode  · live</p>
+        <p class="text-slate-400">git   · /git   · live</p>
+        <p class="text-slate-400">model · /model · live</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs"><div class="mod seam-t">click chain reads the row</div><div class="mod seam-t">hover chain reads the row</div></div>
+      <div class="mod text-xs">verb runs through the command path, "do not queue" — gates stated once</div>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Each clickable footer region is five hand-written pieces with its own copy of the gates, and the three copies already disagree.</p>
+  <p><strong>Solution.</strong> Each footer control is a row; click and hover read the table, and a click runs its verb through the command door.</p>
+  <ul class="grid sm:grid-cols-3 gap-x-6 text-sm list-disc pl-5">
+    <li>New control: one row</li>
+    <li>Gates stated once</li>
+    <li>Hover fits the footer once, not three times</li>
+  </ul>
+  <p class="text-sm rounded bg-amber-50 border border-amber-200 px-3 py-2">In the spirit of ADR 0053; keeps ADR 0027's command namespace. Not 12-01 #10 (that one is lists, this is chrome).</p>
+</article>
+
+<!-- 8 -->
+<article id="c8" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <h2 class="font-serif text-2xl">8 · The transcript paint knows which rows each block drew</h2>
+  <div class="flex flex-wrap gap-2">
+    <span class="chip bg-indigo-50 text-indigo-800 font-mono">capcom: transcript-paint-unindexed</span>
+    <span class="chip bg-amber-100 text-amber-800 font-semibold">Worth exploring</span>
+    <span class="chip bg-slate-100 text-slate-700">in-process</span>
+  </div>
+  <p class="font-mono text-sm text-slate-600 leading-6">internal/tui/render.go:42 (renderedTranscript), :283 (renderView), :562 (renderPreview) · model.go:3384 (refreshViewport), :3430-3436 (splicedPaint) · paintcache.go:436-491 (frameKey)</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50">
+      <p class="lbl text-slate-500 mb-3">Before — deep per-block cache, flat output</p>
+      <div class="flex gap-1 items-end h-32">
+        <div class="flex-1 h-full bg-white border border-slate-300 rounded text-[10px] text-center pt-1">b1</div>
+        <div class="flex-1 h-3/4 bg-white border border-slate-300 rounded text-[10px] text-center pt-1">b2</div>
+        <div class="flex-1 h-full bg-white border border-slate-300 rounded text-[10px] text-center pt-1">b3</div>
+        <div class="flex-1 h-1/2 bg-red-100 border border-red-400 rounded text-[10px] text-center pt-1">★</div>
+        <div class="flex-1 h-full bg-white border border-slate-300 rounded text-[10px] text-center pt-1">…</div>
+        <div class="flex-1 h-2/3 bg-white border border-slate-300 rounded text-[10px] text-center pt-1">bN</div>
+      </div>
+      <p class="text-xs leak mt-2">→ one star blinks; the walk visits all N blocks</p>
+      <p class="text-xs text-slate-600 mt-2"><code>splicedPaint</code>: the one hand-built exception, guarded by 6 conditions, tail only.</p>
+    </div>
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50">
+      <p class="lbl text-slate-500 mb-3">After — block → row ranges beside the lines</p>
+      <div class="flex gap-1 items-end h-32">
+        <div class="flex-1 h-full bg-slate-100 border border-slate-200 rounded text-[10px] text-center pt-1 faded">b1</div>
+        <div class="flex-1 h-3/4 bg-slate-100 border border-slate-200 rounded text-[10px] text-center pt-1 faded">b2</div>
+        <div class="flex-1 h-full bg-slate-100 border border-slate-200 rounded text-[10px] text-center pt-1 faded">b3</div>
+        <div class="flex-1 h-1/2 deep rounded text-[10px] text-center pt-1">★</div>
+        <div class="flex-1 h-full bg-slate-100 border border-slate-200 rounded text-[10px] text-center pt-1 faded">…</div>
+        <div class="flex-1 h-2/3 bg-slate-100 border border-slate-200 rounded text-[10px] text-center pt-1 faded">bN</div>
+      </div>
+      <p class="text-xs text-slate-600 mt-2">Re-lay only moved blocks + the separator joins on their edges. <code>splicedPaint</code> becomes one use.</p>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> The paint result keeps no index of where each block's rows sit, so any frame-key change other than a preview append walks every block.</p>
+  <p><strong>Solution.</strong> Keep a block → row-range index beside the painted lines and re-lay only blocks whose key moved.</p>
+  <ul class="grid sm:grid-cols-3 gap-x-6 text-sm list-disc pl-5">
+    <li>One cause, three perf issues</li>
+    <li>Special case folds into the rule</li>
+    <li>Idle cost stops scaling with N</li>
+  </ul>
+  <p class="text-sm rounded bg-amber-50 border border-amber-200 px-3 py-2">Touches the paint-cache contract and ADR 0040's "relayout plus full repaint" consequence — <code>repaint-linear-in-session</code> already says it needs an amendment first. Hard parts: <code>railJoin</code> depends on both neighbours, <code>transcript.place</code> inserts mid-list (ADR 0039), run-view rooting changes the whole paint. Keeps ADR 0011. Covers <code>live-star-repaints-transcript</code>, <code>repaint-linear-in-session</code>, <code>repaint-small-leaves</code>.</p>
+</article>
+
+<!-- 9 -->
+<article id="c9" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <h2 class="font-serif text-2xl">9 · The discovery seams take the binding whole</h2>
+  <div class="flex flex-wrap gap-2">
+    <span class="chip bg-indigo-50 text-indigo-800 font-mono">capcom: discovery-seams-split-binding</span>
+    <span class="chip bg-amber-100 text-amber-800 font-semibold">Worth exploring</span>
+    <span class="chip bg-slate-100 text-slate-700">in-process</span>
+  </div>
+  <p class="font-mono text-sm text-slate-600 leading-6">cmd/apogee/wire_firing.go:92-94, :383-390 (observeServer), :437-438 · schedule.go:197 · probemodel.go:149-151 · internal/probe/discovery.go:74-81, host.go:39, :95 · dial.go:212 (probeDial) · fallback.go:249 (the well-shaped sibling)</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-white">
+      <p class="lbl text-slate-500 mb-2">Before — split, pass, rebuild</p>
+      <pre class="mermaid">
+flowchart LR
+  UB[upstreamBinding] -->|endpoint, model, key,<br/>wire, apiPrefix| OS[observeServer]
+  OS -->|rebuilds| UB2[upstreamBinding]
+  UB -.hand-copied literal.-> PM[probemodel.go]
+  UB -->|5 positional args| PD[probe.Discover<br/>builds its own Client]
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class OS,PM,PD leak
+      </pre>
+    </div>
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-white">
+      <p class="lbl text-slate-500 mb-2">After — like fallbackLander.beat already does</p>
+      <pre class="mermaid">
+flowchart LR
+  UB[upstreamBinding] --> OS[Firing beat seam]
+  UB --> PM[probemodel: a dial.go projection]
+  UB -->|provider options| PD[probe.Discover<br/>the Monitor's dial]
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a;
+  class UB deep
+      </pre>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Two of three discovery seams take dial facts as positional arguments, so <code>api-prefix:</code> edited their signatures — 3 of its 5 host files and 2 of its 3 probe files.</p>
+  <p><strong>Solution.</strong> The Firing beat seam takes the binding, probe takes the dial as provider options, and the probemodel literal becomes a dial.go projection.</p>
+  <ul class="grid sm:grid-cols-3 gap-x-6 text-sm list-disc pl-5">
+    <li>New dial key: no signature edits</li>
+    <li>Probe dials as the binary dials</li>
+    <li>Latent missed-key literal disappears</li>
+  </ul>
+  <p class="text-sm rounded bg-amber-50 border border-amber-200 px-3 py-2">⚠ Contradicts ADR 0083 part 4's 2026-09-30 amendment ("the four-argument <code>firingInputs.beat</code> seam stands"). Its reopen clauses have <em>not</em> fired (only <code>firingConfig</code> of the six arrival sites was edited); this is newly measured residue, worth an owner look because the seam is now five arguments and the probemodel literal will silently drop the next key.</p>
+</article>
+
+<!-- 10 -->
+<article id="c10" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+  <h2 class="font-serif text-2xl">10 · The repository's own config is listed by one reader</h2>
+  <div class="flex flex-wrap gap-2">
+    <span class="chip bg-indigo-50 text-indigo-800 font-mono">capcom: repo-config-listed-twice</span>
+    <span class="chip bg-slate-200 text-slate-700 font-semibold">Speculative</span>
+    <span class="chip bg-slate-100 text-slate-700">local-substitutable</span>
+  </div>
+  <p class="font-mono text-sm text-slate-600 leading-6">internal/gitexec/gitexec.go:710 (FilterConfigScopes), :1086-1123 (repoLocalCommandConfig), :1217 (repoLocalScopes), :1239-1280 (RepoLocalConfig, 8a671c886)</p>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50 space-y-2">
+      <p class="lbl text-slate-500">Before — same git call, two policies</p>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div class="mod space-y-1"><p class="lbl">command-config probe</p><p><code>"--local","--worktree"</code></p><p>any non-zero exit: pass</p><p>no worktree dedupe</p></div>
+        <div class="mod space-y-1"><p class="lbl">trust guard read</p><p><code>"local","worktree"</code></p><p>failed --local: error</p><p>drops worktree duplicates</p></div>
+      </div>
+      <p class="text-xs text-center">both → <code>config --&lt;scope&gt; --includes --show-origin --list -z</code> → <code>parseConfigListing</code></p>
+    </div>
+    <div class="diagram rounded-lg border border-slate-200 p-4 bg-stone-50 space-y-2">
+      <p class="lbl text-slate-500">After</p>
+      <div class="deep rounded-lg p-4 text-xs"><p class="lbl text-slate-300">repo-local listing</p><p class="text-slate-400">entries with origin · or a fail-closed error</p></div>
+      <div class="grid grid-cols-2 gap-2 text-xs"><div class="mod faded">probe: filter by command keys, own memo</div><div class="mod faded">trust guard: reads entries</div></div>
+    </div>
+  </div>
+  <p><strong>Problem.</strong> Two readers list the same repo-local config with different failure policies, so the next fix to listing behaviour lands in one copy.</p>
+  <p><strong>Solution.</strong> One listing returns entries with origins or fails closed; the probe filters it.</p>
+  <ul class="grid sm:grid-cols-3 gap-x-6 text-sm list-disc pl-5"><li>One listing to fix</li><li>Scope list spelled once</li></ul>
+  <p class="text-sm rounded bg-amber-50 border border-amber-200 px-3 py-2">Keeps adr-0012-amend-1118 and ADR 0113 D8. Whether the probe should also fail closed is an owner call. Not the key catalogue, which stays well-shaped.</p>
+</article>
+
+</section>
+
+<section id="rest" class="space-y-8">
+  <div class="space-y-3">
+    <h2 class="font-serif text-2xl">Also seen</h2>
+    <table class="w-full text-sm border-separate border-spacing-y-1">
+      <thead><tr class="lbl text-slate-500 text-left"><th class="pr-4">Item</th><th class="pr-4">Evidence</th><th>Why not a card</th></tr></thead>
+      <tbody class="align-top">
+        <tr><td class="pr-4">Escalation strengthens 12-01 #3 (argument declared once) and #5 (shell line prepared once)</td><td class="pr-4"><code>json:"workdir"</code> hand-decoded at 6 sites (was 4); <code>escalationWorkdir</code> restates <code>resolveWorkdirInRoot</code> against a different root; <code>RunsGitNetworkVerb</code> computed twice per call; the escalation cell ANDed twice (<code>escalation.go:22</code>, <code>resolution.go:626</code>)</td><td>Same design as the earlier cards; adds roles (escalation flag, prose kept out of the gate key) and fields (resolved workdir, shell class)</td></tr>
+        <tr><td class="pr-4">12-01 #7 · the side panel paints from one stated input</td><td class="pr-4"><code>newPanelFrame</code> 6 callers; only changed-files memoised; hover builds the panel ≥2× per frame</td><td>Evidence has not grown (3 small panel commits)</td></tr>
+        <tr><td class="pr-4"><code>prepareCall</code> host-side prechecks</td><td class="pr-4"><code>tightenForStagedSecrets</code> and <code>refuseUntrustedEscalation</code>, two shapes, two timeouts</td><td>Two is not a pattern yet</td></tr>
+        <tr><td class="pr-4"><code>gitexec.Host</code> width</td><td class="pr-4">~14 run/query variants</td><td>Not investigated</td></tr>
+        <tr><td class="pr-4">sidepanel test-only wrappers</td><td class="pr-4">9 functions with zero production callers, each passing <code>m.panelGeometry()</code></td><td>Cleanup, not deepening</td></tr>
+        <tr><td class="pr-4"><code>fallbackLander.rebind</code> (<code>fallback.go:338-345</code>) re-spells <code>bindFiringConfig</code>'s ranking ladder</td><td class="pr-4">Since 8b225ab7a (11-02); arguably ADR 0083 part 4's first trigger ("a fifth arrival site")</td><td>Raised 11-02, no ruling recorded; nothing new — owner may want to rule</td></tr>
+        <tr><td class="pr-4">Local perf fixes</td><td class="pr-4"><code>keystroke-debounce-doubles-frames</code> (one tick per edit, <code>suggestband.go:75</code>), <code>preview-markdown-rerendered</code>, <code>long-draft-rewrapped</code></td><td>Local; no shared cause</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="space-y-3">
+    <h2 class="font-serif text-2xl">Landed since 12-01</h2>
+    <p class="text-sm"><strong>12-01 #1 · the session in view carries its own binding</strong> — plan <code>2026-12-01 - 00</code>, all 8 items done. <code>watchedWorkspace</code>, <code>foldEventAgainst</code>, the <code>watchState</code> stand-ins: gone. <code>topLevelWindow</code>/<code>topLevelModel</code> are 2-line readers of <code>m.binding</code>. <code>m.watch.isActive</code> outside watch.go: 25 in 12 files → 10 in 6, all routing, legend or holds. Read-only refusals: 12 sites, all asking <code>watchRefusal()</code>. Well-shaped now.</p>
+  </div>
+
+  <div class="space-y-3">
+    <h2 class="font-serif text-2xl">Still open from earlier reviews</h2>
+    <ul class="text-sm list-disc pl-5 space-y-1">
+      <li><strong>12-01 #2</strong> config files have one keeper — <code>model-pick-reported-external</code> still open</li>
+      <li><strong>12-01 #3, #5</strong> argument declared once; shell line prepared once — evidence grew (see Also seen)</li>
+      <li><strong>12-01 #4, #6, #9, #10</strong> Reaction handler module; Session start one call; command invocation once (<code>mcp-login-startup-refusal</code> open); list surface owns the pointer</li>
+      <li><strong>12-01 #8</strong> one fault ladder — untouched; <code>fold-skips-loading-wait</code> open</li>
+      <li><strong>11-10 #5</strong> panel resume rebuild · <strong>11-21 #4</strong> the <code>within(path, root)</code> half</li>
+    </ul>
+  </div>
+
+  <div class="space-y-3">
+    <h2 class="font-serif text-2xl">Adjudicated earlier</h2>
+    <p class="text-sm">ADR 0083's standing denials were not raised as cards. New residue for <strong>part 4</strong>: <code>api-prefix:</code> touched 5 host files (request-extra: 7); only <code>firingConfig</code> of the six arrival sites was edited, so its second reopen trigger has not fired. The engine half (candidate 3) is outside part 4; the beat seam (candidate 9) is inside it.</p>
+  </div>
+
+  <div class="space-y-3">
+    <h2 class="font-serif text-2xl">Suspected defects found on the way</h2>
+    <p class="text-sm text-slate-600">From reading only; each needs one driven test to confirm. Filed in capcom on 2026-12-10 under the ids shown; the cards above are filed too, each under the id on its badge row.</p>
+    <ol class="text-sm list-decimal pl-5 space-y-2">
+      <li class="rounded bg-red-50 border border-red-200 px-3 py-2 list-inside"><strong>Possible regression (ADR 0101) — Sub-agent "unavailable" notice fires far sooner while the session's server is offline.</strong> <code>delegationFailureThreshold</code> (<code>delegation.go:505-517</code>) counts beats, not time. Since offline recovery (v0.37.x), the Sub-agent server's beat rides the session's 10-second offline cadence and every refused Enter, so the debounce shrinks from ~120 s to ~20 s or less. <code class="text-indigo-800">→ delegation-notice-debounce-shrunk</code></li>
+      <li><strong>Drivers disagree on refusing a Firing.</strong> In-session <code>/schedule</code> refuses on a 429/401/loading-503 server (TUI verdict copied into Answered, <code>schedule.go:198-201</code>); headless and the daemon gate on <code>Beat.Answered</code> and run. Dates from 488132858 (09-15); documented as "the footer's verdict" — owner call. <code class="text-indigo-800">→ firing-refusal-drivers-disagree</code></li>
+      <li><strong>A loading server shows "offline" and sends are refused,</strong> while the completion path would wait up to 10 minutes for it (assumes llama-server answers <code>/v1/models</code> with its 503 while loading). <code class="text-indigo-800">→ loading-server-shown-offline</code></li>
+      <li><strong><code>firingRouting.Reachable</code> is dead in production</strong> (written <code>wire_firing.go:599</code>, never read outside tests); its doc claims Drivers gate on it. <code class="text-indigo-800">→ firing-reachable-dead-field</code></li>
+      <li><strong><code>probemodel.go:149-151</code></strong> hand-copies <code>upstreamBinding</code> and will silently drop the next dial key. <code class="text-indigo-800">→ folded into discovery-seams-split-binding</code></li>
+      <li><strong>Escalation trust guard misses git aliases:</strong> repo-local <code>alias.x = push</code> beside an <code>http.proxy</code>, both writable by a confined model. ADR 0113 D8's last sentence may already cover this — owner call. <code class="text-indigo-800">→ escalation-guard-misses-aliases</code></li>
+      <li><strong>Windows: the trust guard tokenises <code>cmd /c</code> lines as POSIX</strong> (<code>g^it push</code> slips past). Bounded: Allow rules never match a non-POSIX line, so a person approves. <code class="text-indigo-800">→ escalation-guard-windows-tokenizer</code></li>
+      <li><strong>Guard and tool can resolve <code>workdir</code> against different roots</strong> (<code>a.cfg.WorkspaceDir</code> vs <code>t.root</code>) when a <code>cfg.Tools</code> registry is injected. Low probability. <code class="text-indigo-800">→ escalation-guard-workdir-root</code></li>
+      <li><strong>Footer mode click during a watch</strong> opens the picker and refuses only at accept; git and model clicks refuse at the click. <code class="text-indigo-800">→ footer-mode-click-watch</code></li>
+    </ol>
+  </div>
+</section>
+
+<section id="top" class="rounded-xl deep p-8 space-y-3">
+  <p class="lbl text-slate-400">Top recommendation</p>
+  <h2 class="font-serif text-3xl"><a class="hover:underline" href="#c1">1 · A confined git login is prepared and recognised in one module</a> — with <a class="hover:underline" href="#c2">2</a> as its port half</h2>
+  <p class="text-slate-300 text-sm max-w-3xl">The churn is here: five fix commits in eight days, each touching the same three packages, ADR 0056 D3 amended twice in a week, and two open issues (<code>sandbox-git-auth-hangs</code>, <code>confined-test-host-gitconfig</code>) on the seam. Doing 2 first is small, closes an issue and gives 1 its adapter. Runner-up: <a class="underline" href="#c3">3 · dial facts as one engine value</a>, the next dial key's cost. Cheapest win: <a class="underline" href="#c4">4 · the reading position</a>.</p>
+</section>
+
+</main>
+</body>
+</html>

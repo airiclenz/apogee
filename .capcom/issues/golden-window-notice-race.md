@@ -4,6 +4,7 @@ status: open
 type: task
 priority: 3
 labels: [flaky, windows]
+plan: 2026-12-10 - 02 - server-state-verdict-plan
 created: 2026-12-10T13:02:23Z
 ---
 

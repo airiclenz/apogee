@@ -3,6 +3,7 @@ title: A server that is still loading its model is shown as offline and sends ar
 status: open
 type: bug
 priority: 3
+plan: 2026-12-10 - 02 - server-state-verdict-plan
 created: 2026-12-10T14:44:07Z
 ---
 

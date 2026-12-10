@@ -3,6 +3,7 @@ title: firingRouting.Reachable is written but never read, and its doc says Drive
 status: open
 type: bug
 priority: 4
+plan: 2026-12-10 - 02 - server-state-verdict-plan
 created: 2026-12-10T14:44:07Z
 ---
 
