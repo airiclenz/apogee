@@ -130,6 +130,18 @@ The semantics flip from **run-fn** to **prepare-cmd**:
   > `[likely blocked by workspace confinement: …]` heuristic label. Best-effort in both directions
   > (strerror text is locale-dependent; the kill races the shell's next command through a pipe) and
   > POSIX-only by design, mirroring the fail-fast preamble's Windows asymmetry.
+  >
+  > **Amended 2026-12-10 (ADR 0113; `adr-0056-amend-1210`).** A confined run still meets no prompt:
+  > the denied command fails as above. What changed is the next move. In Auto with confinement on
+  > and a backend that fences the filesystem, the model may send ONE `terminal` call again with
+  > `unconfined: true` and a `justification` — an **Escalation** (`capcom know show escalation`) —
+  > and that call meets an ordinary Approval gate whose yes runs it with no box (§4, the escalated
+  > subproc rows). Both labels point at that move where it exists: when the calling Agent offers
+  > escalation (`domain.EscalationOffered`, read by `terminal` alone), each label ends with
+  > `; to run it outside confinement, call terminal again with unconfined: true and a justification — the user is asked to approve`
+  > ahead of its closing bracket (`tools.withEscalationHint`, `internal/tools/exec_common.go`).
+  > `python_exec`, the Console family and every cell where escalation is not offered keep the two
+  > labels exactly as above.
 
 `domain` gains an `os/exec` import. This is acceptable: confinement *is* about launching OS
 subprocesses, so the public interface honestly says so, and `os/exec` is stdlib (ADR 0010's invariant
@@ -832,6 +844,8 @@ target lies outside the session scratch dir, and the refusal names the dir — t
 | **WS-write**, target **out** of workspace | refuse | gate | gate | **gate** | run |
 | **subproc** (caps sufficient) | refuse² | gate | gate | **confine** | run |
 | **subproc** (caps **insufficient**) | refuse² | gate | gate | **gate** ("confine if you can, gate if you can't") | run |
+| **subproc, escalated** (`terminal` with `unconfined: true`; caps sufficient — 2026-12-10, ADR 0113) | refuse² | gate | gate | **gate** (ordinary, the escalation reason; a yes runs it with **no box**) | run |
+| **subproc, escalated** (caps **insufficient**) | refuse² | gate | gate | **gate** (unchanged: the "confinement unavailable on this host" reason and its `Remedy`) | run |
 | **net** (`web_fetch`/`http_request`) | refuse¹ | gate | gate | **run** (url-safety filtered) | run |
 | **3p-net** (no url-filter marker) | refuse¹ | gate | gate | **gate** (URLs unfiltered) | run |
 | **mcp** | refuse¹ | gate | gate | **gate** (server-grain allow-for-session) | run |
@@ -852,6 +866,27 @@ model sends. The one subprocess call Plan runs is the engine's own — a Recipe'
 (`runScriptCall`, which marks the call with its workflow folder): **confine** with caps sufficient,
 inside a narrowed box whose only writable root is that folder, and **refuse** with caps insufficient,
 on a Tier-2 match, and as the runtime fallback (ADR 0012 amendment 2026-09-27).
+**Added 2026-12-10 (the escalated subproc rows; ADR 0113, `adr-0012-amend-1210`):** the model asks
+for an **Escalation** by sending a `terminal` call with `unconfined: true` and a `justification`;
+dispatch reads the flag into the resolution input (`escalationRequested`, no I/O) and the pure
+`resolve()` decides. The flag moves ONE cell — Auto · `confine=true` · caps sufficient, the only
+cell where the call would be Confined — from **confine** to an **ordinary gate**
+(`escalationGated`); every other cell resolves the escalated call exactly as the plain subproc row
+above it. The menu shows the two arguments only in that cell, for every model and in Bypass too
+(`offersEscalation`, `internal/agent/escalation.go`); a call that sends the flag elsewhere (a
+schema sent before a `/mode` or `/confine` switch) takes its cell's plain verdict. Being ordinary,
+the gate is answered by an Allow rule — global or adopted project (`adr-0096-amend-1210`) — or a
+session yes as well as by the Approver, and an allow runs the call with no box at all
+(`executeRun`); with no Approver and no covering rule it is refused. It carries no box, so it
+carries no runtime fallback either. The floor above it still holds: a Tier-1 match refuses, and a
+Tier-2 forced look or a Reaction's `ask` makes it a forced gate that no rule or session yes answers
+— whose yes still runs the call unconfined, since the ladder chose no box to keep (contrast the
+2026-08-26 rule for a `Confine` leaf). Before the gate, an escalated line that runs a git network
+verb meets the escalation trust guard (`internal/agent/escalationguard.go`, dispatch-side I/O
+precompute like the commit-secrets pre-check, so `resolve()` stays pure): it is refused — no gate,
+no run — when the repository's own config at the call's `workdir` sets a transport-trust key, when
+the line moves to another directory or repository first, or when that config cannot be read.
+apogee never sets the flag itself and never retries a denied call outside the box.
 `confine=false` is global-config-only, VM-only, prints a per-session startup warning, and **never**
 escapes the dangerous-action floor.
 
@@ -867,7 +902,7 @@ the native tool is the *safer* path) while a network tool that does **not** rout
 class — `network reach` (net), `unfiltered network reach` (3p-net), `unconfinable MCP tool` (mcp),
 `subprocess execution` (subproc), `out-of-workspace write` (WS-write), `write` (3p-write); a
 Tier-2-forced gate overrides it with `dangerous-action guard forced approval`. Subproc is the one
-class with TWO spellings, because it is the only class whose gate has two different causes: a
+class with TWO spellings *(three since 2026-12-10 — the escalation note below)*, because it is the only class whose gate has two different causes: a
 mode-driven gate — ask-before, allow-edits, unknown-mode — reads the bare `subprocess execution`,
 since the rung itself asked for the approval and the host's confinement capability plays no part;
 only the **Auto + `confine=true` + caps-insufficient** cell reads
@@ -902,7 +937,8 @@ blast radius like any other: for every class **except mcp** it is the **tool nam
 the call's arguments**, so an allow authorises the call the human actually read rather than every
 later call of that tool — one allow on `terminal` no longer pre-clears every shell command for the
 rest of the Session (and, the memory being the whole agent tree's, for its parent and siblings
-too). The arguments are digested in their canonical spelling (`tools.CanonicalArgs`: keys sorted, a
+too). The arguments are digested in their canonical spelling (`tools.CanonicalArgs` *(for `terminal`, less its `justification` since 2026-12-10 — the escalation
+note below)*: keys sorted, a
 duplicated key collapsed to the **last** — the value stdlib JSON hands the executor and the
 approval pane shows), so a reordered or duplicated key cannot mint a second identity for one
 executed call. That last-wins reading stands: dispatch refuses a key answered twice with
@@ -915,6 +951,24 @@ server's tools clears its siblings for the Session (ADR 0012's server-grain prom
 alias — or the single unnamed server — degrades to the tool-name / `mcp-server:` grain, a
 tighten-only fallback). A **forced** gate (Tier-2 or a runtime demote) skips the cache entirely and
 is never pre-allowable.
+
+> **Amended 2026-12-10 (ADR 0113 decisions 2, 5 and 7) — the escalation gate.** Subproc's gate has
+> a third spelling. The escalated subproc row's **Auto + `confine=true` + caps-sufficient** cell,
+> where the plain call would be Confined, gates with the `Reason`
+> `the model asks to run this command outside workspace confinement` (`escalationGateReason`,
+> `internal/agent/resolution.go`) and **no** `Remedy`: the box works, so there is no condition to
+> lift, and the user's answer is the whole decision. One cell predicate, `escalationGated`, feeds
+> both the ladder's gate and `subprocessGateReason`, so the verdict and its words cannot name
+> different cells; it needs caps sufficient, so it never meets the caps-insufficient spelling, which
+> an escalated call there still reads together with its `Remedy`. The reason is apogee's own
+> wording; the model's `justification` appears among the arguments the pane shows, untrusted text
+> like every argument, and a missing one does not block the call. The `CacheKey` stays the tool name
+> plus a digest of the arguments, but the digest leaves `terminal`'s `justification` out
+> (`tools.CanonicalArgsWithout`, the per-tool list in `gateKeyOmittedArguments`): it is prose for
+> the approver, never something the executor runs, so two calls that differ only in it are one
+> decision, and a session yes covers the exact `command`, `workdir` and `timeout_seconds`. Every other
+> argument stays in the key, `unconfined` among them, so a session yes to an escalated call is
+> remembered for the escalated call alone.
 
 **A `Confine` carries a bounded runtime `fallback` (D4).** The caps check above is a *construction-time*
 promise; the box can still fail to establish at run time. So the **subproc, caps sufficient → confine**
@@ -1344,7 +1398,9 @@ here so the box builder (P3.4) and the execution tools (P3.8) account for it up 
 - **`git`** writes to `$TMPDIR` and reads global config; a commit writes only inside the repo (in-box).
   A login is the exception: the Git Credential Manager credential helper writes its own temp
   files and its MSAL cache lock outside the box, so a confined git that needs one can wait on it
-  until the call times out — confined children skip Git Credential Manager (the 2026-12-03 note below).
+  until the call times out — confined children skip Git Credential Manager (the 2026-12-03 note below)
+  and, since 2026-12-10, every askpass program, so such a login fails fast; a login that must
+  succeed is an escalated call (ADR 0113, §4).
 
 Recommendation *(superseded 2026-09-15 — the note below; never built)*: P3.4 seeds `WritablePaths`
 with the detected toolchain cache + temp dirs by default (probed, not hard-coded), and config may
@@ -1408,6 +1464,32 @@ handed.
 > must write outside the workspace, so a push, pull or fetch that needs a login cannot succeed in a
 > confined call; ask the user to run it outside confinement]` (`tools.gitLoginLabel`). The `Confine`
 > contract (§2) is still unaffected.
+>
+> **Amended 2026-12-10 (ADR 0113 decision 9; `adr-0056-amend-1210`).** Two parts of the note above
+> change. **Askpass.** "`GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` are left untouched" is
+> superseded: every **confined** spawn — the funnel `run` and `console_open`'s confined branch, both
+> through `subprocess.ConfinementHandoff` — now appends `GIT_ASKPASS=` and `SSH_ASKPASS=` (set,
+> empty; `askpassReset`, `internal/subprocess/credentialoverride.go`), whether or not Git Credential
+> Manager is configured, after `Confine` and ahead of the override and the scratch seed, so they win
+> over an inherited askpass. git reads a set-but-empty `GIT_ASKPASS` as "no askpass program" and so
+> skips `core.askPass` and `SSH_ASKPASS` as well, and falls through to its terminal prompt, which a
+> confined POSIX run (a new session with no controlling terminal, §2.4) cannot open: a login nothing
+> in the box can answer fails at once instead of waiting on an askpass program (VS Code's, whose
+> bare `mktemp` ignores `TMPDIR` on macOS) until the timeout. The cost: a confined ssh no longer asks
+> a desktop askpass for a key passphrase. `GIT_TERMINAL_PROMPT=0` stays with the Git Credential
+> Manager override alone, because a confined Console can answer git's own prompt, and
+> `SubprocessResult.OverrideApplied` still records the override only. An unconfined run's
+> environment is still byte-identical to the host's. **The label.** It fires for any confined
+> failed call whose output carries git's own login text (`could not read Username`,
+> `terminal prompts disabled`), override or not; the verb-only arm (a git network verb whose output
+> names no other failure) still needs `OverrideApplied`, since without `GIT_TERMINAL_PROMPT=0` it
+> would also match a failed test or a merge conflict after `git pull`. It no longer blames Git
+> Credential Manager alone, and its close depends on whether the calling Agent offers escalation
+> (`tools.gitLoginLabel(escalationOffered)`): offered, it reads
+> `[git could not log in to the remote: workspace confinement blocks git's login helpers, so a push,
+> pull or fetch that needs a login cannot succeed in a confined call; to run it outside confinement,
+> call terminal again with unconfined: true and a justification — the user is asked to approve]`;
+> not offered, the same opening ends `; ask the user to run it outside confinement]`.
 
 ---
 

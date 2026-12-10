@@ -233,7 +233,9 @@ NOTES (2026-12-10): configuration.md's runtime-directory paragraph (VS Code's gi
 **Commit:** `docs(manual): document per-call escalation out of confinement`
 Depends on items 7 and 8.
 
-## 12. Bring the confinement contract and glossary up to date
+## 12. Bring the confinement contract and glossary up to date — ✅ DONE (2026-12-10)
+NOTES (2026-12-10): besides the dated blockquotes, two phrases in the §4 gate paragraph ("TWO spellings", the `tools.CanonicalArgs` digest) carry an inline italic pointer to the new 2026-12-10 escalation note, and the §7 `git` bullet gains a clause on askpass and escalation, so no sentence the item made stale reads as current.
+NOTES (2026-12-10): the §4 escalated rows carry a follow-on "Added 2026-12-10" note (where the flag is read, menu offer, rule/session answers, no runtime fallback, Tier-2/Reaction ask still run unconfined on yes, the dispatch-side trust guard) — taken from ADR 0113 and the shipped code.
 
 **What:** docs-only, design side; the one owner of contract and glossary edits.
 **Regression guard.** also edit .capcom/knowledge/glossary/glossary-safety/approval.md (add it to Files) to name the escalation gate. The §4 table gets two escalated-subproc rows, split by caps as the subproc rows are: caps sufficient → Auto ordinary gate with the escalation reason, yes runs unconfined; caps insufficient → today's gate unchanged ("confinement unavailable on this host" reason and its Remedy). The site list is a rule: every contract or glossary sentence escalation makes stale is brought in line — `grep -n 'TWO spellings\|CanonicalArgs\|digest of the call' docs/design/confinement-execution-contract.md` (subproc gains a third gate reason) and `capcom know search "allow for this session"` (the session-grant key leaves `justification` out).

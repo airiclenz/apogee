@@ -28,5 +28,8 @@ privilege ladder**. Four:
   surface to the workspace with the **network open**, and still gates **MCP**; **off** ("I am
   the sandbox") runs unconfined — safe only inside a VM. Apogee's own network tools
   (`web_fetch`/`http_request`) auto-run url-filtered in both (they no longer gate in Auto —
-  ADR 0012 reversed ADR 0004 here).
+  ADR 0012 reversed ADR 0004 here). With confinement on and a backend that fences the
+  filesystem, the model may ask to run one `terminal` call outside the box — an
+  [**Escalation**](escalation.md) (ADR 0113): that call meets an ordinary **Approval**, and only a
+  yes — the user's, or an **Allow rule**'s — runs it unconfined; apogee never escalates on its own.
 _Avoid_: "permission level", "trust mode".
