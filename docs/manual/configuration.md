@@ -3597,18 +3597,31 @@ finish, and a confined `git push`, `pull` or `fetch` that needed a login used to
 the call timed out. When your git config names Git Credential Manager as a credential helper,
 every confined run (the same tools as above) gets a git config override in its environment only —
 `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`, plus `GIT_TERMINAL_PROMPT=0` —
-that drops the Git Credential Manager entries and keeps every other helper you configured. An
-askpass program you set (`GIT_ASKPASS`, `SSH_ASKPASS`, `core.askPass`) is left alone and can
-still answer. A git that needs a login it cannot get now fails within seconds, and the result
-tells the model why, above the exit code: `[git could not log in to the remote: workspace
-confinement skips Git Credential Manager, which must write outside the workspace, so a push, pull
-or fetch that needs a login cannot succeed in a confined call; ask the user to run it outside
-confinement]`. The line appears only when the call actually skipped Git Credential Manager and
-failed with git's own login-failure text, or as a `push`, `pull`, `fetch`, `clone` or `ls-remote`
-whose output names no other error — never for a rejected push, another git error, or a call that
-timed out without that login text. Run such
-a push or fetch yourself. Your git config files are never touched, and an unconfined run is
-unchanged.
+that drops the Git Credential Manager entries and keeps every other helper you configured.
+
+**A confined command's git asks no askpass program either.** An askpass program — an IDE's askpass
+script, a desktop passphrase dialog — runs inside the fence like any other child, so it is denied
+its own files or waits on a window you never see, and the call waits with it. So every confined run
+(the same tools as above), whether or not Git Credential Manager is configured, gets
+`GIT_ASKPASS` and `SSH_ASKPASS` set to the empty string in its environment only. An empty
+`GIT_ASKPASS` ends git's search for an askpass program, so it skips `core.askPass` too, and a
+confined command has no terminal for git to prompt on. `GIT_TERMINAL_PROMPT=0` still comes only with
+the Git Credential Manager override above. This costs two things inside the fence: a confined
+`ssh`, `scp`, `rsync` or git over ssh no longer asks a desktop askpass for a key passphrase (an
+unlocked ssh-agent still answers), and a `GIT_ASKPASS` you set to hand git a token no longer answers
+a confined push.
+
+**A confined git that needs a login fails within seconds, and says why.** The result tells the
+model why, above the exit code. In a `terminal` result the line reads `[git could not log in to the
+remote: workspace confinement blocks git's login helpers, so a push, pull or fetch that needs a
+login cannot succeed in a confined call; to run it outside confinement,
+call terminal again with unconfined: true and a justification — the user is asked to approve]`,
+which points the model at [escalation](#one-call-may-leave-the-fence--escalation) below;
+`python_exec`, which cannot escalate, ends the same line `; ask the user to run it outside confinement]` instead. The line appears only
+when a confined call failed with git's own login-failure text, or when the call skipped Git
+Credential Manager and ran a `push`, `pull`, `fetch`, `clone` or `ls-remote` whose output names no
+other error — never for a rejected push, another git error, or a call that timed out without that
+login text. Your git config files are never touched, and an unconfined run is unchanged.
 
 **Every Linux fence names the accesses it cannot cover**, and truncation is one of them: on a
 kernel older than **6.2** (landlock ABI 1–2 —
@@ -3665,8 +3678,10 @@ its own line.
 Where the runtime directory and container sockets are closed, **`docker` and `podman` commands
 fail inside Auto's box**, and so does everything else that talks to a helper under the runtime
 directory: `gh` with a keyring-stored token, `git push` through `git-credential-libsecret` or
-VS Code's git askpass (`$VSCODE_GIT_IPC_HANDLE`), and native Wayland clients. Run those in
-another mode, or with `/confine off` on a disposable machine. One more route stays open by
+VS Code's git askpass (`$VSCODE_GIT_IPC_HANDLE`, which a confined git no longer asks at all — see
+the askpass rule above), and native Wayland clients. Run those in another mode, through an
+[escalation](#one-call-may-leave-the-fence--escalation) of the one call, or with `/confine off` on
+a disposable machine. One more route stays open by
 design: the network is open in Auto (ADR 0012), so a same-user service listening on
 **localhost TCP** is reachable from the box on every backend. That one is not a token in the
 `unfenced:` field; it is named here, in SECURITY.md and in ADR 0112.
@@ -3732,9 +3747,9 @@ host. Both keys are **global-config-file-only** — no flag, no environment vari
 no project config — because editing that file is the deliberate acknowledgement, and a
 repo you cloned must never be able to make that claim for you.
 
-`/settings` states the same blast radius where an escalation actually happens: the mode
+`/settings` states the same blast radius where the mode actually moves up to Auto: the mode
 row's `auto` value carries that sentence beside it in the value list — before the ⏎ that
-takes the rung — and repeats it as the row's note once the escalation lands.
+takes the rung — and repeats it as the row's note once the switch lands.
 
 The footer says it while Auto runs. On the auto rung the mode marker at the footer's right
 edge carries a second word for the blast radius: **`confined`** — commands run fenced to the
@@ -3744,6 +3759,77 @@ colour, where Auto runs every command with your full privileges. The word is the
 so a `/confine off` or `/confine on` shows up in the footer the moment it takes; the three
 lower rungs carry no word at all, because the flag is read by auto mode only. `/confine` is
 where it changes, and `/confine status` is the long form of the same fact.
+
+### One call may leave the fence — escalation
+
+Some commands need what the fence withholds: a `git push` or `fetch` with your login, a CLI that
+logs in, a tool that writes its cache outside the workspace. In Auto the model may ask to run **one
+`terminal` call** outside the fence, and you decide
+([ADR 0113](../../.capcom/knowledge/decisions/adr-0113.md)). It sends the call with two extra
+arguments, `unconfined: true` and a `justification` — one sentence on why the call must run
+outside:
+
+```json
+{"command": "git push origin main", "unconfined": true, "justification": "the push needs the user's git login"}
+```
+
+The model sees these two arguments in the `terminal` schema only where they work: the mode is
+`auto`, `confine-to-workspace` is on (no `/confine off`, no `unconfined-hosts:` entry for this
+machine), and the backend can fence the filesystem. That holds for every model, in Bypass too.
+Everywhere else the schema is unchanged and the flag changes nothing: `plan` still refuses,
+`ask-before` and `allow-edits` already ask and run an approved call unfenced, an unconfined Auto
+already runs every call unfenced, and an Auto that cannot fence already asks. The confinement
+labels a `terminal` result carries — the git login line above and the confinement-denial lines — end by
+telling the model it can call `terminal` again this way, and that you are asked to approve.
+
+**The call meets an ordinary approval prompt.** The pane's `Reason:` line is apogee's own words —
+`the model asks to run this command outside workspace confinement` — and the arguments block below
+it shows the command, the flag and the model's `justification`, which is the model's text, not
+apogee's: read the command, not only the reason. The pane offers what any ordinary prompt offers:
+**Allow**, **Always allow this session** (remembered for the same command, `workdir` and timeout;
+the justification is not part of the key, see
+[how far an approval reaches](commands.md#approving-a-call--how-far-an-approval-reaches)), the
+**Always in this project…** rule row where a rule could match the line, and **Deny**. A yes runs
+that one call with **no box at all** — the same run an approved `ask-before` call gets — and the
+next call is fenced again. A no answers the model with a denial, and the command does not run.
+
+**An Allow rule answers it too.** A [rule](#commands-that-run-without-asking--allow) of yours, or
+an adopted project rule, that covers the command line answers the prompt the way it answers any
+ordinary prompt, and the call runs unfenced. This is the one prompt an `apogee headless` run or an
+`apogee daemon` firing in a fenced `auto` can meet: there a covering rule runs the call, and with
+no covering rule the call is refused and does not run.
+
+**Every check above the prompt still holds.** A [dangerous-action guard](#the-dangerous-action-guard)
+refusal still refuses. Its forced look, or a Reaction's `ask`, makes the prompt a forced one: you must
+look, and no rule or session yes answers it; a yes still runs the call unfenced. A Reaction's `deny`
+still denies. apogee never escalates on its own: it never retries a call outside the fence after a
+denial, and only your answer or a rule you wrote or adopted lets a call out.
+
+**An escalated git network command meets a trust check first.** An unfenced git uses your login, and
+a setting committed in a repository's own git config could send that login to another host — with no
+one watching, when a rule answers. So before an escalated line that runs a git network command —
+`git push`, `fetch`, `pull`, `clone`, `ls-remote`, `remote update` or `submodule update` — reaches
+its prompt, apogee reads the
+repository's own config at the call's `workdir` and **refuses the call** — no prompt, no run — in
+three cases, each with a note to the model saying why:
+
+- **The repository sets a transport-trust key.** A `local` or `worktree` entry (includes followed)
+  sets `http.proxy`, `http.sslVerify` to false, `http.sslCAInfo`, `http.sslCAPath`, `http.sslCert`,
+  `http.sslKey`, `http.extraHeader`, `http.curloptResolve` or `http.cookieFile` (each also in its
+  `http.<url>.` form), or a `url.<base>.insteadOf` or `url.<base>.pushInsteadOf` rewrite. The note
+  names each key and its scope and says to move it to your global git config
+  (`git config --global`) or to run the command yourself. Your global and system settings are
+  never refused.
+- **The line moves before git runs.** The check reads only the repository at the call's `workdir`,
+  so a line that runs git somewhere else — after a `cd`, `pushd` or `popd`, through git's own
+  `-C`, `--git-dir`, `--work-tree` or `--bare`, a wrapper's directory option (`env -C`,
+  `sudo -D`), or a `GIT_DIR=`, `GIT_WORK_TREE=` or `GIT_COMMON_DIR=` assignment — is refused with a note to call
+  `terminal` again with `workdir` set to that directory and no move inside the command.
+- **The config cannot be read.** A read that fails, or that takes longer than a minute, refuses
+  too, with the reason (it fails closed).
+
+The check reads the model's command line only: a script that runs git inside is what you approve
+when you approve the line.
 
 ### The dangerous-action guard
 
@@ -3892,9 +3978,10 @@ of the line, with one plain relative folder (no `..`, `~` or `$`), joined to the
 `&&` and landing in an existing folder inside the workspace: `cd .. && go test`, `cd x; go test`
 and `go vet && cd x && go test` ask, and a line of nothing but `cd`s matches no rule. There are no
 wildcards, and no rule applies on Windows `cmd`. File edits get no rules — `allow-edits` is that
-choice. A rule answers only the ordinary prompt — ask-before's, allow-edits', and auto's for a call
-it cannot confine — never a refusal, never the dangerous-action guard's forced prompt, and never a
-Reaction's `ask` or `deny`. An empty or blank rule refuses the start with an error naming it,
+choice. A rule answers only the ordinary prompt — ask-before's, allow-edits', auto's for a call
+it cannot confine, and auto's for a call the model asked to run outside the fence (an
+[escalation](#one-call-may-leave-the-fence--escalation), which then runs unfenced) — never a
+refusal, never the dangerous-action guard's forced prompt, and never a Reaction's `ask` or `deny`. An empty or blank rule refuses the start with an error naming it,
 because it would match everything. So does a rule holding a control character (a tab, a line
 break, an escape, DEL) or a Unicode bidi control, which would drive or reorder the screen that
 shows it; in a project file either one skips the project layer instead. A line a rule answered runs without the inherited `CDPATH`,
@@ -3907,9 +3994,12 @@ A call a rule cleared is never silent: the transcript names the rules in place o
 ``approval allowed by project rule `go test`: terminal``, or `global rule` for one of yours — and the
 `--format json` approval line carries them too, in its `rules` field; the `approval-decided` Moment
 says only `decision: allowed-by-rule`, without the rules. The engine applies
-the rules for every Driver, but today only the TUI reaches an ordinary prompt: `apogee headless`
-and an `apogee daemon` firing run in `plan` or a fenced `auto`, which never wait on one, so in
-practice a rule saves a prompt in the TUI alone.
+the rules for every Driver, before it asks anyone, so a rule answers in headless and daemon runs
+too. `apogee headless` and an `apogee daemon` firing run in `plan` or a fenced `auto`, and the one
+ordinary prompt they can meet is an escalation in a fenced `auto` — a `terminal` call sent with
+`unconfined: true`. A rule — global or adopted — that covers its command line answers it, and the
+call runs unfenced; with no covering rule nobody is there to ask, so the call is refused and does
+not run.
 
 Rules in `~/.apogee/config.yaml` are yours and live as written. A Project config
 (`.apogee/config.yaml` at the Project root) may carry rules too, but a repository can be cloned,

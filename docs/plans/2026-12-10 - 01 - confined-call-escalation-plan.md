@@ -213,7 +213,12 @@ NOTES (2026-12-10): checked on this macOS host (real seatbelt box): with `unconf
 **Commit:** `test(e2e): drive a terminal escalation from a confined Auto session`
 Depends on items 5 and 8.
 
-## 11. Document escalation in the manual
+## 11. Document escalation in the manual — ✅ DONE (2026-12-10)
+NOTES (2026-12-10): configuration.md gains a `### One call may leave the fence — escalation` subsection (anchor `#one-call-may-leave-the-fence--escalation`) at the end of `## Auto mode's blast radius`, just before `### The dangerous-action guard`; the headless, daemon, commands and Allow-rule text link to it.
+NOTES (2026-12-10): the Git Credential Manager paragraph is split into three bold-led paragraphs (GCM override, the askpass rule with its two losses, the login label quoted exactly in its terminal/escalation form, with python_exec's plain ending named); the "Run such a push or fetch yourself" line gave way to the escalation pointer.
+NOTES (2026-12-10): docs/layout/tool-layout.md not edited, as the item's Regression guard directs (replacing the Goal's tool-layout clause); docs/layout/user-questions-layout.md gains a dated amendment with an escalation pane sketch.
+NOTES (2026-12-10): "escalation" used for other things is brought in line: configuration.md's `/settings` mode-row sentence ("where the mode actually moves up to Auto … once the switch lands") and daemon.md's "kill escalation" ("stop timeout — how long it waits before it kills"). The shipped Tier-2 rule id `sudo-escalation` (configuration.md) and reactions.md's verb "escalates to `ask`" are left as they are: an identifier, and a file and word outside the item's grep.
+NOTES (2026-12-10): configuration.md's runtime-directory paragraph (VS Code's git askpass) now says a confined git no longer asks it, and names escalation as a route for those commands.
 
 **What:** docs-only, user-facing.
 **Regression guard.** The site list is a rule, not a closed list: every manual sentence on askpass, on the login label's conditions, on the session-grant key, on rules never answering unattended runs, or using "escalation" for something else is brought in line — `grep -rn -i 'askpass\|could not log in\|TUI alone\|never reach\|digest of that call\|escalation' docs/manual/`. That includes `docs/manual/headless.md`'s "a rule … has nothing to clear here" (a rule answers the escalation gate), `docs/manual/commands.md`'s session-grant key (a terminal call's `justification` is not part of the remembered call), and item 2's two askpass losses. `docs/layout/tool-layout.md` is not edited (the transcript's terminal block shows only `command`), replacing the Goal's tool-layout clause. Each file is grepped in its own Acceptance command.

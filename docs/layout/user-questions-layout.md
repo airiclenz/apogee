@@ -97,6 +97,37 @@ The rules both menus follow on screen — height, pointer, chrome — are `layou
 > ╰─────────────────────────────────────────────────╯
 > ```
 
+> Amended 2026-12-10 by `docs/plans/2026-12-10 - 01 - confined-call-escalation-plan.md` item 11
+> (ADR 0113): an **escalation** — a `terminal` call the model sends with `unconfined: true` and a
+> `justification` in confined Auto, asking to run that one call outside the fence — raises this
+> same ordinary pane. Its `Reason:` line is apogee's own words, `the model asks to run this command
+> outside workspace confinement`, and it carries no `Fix:`. The model's `justification` is not the
+> reason: it sits in the labelled arguments block with the command and the flag, untrusted text
+> like every argument, so the reader weighs the command, not the model's wording. A missing
+> justification leaves its label out and the pane otherwise unchanged. The menu is the ordinary
+> one — the session row is keyed without the justification, and the project row appears wherever a
+> rule could match the line:
+>
+> ```
+> ╭──────────────────────── Approve terminal? ─────────────────────────╮
+> │ Reason: the model asks to run this command outside workspace       │
+> │ confinement                                                        │
+> │                                                                    │
+> │ command:                                                           │
+> │   git push origin main                                             │
+> │ unconfined:                                                        │
+> │   true                                                             │
+> │ justification:                                                     │
+> │   the push needs the user's git login                              │
+> │                                                                    │
+> │ ❯ Allow                     [a]                                    │
+> │ · Always allow this session [s]                                    │
+> │ · Always in this project…   [p]                                    │
+> │ · Deny                      [d]                                    │
+> │ · Cancel                    [esc]                                  │
+> ╰────────────────────────────────────────────────────────────────────╯
+> ```
+
 ╭────────────────────────── Approve terminal? ───────────────────────────╮
 │ Reason: subprocess execution                                           │
 │                                                                        │

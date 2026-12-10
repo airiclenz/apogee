@@ -105,9 +105,13 @@ outside the fence; `truncate(2)` on an older kernel; `mach-lookup` on macOS — 
 warning. Neither stops the run. Whatever the mode, every gated
 action is refused rather than parked — the refusals are the `denied:` count — `ask_user`
 and `present_document` are not registered, and no MCP server is contacted. An
-[Allow rule](configuration.md#commands-that-run-without-asking--allow) answers an ordinary prompt,
-and `plan` and a fenced `auto` never reach one, so a rule — global or adopted — has nothing to
-clear here; and a rule the Project config proposes is never asked about: it stays proposed until you answer it in a
+[Allow rule](configuration.md#commands-that-run-without-asking--allow) answers an ordinary prompt.
+`plan` never reaches one, and a fenced `auto` reaches one only when the model asks to run a
+`terminal` call outside the fence (`unconfined: true` — an
+[escalation](configuration.md#one-call-may-leave-the-fence--escalation)): a rule — global or
+adopted — that covers the command line answers it, and the call runs unfenced; with no covering
+rule it is refused like every other gated action. A rule the Project config proposes is never asked
+about: it stays proposed until you answer it in a
 session or with `apogee project adopt`. The same holds for the Project config's
 [Reactions](reactions.md): the run fires the ones you adopted, under the rules a project reaction
 always runs by, and skips any still proposed, saying so in one stderr line before the run —

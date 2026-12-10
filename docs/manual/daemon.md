@@ -160,8 +160,13 @@ on `config.yaml` alone; each firing then layers its own workspace's
 that firing — an edit to a project's file reaches its next firing without a restart, and two
 schedules in two repositories never see each other's file. A project file the firing skips, or a
 global-only key in it, is one line in the daemon's log the first time, not one per firing. A
-firing, like a headless run, never reaches the ordinary prompt an
-[Allow rule](configuration.md#commands-that-run-without-asking--allow) answers, so a rule the
+firing, like a headless run, reaches the ordinary prompt an
+[Allow rule](configuration.md#commands-that-run-without-asking--allow) answers in one case only: a
+fenced `auto` firing whose model sends a `terminal` call with `unconfined: true` and a
+`justification`, asking to run that one call outside the fence (an
+[escalation](configuration.md#one-call-may-leave-the-fence--escalation)). No one is there to
+approve it, so the call runs — unfenced — only when an Allow rule, global or adopted in the
+firing's workspace, covers its command line; otherwise it is refused and does not run. A rule the
 Project config proposes stays proposed, and nothing is said about it. A firing fires the
 [Reactions](reactions.md) its workspace's Project config proposes once you have adopted them, under
 the rules a project reaction always runs by, and never asks about one: a project reaction still
@@ -253,7 +258,7 @@ generated unit is worth reading before it is trusted.
 | Windows | a Task Scheduler definition, `~/.apogee/daemon/apogee-daemon-task.xml` | `schtasks /create /tn "apogee-daemon" /xml "<that path>"` |
 
 The unit names the absolute path of the apogee binary that generated it and derives the
-supervisor's kill escalation from `shutdown-grace` (grace + 30s), so the supervisor
+supervisor's stop timeout — how long it waits before it kills — from `shutdown-grace` (grace + 30s), so the supervisor
 never kills a firing the daemon is still letting finish. Re-run `apogee daemon install`
 after changing `shutdown-grace` or moving the binary: it regenerates the file and says
 whether anything changed. `--config` is the only apogee home a unit records — a home set

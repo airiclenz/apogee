@@ -390,6 +390,12 @@ allowing `npm test` leaves `npm run build` still asking. That is deliberate. Key
 alone would let one answer stand for every later call of the same tool — an "always allow" on `terminal`
 would pre-clear every shell command for the rest of the session — so the arguments are part of the
 identity, and the price is a prompt you will sometimes answer twice for what looks like one tool.
+One argument is left out of that digest: the `justification` a `terminal` call carries when the
+model asks to run it outside Auto's fence (an
+[escalation](configuration.md#one-call-may-leave-the-fence--escalation)). It is the model's prose
+reason, not something that runs, so a session yes to an escalated call answers the same command,
+`workdir` and timeout again whatever reason the model gives next time. The `unconfined` flag stays
+in the key, so that yes clears the escalated call and nothing else.
 
 **It is honoured across the whole sub-agent tree.** There is one such memory per agent tree, hanging
 off the approver a parent and all its delegates share, so an allow granted inside a sub-agent clears
