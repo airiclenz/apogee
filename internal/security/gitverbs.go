@@ -127,7 +127,8 @@ var wrapperDirectoryOptions = map[string]wrapperDirectoryOption{
 
 // RunsGitElsewhere reports whether any git simple command of command runs against a directory
 // or repository other than the one the line starts in — the move the escalation trust guard
-// refuses (ADR 0113 decision 8), since it reads the repository at the call's workdir only. The
+// refuses (ADR 0113 decision 8), since it reads the repository the call's workdir and its
+// inherited GIT_DIR, GIT_WORK_TREE and GIT_COMMON_DIR name, never one the line itself moves to. The
 // rule is any word that changes where a git command runs: a `cd` earlier in the line (a lost
 // one included), a `pushd` or `popd` anywhere in it, an assignment to GIT_DIR, GIT_WORK_TREE or
 // GIT_COMMON_DIR anywhere in it (`export` included, since it reaches every later command), a
