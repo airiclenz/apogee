@@ -884,7 +884,9 @@ Tier-2 forced look or a Reaction's `ask` makes it a forced gate that no rule or 
 2026-08-26 rule for a `Confine` leaf). Before the gate, an escalated line that runs a git network
 verb meets the escalation trust guard (`internal/agent/escalationguard.go`, dispatch-side I/O
 precompute like the commit-secrets pre-check, so `resolve()` stays pure): it is refused — no gate,
-no run — when the repository's own config at the call's `workdir` sets a transport-trust key, when
+no run — when the own config of the repository git will use (the one at the call's `workdir`, or
+the one the run's inherited `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` names) sets a
+transport-trust key, when
 the line moves to another directory or repository first, or when that config cannot be read.
 apogee never sets the flag itself and never retries a denied call outside the box.
 `confine=false` is global-config-only, VM-only, prints a per-session startup warning, and **never**

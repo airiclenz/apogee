@@ -121,7 +121,10 @@ NOTES (2026-12-10): the empty-root refusal sits in both places — `(*tools.Term
 **Closes:** escalation-guard-workdir-root
 **Commit:** `fix(agent): the escalation trust guard reads the workdir the terminal resolves`
 
-## 6. The trust guard follows an inherited GIT_DIR
+## 6. The trust guard follows an inherited GIT_DIR — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the tool interface is extended by a second method rather than a widened return — `escalationTarget` now carries `EscalationGitEnv() []string` beside `EscalationWorkdir` (exported filter `security.GitRepositoryEnv`, case-insensitive, entries passed on verbatim); a tool that states no target falls back to the filtered `os.Environ()`, the environment a child inherits by default.
+NOTES (2026-12-10): the guard test adds a third case beyond the plan's two — a clean `GIT_DIR` repository over a risky workdir reaches the gate — which shows the read follows `GIT_DIR` instead of adding to the workdir read; the mixed-case `Git_Dir` filtering is pinned in the terminal test (`TestTerminal_EscalationGitEnvStatesTheRunsGitRepositoryVariables`, POSIX only), since on POSIX git itself ignores a mixed-case name and a guard-level case could not tell filtering apart.
 
 Depends on item 5.
 

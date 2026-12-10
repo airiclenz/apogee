@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -19,9 +20,10 @@ import (
 // why — when that config sets a transport-trust key (gitconfigkeys.IsTransportTrustKey). An
 // unconfined git uses the user's login, and a committed repo-local setting (a proxy, a rewritten
 // remote URL, a disabled TLS check) could send that login to another host, possibly with no human
-// watching when an Allow rule answers the gate. The guard reads only the repository at the call's
-// workdir, so a line that moves first (security.RunsGitElsewhere) is refused with a note to set
-// `workdir` instead; and it fails closed — a config read that fails or outlasts its backstop
+// watching when an Allow rule answers the gate. The guard reads the repository the escalated git
+// will use: the one at the call's workdir, or the one the run's inherited GIT_DIR, GIT_WORK_TREE or
+// GIT_COMMON_DIR names (escalationGitEnv). A line that moves itself (security.RunsGitElsewhere) is
+// refused with a note to set `workdir` instead; and it fails closed — a config read that fails or outlasts its backstop
 // refuses too, with the reason.
 //
 // It is dispatch-side I/O precompute beside the commit-secrets pre-check (secretsguard.go):
@@ -44,8 +46,9 @@ const escalationTrustRuleID = "escalation-trust"
 // call's workdir: the guard read nothing there, so the call cannot proceed.
 const escalationMovesMessage = "refused by the escalation trust guard: this command runs git in " +
 	"another directory or repository (a cd, pushd, git -C, --git-dir, --work-tree, GIT_DIR= or the " +
-	"like), but the guard checks only the repository at the call's workdir — call terminal again " +
-	"with `workdir` set to that directory and no move inside the command"
+	"like), but the guard checks only the repository at the call's workdir, or the one the run's " +
+	"inherited GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR names — call terminal again with " +
+	"`workdir` set to that directory and no move inside the command"
 
 // escalationReadFailedFormat answers an escalated git network call whose repository config could
 // not be read: the directory, then why.
@@ -89,9 +92,10 @@ func (a *Agent) refuseUntrustedEscalation(ctx context.Context, input resolutionI
 }
 
 // escalationTrustCheck reads the repository config at workdir (resolved by the call's tool as it
-// will resolve it at run time — escalationWorkdir) and returns the refusal when the read fails or
-// a local/worktree entry sets a transport-trust key. A workdir no repository reaches has no
-// repo-local config and passes.
+// will resolve it at run time — escalationWorkdir), under the git repository variables the run
+// inherits (escalationGitEnv), and returns the refusal when the read fails or a local/worktree
+// entry sets a transport-trust key. A workdir no repository reaches has no repo-local config and
+// passes.
 func (a *Agent) escalationTrustCheck(ctx context.Context, toolName, workdir string) (resolution, bool) {
 	dir, err := a.escalationWorkdir(toolName, workdir)
 	if err != nil {
@@ -101,7 +105,7 @@ func (a *Agent) escalationTrustCheck(ctx context.Context, toolName, workdir stri
 	readCtx, cancel := context.WithTimeout(ctx, escalationTrustTimeout)
 	defer cancel()
 
-	entries, err := readRepoLocalConfig(readCtx, a.gitHost, dir)
+	entries, err := readRepoLocalConfig(readCtx, a.gitHost, dir, a.escalationGitEnv(toolName))
 	if err != nil {
 		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
 			err = fmt.Errorf("the read took longer than %s", escalationTrustTimeout)
@@ -118,9 +122,33 @@ func (a *Agent) escalationTrustCheck(ctx context.Context, toolName, workdir stri
 // escalationTarget is the optional interface a `terminal` tool resolves an escalated call's
 // workdir through ((*tools.Terminal).EscalationWorkdir): against the tool's OWN root, exactly as
 // its Execute will, so the guard reads the repository the command really runs in even where that
-// root and the Agent's WorkspaceDir differ.
+// root and the Agent's WorkspaceDir differ. EscalationGitEnv states the GIT_DIR, GIT_WORK_TREE and
+// GIT_COMMON_DIR entries of the environment that run inherits, which point its git at another
+// repository than the workdir reaches.
 type escalationTarget interface {
 	EscalationWorkdir(workdir string) (string, error)
+	EscalationGitEnv() []string
+}
+
+// escalationTargetOf reports the escalationTarget the tool named toolName states, if any.
+func (a *Agent) escalationTargetOf(toolName string) (escalationTarget, bool) {
+	tool, ok := a.lookupTool(toolName)
+	if !ok {
+		return nil, false
+	}
+	target, ok := tool.(escalationTarget)
+	return target, ok
+}
+
+// escalationGitEnv is the git repository variables the escalated run of the tool named toolName
+// inherits — the tool's own statement (escalationTarget), otherwise apogee's own environment,
+// which a child inherits by default — so the guard's read follows an inherited GIT_DIR to the
+// repository git will use. A relative value resolves against the read's directory, the run's own.
+func (a *Agent) escalationGitEnv(toolName string) []string {
+	if target, ok := a.escalationTargetOf(toolName); ok {
+		return target.EscalationGitEnv()
+	}
+	return security.GitRepositoryEnv(os.Environ())
 }
 
 // escalationWorkdir resolves the call's workdir the way the tool named toolName will run it: by
@@ -130,10 +158,8 @@ type escalationTarget interface {
 // error, so the guard fails closed.
 func (a *Agent) escalationWorkdir(toolName, workdir string) (string, error) {
 	resolve := a.workspaceWorkdir
-	if tool, ok := a.lookupTool(toolName); ok {
-		if target, ok := tool.(escalationTarget); ok {
-			resolve = target.EscalationWorkdir
-		}
+	if target, ok := a.escalationTargetOf(toolName); ok {
+		resolve = target.EscalationWorkdir
 	}
 	dir, err := resolve(workdir)
 	if err != nil {
@@ -170,13 +196,15 @@ func workdirLabel(workdir string) string {
 }
 
 // readRepoLocalConfig resolves git through host's fence and lists the repository's own config
-// at dir. A git that cannot be resolved is a read failure: the guard fails closed.
-func readRepoLocalConfig(ctx context.Context, host gitexec.Host, dir string) ([]gitexec.RepoLocalEntry, error) {
+// at dir under gitEnv — the run's inherited git repository variables, appended last to the read's
+// environment so they name the repository git will use. A git that cannot be resolved is a read
+// failure: the guard fails closed.
+func readRepoLocalConfig(ctx context.Context, host gitexec.Host, dir string, gitEnv []string) ([]gitexec.RepoLocalEntry, error) {
 	gitPath, err := host.Resolve(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	return host.RepoLocalConfig(ctx, gitPath, dir, nil)
+	return host.RepoLocalConfig(ctx, gitPath, dir, gitEnv)
 }
 
 // transportTrustKeys lists each transport-trust entry of entries as `key (scope)`, once per key

@@ -249,6 +249,15 @@ func (t *Terminal) EscalationWorkdir(workdir string) (string, error) {
 	return resolveWorkdirInRoot(workdir, t.root)
 }
 
+// EscalationGitEnv returns the git repository variables (security.GitRepositoryEnv: GIT_DIR,
+// GIT_WORK_TREE, GIT_COMMON_DIR) of the environment Execute hands an escalated run
+// (subprocessEnvScopedPath — the Allow-rule scrub drops none of them), so the Escalation trust
+// guard's config read lists the repository the run's git will really use, not only the one its
+// workdir reaches.
+func (t *Terminal) EscalationGitEnv() []string {
+	return security.GitRepositoryEnv(t.host.subprocessEnvScopedPath(t.root, t.secretEnv.Names()))
+}
+
 // ArgRoles declares `command` as the shell command line this tool hands to the shell —
 // the role (domain.ArgRoleShellCommand) that lets a write-shaped dangerous-action rule judge what
 // the line writes rather than every word it names.

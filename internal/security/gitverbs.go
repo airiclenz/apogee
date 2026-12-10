@@ -65,6 +65,23 @@ var gitRepositoryVariables = map[string]bool{
 	"GIT_DIR": true, "GIT_WORK_TREE": true, "GIT_COMMON_DIR": true,
 }
 
+// GitRepositoryEnv returns the entries of env ("KEY=value") that set a gitRepositoryVariables
+// name, verbatim and in order: the part of a child's inherited environment that points git at
+// another repository or work tree than its working directory reaches. The name is compared
+// case-insensitively (a Windows `Git_Dir=` counts), as Windows reads environment names; on POSIX
+// git ignores a mixed-case entry, so passing it on unchanged keeps the reader's git reading what
+// the child's git will.
+func GitRepositoryEnv(env []string) []string {
+	var kept []string
+	for _, entry := range env {
+		name, _, ok := strings.Cut(entry, "=")
+		if ok && gitRepositoryVariables[strings.ToUpper(name)] {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
+
 // gitRepositoryOptions are git's global options that point it at another directory or
 // repository: `-C <dir>`, `--git-dir`, `--work-tree` (each in its `=` and space form) and
 // `--bare`, which takes the working directory itself for the repository.

@@ -709,6 +709,37 @@ func TestTerminal_EscalationWorkdirMatchesExecute(t *testing.T) {
 	}
 }
 
+// TestTerminal_EscalationGitEnvStatesTheRunsGitRepositoryVariables pins what the Escalation trust
+// guard's read inherits: the GIT_DIR, GIT_WORK_TREE and GIT_COMMON_DIR entries of the environment
+// Execute hands the run, verbatim — a mixed-case `Git_Dir` is kept like `GIT_DIR`, as Windows
+// reads it — and nothing else, not even another GIT_ variable.
+func TestTerminal_EscalationGitEnvStatesTheRunsGitRepositoryVariables(t *testing.T) {
+	// No t.Parallel: t.Setenv changes the process environment.
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX environment names; Windows folds the mixed-case name into GIT_DIR")
+	}
+	t.Setenv("Git_Dir", "/elsewhere/.git")
+	t.Setenv("GIT_WORK_TREE", "tree")
+	t.Setenv("GIT_COMMON_DIR", "/common")
+	t.Setenv("GIT_AUTHOR_NAME", "someone")
+
+	got := NewTerminal(tempRoot(t), nil).EscalationGitEnv()
+
+	want := map[string]bool{"Git_Dir=/elsewhere/.git": true, "GIT_WORK_TREE=tree": true, "GIT_COMMON_DIR=/common": true}
+	for _, entry := range got {
+		if !want[entry] {
+			if strings.HasPrefix(entry, "GIT_DIR=") {
+				continue // the outer environment's own GIT_DIR, which the test's Git_Dir does not replace
+			}
+			t.Errorf("EscalationGitEnv() carries %q, want only the git repository variables", entry)
+		}
+		delete(want, entry)
+	}
+	for entry := range want {
+		t.Errorf("EscalationGitEnv() = %q, missing %q", got, entry)
+	}
+}
+
 // TestSubprocessToolResultShellHint pins the bash-ism hint (2026-09-15): a failed run whose
 // output carries one of sh's tell-tale complaints about a bash-only construct gains the hint on
 // its own line above the exit-code marker; a clean run, and a failure in other words, do not.

@@ -273,3 +273,68 @@ func TestEscalationTrustGuardReadsTheToolsRoot(t *testing.T) {
 		})
 	}
 }
+
+// TestEscalationTrustGuardFollowsAnInheritedGitDir proves the guard reads the repository an
+// inherited GIT_DIR names, not only the one at the call's workdir: a risky GIT_DIR repository over
+// a clean workdir repository is refused with the note naming the key, and a clean GIT_DIR
+// repository reaches the gate — over a clean workdir and over a risky one alike, since git reads
+// the GIT_DIR repository's config and not the workdir's.
+func TestEscalationTrustGuardFollowsAnInheritedGitDir(t *testing.T) {
+	// No t.Parallel: t.Setenv changes the process environment.
+	requireGit(t)
+
+	cases := []struct {
+		name         string
+		gitDirRisky  bool
+		workdirRisky bool
+		wantAsked    int
+		wantRefusing string
+	}{
+		{
+			name: "a risky GIT_DIR repository over a clean workdir is refused", gitDirRisky: true,
+			wantRefusing: "http.proxy (local)",
+		},
+		{name: "a clean GIT_DIR repository over a clean workdir reaches the gate", wantAsked: 1},
+		{name: "a clean GIT_DIR repository over a risky workdir reaches the gate", workdirRisky: true, wantAsked: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Both repositories are built before t.Setenv: mustGit and newGitWorkspace inherit the
+			// process environment, so a GIT_DIR set first would point their own git at it.
+			workdir, _ := newGitWorkspace(t)
+			gitDirRepo, _ := newGitWorkspace(t)
+			if tc.gitDirRisky {
+				mustGit(t, gitDirRepo, "config", "http.proxy", trustProxy)
+			}
+			if tc.workdirRisky {
+				mustGit(t, workdir, "config", "http.proxy", trustProxy)
+			}
+			t.Setenv("GIT_DIR", filepath.Join(gitDirRepo, ".git"))
+
+			sink := &recordingSink{}
+			approver := &fakeApprover{decision: domain.ApprovalDeny}
+			ran := 0
+			cfg := autoConfigWS(sink, &fakeConfiner{caps: capsBoth()}, true, workdir,
+				ruleTerminal{isPOSIX: true, root: workdir, ran: &ran})
+			cfg.Approver = approver
+			a := newRuleAgent(t, cfg)
+
+			result, _ := prepareAndRun(a, terminalCall(t, "git push origin main", "", true))
+
+			if approver.calls != tc.wantAsked || ran != 0 {
+				t.Fatalf("asked %d, ran %d — want asked %d, ran 0 (result %q)",
+					approver.calls, ran, tc.wantAsked, result.Content)
+			}
+			if tc.wantRefusing == "" {
+				if strings.Contains(result.Content, "escalation trust guard") {
+					t.Errorf("result = %q, want no trust-guard refusal", result.Content)
+				}
+				return
+			}
+			if !result.IsError || !strings.Contains(result.Content, "escalation trust guard") ||
+				!strings.Contains(result.Content, tc.wantRefusing) {
+				t.Errorf("result = %+v, want the trust guard's refusal naming %q", result, tc.wantRefusing)
+			}
+		})
+	}
+}

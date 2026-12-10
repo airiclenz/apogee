@@ -3819,8 +3819,9 @@ a setting committed in a repository's own git config could send that login to an
 one watching, when a rule answers. So before an escalated line that runs a git network command —
 `git push`, `fetch`, `pull`, `clone`, `ls-remote`, `remote update` or `submodule update` — reaches
 its prompt, apogee reads the
-repository's own config at the call's `workdir` and **refuses the call** — no prompt, no run — in
-three cases, each with a note to the model saying why:
+own config of the repository that git will use — the one at the call's `workdir`, or the one a
+`GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` in the environment the run inherits names — and
+**refuses the call** — no prompt, no run — in three cases, each with a note to the model saying why:
 
 - **The repository sets a transport-trust key.** A `local` or `worktree` entry (includes followed)
   sets `http.proxy`, `http.sslVerify` to false, `http.sslCAInfo`, `http.sslCAPath`, `http.sslCert`,
@@ -3829,8 +3830,8 @@ three cases, each with a note to the model saying why:
   names each key and its scope and says to move it to your global git config
   (`git config --global`) or to run the command yourself. Your global and system settings are
   never refused.
-- **The line moves before git runs.** The check reads only the repository at the call's `workdir`,
-  so a line that runs git somewhere else — after a `cd`, `pushd` or `popd`, through git's own
+- **The line moves before git runs.** The check reads only the repository at the call's `workdir`
+  (or the one the run's inherited `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` names), so a line that runs git somewhere else — after a `cd`, `pushd` or `popd`, through git's own
   `-C`, `--git-dir`, `--work-tree` or `--bare`, a wrapper's directory option (`env -C`,
   `sudo -D`), or a `GIT_DIR=`, `GIT_WORK_TREE=` or `GIT_COMMON_DIR=` assignment — is refused with a note to call
   `terminal` again with `workdir` set to that directory and no move inside the command.

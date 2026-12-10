@@ -3055,7 +3055,8 @@ func TestDispatch_SerialDelegationPanicRecoversAtTheChildBoundary(t *testing.T) 
 // (POSIXShell), so a test can put the matcher in front of a POSIX shell or of one it cannot read.
 // confined, when set, records whether its last run found a Confinement on its context — how a test
 // tells a boxed run from an unboxed one. root is the tool's own root, against which it resolves an
-// escalated call's workdir (EscalationWorkdir) the way *tools.Terminal does.
+// escalated call's workdir (EscalationWorkdir) the way *tools.Terminal does, and it states the
+// process environment's git repository variables (EscalationGitEnv) as the run's inherited ones.
 type ruleTerminal struct {
 	isPOSIX  bool
 	root     string
@@ -3077,6 +3078,12 @@ func (t ruleTerminal) EscalationWorkdir(workdir string) (string, error) {
 		return t.root, nil
 	}
 	return security.ResolveInRoot(workdir, t.root)
+}
+
+// EscalationGitEnv states the git repository variables of the process environment, which the
+// double's run would inherit, as *tools.Terminal states those of the environment it hands its run.
+func (t ruleTerminal) EscalationGitEnv() []string {
+	return security.GitRepositoryEnv(os.Environ())
 }
 
 func (t ruleTerminal) Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error) {
