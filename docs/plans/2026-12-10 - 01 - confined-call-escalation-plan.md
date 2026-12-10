@@ -81,7 +81,8 @@ NOTES (2026-12-10): `sandbox-git-auth-hangs` is not listed under CLOSES: the pla
 **Commit:** `fix(subprocess): run confined git with no askpass program so a login fails fast`
 Depends on item 1.
 
-## 3. The terminal tool's escalation schema
+## 3. The terminal tool's escalation schema — ✅ DONE (2026-12-10)
+NOTES (2026-12-10): per the item's regression guard, terminalArgs is unchanged (it does not decode `unconfined`/`justification`); Execute drops both through the ordinary decode, pinned by TestTerminal_IgnoresTheEscalationArguments. The interface is `tools.EscalationSchemaOffering` with `SchemaForEscalation(offered bool) json.RawMessage`; `NoteIgnoredArguments` gained an `offered json.RawMessage` parameter (second), and dispatch passes `tool.Schema()` for now.
 
 **What:** tools side of ADR 0113 decisions 1 and 3. No agent wiring yet.
 **Regression guard.** Item 3 updates the single NoteIgnoredArguments caller in internal/agent/dispatch.go to pass the plain terminal schema (behaviour unchanged), so every commit builds; item 4 then passes the offered schema. `terminalArgs` stays as it is (or decodes the two as `json.RawMessage`), replacing the Goal's "decodes both fields": `{"command":"ls","unconfined":"true"}` under the plain schema must still run with an ignored note, and dispatch's own lenient parse (item 5) is the only reader of the flag. There is no flag ArgRole and no `internal/tools/argroles.go`, replacing the Approach's role sentence: `unconfined` gets an `undeclaredArgKeys` entry ("a flag"); `justification` gets `ArgRolePayload` in `Terminal.ArgRoles`, with `TestBuiltinToolArgRolesNameSchemaKeys` taught that the key is only in the variant (as `TestSubAgentContextArgRoleFollowsTheGate` does), and `argRoleWalkTools` gains a wrapper tool whose `Schema()` returns the variant.

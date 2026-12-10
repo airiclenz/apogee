@@ -1276,30 +1276,137 @@ func TestSubprocessToolResultCarriesItsEnding(t *testing.T) {
 
 // TestTerminalSchemaAdvertisesTheTimeoutItApplies pins the timeout_seconds figures terminal's schema
 // states to the budgets internal/subprocess actually applies: the description is rendered from
-// DefaultSubprocessTimeout and MaxSubprocessTimeout, so a changed budget moves the text with it.
+// DefaultSubprocessTimeout and MaxSubprocessTimeout, so a changed budget moves the text with it. Both
+// variants are checked — the plain schema and the escalation variant render from one template.
 func TestTerminalSchemaAdvertisesTheTimeoutItApplies(t *testing.T) {
 	t.Parallel()
 
+	for _, escalation := range []bool{false, true} {
+		t.Run(fmt.Sprintf("escalation=%v", escalation), func(t *testing.T) {
+			t.Parallel()
+
+			var schema struct {
+				Properties map[string]map[string]any `json:"properties"`
+			}
+			raw := NewTerminal(t.TempDir(), nil).SchemaForEscalation(escalation)
+			if err := json.Unmarshal(raw, &schema); err != nil {
+				t.Fatalf("schema is not valid JSON: %v", err)
+			}
+			prop, ok := schema.Properties["timeout_seconds"]
+			if !ok {
+				t.Fatal("schema is missing the timeout_seconds property")
+			}
+			if prop["type"] != "integer" {
+				t.Errorf("timeout_seconds type = %v, want integer", prop["type"])
+			}
+			description, _ := prop["description"].(string)
+			for _, want := range []string{
+				fmt.Sprintf("default %d", int(subprocess.DefaultSubprocessTimeout.Seconds())),
+				fmt.Sprintf("max %d", int(subprocess.MaxSubprocessTimeout.Seconds())),
+			} {
+				if !strings.Contains(description, want) {
+					t.Errorf("the timeout_seconds description must state %q (rendered, not restated by hand): %q", want, description)
+				}
+			}
+		})
+	}
+}
+
+// pinnedTerminalPlainSchema is terminal's schema as it was published before escalation existed,
+// copied by hand from that literal — deliberately NOT composed from terminalSchemaTemplate — with
+// only the two timeout figures left as holes (rendered from internal/subprocess, as the tool does).
+// The plain schema is prefill on every request outside confined Auto, so it must not move a byte.
+const pinnedTerminalPlainSchema = `{
+  "type": "object",
+  "required": ["command"],
+  "properties": {
+    "command": {"type": "string", "description": "The shell command line to run (POSIX sh on Unix, cmd on Windows). Supports pipes, redirection, and globs."},
+    "workdir": {"type": "string", "description": "Optional working directory (relative to the workspace root or absolute)"},
+    "timeout_seconds": {"type": "integer", "description": "Optional timeout in seconds (default %d, max %d)"}
+  }
+}`
+
+// TestTerminalPlainSchemaIsUnchanged pins the plain schema — what Schema and
+// SchemaForEscalation(false) both return — byte for byte to the one terminal published before the
+// escalation variant (ADR 0113 decision 3: elsewhere the schema is unchanged).
+func TestTerminalPlainSchemaIsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	want := fmt.Sprintf(pinnedTerminalPlainSchema,
+		int(subprocess.DefaultSubprocessTimeout.Seconds()),
+		int(subprocess.MaxSubprocessTimeout.Seconds()),
+	)
+	term := NewTerminal(t.TempDir(), nil)
+
+	if got := string(term.Schema()); got != want {
+		t.Errorf("Schema() moved:\n got %s\nwant %s", got, want)
+	}
+	if got := string(term.SchemaForEscalation(false)); got != want {
+		t.Errorf("SchemaForEscalation(false) moved:\n got %s\nwant %s", got, want)
+	}
+}
+
+// TestTerminalEscalationSchemaDeclaresTheEscalationArguments pins the escalation variant (ADR 0113
+// decisions 1 and 3): it is valid JSON declaring exactly the plain arguments plus a boolean
+// `unconfined` and a string `justification` whose description says it is required whenever
+// unconfined is true and is shown to the user, and `required` still names command alone, so a
+// plain call stays valid under it.
+func TestTerminalEscalationSchemaDeclaresTheEscalationArguments(t *testing.T) {
+	t.Parallel()
+
+	raw := NewTerminal(t.TempDir(), nil).SchemaForEscalation(true)
 	var schema struct {
+		Required   []string                  `json:"required"`
 		Properties map[string]map[string]any `json:"properties"`
 	}
-	if err := json.Unmarshal(NewTerminal(t.TempDir(), nil).Schema(), &schema); err != nil {
-		t.Fatalf("schema is not valid JSON: %v", err)
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatalf("escalation schema is not valid JSON: %v\n%s", err, raw)
 	}
-	prop, ok := schema.Properties["timeout_seconds"]
-	if !ok {
-		t.Fatal("schema is missing the timeout_seconds property")
+
+	if got, want := declaredArgumentNames(raw), []string{"command", "workdir", "timeout_seconds", "unconfined", "justification"}; !slices.Equal(got, want) {
+		t.Errorf("declared arguments = %v, want %v", got, want)
 	}
-	if prop["type"] != "integer" {
-		t.Errorf("timeout_seconds type = %v, want integer", prop["type"])
+	if want := []string{"command"}; !slices.Equal(schema.Required, want) {
+		t.Errorf("required = %v, want %v", schema.Required, want)
 	}
-	description, _ := prop["description"].(string)
-	for _, want := range []string{
-		fmt.Sprintf("default %d", int(subprocess.DefaultSubprocessTimeout.Seconds())),
-		fmt.Sprintf("max %d", int(subprocess.MaxSubprocessTimeout.Seconds())),
-	} {
+	if got := schema.Properties["unconfined"]["type"]; got != "boolean" {
+		t.Errorf("unconfined type = %v, want boolean", got)
+	}
+	justification := schema.Properties["justification"]
+	if got := justification["type"]; got != "string" {
+		t.Errorf("justification type = %v, want string", got)
+	}
+	description, _ := justification["description"].(string)
+	for _, want := range []string{"Required whenever unconfined is true", "shown to the user"} {
 		if !strings.Contains(description, want) {
-			t.Errorf("the timeout_seconds description must state %q (rendered, not restated by hand): %q", want, description)
+			t.Errorf("the justification description must say %q: %q", want, description)
+		}
+	}
+}
+
+// TestTerminal_IgnoresTheEscalationArguments pins that Execute reads neither escalation argument
+// (dispatch alone decides confinement): a call carrying them runs exactly as the same call without
+// them, and a flag sent as a string decodes no differently from one sent as a boolean.
+func TestTerminal_IgnoresTheEscalationArguments(t *testing.T) {
+	t.Parallel()
+
+	term := NewTerminal(t.TempDir(), nil)
+	plain, err := term.Execute(context.Background(), terminalCall("c1", "echo hi"))
+	if err != nil {
+		t.Fatalf("plain Execute: %v", err)
+	}
+	for _, arguments := range []string{
+		`{"command":"echo hi","unconfined":true,"justification":"push the branch"}`,
+		`{"command":"echo hi","unconfined":"true"}`,
+	} {
+		call := domain.ToolCall{ID: "c1", Tool: "terminal", Arguments: json.RawMessage(arguments)}
+		got, err := term.Execute(context.Background(), call)
+		if err != nil {
+			t.Fatalf("Execute(%s): %v", arguments, err)
+		}
+		if got.IsError != plain.IsError || got.Content != plain.Content {
+			t.Errorf("Execute(%s) = (IsError %v, %q), want the plain call's (IsError %v, %q)",
+				arguments, got.IsError, got.Content, plain.IsError, plain.Content)
 		}
 	}
 }

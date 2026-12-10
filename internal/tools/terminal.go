@@ -19,21 +19,59 @@ import (
 var terminalSpec = toolSpec{
 	name:        "terminal",
 	description: "Run a shell command line and capture its output and exit code. One-shot (a fresh process per call); supports pipes, redirection, and globbing through the platform shell. On POSIX the line runs fail-fast (`set -e`, and `pipefail` where the shell supports it): the first command that exits non-zero stops the rest of the line, so guard expected non-zero exits (`grep … || true`). The shell is POSIX sh (dash on Debian-family hosts — no bash arrays, [[ ]] or process substitution); use python_exec for anything bash-only.",
-	// The timeout_seconds description is RENDERED from internal/subprocess's own constants, never
-	// restated by hand: the numbers the model is told are the numbers the funnel actually applies,
-	// so a resized ceiling cannot leave the advertised one behind.
-	schema: json.RawMessage(fmt.Sprintf(`{
+	schema:      terminalSchema(false),
+}
+
+// terminalSchemaTemplate is the terminal schema with three holes: the default and the maximum
+// timeout, then the escalation properties (terminalEscalationProperties) the escalation variant
+// fills and the plain variant leaves empty. The timeout_seconds description is RENDERED from
+// internal/subprocess's own constants, never restated by hand: the numbers the model is told are
+// the numbers the funnel actually applies, so a resized ceiling cannot leave the advertised one
+// behind. Keeping both variants in one literal is what keeps the plain schema byte-identical to
+// the one terminal published before escalation existed — it is prefill on every request of every
+// session outside confined Auto.
+const terminalSchemaTemplate = `{
   "type": "object",
   "required": ["command"],
   "properties": {
     "command": {"type": "string", "description": "The shell command line to run (POSIX sh on Unix, cmd on Windows). Supports pipes, redirection, and globs."},
     "workdir": {"type": "string", "description": "Optional working directory (relative to the workspace root or absolute)"},
-    "timeout_seconds": {"type": "integer", "description": "Optional timeout in seconds (default %d, max %d)"}
+    "timeout_seconds": {"type": "integer", "description": "Optional timeout in seconds (default %d, max %d)"}%s
   }
-}`,
+}`
+
+// terminalEscalationProperties are the two arguments the escalation variant adds (ADR 0113
+// decisions 1 and 3): `unconfined` asks to run this one call outside the workspace confinement,
+// and `justification` is the model's reason, shown to whoever answers the Approval gate the call
+// meets. Neither is in `required` — a plain call stays valid — so the justification description
+// says it is required whenever unconfined is true. The terminal tool reads neither: dispatch
+// alone decides how a call is confined.
+const terminalEscalationProperties = `,
+    "unconfined": {"type": "boolean", "description": "Optional; true asks to run this one call outside the workspace confinement, for a command that needs what the box withholds (a git push or fetch with your credentials, a CLI login). The call waits for the user's approval, or an Allow rule's, and does not run on a no. Leave it unset for every other call."},
+    "justification": {"type": "string", "description": "Required whenever unconfined is true: one sentence on why this call must run outside the confinement. It is shown to the user who approves the call."}`
+
+// terminalSchema renders the published terminal schema: the escalation variant when escalation
+// is offered, and otherwise the plain schema.
+func terminalSchema(escalation bool) json.RawMessage {
+	properties := ""
+	if escalation {
+		properties = terminalEscalationProperties
+	}
+	return json.RawMessage(fmt.Sprintf(terminalSchemaTemplate,
 		int(subprocess.DefaultSubprocessTimeout.Seconds()),
 		int(subprocess.MaxSubprocessTimeout.Seconds()),
-	)),
+		properties,
+	))
+}
+
+// EscalationSchemaOffering is the optional interface a tool implements when the schema it offers
+// depends on whether escalation (ADR 0113 — one call run outside Auto's confinement on a user
+// act) is offered to the session: terminal is the one implementation. SchemaForEscalation(false)
+// is the plain schema, the same bytes Schema returns; SchemaForEscalation(true) is the variant
+// carrying the escalation arguments. The caller decides which state holds — this package never
+// reads the session's mode or confinement.
+type EscalationSchemaOffering interface {
+	SchemaForEscalation(offered bool) json.RawMessage
 }
 
 // mergedStreamsPattern matches a shell redirect that sends a command's stderr into its stdout:
@@ -108,6 +146,10 @@ func chainsACommand(rest string) bool {
 	return strings.TrimLeft(rest, " \t\r\n;&|") != ""
 }
 
+// terminalArgs is the part of a terminal call Execute reads. The escalation variant's
+// `unconfined` and `justification` are deliberately absent: dispatch alone reads them and decides
+// how the call is confined (ADR 0113), so the decode drops them as it drops any other key, and a
+// call carrying them under the plain schema still runs and has them noted as ignored.
 type terminalArgs struct {
 	Command        string `json:"command"`
 	Workdir        string `json:"workdir"`
@@ -198,8 +240,26 @@ func (t *Terminal) POSIXShell() bool {
 // ArgRoles declares `command` as the shell command line this tool hands to the shell —
 // the role (domain.ArgRoleShellCommand) that lets a write-shaped dangerous-action rule judge what
 // the line writes rather than every word it names.
+//
+// `justification` is the model's prose reason for an escalated call (ADR 0113), declared as inert
+// payload: it is text shown to the user, never something the host acts on, so no guard matches
+// against it. It is declared on every Terminal although only the escalation variant publishes it
+// (SchemaForEscalation): one Terminal serves both variants, and Execute reads the key under
+// neither.
 func (t *Terminal) ArgRoles() map[string]domain.ArgRole {
-	return map[string]domain.ArgRole{"command": domain.ArgRoleShellCommand}
+	return map[string]domain.ArgRole{
+		"command":       domain.ArgRoleShellCommand,
+		"justification": domain.ArgRolePayload,
+	}
+}
+
+// SchemaForEscalation returns the escalation variant of terminal's schema when offered is true,
+// and otherwise the plain schema Schema returns (EscalationSchemaOffering).
+func (t *Terminal) SchemaForEscalation(offered bool) json.RawMessage {
+	if !offered {
+		return t.Schema()
+	}
+	return terminalSchema(true)
 }
 
 // Execute runs the command line through the platform shell, honouring ctx cancellation and

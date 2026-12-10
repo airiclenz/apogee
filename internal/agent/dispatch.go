@@ -1816,7 +1816,7 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 	// dispatch outcome runs through, and before the tree warning, audit, reactions and the clamp
 	// — so the session record and transcript carry the same line the model reads. A declared-only
 	// call, an MCP or host tool and finish come back unchanged.
-	res = tools.NoteIgnoredArguments(tool, call, res)
+	res = tools.NoteIgnoredArguments(tool, tool.Schema(), call, res)
 	if watchTree {
 		warning, expired := a.tree.mutationWarning(floorCtx, preTree)
 		a.noteTreeSnapshotExpiry(turn, expired)

@@ -37,11 +37,18 @@ type undeclaredArgumentsNoter interface {
 // schema order; a tool declaring none "takes no arguments". The note is appended to an error
 // result too — the fact still holds and may explain the failure.
 //
+// offered is the schema the model was offered for tool on this call, whose properties are the
+// declared names: tool.Schema() for most tools, and for a tool whose schema depends on the
+// escalation state (EscalationSchemaOffering) the variant the session showed — so terminal's
+// `unconfined` and `justification` are named as ignored under the plain schema and never under the
+// escalation variant.
+//
 // result is returned unchanged — the same struct value, Summary included — when every key is
 // declared, when the arguments are empty or not a JSON object, or when tool has not opted in
 // (undeclaredArgumentsNoter): an MCP or host tool, or finish.
 func NoteIgnoredArguments(
 	tool domain.Tool,
+	offered json.RawMessage,
 	call domain.ToolCall,
 	result domain.ToolResult,
 ) domain.ToolResult {
@@ -53,7 +60,7 @@ func NoteIgnoredArguments(
 	if err != nil || len(keys) == 0 {
 		return result
 	}
-	declared := declaredArgumentNames(tool.Schema())
+	declared := declaredArgumentNames(offered)
 	ignored := undeclaredKeys(keys, declared)
 	if len(ignored) == 0 {
 		return result

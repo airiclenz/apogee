@@ -131,7 +131,7 @@ func TestNoteIgnoredArguments(t *testing.T) {
 				t.Fatalf("bare IsError = %v, want %v (content %q)", bare.IsError, tc.wantError, bare.Content)
 			}
 
-			got := NoteIgnoredArguments(tool, call, bare)
+			got := NoteIgnoredArguments(tool, tool.Schema(), call, bare)
 
 			assertIgnoredArgumentsResult(t, bare, got, tc.wantNote)
 		})
@@ -162,5 +162,70 @@ func assertIgnoredArgumentsResult(t *testing.T, bare, got domain.ToolResult, wan
 	rest.Content = bare.Content
 	if !reflect.DeepEqual(rest, bare) {
 		t.Fatalf("fields beside Content changed:\n got %#v\nwant %#v", rest, bare)
+	}
+}
+
+// TestNoteIgnoredArgumentsReadsTheOfferedSchema pins the declared names to the schema the model was
+// offered, not to the tool's plain Schema: terminal's escalation arguments are noted as ignored
+// under the plain schema — a call that sends them where escalation is not offered still runs, its
+// `unconfined` dropped by the decode whatever its JSON type — and never under the escalation
+// variant, which declares them.
+func TestNoteIgnoredArgumentsReadsTheOfferedSchema(t *testing.T) {
+	t.Parallel()
+
+	const plainTakes = " — terminal takes command, workdir, timeout_seconds"
+	cases := []struct {
+		name       string
+		escalation bool
+		arguments  string
+		wantNote   string
+	}{
+		{
+			name:      "the plain schema notes the flag",
+			arguments: `{"command":"echo hi","unconfined":true}`,
+			wantNote:  `note: ignored unknown argument "unconfined"` + plainTakes,
+		},
+		{
+			name:      "the plain schema notes the flag sent as a string",
+			arguments: `{"command":"echo hi","unconfined":"true"}`,
+			wantNote:  `note: ignored unknown argument "unconfined"` + plainTakes,
+		},
+		{
+			name:      "the plain schema notes both escalation arguments",
+			arguments: `{"command":"echo hi","unconfined":true,"justification":"push the branch"}`,
+			wantNote:  `note: ignored unknown arguments "unconfined", "justification"` + plainTakes,
+		},
+		{
+			name:       "the escalation variant declares both",
+			escalation: true,
+			arguments:  `{"command":"echo hi","unconfined":true,"justification":"push the branch"}`,
+		},
+		{
+			name:       "the escalation variant still notes an invented key",
+			escalation: true,
+			arguments:  `{"command":"echo hi","unconfined":true,"justification":"j","sudo":true}`,
+			wantNote: `note: ignored unknown argument "sudo" — terminal takes command, workdir, ` +
+				`timeout_seconds, unconfined, justification`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			term := NewTerminal(t.TempDir(), nil)
+			call := domain.ToolCall{ID: "c1", Tool: term.Name(), Arguments: json.RawMessage(tc.arguments)}
+			bare, err := term.Execute(context.Background(), call)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if bare.IsError || !strings.Contains(bare.Content, "hi") {
+				t.Fatalf("the call did not run cleanly: IsError %v, content %q", bare.IsError, bare.Content)
+			}
+
+			got := NoteIgnoredArguments(term, term.SchemaForEscalation(tc.escalation), call, bare)
+
+			assertIgnoredArgumentsResult(t, bare, got, tc.wantNote)
+		})
 	}
 }

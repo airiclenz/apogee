@@ -98,19 +98,32 @@ var undeclaredArgKeys = map[string]string{
 	"vet":             "a flag",
 	"raw":             "a flag",
 	"multi_select":    "a flag",
+	"unconfined":      "a flag asking to run one terminal call outside the workspace confinement, read by dispatch alone",
 	"timeout_seconds": "a timeout",
 	"wait_ms":         "a wait in milliseconds",
 }
 
+// escalationVariantTool is a tool whose Schema is its escalation variant
+// (EscalationSchemaOffering.SchemaForEscalation(true)) and whose every other method — ArgRoles
+// included — is the wrapped tool's: the schema the session offers in confined Auto, as the walks
+// see a published schema.
+type escalationVariantTool struct {
+	*Terminal
+}
+
+func (v escalationVariantTool) Schema() json.RawMessage { return v.SchemaForEscalation(true) }
+
 // argRoleWalkTools is every built-in schema variant the argument-role walks check: the roster
 // builtinTools assembles — default-off and host-delegate tools included — plus the gated
 // sub_agent and fan_out variants that roster never builds, so `run_on`, `background` and
-// `context` are walked too.
+// `context` are walked too, and terminal's escalation variant, so `unconfined` and
+// `justification` are.
 func argRoleWalkTools(t *testing.T) []domain.Tool {
 	t.Helper()
 	return append(builtinTools(t.TempDir(), HostTools{}),
 		NewSubAgentWith(SubAgentOptions{SeatChoice: true, Background: true, Context: true}),
 		NewFanOutWith(FanOutOptions{SeatChoice: true, Background: true}),
+		escalationVariantTool{NewTerminal(t.TempDir(), nil)},
 	)
 }
 
@@ -159,7 +172,9 @@ func TestBuiltinToolSchemaKeysDeclareAnArgRoleOrAReason(t *testing.T) {
 
 // TestBuiltinToolArgRolesNameSchemaKeys fails when a built-in tool declares a role for a key
 // its own schema does not carry: a misspelled declaration (`newcontent` for `newContent`)
-// would silently narrow nothing.
+// would silently narrow nothing. A tool that offers an escalation variant
+// (EscalationSchemaOffering) may declare a key only that variant carries — terminal's
+// `justification` — so its keys are read from both of its schemas.
 func TestBuiltinToolArgRolesNameSchemaKeys(t *testing.T) {
 	for _, tool := range builtinTools(t.TempDir(), HostTools{}) {
 		declaring, ok := tool.(domain.ArgRoleTool)
@@ -167,6 +182,9 @@ func TestBuiltinToolArgRolesNameSchemaKeys(t *testing.T) {
 			continue
 		}
 		properties := schemaProperties(t, tool)
+		if offering, offers := tool.(EscalationSchemaOffering); offers {
+			properties = append(properties, declaredArgumentNames(offering.SchemaForEscalation(true))...)
+		}
 		for key, role := range declaring.ArgRoles() {
 			if !slices.Contains(properties, key) {
 				t.Errorf("%s: declares %q with role %q, but its schema has no such key (keys: %v)",
@@ -219,5 +237,25 @@ func TestSubAgentContextArgRoleFollowsTheGate(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestTerminalJustificationArgRoleFollowsTheVariant pins terminal's one variant-only declaration:
+// `justification` is inert payload (the model's reason, shown to the user — no guard matches against
+// it), and the escalation variant is the schema that carries it, while the plain schema does not.
+// TestBuiltinToolArgRolesNameSchemaKeys reads both schemas, so this is the check that the key is in
+// the variant and nowhere else.
+func TestTerminalJustificationArgRoleFollowsTheVariant(t *testing.T) {
+	t.Parallel()
+
+	term := NewTerminal(t.TempDir(), nil)
+	if got, want := domain.ArgKeysWithRole(term, domain.ArgRolePayload), []string{"justification"}; !slices.Equal(got, want) {
+		t.Errorf("payload keys = %v, want %v", got, want)
+	}
+	if slices.Contains(schemaProperties(t, term), "justification") {
+		t.Error("the plain schema carries justification; only the escalation variant may")
+	}
+	if !slices.Contains(schemaProperties(t, escalationVariantTool{term}), "justification") {
+		t.Error("the escalation variant does not carry justification")
 	}
 }
