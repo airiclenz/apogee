@@ -3840,7 +3840,10 @@ own config of the repository that git will use — the one at the call's `workdi
   too, with the reason (it fails closed).
 
 The check reads the model's command line only: a script that runs git inside is what you approve
-when you approve the line.
+when you approve the line. On Windows, where the line goes to cmd, it is also read the way cmd
+reads it: carets and double quotes are dropped (`g^it push` is git), `git.exe` counts under any
+path, and `cd`, `chdir` (also glued, as in `cd..`), a bare drive word such as `D:` and
+`start /D` count as moves.
 
 ### The dangerous-action guard
 

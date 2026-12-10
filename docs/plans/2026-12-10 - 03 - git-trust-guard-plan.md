@@ -160,7 +160,13 @@ Depends on item 6.
 **Closes:** escalation-guard-misses-aliases
 **Commit:** `fix(agent): the escalation trust guard checks every escalated git line`
 
-## 8. The trust guard reads a cmd line on Windows
+## 8. The trust guard reads a cmd line on Windows — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the union lives inside the helper, not the guard: security.CmdLineRunsGit itself ORs its cmd reading with RunsGit/RunsGitElsewhere (the item's helper table expects `env --chdir=x git push` elsewhere and `;git push` git from the helper), and the guard's new escalationGitReading calls it when the tool's posixShellReporter reports false. A tool that states no shell keeps the POSIX reading, as before.
+NOTES (2026-12-10): the cmd move check applies to a line that runs git by the union (runsGit), not only by the cmd reading, so a cmd move never escapes on a line only the POSIX reading calls git. The glue rule (`.` `\` `/`) applies to pushd/popd as well as cd/chdir; `/D…` counts anywhere after a `start` word on the line.
+NOTES (2026-12-10): TestEscalationTrustGuard gained a `cmdShell` column (inverse of isPOSIX, so existing rows stay POSIX) — root is set to the workspace root for every row; rows added: cmd `g^it push` + proxy → refused, clean → asked, cmd `cd..&git push` → moves refusal, and POSIX `g^it push` + proxy → not examined (bite check that the shell decides the reading).
+NOTES (2026-12-10): consequential edit — docs/manual/configuration.md: made necessary by the guard reading cmd lines on Windows (user-facing; one sentence after "The check reads the model's command line only").
+NOTES (2026-12-10): consequential edit — docs/design/confinement-execution-contract.md: made necessary by the guard's trigger now also being security.CmdLineRunsGit on a non-POSIX terminal.
 
 Depends on item 7.
 

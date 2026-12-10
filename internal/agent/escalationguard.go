@@ -22,7 +22,8 @@ import (
 // repo-local setting (a proxy, a rewritten remote URL, a disabled TLS check) could send that login
 // to another host, possibly with no human watching when an Allow rule answers the gate. Any git
 // line counts, not only a network verb: a repo-local alias (`alias.x = push`) makes `git x` one
-// that the line's text never names. The guard reads the repository the escalated git will use:
+// that the line's text never names. A terminal whose shell is not POSIX (Windows cmd) has its line
+// read as cmd reads it too (security.CmdLineRunsGit), so `g^it push` is a git line. The guard reads the repository the escalated git will use:
 // the one at the call's workdir, or the one the run's inherited GIT_DIR, GIT_WORK_TREE or
 // GIT_COMMON_DIR names (escalationGitEnv). A line that moves itself (security.RunsGitElsewhere) is
 // refused with a note to set `workdir` instead; and it fails closed — a config read that fails or
@@ -75,7 +76,7 @@ type escalatedCommand struct {
 // refuseUntrustedEscalation reports the refusal the trust guard gives the call in input, or false
 // when the call goes on to its gate. It examines only an escalation in its cell (escalationGated)
 // whose guard verdict is not already a Tier-1 refuse and whose command line runs git at all
-// (security.RunsGit); every other call returns at once and spawns no git.
+// (escalationGitReading); every other call returns at once and spawns no git.
 func (a *Agent) refuseUntrustedEscalation(ctx context.Context, input resolutionInput) (resolution, bool) {
 	if !escalationGated(input) || input.guard.Outcome == security.GuardRefuse {
 		return resolution{}, false
@@ -84,13 +85,28 @@ func (a *Agent) refuseUntrustedEscalation(ctx context.Context, input resolutionI
 	if err := json.Unmarshal(input.call.Arguments, &args); err != nil {
 		return resolution{}, false
 	}
-	if !security.RunsGit(args.Command) {
+	runsGit, elsewhere := a.escalationGitReading(input.call.Tool, args.Command)
+	if !runsGit {
 		return resolution{}, false
 	}
-	if security.RunsGitElsewhere(args.Command) {
+	if elsewhere {
 		return escalationRefusal(escalationMovesMessage, "the command line moves before git"), true
 	}
 	return a.escalationTrustCheck(ctx, input.call.Tool, args.Workdir)
+}
+
+// escalationGitReading reports whether command runs git at all and whether it runs git elsewhere
+// than the call's workdir, read by the shell the tool named toolName hands it: on a terminal that
+// states a non-POSIX shell (posixShellReporter) — Windows cmd — by security.CmdLineRunsGit, which
+// unites the POSIX reading with cmd's own escapes and moves; otherwise by the POSIX reading
+// (security.RunsGit, security.RunsGitElsewhere).
+func (a *Agent) escalationGitReading(toolName, command string) (runsGit, elsewhere bool) {
+	if tool, ok := a.lookupTool(toolName); ok {
+		if shell, isShell := tool.(posixShellReporter); isShell && !shell.POSIXShell() {
+			return security.CmdLineRunsGit(command)
+		}
+	}
+	return security.RunsGit(command), security.RunsGitElsewhere(command)
 }
 
 // escalationTrustCheck reads the repository config at workdir (resolved by the call's tool as it

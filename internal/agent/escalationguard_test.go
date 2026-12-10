@@ -57,7 +57,10 @@ func failingGitSpawn() gitexec.Host {
 // any gate and never runs; a clean repository, a non-repository workdir, a workdir holding its
 // own clean repository below a risky root repository, and an escalation that runs no git reach
 // the ordinary gate; a non-escalated push over the same risky config is untouched and runs
-// confined; and a Tier-2-forced escalated push is refused all the same.
+// confined; and a Tier-2-forced escalated push is refused all the same. On a terminal whose shell
+// is not POSIX the line is read as cmd reads it: a caret-escaped push is a git line, refused over
+// the risky config and asked in a clean repository, and a glued `cd..` is a move; the same caret
+// line on a POSIX terminal runs no git.
 func TestEscalationTrustGuard(t *testing.T) {
 	t.Parallel()
 
@@ -66,6 +69,7 @@ func TestEscalationTrustGuard(t *testing.T) {
 		command    string
 		workdir    string
 		unconfined bool
+		cmdShell   bool
 		repo       bool
 		proxy      bool
 		alias      string
@@ -133,6 +137,23 @@ func TestEscalationTrustGuard(t *testing.T) {
 			name: "an escalation that runs no git is not examined", command: "ls",
 			unconfined: true, repo: true, proxy: true, wantAsked: 1,
 		},
+		{
+			name: "a caret-escaped push on a cmd terminal over a local http.proxy is refused", command: "g^it push",
+			unconfined: true, cmdShell: true, repo: true, proxy: true,
+			wantRefuse: []string{"http.proxy (local)"},
+		},
+		{
+			name: "a caret-escaped push on a cmd terminal in a clean repository reaches the gate", command: "g^it push",
+			unconfined: true, cmdShell: true, repo: true, wantAsked: 1,
+		},
+		{
+			name: "a cmd line that moves first is refused", command: "cd..&git push",
+			unconfined: true, cmdShell: true, repo: true, wantRefuse: []string{"workdir"},
+		},
+		{
+			name: "a caret-escaped push on a POSIX terminal runs no git and is not examined", command: "g^it push",
+			unconfined: true, repo: true, proxy: true, wantAsked: 1,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -159,7 +180,7 @@ func TestEscalationTrustGuard(t *testing.T) {
 			approver := &fakeApprover{decision: domain.ApprovalDeny}
 			ran := 0
 			cfg := autoConfigWS(sink, &fakeConfiner{caps: capsBoth()}, true, root,
-				ruleTerminal{isPOSIX: true, root: root, ran: &ran})
+				ruleTerminal{isPOSIX: !tc.cmdShell, root: root, ran: &ran})
 			cfg.Approver = approver
 			cfg.DangerousRules = tc.dangerous
 			a := newRuleAgent(t, cfg)

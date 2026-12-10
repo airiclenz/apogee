@@ -137,6 +137,9 @@
 // any git command of the line run against another directory or repository than the line's
 // start — a `cd`, `pushd`, a GIT_DIR-style assignment, `env -C`, `git -C`, `--git-dir`,
 // `--work-tree`, `--bare`? Pure as well.
+// cmdline_git.go asks the guard's two questions of a line a non-POSIX terminal hands Windows cmd:
+// CmdLineRunsGit unites RunsGit and RunsGitElsewhere with a cmd reading — carets and quotes
+// dropped, `git.exe` by any path, and cmd's own moves (`cd`, `chdir`, a drive word, `start /D`).
 //
 // secrets.go is the one rule whose evidence is not in the call at all but in what git has staged:
 // SecretFindings, the pure scan of a shadow-index staged diff (added lines only, attributed to
