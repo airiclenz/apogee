@@ -3,6 +3,7 @@ title: instaweb.modulepath is exempt though an Apache instaweb loads modules fro
 status: open
 type: bug
 priority: 3
+plan: 2026-12-10 - 03 - git-trust-guard-plan
 created: 2026-11-30T08:33:55Z
 ---
 

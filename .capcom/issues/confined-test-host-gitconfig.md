@@ -4,6 +4,7 @@ status: open
 type: bug
 priority: 3
 labels: [tests]
+plan: 2026-12-10 - 03 - git-trust-guard-plan
 created: 2026-12-03T20:07:11Z
 ---
 
