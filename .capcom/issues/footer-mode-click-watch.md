@@ -1,0 +1,16 @@
+---
+title: A footer mode click while watching opens the picker instead of refusing at the click
+status: open
+type: bug
+priority: 4
+labels: [tui]
+created: 2026-12-10T14:44:07Z
+---
+
+Unconfirmed: found by reading code in the 2026-12-10 architecture review (docs/reviews/architecture-review-2026-12-10.html, suspected defect 9), at c0b391cd1; not reproduced.
+
+`footerModeHit` and `handleFooterModeClick` (internal/tui/mouse.go:529-566) have no watch check, so a mode click while watching opens the mode picker, which refuses only at accept (internal/tui/picker.go:516). The git and model footer clicks refuse at the click with the flash. Also undocumented: the mode click is dead while a decision is pending, where the model click answers with a "waits until idle" note. See `footer-controls-hand-wired`.
+
+## Acceptance
+
+- A mode click while watching refuses at the click as the git and model clicks do, with a test

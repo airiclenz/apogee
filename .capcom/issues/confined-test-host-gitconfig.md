@@ -17,3 +17,7 @@ A test's result must not depend on the developer's or CI runner's own git config
 
 - Confined-spawn tests without a deliberate host read stub the reader (or the default is made hermetic in tests), so no test's environment depends on the host's credential helpers
 - A test proves a confined spawn's cmd.Env is identical with and without Git Credential Manager in the host git config
+
+## Log
+
+- 2026-12-10 Airic Lenz: Architecture review 2026-12-10 card 2 names the cause: production never sets ReadGitConfig, so the fallback hostGitConfigReader runs. Tracked as git-config-reader-duplicated.
