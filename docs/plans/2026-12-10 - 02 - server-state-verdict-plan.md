@@ -38,7 +38,10 @@
 - Unifying the TUI's `offlineFailureThreshold` count with the delegation debounce.
 - Any change to `heartbeat.Interval` or `heartbeat.OfflineInterval` values.
 
-## 1. Discovery recognises a loading server
+## 1. Discovery recognises a loading server — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the loading mark rides on the existing discoveryStatusError (a `loading` field; `Unwrap` now returns `[]error` — the StatusError, plus ErrUpstreamLoading when loading) rather than a second error type, so the one-prefix rendering rule stays in one place.
+NOTES (2026-12-10): the table test scripts internal/stubllm (Discovery.Status/Body) rather than an httptest closure, per the house test rule; the plain-503 row carries a non-loading JSON body.
 
 **What:**
 **Goal:** A models-route reply that `isLoadingReply` accepts makes `Discover` return an error for which `errors.Is(err, provider.ErrUpstreamLoading)` is true and which still unwraps to a `*provider.StatusError` with code 503; any other non-200 reply is unchanged.

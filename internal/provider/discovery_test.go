@@ -1046,6 +1046,70 @@ func TestDiscoverNon200IsAStatusError(t *testing.T) {
 	}
 }
 
+// A server still loading its model answers the models route with llama-server's 503 loading body.
+// Discovery names that reply for what it is: the error matches ErrUpstreamLoading, still reaches
+// the 503 *StatusError, and renders with exactly one "apogee: " prefix and the step name, because
+// the text surfaces verbatim as the heartbeat's failure, the probe report and the unattended
+// Drivers' refusal. Any other non-200 reply, a bare 503 included, keeps its status rendering and
+// does not match the sentinel.
+func TestDiscover_LoadingReply(t *testing.T) {
+	t.Parallel()
+	const loadingBody = `{"error":{"code":503,"message":"Loading model","type":"unavailable_error"}}`
+	tests := []struct {
+		name        string
+		status      int
+		body        string
+		wantLoading bool
+		wantText    string
+	}{
+		{
+			name:        "loading 503 matches the sentinel",
+			status:      http.StatusServiceUnavailable,
+			body:        loadingBody,
+			wantLoading: true,
+			wantText:    "apogee: model discovery: upstream is still loading its model (HTTP 503)",
+		},
+		{
+			name:     "plain 503 is not loading",
+			status:   http.StatusServiceUnavailable,
+			body:     `{"error":{"code":503,"message":"overloaded"}}`,
+			wantText: "apogee: model discovery: upstream HTTP 503 Service Unavailable",
+		},
+		{
+			name:     "429 unchanged",
+			status:   http.StatusTooManyRequests,
+			wantText: "apogee: model discovery: upstream HTTP 429 Too Many Requests",
+		},
+		{
+			name:     "401 unchanged",
+			status:   http.StatusUnauthorized,
+			wantText: "apogee: model discovery: upstream HTTP 401 Unauthorized",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{Status: tt.status, Body: tt.body}})
+
+			_, err := NewClient(srv.URL, "m").Discover(context.Background())
+
+			if err == nil {
+				t.Fatalf("Discover succeeded on HTTP %d, want error", tt.status)
+			}
+			if got := errors.Is(err, ErrUpstreamLoading); got != tt.wantLoading {
+				t.Errorf("errors.Is(err, ErrUpstreamLoading) = %v, want %v (err %v)", got, tt.wantLoading, err)
+			}
+			var status *StatusError
+			if !errors.As(err, &status) || status.Code != tt.status {
+				t.Errorf("errors.As StatusError = %+v, want code %d (err %v)", status, tt.status, err)
+			}
+			if err.Error() != tt.wantText {
+				t.Errorf("Error() = %q, want %q", err.Error(), tt.wantText)
+			}
+		})
+	}
+}
+
 // A failure the SERVER never saw is labelled at the source rather than left for every caller to
 // re-derive by string-matching a sentence: a refused dial is a *TransportError, while every reply
 // with a status line — including the ones that fail discovery — is not. That is the distinction

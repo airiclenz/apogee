@@ -288,17 +288,38 @@ func EffortDialectFor(name string) EffortDialect {
 type discoveryStatusError struct {
 	// status is the upstream reply, carrying the code callers branch on and owning the rendering.
 	status *StatusError
+	// loading marks the reply as a server still loading its model (isLoadingReply): the error then
+	// also matches ErrUpstreamLoading and is rendered through it rather than through status.
+	loading bool
 }
+
+// ErrUpstreamLoading marks a model discovery the server answered with its "still loading the
+// model" reply (llama-server's 503 loading body, see isLoadingReply). The server is up and will
+// serve once the load finishes, which is a different finding from a server that refused or is
+// absent. The error Discover returns for it matches this with errors.Is and still reaches the 503
+// *StatusError with errors.As. The text carries no "apogee: " prefix of its own because it is
+// only ever rendered inside discovery's "apogee: model discovery: " opening.
+var ErrUpstreamLoading = errors.New("upstream is still loading its model (HTTP 503)")
 
 // Error names the failing step and then renders the upstream status exactly as every other
 // non-2xx surface does, with the status renderer's own "apogee: " opening dropped:
-// "apogee: model discovery: upstream HTTP 429 Too Many Requests".
+// "apogee: model discovery: upstream HTTP 429 Too Many Requests". A loading reply names the load
+// instead: "apogee: model discovery: upstream is still loading its model (HTTP 503)".
 func (e *discoveryStatusError) Error() string {
+	if e.loading {
+		return "apogee: model discovery: " + ErrUpstreamLoading.Error()
+	}
 	return "apogee: model discovery: " + strings.TrimPrefix(e.status.Error(), "apogee: ")
 }
 
-// Unwrap exposes the *StatusError so errors.As reaches the HTTP code the server answered with.
-func (e *discoveryStatusError) Unwrap() error { return e.status }
+// Unwrap exposes the *StatusError so errors.As reaches the HTTP code the server answered with, and
+// on a loading reply ErrUpstreamLoading as well, so errors.Is recognises the load.
+func (e *discoveryStatusError) Unwrap() []error {
+	if e.loading {
+		return []error{e.status, ErrUpstreamLoading}
+	}
+	return []error{e.status}
+}
 
 // TransportError is a discovery failure the SERVER never saw: a refused dial, a timeout, a DNS or
 // TLS failure — or a request that could not even be built. It exists so a caller can tell "nothing
@@ -346,7 +367,10 @@ func (c *Client) discoverModels(ctx context.Context) (info ModelInfo, effortTold
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return ModelInfo{}, false, &discoveryStatusError{status: &StatusError{Code: resp.StatusCode}}
+		return ModelInfo{}, false, &discoveryStatusError{
+			status:  &StatusError{Code: resp.StatusCode},
+			loading: isLoadingReply(resp),
+		}
 	}
 
 	var decoded modelsResponse
