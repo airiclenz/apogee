@@ -278,13 +278,15 @@ func TestConfinementHandoff(t *testing.T) {
 			}
 			cmd := exec.Command("sh")
 			cmd.Env = []string{"PATH=/usr/bin"}
+			// The child's env as os/exec reports it: on Windows that adds SYSTEMROOT to the caller's.
+			childEnv := cmd.Environ()
 
 			overrideApplied, err := prepare(cmd)
 
 			if err != nil || overrideApplied {
 				t.Errorf("%s: prepare = (%v, %v), want (false, nil)", name, overrideApplied, err)
 			}
-			if want := []string{"PATH=/usr/bin", "GIT_ASKPASS=", "SSH_ASKPASS="}; !slices.Equal(cmd.Env, want) {
+			if want := append(childEnv, "GIT_ASKPASS=", "SSH_ASKPASS="); !slices.Equal(cmd.Env, want) {
 				t.Errorf("%s: cmd.Env = %q, want the caller's env and the empty askpass entries only: %q", name, cmd.Env, want)
 			}
 		}
