@@ -51,13 +51,13 @@ func failingGitSpawn() gitexec.Host {
 	}
 }
 
-// TestEscalationTrustGuard drives the guard's outcomes in confined Auto: an escalated git network
-// line over a repo-local transport-trust key, a line that moves first, or a config read that
-// fails is refused before any gate and never runs; a clean repository, a non-repository workdir,
-// a workdir holding its own clean repository below a risky root repository, and an escalation
-// that runs no network verb reach the ordinary gate; a non-escalated push over
-// the same risky config is untouched and runs confined; and a Tier-2-forced escalated push is
-// refused all the same.
+// TestEscalationTrustGuard drives the guard's outcomes in confined Auto: an escalated line that
+// runs git at all — a network verb, a local command or a repo-local alias — over a repo-local
+// transport-trust key, a git line that moves first, or a config read that fails is refused before
+// any gate and never runs; a clean repository, a non-repository workdir, a workdir holding its
+// own clean repository below a risky root repository, and an escalation that runs no git reach
+// the ordinary gate; a non-escalated push over the same risky config is untouched and runs
+// confined; and a Tier-2-forced escalated push is refused all the same.
 func TestEscalationTrustGuard(t *testing.T) {
 	t.Parallel()
 
@@ -68,6 +68,7 @@ func TestEscalationTrustGuard(t *testing.T) {
 		unconfined bool
 		repo       bool
 		proxy      bool
+		alias      string
 		subRepo    bool
 		dangerous  []domain.DangerousRule
 		failRead   bool
@@ -112,7 +113,24 @@ func TestEscalationTrustGuard(t *testing.T) {
 			workdir: "sub", unconfined: true, repo: true, proxy: true, subRepo: true, wantAsked: 1,
 		},
 		{
-			name: "an escalation that runs no network verb is not examined", command: "cd sub && git status",
+			name: "an escalated alias of a network verb over a local http.proxy is refused", command: "git x",
+			unconfined: true, repo: true, proxy: true, alias: "push",
+			wantRefuse: []string{"http.proxy (local)"},
+		},
+		{
+			name: "an escalated local git command in a clean repository reaches the gate", command: "git status",
+			unconfined: true, repo: true, wantAsked: 1,
+		},
+		{
+			name: "an escalated local git command over a local http.proxy is refused", command: "git status",
+			unconfined: true, repo: true, proxy: true, wantRefuse: []string{"http.proxy (local)"},
+		},
+		{
+			name: "an escalated local git command that moves first is refused", command: "cd sub && git status",
+			unconfined: true, repo: true, proxy: true, wantRefuse: []string{"workdir"},
+		},
+		{
+			name: "an escalation that runs no git is not examined", command: "ls",
 			unconfined: true, repo: true, proxy: true, wantAsked: 1,
 		},
 	}
@@ -126,6 +144,9 @@ func TestEscalationTrustGuard(t *testing.T) {
 			}
 			if tc.proxy {
 				mustGit(t, root, "config", "http.proxy", trustProxy)
+			}
+			if tc.alias != "" {
+				mustGit(t, root, "config", "alias.x", tc.alias)
 			}
 			if tc.subRepo {
 				sub := filepath.Join(root, "sub")

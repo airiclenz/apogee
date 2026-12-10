@@ -139,7 +139,13 @@ Depends on item 5.
 **Closes:** escalation-guard-inherited-gitdir
 **Commit:** `fix(agent): the escalation trust guard reads the repository an inherited GIT_DIR names`
 
-## 7. The trust guard checks every escalated git line
+## 7. The trust guard checks every escalated git line — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): consequential edit — internal/agent/dispatch.go: made necessary by the trigger change (two comments said "an escalated git network call/line" meets the guard; now "git call/line").
+NOTES (2026-12-10): consequential edit — internal/security/doc.go: made necessary by adding security.RunsGit (the package doc enumerates gitverbs.go's questions; one sentence names RunsGit as the guard's trigger).
+NOTES (2026-12-10): escalationReadFailedFormat's model-facing text "an escalated git network command runs only after that check passes" now reads "an escalated git command …", since the read now precedes any escalated git line; no test asserted the old words.
+NOTES (2026-12-10): the existing row "an escalation that runs no network verb is not examined" (`cd sub && git status`) became two rows — that line now expects the moves refusal, and a new `ls` row keeps "not examined"; guard rows added for the alias (`git x` with `alias.x = push` + proxy → refused), `git status` clean → asked, `git status` + proxy → refused. Bite check: reverting the trigger to RunsGitNetworkVerb fails the alias, `git status` + proxy and `cd sub && git status` rows.
+NOTES (2026-12-10): adr-0113 D8's own text also still says the guard reads "the repository at the call's `workdir` only", which item 6 (inherited GIT_DIR) made incomplete without an amendment; this item's amendment covers only the trigger, so that sentence is left for the owner.
 
 Depends on item 6.
 

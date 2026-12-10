@@ -881,8 +881,9 @@ session yes as well as by the Approver, and an allow runs the call with no box a
 carries no runtime fallback either. The floor above it still holds: a Tier-1 match refuses, and a
 Tier-2 forced look or a Reaction's `ask` makes it a forced gate that no rule or session yes answers
 — whose yes still runs the call unconfined, since the ladder chose no box to keep (contrast the
-2026-08-26 rule for a `Confine` leaf). Before the gate, an escalated line that runs a git network
-verb meets the escalation trust guard (`internal/agent/escalationguard.go`, dispatch-side I/O
+2026-08-26 rule for a `Confine` leaf). Before the gate, an escalated line that runs git at all
+(`security.RunsGit`, any git command, an alias included — `adr-0113-amend-1210`) meets the
+escalation trust guard (`internal/agent/escalationguard.go`, dispatch-side I/O
 precompute like the commit-secrets pre-check, so `resolve()` stays pure): it is refused — no gate,
 no run — when the own config of the repository git will use (the one at the call's `workdir`, or
 the one the run's inherited `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` names) sets a

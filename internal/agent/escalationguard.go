@@ -14,17 +14,19 @@ import (
 	"github.com/airiclenz/apogee/internal/security"
 )
 
-// The escalation trust guard (ADR 0113 decision 8): before an escalated `terminal` call whose
-// command line runs a git network verb meets its gate, dispatch reads the repository's OWN config
-// at the call's workdir host-side and refuses the call — no gate, no run, an error result naming
-// why — when that config sets a transport-trust key (gitconfigkeys.IsTransportTrustKey). An
-// unconfined git uses the user's login, and a committed repo-local setting (a proxy, a rewritten
-// remote URL, a disabled TLS check) could send that login to another host, possibly with no human
-// watching when an Allow rule answers the gate. The guard reads the repository the escalated git
-// will use: the one at the call's workdir, or the one the run's inherited GIT_DIR, GIT_WORK_TREE or
+// The escalation trust guard (ADR 0113 decision 8, adr-0113-amend-1210): before an escalated
+// `terminal` call whose command line runs git at all (security.RunsGit) meets its gate, dispatch
+// reads the repository's OWN config at the call's workdir host-side and refuses the call — no
+// gate, no run, an error result naming why — when that config sets a transport-trust key
+// (gitconfigkeys.IsTransportTrustKey). An unconfined git uses the user's login, and a committed
+// repo-local setting (a proxy, a rewritten remote URL, a disabled TLS check) could send that login
+// to another host, possibly with no human watching when an Allow rule answers the gate. Any git
+// line counts, not only a network verb: a repo-local alias (`alias.x = push`) makes `git x` one
+// that the line's text never names. The guard reads the repository the escalated git will use:
+// the one at the call's workdir, or the one the run's inherited GIT_DIR, GIT_WORK_TREE or
 // GIT_COMMON_DIR names (escalationGitEnv). A line that moves itself (security.RunsGitElsewhere) is
-// refused with a note to set `workdir` instead; and it fails closed — a config read that fails or outlasts its backstop
-// refuses too, with the reason.
+// refused with a note to set `workdir` instead; and it fails closed — a config read that fails or
+// outlasts its backstop refuses too, with the reason.
 //
 // It is dispatch-side I/O precompute beside the commit-secrets pre-check (secretsguard.go):
 // resolve() stays pure. It runs only in the cell escalation applies to (escalationGated), on any
@@ -42,7 +44,7 @@ var escalationTrustTimeout = 60 * time.Second
 // escalationTrustRuleID prefixes the guard's audit reason, so the trail names which rule refused.
 const escalationTrustRuleID = "escalation-trust"
 
-// escalationMovesMessage answers an escalated git network line that runs git elsewhere than the
+// escalationMovesMessage answers an escalated git line that runs git elsewhere than the
 // call's workdir: the guard read nothing there, so the call cannot proceed.
 const escalationMovesMessage = "refused by the escalation trust guard: this command runs git in " +
 	"another directory or repository (a cd, pushd, git -C, --git-dir, --work-tree, GIT_DIR= or the " +
@@ -50,13 +52,13 @@ const escalationMovesMessage = "refused by the escalation trust guard: this comm
 	"inherited GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR names — call terminal again with " +
 	"`workdir` set to that directory and no move inside the command"
 
-// escalationReadFailedFormat answers an escalated git network call whose repository config could
+// escalationReadFailedFormat answers an escalated git call whose repository config could
 // not be read: the directory, then why.
 const escalationReadFailedFormat = "refused by the escalation trust guard: the git config of the " +
 	"repository at %s could not be read (%s), so the guard cannot tell where git would send the " +
-	"user's login — an escalated git network command runs only after that check passes"
+	"user's login — an escalated git command runs only after that check passes"
 
-// escalationTrustKeysFormat answers an escalated git network call over repo-local
+// escalationTrustKeysFormat answers an escalated git call over repo-local
 // transport-trust settings: the `key (scope)` list.
 const escalationTrustKeysFormat = "refused by the escalation trust guard: the repository's own " +
 	"git config sets %s, which would decide where an unconfined git sends the user's login — " +
@@ -72,8 +74,8 @@ type escalatedCommand struct {
 
 // refuseUntrustedEscalation reports the refusal the trust guard gives the call in input, or false
 // when the call goes on to its gate. It examines only an escalation in its cell (escalationGated)
-// whose guard verdict is not already a Tier-1 refuse and whose command line runs a git network
-// verb; every other call returns at once and spawns no git.
+// whose guard verdict is not already a Tier-1 refuse and whose command line runs git at all
+// (security.RunsGit); every other call returns at once and spawns no git.
 func (a *Agent) refuseUntrustedEscalation(ctx context.Context, input resolutionInput) (resolution, bool) {
 	if !escalationGated(input) || input.guard.Outcome == security.GuardRefuse {
 		return resolution{}, false
@@ -82,7 +84,7 @@ func (a *Agent) refuseUntrustedEscalation(ctx context.Context, input resolutionI
 	if err := json.Unmarshal(input.call.Arguments, &args); err != nil {
 		return resolution{}, false
 	}
-	if !security.RunsGitNetworkVerb(args.Command) {
+	if !security.RunsGit(args.Command) {
 		return resolution{}, false
 	}
 	if security.RunsGitElsewhere(args.Command) {

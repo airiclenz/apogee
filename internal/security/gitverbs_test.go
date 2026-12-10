@@ -44,6 +44,42 @@ func TestRunsGitNetworkVerb(t *testing.T) {
 	}
 }
 
+// TestRunsGit pins which shell lines run git at all — the escalation trust guard's trigger: any
+// simple command whose first word, read past wrappers and assignments, is git by base name,
+// whatever subcommand (an alias included) follows, and never a word that only spells git.
+func TestRunsGit(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, command string
+		want          bool
+	}{
+		{"a plain local command", "git status", true},
+		{"an alias", "git x", true},
+		{"a bare git", "git", true},
+		{"under a wrapper", "nohup git log", true},
+		{"under env with an assignment", "env GIT_TERMINAL_PROMPT=0 git status", true},
+		{"a leading assignment", "GIT_PAGER=cat git diff", true},
+		{"by absolute path", "/usr/bin/git status", true},
+		{"in a later pipeline member", "ls | cat; git status", true},
+		{"in a subshell", "(git status || true)", true},
+
+		{"echo only spells git", "echo git push", false},
+		{"a name that only starts with git", "gitk --all", false},
+		{"git as an argument", "ls git", false},
+		{"no git at all", "ls -la", false},
+		{"an empty line", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := RunsGit(tc.command); got != tc.want {
+				t.Errorf("RunsGit(%q) = %v, want %v", tc.command, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestRunsGitElsewhere pins the escalation trust guard's move detector: any word that changes
 // the directory or repository a git simple command of the line runs against, on any git command
 // of the line, and never a line whose git runs where the line starts.

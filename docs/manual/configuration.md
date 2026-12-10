@@ -3814,11 +3814,12 @@ look, and no rule or session yes answers it; a yes still runs the call unfenced.
 still denies. apogee never escalates on its own: it never retries a call outside the fence after a
 denial, and only your answer or a rule you wrote or adopted lets a call out.
 
-**An escalated git network command meets a trust check first.** An unfenced git uses your login, and
+**An escalated git command meets a trust check first.** An unfenced git uses your login, and
 a setting committed in a repository's own git config could send that login to another host — with no
-one watching, when a rule answers. So before an escalated line that runs a git network command —
-`git push`, `fetch`, `pull`, `clone`, `ls-remote`, `remote update` or `submodule update` — reaches
-its prompt, apogee reads the
+one watching, when a rule answers. So before an escalated line that runs git at all reaches its
+prompt — any git command, not only `git push`, `fetch`, `pull`, `clone`, `ls-remote`,
+`remote update` or `submodule update`, since a repository's own alias (`alias.x = push`) can turn
+`git x` into a push — apogee reads the
 own config of the repository that git will use — the one at the call's `workdir`, or the one a
 `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` in the environment the run inherits names — and
 **refuses the call** — no prompt, no run — in three cases, each with a note to the model saying why:

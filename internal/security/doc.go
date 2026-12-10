@@ -131,6 +131,8 @@
 // RunsGitNetworkVerb reports whether any simple command runs push, fetch, pull, clone,
 // ls-remote, `remote update` or `submodule update`, past wrappers, assignments and git's
 // global options (found through gitGlobalOptions, the subcommand split gitTargets uses too).
+// RunsGit, the escalation trust guard's trigger (ADR 0113 decision 8, adr-0113-amend-1210), asks
+// only whether any simple command runs git at all, an alias included.
 // RunsGitElsewhere answers a fourth for the escalation trust guard (ADR 0113 decision 8): does
 // any git command of the line run against another directory or repository than the line's
 // start — a `cd`, `pushd`, a GIT_DIR-style assignment, `env -C`, `git -C`, `--git-dir`,

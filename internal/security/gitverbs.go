@@ -37,6 +37,22 @@ func RunsGitNetworkVerb(command string) bool {
 	return false
 }
 
+// RunsGit reports whether command runs git at all: any of its simple commands — a pipeline,
+// chain, subshell or substitution member included — whose first word, read past wrappers
+// (`env`, `nohup`, …) and `NAME=value` assignments, has base name `git` (`/usr/bin/git`
+// counts). Whatever git subcommand follows counts too, an alias included, since a repo-local
+// alias can stand for a network verb. It reads the line with the shell write view's tokenizer,
+// so a word that only spells git (`echo git push`) is no such run. Pure: it reads the text and
+// nothing else.
+func RunsGit(command string) bool {
+	for _, cmd := range splitSimpleCommands(command, workDir{}) {
+		if words := stripWrappers(cmd.words, lenientStrip); len(words) > 0 && path.Base(words[0]) == "git" {
+			return true
+		}
+	}
+	return false
+}
+
 // isGitNetworkVerb reports whether rest — a git command's words from its subcommand on — runs
 // a network verb. A `remote` or `submodule` reaches a remote through its own subcommand, the
 // first word after it that is no option (`git submodule --quiet update`).
