@@ -48,7 +48,10 @@
 - 12: guard folded (decision: approval.md joins Files).
 - 8 (re-check): guard folded — a Terminal.Execute test proves the EscalationOffered(ctx) read, a python_exec row never gets the suffix, Acceptance runs the whole internal/tools package (decision: the `SubprocessResult.OverrideApplied` doc in subprocess.go is rewritten; subprocess.go joins Files).
 
-## 1. Keep the operator's non-GCM helpers when a reset only made way for GCM
+## 1. Keep the operator's non-GCM helpers when a reset only made way for GCM — ✅ DONE (2026-12-10)
+NOTES (2026-12-10): the "another key" guard follows the item's Regression-guard prose literally — any later non-GCM entry of a different key with no reset of that key in between keeps the reset, whether or not that key's URL overlaps the reset's (conservative: keeping the reset is today's behaviour).
+NOTES (2026-12-10): no CLOSES — the item text calls itself a fix of the override logged on sandbox-git-auth-hangs, but item 2 is also part of that issue, so item 1 alone does not resolve it; the plan's header Closes line covers it at closeout.
+
 
 **What:** fix of the 2026-12-03 override (`sandbox-git-auth-hangs`, log 2026-12-10): with helpers `osxkeychain`, empty reset, GCM, the replay ends on the reset and leaves no helper.
 **Regression guard.** A reset is also kept when a later non-GCM entry of ANOTHER key follows it with no reset of that key in between (git keeps one helper list per URL across keys: store, plain reset, `credential.https://github.com.helper=osxkeychain`, plain GCM must still give github.com osxkeychain alone), so the gh setup-git shape still drops the plain reset; add this row and the gh+osxkeychain shape to `TestCredentialManagerOverride`. The real-git osxkeychain-shaped row gets its own config file in its own subtest (a reset in the shared config changes the other.org `"first\ngcm\n"` row), with a stub helper that logs its call and does not answer, so `helpersRun`'s expected failure holds.

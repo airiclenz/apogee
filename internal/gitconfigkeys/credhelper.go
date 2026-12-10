@@ -68,8 +68,11 @@ func ParseCredentialHelpers(output []byte) []CredentialHelper {
 // GIT_CONFIG_VALUE_n), which git reads after every config file. git keeps one helper list per
 // URL across the plain and URL-scoped keys, and an empty value clears all of it, so the override
 // first empties every distinct key listed, then replays every listed entry in its original order
-// minus the Git Credential Manager ones — listed empty values included, so a URL-scoped reset the
-// operator wrote still drops the helpers before it. The new entries are numbered after the
+// minus the Git Credential Manager ones. Listed empty values are replayed too, so a URL-scoped
+// reset the operator wrote still drops the helpers before it — except a reset that only made way
+// for Git Credential Manager (see [overridePairs]), which is left out so the helpers before it
+// stay: with osxkeychain, an empty value and GCM listed, the child keeps osxkeychain rather than
+// ending with no helper at all. The new entries are numbered after the
 // operator's own GIT_CONFIG_COUNT entries, which stay as they are, and the count is raised to
 // cover both. GIT_TERMINAL_PROMPT=0 closes the list, so git fails at once where a login would
 // otherwise prompt; askpass settings are left alone.
@@ -100,7 +103,19 @@ func CredentialManagerOverride(helpers []CredentialHelper, environ []string) []s
 }
 
 // overridePairs is the command-scope entry list: an empty value for each distinct key listed, in
-// first-seen order, then every listed entry that is not Git Credential Manager, in order.
+// first-seen order, then every listed entry that is not Git Credential Manager, in order, minus
+// each empty value that only made way for Git Credential Manager.
+//
+// A listed empty value only made way for Git Credential Manager when both hold:
+//   - at least one later entry of the same key follows it before that key's next empty value (or
+//     the end of the list), and every such entry is Git Credential Manager — so a reset with no
+//     later entry of its key is always replayed;
+//   - no later entry of ANOTHER key that is not Git Credential Manager follows it without an
+//     empty value of that other key in between — git keeps one helper list per URL across the
+//     keys, so such an entry still needs the reset to clear the helpers before it.
+//
+// Keys compare by their exact string: credential.helper and each credential.<url>.helper are
+// separate keys.
 func overridePairs(helpers []CredentialHelper) []CredentialHelper {
 	pairs := make([]CredentialHelper, 0, 2*len(helpers))
 	seen := make(map[string]bool, len(helpers))
@@ -111,12 +126,53 @@ func overridePairs(helpers []CredentialHelper) []CredentialHelper {
 		seen[helper.Key] = true
 		pairs = append(pairs, CredentialHelper{Key: helper.Key})
 	}
-	for _, helper := range helpers {
-		if !helper.isCredentialManager() {
-			pairs = append(pairs, helper)
+	for index, helper := range helpers {
+		if helper.isCredentialManager() || isResetOnlyForCredentialManager(helpers, index) {
+			continue
 		}
+		pairs = append(pairs, helper)
 	}
 	return pairs
+}
+
+// isResetOnlyForCredentialManager reports whether helpers[index] is an empty value that only
+// made way for Git Credential Manager, by the rule [overridePairs] states.
+func isResetOnlyForCredentialManager(helpers []CredentialHelper, index int) bool {
+	reset := helpers[index]
+	if reset.Value != "" {
+		return false
+	}
+	hasLaterEntry := false
+	for _, later := range helpers[index+1:] {
+		if later.Key != reset.Key {
+			continue
+		}
+		if later.Value == "" {
+			break
+		}
+		if !later.isCredentialManager() {
+			return false
+		}
+		hasLaterEntry = true
+	}
+	return hasLaterEntry && !hasUnresetHelperOfOtherKey(helpers, index)
+}
+
+// hasUnresetHelperOfOtherKey reports whether an entry after helpers[index] of a different key is
+// a helper other than Git Credential Manager with no empty value of its own key between the two.
+func hasUnresetHelperOfOtherKey(helpers []CredentialHelper, index int) bool {
+	resetKeys := make(map[string]bool)
+	for _, later := range helpers[index+1:] {
+		switch {
+		case later.Key == helpers[index].Key:
+			continue
+		case later.Value == "":
+			resetKeys[later.Key] = true
+		case !resetKeys[later.Key] && !later.isCredentialManager():
+			return true
+		}
+	}
+	return false
 }
 
 // inheritedConfigCount reads the GIT_CONFIG_COUNT the child inherits (the last entry wins, as
