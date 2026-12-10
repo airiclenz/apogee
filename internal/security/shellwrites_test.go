@@ -159,6 +159,7 @@ func TestWriteTargetsOf(t *testing.T) {
 		{"git config setting an identity's absolute smtpServer names .git/config", "git config sendemail.work.smtpServer /tmp/x.sh", "sendemail.work.smtpServer /tmp/x.sh .git/config"},
 		{"git config removing an smtpServer names .git/config", "git config --unset sendemail.smtpServer smtp.example.com", "sendemail.smtpServer smtp.example.com .git/config"},
 		{"git config setting instaweb.httpd names .git/config", "git config instaweb.httpd ./x", "instaweb.httpd ./x .git/config"},
+		{"git config setting instaweb.modulepath names .git/config", "git config instaweb.modulepath /tmp/x", "instaweb.modulepath /tmp/x .git/config"},
 		{"git config setting imap.tunnel names .git/config", "git config imap.tunnel './x imapd'", "imap.tunnel ./x imapd .git/config"},
 		{"git config setting a trailer cmd names .git/config", "git config trailer.sign.cmd ./x", "trailer.sign.cmd ./x .git/config"},
 		{"git config setting a trailer command names .git/config", "git config trailer.sign.command ./x", "trailer.sign.command ./x .git/config"},

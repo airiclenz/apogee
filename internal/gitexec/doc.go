@@ -41,7 +41,7 @@
 //     program-reaching remote/url/protocol/submodule keys (remote.<n>.uploadPack/receivePack,
 //     protocol.allow, protocol.ext.allow, ext:: url rewrites, submodule.<n>.update) and the
 //     porcelain program keys (browser/man/guitool/mergetool/difftool tools,
-//     sendemail.*Cmd and sendemail.smtpServer, instaweb.httpd, imap.tunnel,
+//     sendemail.*Cmd and sendemail.smtpServer, instaweb.httpd, instaweb.modulepath, imap.tunnel,
 //     trailer.<key>.cmd/.command) to name .git/config for a `git config` line that sets such a
 //     key.
 //

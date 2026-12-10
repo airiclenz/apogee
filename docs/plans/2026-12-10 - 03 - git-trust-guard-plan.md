@@ -182,7 +182,7 @@ Depends on item 7.
 **Closes:** escalation-guard-windows-tokenizer
 **Commit:** `fix(agent): the escalation trust guard reads a cmd line on Windows`
 
-## 9. instaweb.modulepath is judged
+## 9. instaweb.modulepath is judged — ✅ DONE (2026-12-10)
 
 **What:**
 **Goal:** `instaweb.modulepath` is a write-view key judged like `instaweb.httpd` (same row shape, porcelain-only); a terminal `git config instaweb.modulepath …` is refused like `instaweb.httpd`; it is no longer in `Exempt`.

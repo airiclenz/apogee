@@ -22,7 +22,7 @@ import (
 const (
 	pinnedSource = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|diff\..*\.(command|textconv)|merge\..*\.driver|mergetool\..*\.cmd|difftool\..*\.cmd|filter\..*\.(clean|smudge|process)|credential\.helper|credential\..*\.helper|gpg\.program|gpg\..*\.program|gpg\.ssh\.defaultkeycommand|uploadpack\.packobjectshook|gc\.recentobjectshook|hook\..*\.command|remote\..*\.(proxy|vcs)|pager\..*`
 
-	pinnedWriteViewSuffix = `core\.hookspath|core\.fsmonitor|interactive\.difffilter|include\.path|includeif\..*\.path|remote\..*\.(uploadpack|receivepack)|url\.ext::.*\.(insteadof|pushinsteadof)|protocol\.allow|protocol\.ext\.allow|submodule\..*\.update|(browser|man)\..*\.(cmd|path)|guitool\..*\.cmd|(difftool|mergetool)\..*\.path|sendemail\.(.*\.)?(smtpserver|[a-z]*cmd)|instaweb\.httpd|imap\.tunnel|trailer\..*\.(cmd|command)`
+	pinnedWriteViewSuffix = `core\.hookspath|core\.fsmonitor|interactive\.difffilter|include\.path|includeif\..*\.path|remote\..*\.(uploadpack|receivepack)|url\.ext::.*\.(insteadof|pushinsteadof)|protocol\.allow|protocol\.ext\.allow|submodule\..*\.update|(browser|man)\..*\.(cmd|path)|guitool\..*\.cmd|(difftool|mergetool)\..*\.path|sendemail\.(.*\.)?(smtpserver|[a-z]*cmd)|instaweb\.httpd|instaweb\.modulepath|imap\.tunnel|trailer\..*\.(cmd|command)`
 )
 
 func TestSourceIsUnchanged(t *testing.T) {

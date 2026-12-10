@@ -52,12 +52,13 @@ const Source = `core\.(sshcommand|editor|pager|askpass|gitproxy|alternaterefscom
 // and difftool paths (mergetool.<tool>.path, difftool.<tool>.path — their .cmd keys are already
 // [Source]'s), the send-email programs (every sendemail.*cmd key and sendemail.smtpserver, an
 // absolute-path value of which git runs as a sendmail; each also in its identity form
-// sendemail.<identity>.<key>), the instaweb web server (instaweb.httpd), the imap tunnel
-// (imap.tunnel) and the trailer commands (trailer.<key>.cmd and .command). git runs each only
-// from the porcelain verb that names it — none of apogee's own git calls is one — so the probe
-// leaves them out, but a `git config` line that sets one plants a program for the operator's next
-// `git mergetool`, `git send-email` or `git commit --trailer` all the same. The values that name
-// no program after all are [ValueIsBenign]'s.
+// sendemail.<identity>.<key>), the instaweb web server (instaweb.httpd) and the module directory
+// an Apache instaweb loads its modules from (instaweb.modulepath), the imap tunnel (imap.tunnel)
+// and the trailer commands (trailer.<key>.cmd and .command). git runs each only from the
+// porcelain verb that names it — none of apogee's own git calls is one — so the probe leaves
+// them out, but a `git config` line that sets one plants a program for the operator's next
+// `git mergetool`, `git send-email`, `git instaweb` or `git commit --trailer` all the same. The
+// values that name no program after all are [ValueIsBenign]'s.
 //
 // It is [WriteViewKeys]' patterns joined with `|`, in their order.
 var WriteViewSuffix = joinPatterns(WriteViewKeys)
@@ -112,6 +113,7 @@ var WriteViewKeys = []WriteViewKey{
 	{Pattern: `(difftool|mergetool)\..*\.path`, Unneutralised: porcelainOnly},
 	{Pattern: `sendemail\.(.*\.)?(smtpserver|[a-z]*cmd)`, Unneutralised: porcelainOnly},
 	{Pattern: `instaweb\.httpd`, Unneutralised: porcelainOnly},
+	{Pattern: `instaweb\.modulepath`, Unneutralised: porcelainOnly},
 	{Pattern: `imap\.tunnel`, Unneutralised: porcelainOnly},
 	{Pattern: `trailer\..*\.(cmd|command)`, Unneutralised: porcelainOnly},
 }
@@ -263,7 +265,6 @@ var Exempt = map[string]string{
 	"help.htmlpath":                   "where git help -w finds the HTML pages; the browser is web.browser or help.browser",
 	"http.proxy":                      "a proxy URL git's HTTP transport connects through, not a command (core.gitproxy is the command form)",
 	"http.sslcapath":                  "a directory of CA certificates",
-	"instaweb.modulepath":             "a module directory for an Apache instaweb.httpd; the program is instaweb.httpd",
 	"protocol.<name>.allow":           "a transport policy; only protocol.ext.allow opens the command-line ext:: transport, and the guard names it",
 	"receive.fsck.gitmodulespath":     "an fsck message severity (error, warn, ignore)",
 	"receive.fsck.gitmodulesupdate":   "an fsck message severity (error, warn, ignore)",

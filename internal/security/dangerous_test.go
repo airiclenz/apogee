@@ -767,6 +767,7 @@ func TestShellWriteViewJudgesWhatTheCommandWrites(t *testing.T) {
 		{"git config setting an absolute smtpServer", terminalCall("git config sendemail.smtpServer /tmp/x.sh"), shellTool, TierHardRefuse, "write-git-control-plane"},
 		{"git config setting an identity's absolute smtpServer", terminalCall("git config sendemail.work.smtpServer /tmp/x.sh"), shellTool, TierHardRefuse, "write-git-control-plane"},
 		{"git config setting instaweb.httpd", terminalCall("git config instaweb.httpd ./x"), shellTool, TierHardRefuse, "write-git-control-plane"},
+		{"git config setting instaweb.modulepath", terminalCall("git config instaweb.modulepath /tmp/x"), shellTool, TierHardRefuse, "write-git-control-plane"},
 		{"git config setting imap.tunnel", terminalCall("git config imap.tunnel './x imapd'"), shellTool, TierHardRefuse, "write-git-control-plane"},
 		{"git config setting a trailer cmd", terminalCall("git config trailer.sign.cmd ./x"), shellTool, TierHardRefuse, "write-git-control-plane"},
 		{"git config setting a trailer command", terminalCall("git config trailer.sign.command ./x"), shellTool, TierHardRefuse, "write-git-control-plane"},

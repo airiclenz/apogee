@@ -692,10 +692,11 @@ func subcommandAt(args []string) int {
 // program-reaching remote/url/protocol/submodule keys (remote.<n>.uploadpack/receivepack,
 // protocol.allow, protocol.ext.allow, ext:: url rewrites, submodule.<n>.update) and the
 // porcelain program keys (browser/man/guitool/mergetool/difftool tools, sendemail.*cmd and
-// sendemail.smtpserver, instaweb.httpd, imap.tunnel, trailer.<key>.cmd/.command), because a
-// `git config` line that sets one is a write into .git/config whatever the hardening options do
-// to it afterwards. The string is in internal/gitconfigkeys, a leaf both packages import,
-// because this package imports security and security could never import this one.
+// sendemail.smtpserver, instaweb.httpd, instaweb.modulepath, imap.tunnel,
+// trailer.<key>.cmd/.command), because a `git config` line that sets one is a write into
+// .git/config whatever the hardening options do to it afterwards. The string is in
+// internal/gitconfigkeys, a leaf both packages import, because this package imports security and
+// security could never import this one.
 var CommandConfigName = regexp.MustCompile(gitconfigkeys.Anchored(gitconfigkeys.Source))
 
 // maxNamedCommandKeys caps how many config keys a refusal names, so a repository that defines
