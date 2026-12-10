@@ -182,7 +182,8 @@ NOTES (2026-12-10): new tests — TestGitLoginLabelEndsByTheEscalationOffer (bot
 **Commit:** `fix(tools): point the confined git login and denial labels at escalation`
 Depends on items 2 and 4.
 
-## 9. An unattended run's rule answers an escalation
+## 9. An unattended run's rule answers an escalation — ✅ DONE (2026-12-10)
+NOTES (2026-12-10): the two tests are TestOnceRunsAnEscalationACoveringRuleAnswers (POSIX only) and TestOnceDeniesAnEscalationNoRuleCovers (cross-platform), sharing escalationSpec; they run over the built-in tool registry (Config.WorkspaceDir set, Tools nil) so the real `terminal` tool runs `touch escalated.txt`, and the marker file in the workspace proves ran / not ran; the rule test also asserts Result.Denied == 0, the denied one Result.Denied == 1.
 
 **What:** ADR 0113 consequences; `adr-0096-amend-1210`. The `AllowRules:` comment in `cmd/apogee/wire_config.go` says unattended gates "are refused before a rule is read", which the code contradicts.
 **Regression guard.** The rule-answered `run.Once` test skips off POSIX (`skipWithoutPOSIXShell`): on Windows `terminal` is no POSIX shell, so no rule matches while `stubConfiner` still reports `FSWrite`. The no-rule denied test stays cross-platform. The comment fix is checked by `! grep -n 'refused before a rule is read' cmd/apogee/wire_config.go`.

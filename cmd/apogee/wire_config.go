@@ -221,8 +221,9 @@ func projectConfig(
 		// The effective Allow rules (ADR 0096 §2, §3): every global rule, then every ADOPTED project
 		// rule — the loader has already set the proposed and rejected ones aside — that answer an
 		// ordinary gate without asking. They ride the Config so the engine applies them for every
-		// Driver; today only a session reaches an ordinary gate, since an unattended run's Approver
-		// denies and its gates are refused before a rule is read.
+		// Driver. The engine reads the rules before it consults the Approver, so in an unattended
+		// run, whose Approver denies every gate, a covering rule answers an ordinary gate (the
+		// escalation gate of ADR 0113 included) and nothing else does.
 		AllowRules: allowRulesFromOptions(opts),
 		// Whether the engine's context-fill notice is on (ADR 0077): the `context-fill-notice`
 		// key, default off. Not a Floor guard, so it is carried as is — no negation — beside

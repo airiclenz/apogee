@@ -444,6 +444,85 @@ func TestOnceDeniesAGatedActionWithoutParking(t *testing.T) {
 	}
 }
 
+// escalationMarker is the file the escalated call below creates in the workspace: its presence
+// after the run is the proof the call ran, its absence the proof it did not.
+const escalationMarker = "escalated.txt"
+
+// escalationRule is the Allow rule that covers escalatedTouchArgs' command line.
+var escalationRule = domain.AllowRule{Kind: domain.AllowRuleTerminal, Text: "touch", Layer: domain.AllowRuleGlobal}
+
+// escalatedTouchArgs is a `terminal` call that asks to run outside workspace confinement
+// (ADR 0113) and, when it runs, leaves escalationMarker behind.
+const escalatedTouchArgs = `{"command":"touch ` + escalationMarker + `","unconfined":true,"justification":"the file must be written outside the box"}`
+
+// escalationSpec is a confined Auto Firing over the built-in tools in ws, behind a fencing
+// confiner, whose model sends escalatedTouchArgs once and then answers.
+func escalationSpec(t *testing.T, ws string) Spec {
+	t.Helper()
+	up := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{
+		{When: &stubllm.Match{ToolResult: "terminal"}, Text: "done"},
+		{ToolCalls: []stubllm.ToolCall{{ID: "call_1", Name: "terminal", Arguments: escalatedTouchArgs}}},
+	}})
+	spec := planSpec(up.URL, "write the marker")
+	spec.Config.Mode = domain.ModeAuto
+	spec.Config.Unconfined = false // confined: the zero value, named for the reader
+	spec.Config.Confiner = stubConfiner{}
+	spec.Config.WorkspaceDir = ws
+	return spec
+}
+
+// TestOnceRunsAnEscalationACoveringRuleAnswers proves an unattended run's rules are read before its
+// denier (ADR 0113 consequences; adr-0096-amend-1210): an escalated terminal call in confined Auto
+// meets an ordinary gate, and a covering Allow rule on the Config answers it, so the call runs and
+// the denier is never asked.
+//
+// POSIX only: on Windows `terminal` hands its line to cmd.exe, which no Allow rule matches.
+func TestOnceRunsAnEscalationACoveringRuleAnswers(t *testing.T) {
+	t.Parallel()
+	skipWithoutPOSIXShell(t)
+
+	ws := t.TempDir()
+	spec := escalationSpec(t, ws)
+	spec.Config.AllowRules = []domain.AllowRule{escalationRule}
+
+	ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(30*time.Second))
+	defer cancel()
+
+	res, err := Once(ctx, spec)
+	if err != nil {
+		t.Fatalf("Once: %v", err)
+	}
+	if res.Denied != 0 {
+		t.Errorf("Result.Denied = %d, want 0 — the rule answers the gate before the denier is asked", res.Denied)
+	}
+	if _, err := os.Stat(filepath.Join(ws, escalationMarker)); err != nil {
+		t.Errorf("the escalated call did not run: %v", err)
+	}
+}
+
+// TestOnceDeniesAnEscalationNoRuleCovers is the other half: with no covering rule the escalation
+// gate reaches the denier, which refuses it, and the call does not run.
+func TestOnceDeniesAnEscalationNoRuleCovers(t *testing.T) {
+	t.Parallel()
+
+	ws := t.TempDir()
+	spec := escalationSpec(t, ws)
+
+	ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(30*time.Second))
+	defer cancel()
+
+	res, err := Once(ctx, spec)
+	if err != nil {
+		t.Fatalf("Once: %v", err)
+	}
+	if res.Denied != 1 {
+		t.Errorf("Result.Denied = %d, want 1", res.Denied)
+	}
+	if _, err := os.Stat(filepath.Join(ws, escalationMarker)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the escalated call ran (stat err %v); the denier must refuse it", err)
+	}
+}
+
 // TestOnceArmsTheSpecsSyncLaneBeforeTheFirstStep pins the ONE route a `reactions:` file's advise
 // and gate entries take into an unattended run (ADR 0076 A8). A Firing holds no Agent the Driver
 // can reach — Once constructs it — so the lane rides the Spec's Generation and Once seeds it into the
