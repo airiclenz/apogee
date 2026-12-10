@@ -2867,8 +2867,10 @@ load out instead of failing the Turn: it sends the request again after 1 s, then
 and every 8 s after that, for up to 10 minutes; Esc stops it. Each model call that starts such a
 wait says so once — `<server> is still loading its model (HTTP 503) — waiting up to 10m` — as a
 note in the TUI, a line on a headless run's stderr and in the daemon's log. On an entry that names a
-`fallback:` list it does not wait: the 503 is retried twice like any other 5xx and then
-starts the move described below, so `fallback-after:` decides how long the server gets.
+`fallback:` list a Turn does not wait: the 503 is retried twice like any other 5xx and then
+starts the move described below, so `fallback-after:` decides how long the server gets. A
+compaction's summary call is the exception: it never starts a move, so it waits the load out
+even on such an entry, as it would on one with no `fallback:`.
 
 **What starts a move.** Only a fault that would end the Turn today, and only once the
 [re-stream budget](#the-context-window-and-the-reply-stream) is spent: the server cannot be

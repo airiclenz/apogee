@@ -567,8 +567,8 @@ func (a *Agent) compactTranscriptChars() int {
 // under it when the reply carried any, and then one of the two causes below, because those are what
 // an operator acts on: another server, or a profile whose template honours the off rung. It
 // deliberately does not invite a retry (ADR 0046); the same fold meets the same cap. The cap it
-// names is the one the summariser request actually carried — Complete formats it with the maxTok
-// it set on the request, never the bare constant, so the number the reader sees is the number the
+// names is the one the summariser request actually carried — Complete formats it with the cap
+// set on the request, never the bare constant, so the number the reader sees is the number the
 // server was sent.
 //
 // The cause is chosen on what THIS request actually asked for — its own ThinkingEffort — and never
@@ -608,7 +608,10 @@ const cappedSummaryNotAskedCause = "the cap went on a reasoning pass this server
 // conversation untouched and — having no completed call to account for — emits no UsageEvent.
 // A TRANSIENT fault (Delta.Retryable) is re-streamed before it surfaces, under the Turn's own
 // re-stream budget and doubling hold-off, so a momentary 502 during a summary no longer fails the
-// fold.
+// fold. The summary call never consults the fallback resolver (ADR 0105, amendment 2026-12-10): it
+// waits out a server still loading its model even on an entry naming a `fallback:` list, and a
+// fault on an Upstream the seat has moved off since the request went out is resent on the current
+// one, after following the move's binding — as a Turn resends it.
 //
 // The summary call asks for NO reasoning — or, on a model with no off switch, the least it
 // allows — whatever the session's effort resolves to. Compaction is maintenance, not a Turn: the
@@ -645,21 +648,7 @@ type compactCompleter struct {
 }
 
 func (c compactCompleter) Complete(ctx context.Context, msgs []domain.Message) (string, error) {
-	// The summarizer request runs no Reactions, so nothing fires against it.
-	req := domain.NewRequest(c.a.cfg.Model, msgs, nil, c.a.budget(), c.a.turns.index)
-	temp, maxTok := compactTemperature, compactMaxTokens
-	req.SetSampling(domain.SamplingParams{Temperature: &temp, MaxTokens: &maxTok})
-
-	// No reasoning pass for the summarizer, wherever the "off" rung means off — this type's doc
-	// carries the incident and why the remaining dialects keep the session's resolved effort.
-	preq := c.a.toProviderRequest(req)
-	if c.offMeansOff() {
-		preq.ThinkingEffort = provider.EffortOff
-	}
-	// What the request itself ended up asking for decides which cause the capped-summary fault
-	// names — read here, off the request that actually goes out, so a session that pinned
-	// `effort: off` in its profile counts as having asked even on a dialect the override skips.
-	askedForNoReasoning := preq.ThinkingEffort == provider.EffortOff
+	preq := c.request(msgs)
 
 	// One summary stream, re-streamed on a TRANSIENT fault (Delta.Retryable — an in-band 502 an
 	// aggregator wrapped in an HTTP 200, a body cut mid-stream or by the idle timeout) up to the
@@ -689,6 +678,18 @@ func (c compactCompleter) Complete(ctx context.Context, msgs []domain.Message) (
 		}
 		if !summary.failed {
 			break
+		}
+		if c.a.faultedOnRetiredUpstream(summary) {
+			// The seat moved off the Upstream this request went out on while it streamed, so the
+			// fault is the retired server's: resend on the current one, spending nothing and
+			// asking the resolver nothing, as a Turn does (respondAndReview). A move carrying a
+			// binding this Agent has not applied yet — every production move, a sibling's rehome —
+			// is followed first and the request rebuilt for it: it was built for the primary's
+			// model, window and dialect (ADR 0105, amendment 2026-12-10).
+			if c.a.followUpstream() {
+				preq = c.request(msgs)
+			}
+			continue
 		}
 		if summary.retryable && restreamed < c.a.restreamBudget() {
 			rung := restreamed
@@ -738,11 +739,14 @@ func (c compactCompleter) Complete(ctx context.Context, msgs []domain.Message) (
 		if thinking != "" {
 			spent = fmt.Sprintf(", after roughly %d tokens of reasoning", c.a.tokens.EstimateTokens(len(thinking)))
 		}
+		// What the request itself ended up asking for decides which cause the fault names — read
+		// off the request that actually went out, so a session that pinned `effort: off` in its
+		// profile counts as having asked even on a dialect the override skips.
 		cause := cappedSummaryNotAskedCause
-		if askedForNoReasoning {
+		if preq.ThinkingEffort == provider.EffortOff {
 			cause = cappedSummaryAskedOffCause
 		}
-		return "", fmt.Errorf(cappedSummaryErrFmt, maxTok, spent, cause)
+		return "", fmt.Errorf(cappedSummaryErrFmt, *preq.Sampling.MaxTokens, spent, cause)
 	}
 
 	// A summary that DID say something before the cap cut it off is kept and marked, not faulted:
@@ -753,6 +757,29 @@ func (c compactCompleter) Complete(ctx context.Context, msgs []domain.Message) (
 		return visible + "\n\n" + summaryTruncatedMarker, nil
 	}
 	return visible, nil
+}
+
+// request builds the summary call's provider request for msgs against the Agent's binding as it
+// stands — rebuilt by Complete after it follows a move, since the model, window and dialect are
+// the binding's.
+func (c compactCompleter) request(msgs []domain.Message) provider.Request {
+	// The summarizer request runs no Reactions, so nothing fires against it.
+	req := domain.NewRequest(c.a.cfg.Model, msgs, nil, c.a.budget(), c.a.turns.index)
+	temp, maxTok := compactTemperature, compactMaxTokens
+	req.SetSampling(domain.SamplingParams{Temperature: &temp, MaxTokens: &maxTok})
+
+	// No reasoning pass for the summarizer, wherever the "off" rung means off — this type's doc
+	// carries the incident and why the remaining dialects keep the session's resolved effort.
+	preq := c.a.toProviderRequest(req)
+	if c.offMeansOff() {
+		preq.ThinkingEffort = provider.EffortOff
+	}
+	// A fold waits out a server still loading its model even on an entry naming a `fallback:`
+	// list: only a Turn's fault reaches the fallback resolver (consultFallback), so a fold that
+	// yielded the wait would give up on the load with nobody to move it, fault, and stand
+	// compaction down for the rest of the Exchange (ADR 0105, amendment 2026-12-10).
+	preq.SkipLoadingWait = false
+	return preq
 }
 
 // offMeansOff reports whether the server this Agent is bound to reads the off rung as "no

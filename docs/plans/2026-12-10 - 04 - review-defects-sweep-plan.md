@@ -131,7 +131,19 @@ internal/agent/state_test.go — TestRestoreSessionClearsCompactionLatches, newS
 - `! sed -n '/^func (l \*turnLifecycle) restore(/,/^}/p' internal/agent/turn.go | grep -q 'compactSatTokens = 0'`
 **Commit:** `fix(agent): /clear resets the compaction latches like a restore`
 
-## 6. A fold waits out a loading server and follows a retired Upstream
+## 6. A fold waits out a loading server and follows a retired Upstream — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): compactCompleter.Complete's request building moved into a new compactCompleter.request, so the fold can rebuild its request after following a move's binding (followUpstream); the capped-summary fault now reads its cap and its asked-for-no-reasoning cause off that request (*preq.Sampling.MaxTokens, preq.ThinkingEffort) instead of locals.
+
+NOTES (2026-12-10): test (a) uses WithMaxRetries(1) and two loading replies (about 3 s of real loading hold-off); test (b) builds the seat by hand (newSeatRig hard-wires faultScripts) with stubllm upstreams, a held `await` reply on the primary and a sibling child's FallbackSwitch rehome. Both tests fail with compact.go reverted.
+
+NOTES (2026-12-10): consequential edit — internal/agent/agent.go: made necessary by the fold never yielding the loading wait (FallbackListNamer's doc said the engine yields it exactly when NamesFallback is true)
+
+NOTES (2026-12-10): consequential edit — docs/manual/headless.md: made necessary by the fold waiting on a `fallback:` entry (the `upstream_loading` row said such a call never waits)
+
+NOTES (2026-12-10): consequential edit — .capcom/knowledge/decisions/adr-0075/adr-0075-amend-1110.md: made necessary by the fold waiting on a `fallback:` entry (dated blockquote under the clause it corrects)
+
+NOTES (2026-12-10): consequential edit — .capcom/knowledge/decisions/adr-0075.md: made necessary by the dated note in adr-0075-amend-1110, named on the Status line as the house rule requires
 
 **What:**
 **Goal:** a compaction request on a server entry with a `fallback:` list waits out a "loading" reply and then completes, and a compaction request whose Upstream was retired mid-request resends on the current Upstream; neither consults the fallback resolver. ADR 0105 carries a dated amendment stating this rule for a fold's call.

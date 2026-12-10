@@ -855,10 +855,11 @@ type FallbackLandingJoiner interface {
 // FallbackListNamer is the optional half of a FallbackResolver that tells the engine whether the
 // seat's bound server entry names a non-empty `fallback:` list. A server still loading its model
 // answers 503 with its loading reply, which the provider waits out patiently (up to ten minutes)
-// unless the request yields that wait (provider.Request.SkipLoadingWait); the engine yields it
-// exactly when NamesFallback answers true, so the resolver's own `fallback-after:` grace governs
-// a seat that has somewhere to fall over to, and a seat that has nowhere waits the load out (ADR
-// 0105). It is asked on every request, so it must answer from what it holds, without blocking. A
+// unless the request yields that wait (provider.Request.SkipLoadingWait); the engine yields it on a
+// Turn's request exactly when NamesFallback answers true, so the resolver's own `fallback-after:`
+// grace governs a seat that has somewhere to fall over to, and a seat that has nowhere waits the
+// load out (ADR 0105). A compaction summary's call never yields it, since no resolver acts on its
+// fault (adr-0105-amend-1210). It is asked on every request, so it must answer from what it holds, without blocking. A
 // resolver without it is read as naming one — an embedder that installed a resolver meant its
 // grace to govern — and a seat with no resolver never yields the wait.
 type FallbackListNamer interface {

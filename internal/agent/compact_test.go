@@ -20,10 +20,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/provider"
 	"github.com/airiclenz/apogee/internal/stubllm"
+	"github.com/airiclenz/apogee/internal/testtime"
 )
 
 // overflowResponder is the upstream for the "prompt too long" path: it answers every request with
@@ -1526,5 +1528,137 @@ func TestCompactionFinished_ADelegateFoldFiresNone(t *testing.T) {
 	}
 	if got := runner.foldCalls(); len(got) != 0 {
 		t.Errorf("a delegate's fold announced %+v, want none", got)
+	}
+}
+
+// foldOnFallbackHistory is the history the fallback-seat fold tests hand the summary call.
+var foldOnFallbackHistory = []domain.Message{
+	{Role: domain.RoleUser, Content: "the history to fold"},
+	{Role: domain.RoleAssistant, Content: "a reply in it"},
+}
+
+// TestFoldWaitsOutALoadingServerOnAFallbackEntry pins a fold's call on an entry naming a
+// `fallback:` list (ADR 0105, amendment 2026-12-10): a server still loading its model is waited out
+// and the summary completes, where a Turn's request would yield the wait to the resolver. Two
+// loading replies outlast the one-retry ladder, so a fold that yielded the wait would fault there
+// — and the resolver, which only a Turn's fault reaches, is never asked.
+func TestFoldWaitsOutALoadingServerOnAFallbackEntry(t *testing.T) {
+	t.Parallel()
+
+	loading := stubllm.Turn{HTTP: &stubllm.HTTPReply{
+		Status: http.StatusServiceUnavailable,
+		Body:   `{"error":{"code":503,"message":"Loading model","type":"unavailable_error"}}`,
+	}}
+	server := stubllm.InProcess(t, stubllm.Script{Model: testModel, Turns: []stubllm.Turn{loading, loading, {Text: "the summary"}}})
+	client := provider.NewClient("http://stubllm", testModel,
+		provider.WithHTTPClient(&http.Client{Transport: server.Transport()}),
+		provider.WithMaxRetries(1),
+		provider.WithRetryBaseDelay(time.Millisecond),
+	)
+	resolver := namingResolver{stubResolver: resolverAnswering(FallbackNone), names: true}
+	sink := &recordingSink{}
+	a := newFallbackAgent(t, sink, client, resolver)
+
+	summary, err := compactCompleter{a: a}.Complete(context.Background(), foldOnFallbackHistory)
+	if err != nil {
+		t.Fatalf("Complete: %v; want the load waited out", err)
+	}
+	if summary != "the summary" {
+		t.Errorf("summary = %q, want the loaded server's", summary)
+	}
+	if n := len(server.Requests()); n != 3 {
+		t.Errorf("server requests = %d, want 3 — two loading replies waited out, then the summary", n)
+	}
+	if seen := resolver.seen(); len(seen) != 0 {
+		t.Errorf("resolver reports = %+v, want none — a fold never consults the fallback", seen)
+	}
+	if n := len(loadingEvents(sink)); n != 1 {
+		t.Errorf("UpstreamLoadingEvents = %d, want the one notice the waited call owes", n)
+	}
+}
+
+// TestFoldFollowsARetiredUpstreamAndResends pins a fold whose Upstream a sibling retired while the
+// summary call was in flight (ADR 0105, amendment 2026-12-10): the sibling's FallbackSwitch rehomes
+// the seat with its binding, the fold's held request then faults on the server the seat left, and
+// the fold follows the binding and resends on the fallback with the fallback's model — asking the
+// resolver nothing, since it already answered for that server.
+func TestFoldFollowsARetiredUpstreamAndResends(t *testing.T) {
+	t.Parallel()
+
+	unavailable := &stubllm.HTTPReply{Status: http.StatusServiceUnavailable, Body: `{"error":{"message":"overloaded"}}`}
+	primary := scriptResponder(t, stubllm.Script{Turns: []stubllm.Turn{
+		{HTTP: unavailable, Await: "moved"}, // the fold's request, answered once the seat has moved
+		{HTTP: unavailable, Repeat: true},   // the sibling's, whose fault moves the seat
+	}})
+	spare := scriptResponder(t, stubllm.Script{Model: spareModel, Turns: []stubllm.Turn{
+		{Text: "the sibling's reply"},
+		{Text: "the summary"},
+	}})
+	resolver := &stubResolver{answer: func(context.Context, FallbackReport) FallbackAnswer { return spareAnswer() }}
+
+	sink := newLockedSink()
+	cfg := baseConfig(sink)
+	cfg.Endpoint = seatPrimaryEndpoint
+	cfg.ServerName = "box"
+	cfg.Context.MaxContextTokens = 1_000_000
+	parent, err := newAgent(cfg, primary)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	shortRestreamHoldoff(t, parent)
+	parent.seating.fallback = resolver
+	parent.dial = dialerAnswering(func(endpoint string) provider.Responder {
+		if endpoint == seatSpareEndpoint {
+			return spare
+		}
+		return primary
+	}).dial
+	sibling, err := parent.newChildAgent("call_sibling", "the delegated task sibling", "sibling")
+	if err != nil {
+		t.Fatalf("newChildAgent: %v", err)
+	}
+
+	type folded struct {
+		summary string
+		err     error
+	}
+	done := make(chan folded, 1)
+	go func() {
+		summary, err := compactCompleter{a: parent}.Complete(context.Background(), foldOnFallbackHistory)
+		done <- folded{summary, err}
+	}()
+	testtime.Eventually(t, testtime.Budget(5*time.Second), func() bool { return primary.calls() == 1 },
+		"the fold's request to reach the primary")
+
+	stepOnce(t, sibling, "move the seat while the fold streams")
+	primary.server.Release("moved")
+
+	var got folded
+	select {
+	case got = <-done:
+	case <-time.After(testtime.Budget(10 * time.Second)):
+		t.Fatal("the fold did not finish after its Upstream was retired")
+	}
+	if got.err != nil {
+		t.Fatalf("Complete: %v; want the fold resent on the fallback", got.err)
+	}
+	if got.summary != "the summary" {
+		t.Errorf("summary = %q, want the fallback's", got.summary)
+	}
+	if n := len(resolver.seen()); n != 1 {
+		t.Errorf("resolver reports = %d, want 1 — the sibling's; the fold asks nothing", n)
+	}
+	if n := primary.calls(); n != 2 {
+		t.Errorf("primary requests = %d, want the fold's and the sibling's", n)
+	}
+	if n := spare.calls(); n != 2 {
+		t.Fatalf("spare requests = %d, want the sibling's resend and the fold's", n)
+	}
+	if model := spare.last().Model; model != spareModel {
+		t.Errorf("the fold's resend named model %q, want the fallback's %q", model, spareModel)
+	}
+	if parent.seating.appliedGen != 1 || parent.cfg.ServerName != "spare" {
+		t.Errorf("parent appliedGen=%d server=%q, want the binding followed: 1 and spare",
+			parent.seating.appliedGen, parent.cfg.ServerName)
 	}
 }
