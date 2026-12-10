@@ -109,7 +109,10 @@ NOTES (2026-12-10): per the item's regression guard, terminalArgs is unchanged (
 **Commit:** `feat(agent): offer terminal escalation only in confined Auto`
 Depends on item 3.
 
-## 5. An escalated call resolves to an ordinary gate
+## 5. An escalated call resolves to an ordinary gate — ✅ DONE (2026-12-10)
+NOTES (2026-12-10): the dispatch tests are one table, TestAllowRuleAnswersAnEscalatedCall (rule answers + runs unboxed; no rule + deny → not run; Tier-2 skips the rule; Reaction `ask` skips the rule; plain call in the same cell runs confined as the contrast), placed beside TestAllowRuleAnswersAutosUnconfinableGate; ruleTerminal gained the `confined *bool` field that records domain.ConfinementFromContext.
+NOTES (2026-12-10): the escalation rows join TestResolve_LadderTable through a second widening struct (tableRow embeds ladderRow + escalation), because the scratch rows are positional literals of ladderRow; the unforced-gate shape (no box, no remedy, cache key set), the Tier-2 forced-but-unboxed case and the no-Approver refusal live in a new TestResolve_EscalatedGate.
+NOTES (2026-12-10): the helper is tools.CanonicalArgsWithout(raw, omitted...); canonicalObject's emit half was extracted into emitCanonicalObject so both share one emitter. The cache key leaves out only `justification` and only for `terminal` (gateKeyOmittedArguments); `unconfined` stays in the key.
 
 **What:** ADR 0113 decisions 2, 5, 6, 10; `adr-0096-amend-1210`.
 **Regression guard.** The dispatch test proves "no Confinement on ctx" through a pointer field on `ruleTerminal` that records `domain.ConfinementFromContext` (the double reads no ctx today, and `subprocTool` is no `posixShellReporter`, so no rule covers it). The `justification`-stripping helper lives beside `tools.CanonicalArgs` in `internal/tools/tools.go` (tests in `tools_test.go`; `canonical.go` does not exist) and strips the key by its folded spelling (`domain.FoldArgumentKey`). The Goal's code-shape clauses bind as outcomes: the gate's reason says the model asks to run this command outside workspace confinement; an allowed escalated call executes with no Confinement on ctx.

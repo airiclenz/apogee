@@ -974,7 +974,7 @@ func repeatedArgumentKeysResult(call domain.ToolCall) (domain.ToolResult, bool) 
 // ConfineToWorkspace() under its lock, so a /confine toggle from the UI lands on the next call
 // exactly as a Shift+Tab mode change does), the backend caps probe, the precomputed on-disk
 // write-target check (the one I/O-tainted fact — resolve() does
-// none), the sub-agent depth bound, whether an Approver is configured, and the confinement box
+// none), whether a terminal call asks to escalate (escalationRequested), the sub-agent depth bound, whether an Approver is configured, and the confinement box
 // a Confine verdict would run inside. It is dispatch's fact-gathering; the verdict logic lives
 // entirely in resolve(). The two facts it never gathers are set by its caller on what this returns:
 // workflowScriptDir, since only runScriptCall (recipe.go) knows a call is a recipe's script stage,
@@ -993,6 +993,7 @@ func (a *Agent) resolutionInput(tool domain.Tool, call domain.ToolCall, guard se
 		writeTargetInScratch:   target.inScratch,
 		writeEscapeTarget:      target.escape,
 		writeTarget:            target.real,
+		escalationRequested:    escalationRequested(call),
 		scratchDir:             a.ScratchDir(),
 		atDepthBound:           a.depth >= a.maxDepth(),
 		maxDepth:               a.maxDepth(),
@@ -1001,6 +1002,25 @@ func (a *Agent) resolutionInput(tool domain.Tool, call domain.ToolCall, guard se
 		approverPresent:        a.cfg.Approver != nil,
 		box:                    a.confinementBox(),
 	}
+}
+
+// escalationRequested reports whether call is a `terminal` call that sets `unconfined: true` — the
+// model asking to run it outside the workspace confinement (ADR 0113 decision 1). It reads the
+// call's own arguments only (no I/O), through stdlib JSON as every reader of them does, so the key
+// matches in any case the executor's decode would accept. Anything but a JSON true — the flag
+// absent, false, a string, arguments that do not decode — is no request, and leaves the call on its
+// ordinary row. Whether the request changes the verdict is resolve()'s to decide (escalationGated).
+func escalationRequested(call domain.ToolCall) bool {
+	if call.Tool != shellToolName {
+		return false
+	}
+	var args struct {
+		Unconfined bool `json:"unconfined"`
+	}
+	if err := json.Unmarshal(call.Arguments, &args); err != nil {
+		return false
+	}
+	return args.Unconfined
 }
 
 // wrapUpOutput is the path resolve's wrap-up row keys on: the delegation's `output_path` as its

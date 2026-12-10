@@ -79,6 +79,14 @@ const (
 	// no one's approval, so a Tier-2 match refuses where every other mode gates. The verb is the
 	// matched rule's reason.
 	planScriptForcedReasonFormat = "plan mode runs a recipe script only confined and never on an approval, and the dangerous-action guard asks for one: %s"
+	// escalationGateReason is the Approval reason for an escalated terminal call (ADR 0113
+	// decisions 2 and 7): apogee's own words for what the model asked, while the model's own
+	// justification stays in the arguments block as untrusted text.
+	escalationGateReason = "the model asks to run this command outside workspace confinement"
+	// escalationJustificationArgument is the terminal argument carrying the model's reason for an
+	// escalated call (ADR 0113 decision 1). The gate's allow-for-session key leaves it out
+	// (gateKeyOmittedArguments), so a remembered yes is keyed by what runs, not by the prose.
+	escalationJustificationArgument = "justification"
 )
 
 // resolutionKind is the class of verdict resolve() computes for one tool call. It is the
@@ -293,6 +301,14 @@ type resolutionInput struct {
 	// The wrap-up row refuses a call that has the first without the second.
 	wrapUpOutput       string
 	writesWrapUpOutput bool
+	// escalationRequested is precomputed by dispatch from the call's own arguments (no I/O):
+	// whether a `terminal` call sets `unconfined: true`, asking to run this one call outside the
+	// workspace confinement (ADR 0113 decision 1). It moves the call off its row in exactly one
+	// cell — Auto, confine-to-workspace on, a backend that fences the filesystem — where the call
+	// would be Confined and meets an ordinary gate instead (escalationGated); every other cell
+	// resolves the call as if the flag were absent. The engine never sets it (decision 10): a
+	// recipe's script stage builds its own arguments without the flag.
+	escalationRequested bool
 	// approverPresent reports whether an Approver is configured (a gate with none refuses).
 	approverPresent bool
 	// box is the prebuilt confinement box a Confine verdict carries.
@@ -583,7 +599,13 @@ func resolveLadderAuto(in resolutionInput, class tools.ToolClass) resolution {
 		// MCP executes in a server Apogee cannot fence: gate (server-grain allow-for-session).
 		return resolution{kind: resolveGate}
 	case tools.ClassSubprocess:
-		// Confine if the backend can, else gate ("confine if you can, gate if you can't").
+		// Confine if the backend can, else gate ("confine if you can, gate if you can't"). An
+		// escalated call asks to leave the box the backend could give, so it meets the ordinary
+		// gate Auto gives a call it cannot confine (ADR 0113 decision 2): not forced, so an Allow
+		// rule or a session yes may answer it, and an allow runs it with no box (executeRun).
+		if escalationGated(in) {
+			return resolution{kind: resolveGate}
+		}
 		if in.fsConfineAvailable {
 			return resolution{kind: resolveConfine}
 		}
@@ -592,6 +614,17 @@ func resolveLadderAuto(in resolutionInput, class tools.ToolClass) resolution {
 		// A write-capable tool Apogee cannot vouch for: gate.
 		return resolution{kind: resolveGate}
 	}
+}
+
+// escalationGated reports whether a subprocess call is an escalation in the one cell escalation
+// applies to (ADR 0113 decision 2): the model asked to run it unconfined, the mode is Auto,
+// confine-to-workspace is on and the backend can fence the filesystem — the cell where the call
+// would otherwise be Confined. Outside that cell the flag changes nothing: Plan refuses, the
+// middle rungs and an unfencing host already gate, and Auto with confinement off already runs
+// unboxed. The ladder's gate and the gate's reason both read it, so the verdict and the words the
+// Approver reads for it cannot disagree about which cell they are in.
+func escalationGated(in resolutionInput) bool {
+	return in.escalationRequested && in.mode == domain.ModeAuto && in.confineToWorkspace && in.fsConfineAvailable
 }
 
 // applyOverlays folds the leaf-verdict overlays onto the bare ladder verdict, in order (D5):
@@ -833,8 +866,12 @@ func gateCacheKey(tool domain.Tool, call domain.ToolCall) string {
 // empty key on both sides (approvalCache.Allowed / .Allow), so a call whose arguments cannot be
 // pinned down is asked about every time rather than remembered under a key that might not
 // describe it.
+//
+// The arguments gateKeyOmittedArguments names for the tool are left out of that canonical form
+// (tools.CanonicalArgsWithout): the escalation justification is prose shown to the approver,
+// never something the executor runs, so two calls differing only in it are one decision.
 func argumentsDigest(call domain.ToolCall) (string, bool) {
-	canonical, err := tools.CanonicalArgs(call.Arguments)
+	canonical, err := tools.CanonicalArgsWithout(call.Arguments, gateKeyOmittedArguments(call.Tool)...)
 	if err != nil {
 		return "", false
 	}
@@ -844,6 +881,18 @@ func argumentsDigest(call domain.ToolCall) (string, bool) {
 	material = append(material, canonical...)
 	sum := sha256.Sum256(material)
 	return hex.EncodeToString(sum[:]), true
+}
+
+// gateKeyOmittedArguments names the arguments a gate's allow-for-session key leaves out for the
+// named tool: terminal's escalation justification (ADR 0113 decision 5 — the session yes is keyed
+// by the command, workdir and timeout), and nothing for any other tool. Every other argument
+// stays in the key, the `unconfined` flag among them, so a session yes to an escalated call is
+// remembered for the escalated call alone.
+func gateKeyOmittedArguments(toolName string) []string {
+	if toolName == shellToolName {
+		return []string{escalationJustificationArgument}
+	}
+	return nil
 }
 
 // finishConfine completes a Confine leaf: it attaches the prebuilt box and the precomputed
@@ -940,7 +989,14 @@ func gateReason(in resolutionInput) (reason, remedy string) {
 // opposite (dated 2026-08-11). The three-term test spells the cell out: confineToWorkspace ==
 // false in Auto cannot reach a subprocess gate today (resolveLadderAuto auto-runs it), so that
 // term documents the cell rather than carrying live logic.
+//
+// An escalated call (escalationGated) is gated in the cell where the backend COULD fence it, so
+// its reason is the model's request, in apogee's own words, and it carries no remedy: the box
+// works, and the user's answer is the whole decision.
 func subprocessGateReason(in resolutionInput) (reason, remedy string) {
+	if escalationGated(in) {
+		return escalationGateReason, ""
+	}
 	if in.mode == domain.ModeAuto && in.confineToWorkspace && !in.fsConfineAvailable {
 		return "subprocess execution (confinement unavailable on this host)", confineUnavailableRemedy
 	}

@@ -118,6 +118,52 @@ func TestCanonicalArgs(t *testing.T) {
 	})
 }
 
+// TestCanonicalArgsWithout pins the omitting spelling the escalation's allow-for-session key is
+// taken from: the named top-level argument is gone in any key case, every other argument keeps
+// its canonical form, and arguments CanonicalArgs rejects stay rejected.
+func TestCanonicalArgsWithout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		raw     string
+		omitted []string
+		want    string
+	}{
+		{"the named argument is left out", `{"command":"git push","justification":"push it","unconfined":true}`, []string{"justification"}, `{"command":"git push","unconfined":true}`},
+		{"another key case is left out too", `{"command":"git push","Justification":"push it"}`, []string{"justification"}, `{"command":"git push"}`},
+		{"the omitted name folds as well", `{"command":"git push","justification":"push it"}`, []string{"Justification"}, `{"command":"git push"}`},
+		{"a nested key of that name stays", `{"o":{"justification":"x"}}`, []string{"justification"}, `{"o":{"justification":"x"}}`},
+		{"arguments without it are unchanged", `{ "workdir":"w", "command":"ls" }`, []string{"justification"}, `{"command":"ls","workdir":"w"}`},
+		{"no omitted name is CanonicalArgs", `{"justification":"x"}`, nil, `{"justification":"x"}`},
+		{"empty arguments are the empty object", "", []string{"justification"}, `{}`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := CanonicalArgsWithout(json.RawMessage(tc.raw), tc.omitted...)
+
+			if err != nil {
+				t.Fatalf("CanonicalArgsWithout(%q) returned err %v, want it canonicalised", tc.raw, err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("CanonicalArgsWithout(%q) = %s, want %s", tc.raw, got, tc.want)
+			}
+		})
+	}
+
+	t.Run("arguments CanonicalArgs rejects stay rejected", func(t *testing.T) {
+		t.Parallel()
+		for _, raw := range []string{`{"a":`, `{"justification":"x","Justification":"y"}`} {
+			if got, err := CanonicalArgsWithout(json.RawMessage(raw), "justification"); err == nil {
+				t.Errorf("CanonicalArgsWithout(%q) = %s with no error, want the refusal CanonicalArgs gives", raw, got)
+			}
+		}
+	})
+}
+
 // TestEscapeRowBreaks pins the row-break escaper's contract: the two line-break characters
 // come back as their backslash-letter spellings and nothing else in the string moves — a path
 // that merely CONTAINS a backslash (every Windows path) must survive byte-for-byte.

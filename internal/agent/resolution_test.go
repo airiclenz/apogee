@@ -222,7 +222,31 @@ func TestResolve_LadderTable(t *testing.T) {
 		ladderRow{ladderCase{"WS-scratch/auto-confine", wsw, domain.ModeAuto, true, true, true, resolveRun, "", security.AuditAllowed}, true, scratch},
 	)
 
-	for _, tc := range rows {
+	// The escalation column (ADR 0113 decision 2): a terminal call that asks to run unconfined
+	// moves off its row in ONE cell — Auto, confine-to-workspace on, a backend that fences — where
+	// it meets an ordinary (unforced) gate naming the request instead of being Confined. Every
+	// other cell resolves it exactly as the plain call's row above. tableRow widens ladderRow by
+	// the request, so the positional scratch rows above stay as written.
+	type tableRow struct {
+		ladderRow
+		escalation bool
+	}
+	table := make([]tableRow, 0, len(rows)+7)
+	for _, row := range rows {
+		table = append(table, tableRow{ladderRow: row})
+	}
+	escalated := func(c ladderCase) tableRow { return tableRow{ladderRow: ladderRow{ladderCase: c}, escalation: true} }
+	table = append(table,
+		escalated(ladderCase{"escalated/plan", sub, domain.ModePlan, true, true, true, resolveRefuse, planRefusalReason, ""}),
+		escalated(ladderCase{"escalated/ask-before", sub, domain.ModeAskBefore, true, true, true, resolveGate, "subprocess execution", security.AuditAllowed}),
+		escalated(ladderCase{"escalated/allow-edits", sub, domain.ModeAllowEdits, true, true, true, resolveGate, "subprocess execution", security.AuditAllowed}),
+		escalated(ladderCase{"escalated/auto-confine-caps-suff", sub, domain.ModeAuto, true, true, true, resolveGate, escalationGateReason, security.AuditAllowed}),
+		escalated(ladderCase{"escalated/auto-confine-caps-insuff", sub, domain.ModeAuto, true, false, true, resolveGate, "subprocess execution (confinement unavailable on this host)", security.AuditAllowed}),
+		escalated(ladderCase{"escalated/auto-noconfine", sub, domain.ModeAuto, false, true, true, resolveRun, "", security.AuditAllowed}),
+		escalated(ladderCase{"escalated/unknown-mode", sub, badMode, true, true, true, resolveGate, "subprocess execution", security.AuditAllowed}),
+	)
+
+	for _, tc := range table {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			in := resolutionInput{
@@ -235,6 +259,7 @@ func TestResolve_LadderTable(t *testing.T) {
 				writeTargetInWorkspace: tc.writeIn,
 				writeTargetInScratch:   tc.inScratch,
 				scratchDir:             tc.scratchDir,
+				escalationRequested:    tc.escalation,
 				approverPresent:        true,
 				box:                    domain.ConfinementBox{WorkspaceRoot: ws},
 			}
@@ -363,6 +388,75 @@ func TestResolve_GateRemedy(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestResolve_EscalatedGate pins the shape of the gate an escalated terminal call meets in
+// confined Auto (ADR 0113 decisions 2, 4, 6): an ordinary gate — unforced, so a rule or a session
+// yes may answer it — whose allow runs the call with no box (no box, no confineOnAllow, no
+// fallback) and which offers no remedy, since the backend's fence works. A Tier-2 match still
+// forces the look, and the forced allow still runs unboxed; with no Approver the call is refused.
+func TestResolve_EscalatedGate(t *testing.T) {
+	t.Parallel()
+
+	sub := &subprocTool{name: "terminal"}
+	escalatedIn := func(guard security.PreCheck, approverPresent bool) resolutionInput {
+		return resolutionInput{
+			mode:                   domain.ModeAuto,
+			call:                   domain.ToolCall{ID: "c1", Tool: sub.Name(), Arguments: json.RawMessage(`{"command":"git push","unconfined":true}`)},
+			tool:                   sub,
+			guard:                  guard,
+			confineToWorkspace:     true,
+			fsConfineAvailable:     true,
+			writeTargetInWorkspace: true,
+			escalationRequested:    true,
+			approverPresent:        approverPresent,
+			box:                    domain.ConfinementBox{WorkspaceRoot: "/ws"},
+		}
+	}
+	assertUnboxed := func(t *testing.T, got resolution) {
+		t.Helper()
+		if got.confineOnAllow || got.fallback != nil || got.box.WorkspaceRoot != "" {
+			t.Errorf("confineOnAllow %v, fallback %v, box %+v — an allowed escalation runs with no box",
+				got.confineOnAllow, got.fallback, got.box)
+		}
+	}
+
+	t.Run("an ordinary gate that runs unboxed", func(t *testing.T) {
+		t.Parallel()
+
+		got := resolve(escalatedIn(proceed, true))
+
+		if got.kind != resolveGate || got.force {
+			t.Fatalf("kind %s, force %v — want an unforced gate", got.kind, got.force)
+		}
+		if got.reason != escalationGateReason || got.remedy != "" {
+			t.Errorf("reason/remedy = %q/%q, want %q and no remedy", got.reason, got.remedy, escalationGateReason)
+		}
+		if got.cacheKey == "" {
+			t.Error("cacheKey is empty — a session yes could never be remembered for the escalated call")
+		}
+		assertUnboxed(t, got)
+	})
+
+	t.Run("a Tier-2 match forces the look and still runs unboxed", func(t *testing.T) {
+		t.Parallel()
+		forceGuard := security.PreCheck{Outcome: security.GuardForceApproval, Reason: "push", Audit: security.AuditDangerousForceApproval}
+
+		got := resolve(escalatedIn(forceGuard, true))
+
+		assertForcedGate(t, got, sub.Name())
+		assertUnboxed(t, got)
+	})
+
+	t.Run("no Approver refuses", func(t *testing.T) {
+		t.Parallel()
+
+		got := resolve(escalatedIn(proceed, false))
+
+		if got.kind != resolveRefuse || got.reason != noApproverReason {
+			t.Errorf("kind %s, reason %q — want the no-Approver refusal", got.kind, got.reason)
+		}
+	})
 }
 
 // TestResolve_ConfineFallbackRemedy pins the runtime-demote half of the pair: the demote gate
@@ -1088,6 +1182,25 @@ func TestGateCacheKey_ArgumentGrain(t *testing.T) {
 		reordered := keyFor(sub, "{ \"workdir\" : \"/w\" ,\n  \"command\" : \"npm test\" }")
 		if ordered != reordered {
 			t.Errorf("keys = %q vs %q, want one key — key order and whitespace are not a new decision", ordered, reordered)
+		}
+	})
+
+	// An escalated terminal call's session yes is keyed by what runs — command, workdir, timeout
+	// and the flag itself — never by the model's justification (ADR 0113 decision 5).
+	t.Run("the escalation justification is not a new decision", func(t *testing.T) {
+		t.Parallel()
+		first := keyFor(sub, `{"command":"git push","unconfined":true,"justification":"push the fix"}`)
+		second := keyFor(sub, `{"command":"git push","unconfined":true,"justification":"the user asked"}`)
+		upper := keyFor(sub, `{"command":"git push","unconfined":true,"Justification":"another reason"}`)
+		other := keyFor(sub, `{"command":"git fetch","unconfined":true,"justification":"push the fix"}`)
+		if first == "" {
+			t.Fatal("cacheKey is empty for an escalated call, which could then never be allowed for the Session")
+		}
+		if first != second || first != upper {
+			t.Errorf("keys = %q / %q / %q, want one key — the justification is not what runs", first, second, upper)
+		}
+		if first == other {
+			t.Errorf("git push and git fetch share key %q — the command must stay in the key", first)
 		}
 	})
 

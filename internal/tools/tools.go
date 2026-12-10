@@ -153,6 +153,34 @@ func CanonicalArgs(raw json.RawMessage) ([]byte, error) {
 	return canonicalJSON(trimmed)
 }
 
+// CanonicalArgsWithout is CanonicalArgs with the named top-level arguments left out of the
+// canonical form, for a decision that must not tell two calls apart by an argument the executor
+// never acts on — today the escalation `justification` (ADR 0113), the model's prose reason for a
+// terminal call, which the allow-for-session key a Gate carries leaves out so a remembered yes
+// answers the same command, workdir and timeout whatever the reason given (internal/agent). Each
+// omitted name is matched by its folded spelling (domain.FoldArgumentKey), the one every reader of
+// an argument object shares, so `Justification` is left out exactly as `justification` is.
+//
+// Every other key stays, and the rest of the contract is CanonicalArgs': arguments it reports as
+// an error are an error here too, before anything is omitted. Arguments that are not an object, or
+// an empty omitted list, come back as CanonicalArgs gives them.
+func CanonicalArgsWithout(raw json.RawMessage, omitted ...string) ([]byte, error) {
+	canonical, err := CanonicalArgs(raw)
+	if err != nil || len(omitted) == 0 || canonical[0] != '{' {
+		return canonical, err
+	}
+	// The canonical object's keys are already folded and collision-free, so deleting the folded
+	// name removes exactly the one parameter the executor would have decoded under it.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(canonical, &fields); err != nil {
+		return nil, err
+	}
+	for _, name := range omitted {
+		delete(fields, domain.FoldArgumentKey(name))
+	}
+	return emitCanonicalObject(fields)
+}
+
 // canonicalJSON canonicalises one already-validated JSON value: an object is re-emitted with its
 // keys sorted, an array keeps its wire order (order is meaning there), and any scalar is
 // compacted, which loses only insignificant whitespace.
@@ -202,6 +230,12 @@ func canonicalObject(raw json.RawMessage) ([]byte, error) {
 		}
 		folded[fold] = value
 	}
+	return emitCanonicalObject(folded)
+}
+
+// emitCanonicalObject writes fields, whose keys are already folded, as one JSON object with its
+// keys sorted and each value canonicalised (canonicalJSON).
+func emitCanonicalObject(folded map[string]json.RawMessage) ([]byte, error) {
 	keys := make([]string, 0, len(folded))
 	for key := range folded {
 		keys = append(keys, key)

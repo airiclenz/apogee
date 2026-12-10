@@ -3053,9 +3053,12 @@ func TestDispatch_SerialDelegationPanicRecoversAtTheChildBoundary(t *testing.T) 
 
 // ruleTerminal is a `terminal` double that states its shell the way *tools.Terminal does
 // (POSIXShell), so a test can put the matcher in front of a POSIX shell or of one it cannot read.
+// confined, when set, records whether its last run found a Confinement on its context — how a test
+// tells a boxed run from an unboxed one.
 type ruleTerminal struct {
-	isPOSIX bool
-	ran     *int
+	isPOSIX  bool
+	ran      *int
+	confined *bool
 }
 
 func (t ruleTerminal) Name() string            { return shellToolName }
@@ -3065,9 +3068,12 @@ func (t ruleTerminal) ReadOnly() bool          { return false }
 func (t ruleTerminal) Subprocess() bool        { return true }
 func (t ruleTerminal) POSIXShell() bool        { return t.isPOSIX }
 
-func (t ruleTerminal) Execute(_ context.Context, call domain.ToolCall) (domain.ToolResult, error) {
+func (t ruleTerminal) Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error) {
 	if t.ran != nil {
 		*t.ran++
+	}
+	if t.confined != nil {
+		_, *t.confined = domain.ConfinementFromContext(ctx)
 	}
 	return domain.ToolResult{CallID: call.ID, Content: "ok"}, nil
 }
@@ -3478,6 +3484,97 @@ func TestAllowRuleAnswersAutosUnconfinableGate(t *testing.T) {
 	approvals := approvalEvents(sink.events)
 	if len(approvals) != 1 || approvals[0].Decision != domain.ApprovalAllowedByRule {
 		t.Errorf("approvals = %+v, want the gate answered by the rule", approvals)
+	}
+}
+
+// escalatedGoTestCall is goTestCall with the escalation arguments (ADR 0113): the model asks to run
+// it outside the workspace confinement.
+func escalatedGoTestCall() domain.ToolCall {
+	return domain.ToolCall{ID: "c1", Tool: shellToolName,
+		Arguments: []byte(`{"command":"go test ./...","unconfined":true,"justification":"the tests log in"}`)}
+}
+
+// An escalated terminal call in confined Auto meets an ordinary gate (ADR 0113 decisions 2, 5, 6;
+// adr-0096-amend-1210): a covering rule answers it and it runs with no box, a denied gate does not
+// run it, and a Tier-2 forced look or a Reaction's `ask` skips the rule but still runs the call
+// unboxed on a yes. The
+// plain call in the same cell is the contrast: it runs confined and meets no gate at all.
+func TestAllowRuleAnswersAnEscalatedCall(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name         string
+		call         domain.ToolCall
+		rules        []domain.AllowRule
+		dangerous    []domain.DangerousRule
+		reactions    []domain.Reaction
+		decision     domain.ApprovalDecision
+		wantAsked    int
+		wantRan      int
+		wantByRule   bool
+		wantConfined bool
+	}{
+		{
+			name: "a covering rule runs it unboxed", call: escalatedGoTestCall(),
+			rules: []domain.AllowRule{goTestRule}, decision: domain.ApprovalDeny,
+			wantAsked: 0, wantRan: 1, wantByRule: true,
+		},
+		{
+			name: "no rule and a denying Approver do not run it", call: escalatedGoTestCall(),
+			decision:  domain.ApprovalDeny,
+			wantAsked: 1, wantRan: 0,
+		},
+		{
+			name: "a Tier-2 forced look skips the rule", call: escalatedGoTestCall(),
+			rules:     []domain.AllowRule{goTestRule},
+			dangerous: []domain.DangerousRule{{ID: "slow-tests", Pattern: `go test`, Tier: domain.DangerousTierAsk, Reason: "slow"}},
+			decision:  domain.ApprovalAllow,
+			wantAsked: 1, wantRan: 1,
+		},
+		{
+			name: "a Reaction's ask skips the rule", call: escalatedGoTestCall(),
+			rules:     []domain.AllowRule{goTestRule},
+			reactions: []domain.Reaction{goGate("warden", domain.GateDecision{Verdict: domain.GateAsk, Reason: "look"})},
+			decision:  domain.ApprovalAllow,
+			wantAsked: 1, wantRan: 1,
+		},
+		{
+			name: "the plain call runs confined", call: goTestCall(),
+			rules: []domain.AllowRule{goTestRule}, decision: domain.ApprovalDeny,
+			wantAsked: 0, wantRan: 1, wantConfined: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sink := &recordingSink{}
+			approver := &fakeApprover{decision: tc.decision}
+			ran := 0
+			confined := false
+			cfg := autoConfigWS(sink, &fakeConfiner{caps: capsBoth()}, true, t.TempDir(),
+				ruleTerminal{isPOSIX: true, ran: &ran, confined: &confined})
+			cfg.Approver = approver
+			cfg.AllowRules = tc.rules
+			cfg.DangerousRules = tc.dangerous
+			cfg.Reactions = tc.reactions
+			a := newRuleAgent(t, cfg)
+
+			prepareAndRun(a, tc.call)
+
+			if approver.calls != tc.wantAsked || ran != tc.wantRan {
+				t.Fatalf("asked %d, ran %d — want asked %d, ran %d", approver.calls, ran, tc.wantAsked, tc.wantRan)
+			}
+			if ran > 0 && confined != tc.wantConfined {
+				t.Errorf("ran with a Confinement on ctx = %v, want %v", confined, tc.wantConfined)
+			}
+			byRule := false
+			for _, e := range approvalEvents(sink.events) {
+				byRule = byRule || e.Decision == domain.ApprovalAllowedByRule
+			}
+			if byRule != tc.wantByRule {
+				t.Errorf("answered by a rule = %v, want %v", byRule, tc.wantByRule)
+			}
+		})
 	}
 }
 
