@@ -437,8 +437,8 @@ the session server instead. A run that could not proceed is the one line
 
 - an **idle** agent is woken: apogee opens a turn of its own on the note, shown as a
   `(background workflow report)` prompt row, which `esc` cancels like any other. While the
-  footer says the server is offline, the wake waits and goes once the server answers again. It
-  also waits, silently, while `/model <profile>`, `/unload-model` or `/stop-server` is restarting
+  footer says the server is offline or `loading`, the wake waits and goes once the server is up
+  again. It also waits, silently, while `/model <profile>`, `/unload-model` or `/stop-server` is restarting
   the server (and, after one of those, until the next heartbeat), or while a `/sessions` load, a
   `/bg` launch or a git action is still running, and goes once that finishes;
 - a **busy** agent gets the note at its next pause between tool calls;

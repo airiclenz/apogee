@@ -6,8 +6,8 @@ title: "Heartbeat (and its Beat): the continuous monitor of the Upstream"
 The continuous **monitor** of the Upstream: on a cadence **derived from the
 discovery probe's own budget** while the server is online — `heartbeat.Interval` is twice
 `provider.DiscoveryTimeout`, about a minute at today's values, which keeps a beat strictly shorter
-than the interval — and every **10 s** (`heartbeat.OfflineInterval`) while the footer says offline,
-so a server that comes back is noticed within seconds, apogee asks the server which model it is
+than the interval — and every **10 s** (`heartbeat.OfflineInterval`) while the footer says offline or
+`loading`, so a server that comes back, or finishes loading its model, is noticed within seconds, apogee asks the server which model it is
 serving, in which context window, and what else it advertises, and reports the answer as one
 **Beat**. Each wait is timed from the last *landed* beat, so beats never overlap even where the
 offline wait is shorter than a beat's own budget. Deliberately the opposite pole of Probe
@@ -15,9 +15,17 @@ on every axis — a probe diagnoses **once, on demand**, and prints a report a *
 heartbeat runs **unasked for the life of a session** — and also **at once when a refused send
 asks**: ⏎ on a typed message while offline checks the server now, and sends the message when that
 check finds it back with the box unchanged — and its output is *consumed* (the footer's
-model and window, the gauge's denominator, the offline state, and the rebind that follows an
-observed change). A Beat is **never an error**: an unreachable server sets `Reachable: false` and
-says why, because that is a finding about the server, not a failure of the observation. It is also
+model and window, the gauge's denominator, the offline or loading state, and the rebind that follows
+an observed change). Each Beat carries **one verdict**, `Beat.State`, classified once by the
+heartbeat so no consumer re-derives it from a status code or the failure text: **`Absent`** (no
+HTTP reply at all — a refused dial, a timeout, an unresolvable name; the zero value), **`Rejected`**
+(a reply that is no usable model list — a 401, a 404, a 500), **`Throttled`** (an HTTP 429),
+**`Loading`** (the server's "still loading the model" reply) or **`Up`** (a usable model list).
+`State.Answered` is every State but `Absent`, and it is the one gate every Driver refuses a
+Firing on — an in-session `/schedule` Firing, an `apogee headless` run and a daemon Firing alike. A loading server is **not offline**: the footer says
+`loading` where it would say `offline`, and a message sent meanwhile is held until the server is
+up. A Beat is **never an error**: a server that is not `Up` says why in the Beat's `Failure`,
+because that is a finding about the server, not a failure of the observation. It is also
 what **starts** a session — the first beat fires immediately and completes discovery late, so
 apogee paints before the server has answered and can be started **before** its server exists.
 **Rebind** is the heartbeat's apply half: `Agent.Rebind` swaps *all* the per-model bindings
@@ -57,7 +65,7 @@ Launch profile load, an override row — has no name and records nothing. With
 no engine constructed, `errMissingEndpoint` never risked — and the picker opens by itself to
 complete the startup; an empty list opens the Settings surface with its "edit `config.yaml` and
 restart" pointer instead. See
-ADR 0024,
+ADR 0024 (its 2026-12-10 amendment for the State),
 ADR 0028 and
 ADR 0036.
 _Avoid_: "health check" (it observes what is served, not merely that something answers), "poller"

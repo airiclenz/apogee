@@ -188,7 +188,11 @@ cmd/apogee/e2e_toolsfold_test.go — toolsFoldFrame; cmd/apogee/e2e_workflow_sta
 **Closes:** golden-window-notice-race
 **Commit:** `test(e2e): goldens wait for the unknown-window line through one helper`
 
-## 9. Docs: the state, the loading footer, the debounce and the Firing rule
+## 9. Docs: the state, the loading footer, the debounce and the Firing rule — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): configuration.md's launcher paragraph ("a load that timed out … can show offline briefly until the server answers") gained "then `loading` while it loads its model", and layout.md's busy-indicator `connecting…` sentence now names the loading session as one it never shows on; both are hits of the item's manual-site grep rule.
+
+NOTES (2026-12-10): the manual's Sub-agent routing text never described the unavailable notice's count debounce, so the time debounce is recorded in the ADRs (adr-0045-amend-1210, adr-0024-amend-1210) only; commands.md's loud-notice list is unchanged (the loading notice reuses the offline kind's phrase). CHANGELOG.md's earlier `/schedule` "three crossings" wording is left to the closeout (shared record; item 7's entry supersedes it).
 
 Depends on items 4, 6, 7.
 

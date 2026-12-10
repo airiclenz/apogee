@@ -2426,10 +2426,10 @@ server: workstation
 An entry's `name` is the label `/server` lists it under, the argument
 `/server <name>` takes, the value `server:` points at, and the host name the status
 footer shows while the session is on it — one name for all four jobs, so no two
-entries may share one. What the footer says about that server — reachable or offline, the
-model it serves and its context window — is refreshed by the heartbeat, which asks the server
-about every 60 seconds while it answers and every 10 seconds while the footer says offline,
-each timed from its last answer. A server you stop or reload outside apogee shows in the
+entries may share one. What the footer says about that server — reachable, offline or
+loading, the model it serves and its context window — is refreshed by the heartbeat, which asks
+the server about every 60 seconds while it answers and every 10 seconds while the footer says
+offline or loading, each timed from its last answer. A server you stop or reload outside apogee shows in the
 footer on the next beat, a minute or so later; one you start again while the session is
 offline shows within about ten seconds. Pressing ⏎ on a message while offline does not wait
 for either: apogee notes `checking <endpoint>…`, asks the server at once, and sends the
@@ -2438,6 +2438,14 @@ If the server is still not there, the usual `cannot send — server offline` not
 the message stays in the box. `/continue`, `/compact`, and a `/model` refused because the
 server is offline, also check the server at once, but stay refused: type them again once the
 footer is back online.
+A server that answers but is still loading its model is not offline: the footer says `loading`
+(in the warning colour) where it would say `offline`, and the transcript notes
+`server loading its model (<endpoint>) — a message sent now waits until it is up` once. A message
+you send meanwhile is held: it stays in the box and goes out on its own when the server is up,
+with `server back online`. If a check finds the server gone, rejecting or busy (HTTP 429)
+instead, the usual `cannot send — server offline` note follows and the message stays in the box.
+`/continue`, `/compact` and `/model` are refused while it loads, with
+`cannot send — server loading its model (<endpoint>)`.
 `endpoint` is required; `api-prefix` (the path the server's API hangs off below
 `endpoint` — what apogee puts between `endpoint` and `chat/completions`, `models` or
 `messages`, on either wire: absent, it is `/v1`; `/` means none, for a server that serves
@@ -3220,7 +3228,8 @@ the heartbeat will bind it if it comes up.
 
 After any of the three commands, the first heartbeat that cannot reach the server turns the
 footer offline straight away, not after the usual two misses. So a load that timed out while
-the server was still starting can show offline briefly until the server answers.
+the server was still starting can show offline briefly until the server answers — then
+`loading` while it loads its model, if it says so.
 
 One **file-only** key drives all of it, and it belongs to the server it fronts:
 

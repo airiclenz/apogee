@@ -134,7 +134,8 @@ mapped to a role such as `success` — so an override is still a role, resolved 
 active and moving with a scheme switch; a raw colour is not accepted. `branch` recolours the git
 segment's branch alone; its counts keep their meaning's tones. The **mode marker stays the loudest
 thing on the footer**: it and the offline marker carry the session's state, take no override, and
-keep their `mode-*` and `error` tones. A watch's `watching` marker is state too, and so is the
+keep their `mode-*` tones and the offline marker's own (`error` for `offline`, `warning` for
+`loading`). A watch's `watching` marker is state too, and so is the
 watched workdir it leads ("While you watch", below): both wear `footer-accent`, and a `workdir`
 override recolours neither. An unknown segment, `mode`, `offline` or an unknown role is
 refused at load, naming the key and the value — the role set is compiled in, so unlike a scheme
@@ -1913,8 +1914,9 @@ action (`git pull…`, `git push…`, `git sync…` and the rest — the note it
 listing that opens switch branch is not one, since it switches nothing and lands in a moment), a
 `/sessions` record load (`loading session…`), a bare `/rename`'s naming call (`naming this
 session…`), a wired heartbeat that has not bound a model yet (`connecting…` — never on an
-offline session, nor on one that started with no server bound, since neither has a beat coming
-soon to end it), and an MCP server's dial running off the loop after a live config change
+offline session, nor on one whose server has answered that it is still loading its model (the
+footer's `loading` says that), nor on one that started with no server bound, since none of them
+has a beat coming soon to end it), and an MCP server's dial running off the loop after a live config change
 (`reconnecting MCP…` — one word however many servers are dialling, ranked below `connecting…`
 because the dials change only which tools the next Turn sees). One shows at a time, the highest
 ranked, and a wait whose word changes — a load handing over to `connecting…` — is a new wait whose
@@ -2339,6 +2341,11 @@ The slot holds one word at a time and says nothing else: an actuation's own prog
 transcript notes, not chrome. The `✦ offline` marker is separate again — it is *appended* to the
 **end** of the left slot in the error tone once the offline crossing is made, after the workdir,
 the git state, the spend and whatever the model segment is showing, so it closes the line rather than displacing a fact.
+A server that answers but is still loading its model is not offline: the same slot and glyph read
+`✦ loading` instead, in the warning tone, from the beat that finds the load until one finds the
+server up — and before the first bind the model slot's `connecting…` stand-in steps aside, so
+`loading` is the footer's one word for that state. Wherever this file says how the `✦ offline`
+marker fits, `✦ loading` fits the same way.
 
 ---
 
