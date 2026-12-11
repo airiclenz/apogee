@@ -53,18 +53,29 @@ documented posture says it cannot. The guarantees apogee makes, in the order the
   `url-safety:` edit at its next start, while a `/schedule` firing raised after the edit already
   uses the new lists. An SSRF past them is in scope.
 - **Secrets** — API keys are stripped from the environment of every tool subprocess and
-  every `advise:` or `gate:` reaction command. The values of the variables your `api-key-env:`,
-  `headers-env:` and `client-secret-env:` entries name are also replaced by `[redacted]` in an
-  `advise:` reaction's answer before the model sees it. Tool output and `gate:` answers are not
-  redacted, and neither is a key given literally, through `api-key-cmd:` or as
-  `APOGEE_API_KEY`. Two exceptions inherit
+  every `advise:` or `gate:` reaction command. Two exceptions inherit
   apogee's full environment, and both are entries of your own global config: a stdio MCP server,
   unless its entry sets
   [`env-allowlist:`](docs/manual/configuration.md#external-mcp-servers--mcp-servers), and a
   `run:` reaction command — your own notifier, whose output never reaches the model (see
   [The upstream API key](docs/manual/configuration.md#the-upstream-api-key) and
-  [reactions.md](docs/manual/reactions.md)). A key that shows up where it should not is in
-  scope.
+  [reactions.md](docs/manual/reactions.md)). A secret that a command prints anyway (`cat .env`,
+  `env`, a script echoing its config) is replaced by `[redacted]` before the model, a reaction,
+  the session record or a log sees it: in every tool result — the built-in tools (`read_file`
+  included), MCP tools, a sub-agent's and a workflow's result, and the edit regions the diff
+  view shows — in the tool-error text, in a `gate:` reaction's reason and in an `advise:`
+  reaction's answer. The values replaced are those of the variables your `api-key-env:`,
+  `headers-env:` and `client-secret-env:` entries name, the API key the session is bound to
+  whatever its source (`APOGEE_API_KEY`, `api-key-cmd:` or a literal `api-key:`), and a
+  delegation target's key. Not replaced: another server entry's literal or `api-key-cmd:` key, a
+  value shorter than 8 characters (apogee reports once per session which one it left out), and
+  the payload a `run:` reaction is handed, beyond the tool result it carries. Because the bound key is replaced whatever its value, a
+  local server's placeholder key of 8 characters or more (`lm-studio`, `sk-no-key-required`) turns
+  every occurrence of that word in tool output into `[redacted]`. A write that would put
+  `[redacted]` back where a secret stands is refused and nothing is written: `write_file`,
+  `edit_existing_file`, `single_find_and_replace` and `multi_find_and_replace` refuse new content
+  carrying the marker while the file holds a secret value, so an edit to a line that holds a
+  secret fails. A key that shows up where it should not is in scope.
 - **Project config adoption** — a repository's own `.apogee/config.yaml` grants nothing until
   you adopt the entry: an Allow rule, an MCP server or a reaction it proposes is inert while
   proposed or rejected, in every Driver. Adoption pins the rule's exact text, or the server's or
@@ -104,8 +115,9 @@ same-user, Medium-integrity process that forges a journal is out of scope — it
 anything it can read, which is the hostile-local-user case above.
 
 **Session records and Event journals, and watching them.** A session record holds what the
-session saw, unscrubbed: every tool argument and result, so every file the agent read and every
-command's output. While a session runs, the Event journal beside it
+session saw, unscrubbed but for the secret values above: every tool argument and result, so every
+file the agent read and every command's output, with each configured secret's value in a result
+already `[redacted]` (a tool argument is not redacted). While a session runs, the Event journal beside it
 (`~/.apogee/sessions/<id>.events.jsonl`, which [watch mode](docs/manual/sessions.md#watching-a-live-session)
 follows) holds the same and more — the streamed answer, the model's thinking and each prompt —
 and is just as unscrubbed. It is not the Windows confinement journal above. Both are

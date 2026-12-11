@@ -431,10 +431,10 @@
 // set (built by internal/agent, handed in resolved) with "[redacted]", longest value first so a
 // prefix never leaves the longer one's tail behind.
 // It is the sibling of security's ScrubURLError (urlscrub.go) — that one keeps a request URL out
-// of an error string, this one keeps an `api-key-env:` value out of any text apogee passes on — and it
-// registers nothing, so a caller outside this package (a sync Reaction's stdout, and every tool
-// result, delegation report and tool-error text internal/agent's dispatch hands on) reaches it as a
-// plain function. Its write-side half is markerGuard: the four tools that write file content
+// of an error string, this one keeps a configured secret's value out of any text apogee passes on —
+// and it registers nothing, so a caller outside this package (an `advise:` answer, a `gate:`
+// reason, and every tool result, delegation report, Workflow result and tool-error text
+// internal/agent's dispatch hands on) reaches it as a plain function. Its write-side half is markerGuard: the four tools that write file content
 // (write_file, edit_existing_file and the two find-and-replace tools) refuse new content carrying
 // "[redacted]" while the file holds a secret value, fed the same set through HostTools.SecretValues.
 // ignoredargs.go is NoteIgnoredArguments, the one line a built-in's result gains when its call

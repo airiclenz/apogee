@@ -7,12 +7,12 @@ import (
 )
 
 // SecretEnv is the credential scrub as a LIVE list: the environment variable names the execution
-// tools drop from a subprocess's environment and the sync Reaction lane redacts out of an answer,
-// read at each call rather than captured at construction. It is Config.SecretEnvVars in the form a
-// running session can move — a Driver whose configuration changes under it (a Project config
-// entry adopted mid-session that names a `headers-env:` token, ADR 0104 §12) widens it, and the
-// next `terminal` child, the next sync `run:` and the next redaction read the wider list with no
-// re-wiring.
+// tools drop from a subprocess's environment and whose values output redaction replaces in every
+// tool result and Reaction answer, read at each call rather than captured at construction. It is
+// Config.SecretEnvVars in the form a running session can move — a Driver whose configuration
+// changes under it (a Project config entry adopted mid-session that names a `headers-env:` token,
+// ADR 0104 §12) widens it, and the next `terminal` child, the next sync `run:` and the next
+// redaction read the wider list with no re-wiring.
 //
 // It only ever widens. A name a later re-read stops naming stays dropped for the rest of the
 // session: a narrower scrub is the one direction that can hand a child a token, a retired
@@ -71,7 +71,8 @@ func (s *SecretEnv) Widen(names []string) {
 
 // SecretEnvNames is the credential scrub in force for c now: the live holder's list when
 // c.SecretEnv is set, c.SecretEnvVars otherwise. The sync Reaction lane reads it at each spawn and
-// each redaction, as the default execution tools read the holder at each call.
+// output redaction at each use of the secret value set, as the default execution tools read the
+// holder at each call.
 func (c *Config) SecretEnvNames() []string {
 	if c.SecretEnv != nil {
 		return c.SecretEnv.Names()

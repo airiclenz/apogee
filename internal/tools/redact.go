@@ -21,6 +21,15 @@ const redactedMarker = "[redacted]"
 // hands a model, a reporter or a session record. The two are complementary rather than
 // alternative: neither one makes the other redundant.
 //
+// Its callers cover every text a tool or a Reaction hands back (adr-0076-amend-1210):
+// internal/agent's dispatch redacts every tool result — the built-in tools, read_file included,
+// MCP tools, a delegation's and a Workflow's result, and the edit regions a result's Summary
+// carries — and the tool-error text before the post-tool-result Reactions, the model, the session
+// record or a Driver's Events read it; the gate redacts a `gate:` reaction's reason and its "did
+// not answer" error text before the clamp; and the advise slot redacts an answer before it is
+// capped and fenced. An `observe` (`run:`) payload is the one Reaction text left unredacted
+// beyond the tool result it carries. Its write-side half is markerGuard below.
+//
 // values are RESOLVED secrets — the engine's secret value set (internal/agent's secretValues),
 // never variable names: which values count, and how short a value may be before it is left out,
 // is the set builder's question and not this function's. An empty value is skipped all the same,

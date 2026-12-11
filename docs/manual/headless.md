@@ -454,11 +454,15 @@ phase, a delegation's phase) are open sets. **A consumer must ignore names, memb
 does not recognise.** A removal, a rename or a changed meaning bumps `v` and is a CHANGELOG entry.
 v 2 (since 0.22.0) folded `mechanism_fired` and `floor_guard` into `reaction_fired`.
 
-### The stream is not redacted
+### The stream is not scrubbed
 
 The lines are full fidelity and are **not** scrubbed: `tool_call`'s arguments are the model's own
 argument JSON and `tool_result`'s content is the whole result the model was handed. Bounding either
-would make the live stream strictly worse than the transcript already on disk. It is the same trust
+would make the live stream strictly worse than the transcript already on disk. The one thing a
+result no longer holds is a configured secret's value: every tool result carries it as
+`[redacted]` before the model, the record or this stream sees it (see
+[SECURITY.md](../../SECURITY.md) for which values count); every other byte a file or a command
+gave back is there. It is the same trust
 posture the rest of `apogee headless` takes — the stream goes to your own pipe — but the pipe is the
 thing to watch: **redirect `--format json` into a CI log and that log publishes every file the run
 read.**
@@ -536,7 +540,7 @@ journal path that names nothing means the run is ending and removed its journal;
 restart. (Learned 2026-10-18, docs/plans/archived/2026-10-18 - 00 - watch-mode-fixes-plan.md.)
 
 Like stdout and the record, the journal is **not scrubbed**: it holds every tool argument and result
-the run saw. It is written owner-private (`0600`) unless
+the run saw, a configured secret's value excepted, which a result already carries as `[redacted]`. It is written owner-private (`0600`) unless
 [`sessions.share-group`](configuration.md#keeping-the-session-store-bounded--sessions) shares it
 with a group (see [SECURITY.md](../../SECURITY.md)).
 

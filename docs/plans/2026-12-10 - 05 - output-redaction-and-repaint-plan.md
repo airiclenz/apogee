@@ -156,7 +156,13 @@ internal/tools/find_replace.go — SingleFindReplace, MultiFindReplace; internal
 - `go test -race -count=1 -run 'Marker' ./internal/tools/`
 **Commit:** `feat(agent): redact gate answers and refuse writes of the redaction marker`
 
-## 5. Document the redaction coverage
+## 5. Document the redaction coverage — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): consequential edit — docs/manual/headless.md: made necessary by the coverage rewrite; "The stream is not redacted" was false once every tool result is redacted, so the heading reads "The stream is not scrubbed" (no in-repo link targeted the old anchor) and it and the journal paragraph say a configured secret's value is the one thing a result no longer holds
+NOTES (2026-12-11): consequential edit — internal/domain/secretenv.go: made necessary by the coverage rewrite; SecretEnv's and SecretEnvNames' comments said only the sync Reaction lane redacts with the list
+NOTES (2026-12-11): consequential edit — internal/agent/advise_argv_test.go: made necessary by the coverage rewrite; a test comment called advise stdout "the one place" a secret walks back into apogee
+NOTES (2026-12-11): SECURITY.md's "Session records and Event journals" paragraph also said records are unscrubbed; it now says a result's secret values are already `[redacted]` (a tool argument is not)
+NOTES (2026-12-11): docs/manual/configuration.md's upstream-API-key section does not mention the placeholder-key consequence; SECURITY.md and reactions.md state it, a pointer there would help a local-server user who reads only configuration.md
 
 Depends on items 3 and 4.
 

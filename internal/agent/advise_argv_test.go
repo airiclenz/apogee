@@ -155,7 +155,7 @@ func TestAdviseArgvDeliversTheArmSentenceVerbatim(t *testing.T) {
 	}
 }
 
-// Standard output is the one place a configured secret can walk back INTO apogee: the input-side
+// Standard output is one way a configured secret can walk back INTO apogee: the input-side
 // scrub keeps the value out of the child's environment, but the child can print it from anywhere
 // else — its own config file, a URL it built, a literal in the operator's script. The redaction is
 // what stops the model, the transcript and the firing's Detail from carrying it.

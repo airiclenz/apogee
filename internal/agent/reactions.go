@@ -640,10 +640,11 @@ const adviseReplyCap = domain.AdviceCap + 1
 // ADR 0076 D7's fail-open shape: a handler that failed, timed out or answered nothing adds nothing.
 //
 // An out-of-process answer is REDACTED before it is anything else, against the secret value set
-// built under cfg (secretValues). It is the one place a
-// configured secret's value can re-enter apogee from a process the scrub kept it out of, or from a
-// server the request carried it to, and the redaction has to land before the text is capped,
-// fenced, booked as a firing's Detail, or written to a transcript. The CAP is not applied here:
+// built under cfg (secretValues). A configured secret's value can re-enter apogee here from a
+// process the scrub kept it out of, or from a server the request carried it to — as it can through
+// any tool's output, which the dispatch redacts over the same set (redactResult), and a `gate:`
+// reason, which the gate redacts (gateAnswer) — and the redaction has to land before the text is
+// capped, fenced, booked as a firing's Detail, or written to a transcript. The CAP is not applied here:
 // every advise route meets it once, downstream, where the span is collected (adviceOf), so no
 // route can render a span that skipped it. The webhook's read is bounded at one byte past that cap
 // (adviseReplyCap) — enough for the downstream cap to see the reply ran over and mark the
