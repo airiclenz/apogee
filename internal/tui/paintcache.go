@@ -346,16 +346,27 @@ type paintRow struct {
 //
 // hits and misses are unexported diagnostics for the tests that pin the reuse property (the point
 // of the cache is not that the output is right — a cold render proves that — but that the second
-// render did not repaint what did not move). Nothing in production reads them.
+// render did not repaint what did not move), and so are uncached — the misses that were a kind the
+// cache never stores, so hits + misses − uncached is the cacheable blocks a paint laid — and walks,
+// the paints that walked the transcript at all (a stream-only splice walks none). Nothing in
+// production reads them.
 type paintCache struct {
-	rows   map[int]paintRow
-	hits   int
-	misses int
+	rows     map[int]paintRow
+	hits     int
+	misses   int
+	uncached int
+	walks    int
 	// segments is how many segments the last paint through this cache laid into its block-to-row
 	// index ([paintedSegment]): the size the next paint's index is allocated at ([paintCache.indexCap]),
 	// so a repaint of an unchanged scrollback allocates its index once rather than regrowing it
 	// segment by segment. A capacity hint and nothing more: no paint reads it for its rows.
 	segments int
+	// cuts counts every [paintCache.clear] and [paintCache.dropFrom] — each says the rows a head
+	// index named can no longer be trusted for it — and not renderView's own prune, which drops only
+	// rows past the end of the list (adr-0040-amend-1210). A paint stashes the count it was laid at
+	// ([paintOrigin]), and a repaint that finds it moved takes the full walk rather than keeping any
+	// row the paint on screen holds ([transcript.relayView]).
+	cuts uint64
 }
 
 // newPaintCache returns a ready cache. Production builds one in newModel and hands it to the
@@ -392,13 +403,16 @@ func (c *paintCache) store(head int, key paintKey, paint blockPaint) {
 func (c *paintCache) miss() {
 	if c != nil {
 		c.misses++
+		c.uncached++
 	}
 }
 
 // prune drops every row whose head index no longer addresses an entry. It is the truncation guard:
 // a row past the end is a row about a transcript that no longer exists.
 func (c *paintCache) prune(entries int) {
-	c.dropFrom(entries)
+	if c != nil {
+		c.drop(entries)
+	}
 }
 
 // dropFrom drops every row at or after index — every row whose head entry has just stopped being
@@ -408,12 +422,20 @@ func (c *paintCache) prune(entries int) {
 // left behind would be served for a block it is no longer about — with nothing in the key to
 // notice, since two blocks of the same kind, depth, width and state key identically.
 //
-// It is the same cut prune makes, which is why prune is stated in terms of it: a truncation is an
-// insertion's mirror, and both are "index i means something else now".
+// It is the same cut prune makes, which is why both are stated in terms of [paintCache.drop]: a
+// truncation is an insertion's mirror, and both are "index i means something else now". Unlike
+// prune it is counted as a cut ([paintCache.cuts]): the rows the paint on screen holds from index on
+// are about other entries now, so the next repaint lays the whole transcript again.
 func (c *paintCache) dropFrom(index int) {
 	if c == nil {
 		return
 	}
+	c.cuts++
+	c.drop(index)
+}
+
+// drop deletes every row at or after index: the cut prune and dropFrom share.
+func (c *paintCache) drop(index int) {
 	for head := range c.rows {
 		if head >= index {
 			delete(c.rows, head)
@@ -432,10 +454,11 @@ func (c *paintCache) indexCap() int {
 }
 
 // laid records how many segments a paint laid into its index, for the next paint's
-// [paintCache.indexCap].
+// [paintCache.indexCap], and counts the walk that laid them.
 func (c *paintCache) laid(segments int) {
 	if c != nil {
 		c.segments = segments
+		c.walks++
 	}
 }
 
@@ -443,12 +466,22 @@ func (c *paintCache) laid(segments int) {
 // replacement guard: /clear and a session switch both drop every entry and re-fill the list before
 // anything renders again, so pruning against the entry COUNT would not notice that index 3 is now a
 // different conversation's message. The counters are left alone — they measure the cache's
-// lifetime, not one session's.
+// lifetime, not one session's. It is counted as a cut ([paintCache.cuts]), so the repaint after it
+// takes the full walk.
 func (c *paintCache) clear() {
 	if c == nil {
 		return
 	}
+	c.cuts++
 	clear(c.rows)
+}
+
+// cutCount is [paintCache.cuts], and 0 for a nil cache.
+func (c *paintCache) cutCount() uint64 {
+	if c == nil {
+		return 0
+	}
+	return c.cuts
 }
 
 // segmentKind says what laid one segment of a painted transcript down: a block the walk resolved and
@@ -537,6 +570,35 @@ type frameKey struct {
 	blink bool
 	// backHint is the wording a rooted paint's breadcrumb advertises for esc ([Model.backHint]).
 	backHint string
+}
+
+// layout is the key with the terms that move no block's place zeroed — the transcript's two write
+// counters and the star's phase — leaving the layout inputs adr-0040-amend-1210 names: the width,
+// the scheme, the glyphs, the measure, the prompt padding, the scrollbar, the side panel and the
+// breadcrumb's back hint. Two keys whose layouts agree describe paints a repaint may re-lay block by
+// block ([Model.relayBase]); the root and stage, folded into the generation here, are compared
+// beside it ([paintOrigin]).
+func (k frameKey) layout() frameKey {
+	k.generation, k.streamGen, k.blink = 0, 0, false
+	return k
+}
+
+// paintOrigin is what a paint was laid against beyond its [frameKey]: the run and the stage it was
+// rooted at, which the frame key folds into the generation rather than naming, and the paint cache
+// it went through with that cache's cut count ([paintCache.cuts]). refreshViewport stashes it beside
+// the lines (Model.paintedOrigin); a repaint may keep rows of the paint on screen only while it is
+// unchanged — a new root or stage, a swapped cache (a watch's entry or exit) or a cut since the
+// paint all take the full walk ([Model.relayBase]).
+type paintOrigin struct {
+	root  runRef
+	stage stageLevel
+	cache *paintCache
+	cuts  uint64
+}
+
+// paintOrigin reads the origin a paint laid now would stand on.
+func (t *transcript) paintOrigin() paintOrigin {
+	return paintOrigin{root: t.root, stage: t.stage, cache: t.paints, cuts: t.paints.cutCount()}
 }
 
 // frameKey reads the key the model stands at now — the value refreshViewport stashes beside the

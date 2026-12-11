@@ -591,6 +591,11 @@ type Model struct {
 	// and only there (refreshViewport), and like the lines never appended to in place (ADR 0011).
 	paintedLimit int
 	paintIndex   []paintedSegment
+	// paintedOrigin is what those lines were laid against beyond the frame key: the root and stage,
+	// and the paint cache with its cut count ([paintOrigin]). A repaint re-lays only the blocks whose
+	// key moved while it, the widget width and the frame key's layout inputs all stand
+	// ([Model.relayBase]).
+	paintedOrigin paintOrigin
 	// header is the sticky header the PAINT owns rather than the scrollback: the three-row
 	// breadcrumb band of a transcript rooted at one run and the blank spacer beneath it
 	// (renderedTranscript.header, render.go), and the zero value while
@@ -3394,13 +3399,20 @@ func (m Model) hiddenDraftRows() int {
 //
 // A repaint whose key moved only in the live buffer's pure appends (frameKey.streamGen) does not
 // walk the scrollback at all: it keeps every row above the preview and re-renders the preview
-// alone ([Model.splicedPaint]). Everything after the paint — the selection rule, the restash, the
-// cursor seat — is the same for both, and stated once, here.
+// alone ([Model.splicedPaint]). Any other repaint whose layout inputs stand walks the block keys
+// and re-lays only the blocks whose key moved ([Model.relayBase], [transcript.relayView]); the
+// rest lay the whole transcript. Everything after the paint — the selection rule, the restash, the
+// cursor seat — is the same for all three, and stated once, here.
 func (m *Model) refreshViewport() {
 	rendered, spliced := m.splicedPaint()
 	if !spliced {
-		rendered = m.transcript.renderView(m.th, m.transcriptWidth(), m.liveStarBlink(), m.backHint()).
-			reserveWidgetCells(m.viewport.Width())
+		width, blink, hint := m.transcriptWidth(), m.liveStarBlink(), m.backHint()
+		if base, ok := m.relayBase(); ok {
+			rendered = m.transcript.relayView(m.th, width, blink, hint, base)
+		} else {
+			rendered = m.transcript.renderView(m.th, width, blink, hint)
+		}
+		rendered = rendered.reserveWidgetCells(m.viewport.Width())
 	}
 	if !m.transcriptSel.spanUnchanged(m.lines, rendered.lines) {
 		m.transcriptSel = transcriptSel{} // the ground under the span moved: let go (mouse.go)
@@ -3409,6 +3421,7 @@ func (m *Model) refreshViewport() {
 	m.painted = m.frameKey() // the key these lines answer to: what settle compares against (paintcache.go)
 	m.paintedLimit = m.viewport.Width()
 	m.paintIndex = rendered.index
+	m.paintedOrigin = m.transcript.paintOrigin()
 	m.userBlocks = rendered.userBlocks
 	m.header = rendered.header       // a rooted paint's breadcrumb, and nothing at all otherwise
 	m.lineTargets = rendered.targets // the paint's own click surface, for the mouse (render.go)
@@ -3426,7 +3439,8 @@ func (m *Model) refreshViewport() {
 
 // splicedPaint is the stream-only repaint: the paint on screen with its preview segment replaced
 // — the preview's rows re-rendered ([transcript.renderPreview]) and every row above them kept —
-// and false where that would not be the paint renderView gives — then refreshViewport renders in
+// and false where that would not be the paint renderView gives — then refreshViewport walks the
+// transcript, re-laid against the paint on screen ([Model.relayBase]) or laid in
 // full. It reads the preview's rows off the paint's block-to-row index (paintIndex), and splices
 // only when all of these hold:
 //
@@ -3479,6 +3493,40 @@ func (m Model) splicedPaint() (renderedTranscript, bool) {
 		userBlocks: m.userBlocks,
 		header:     m.header,
 		index:      slices.Concat(m.paintIndex[:last], []paintedSegment{preview}),
+	}, true
+}
+
+// relayBase is the paint on screen as an incremental repaint may lay against it
+// ([transcript.relayView], adr-0040-amend-1210), and false where the repaint must take the full
+// walk instead:
+//
+//   - no frame is on record — nothing has painted, or a swap forgot the frame
+//     ([Model.forgetPaintedFrame]);
+//   - a layout input moved ([frameKey.layout]: the width, scheme, glyphs, measure, prompt padding,
+//     scrollbar, side panel or back hint), or the widget width the lines were held to
+//     (paintedLimit);
+//   - the paint's origin moved ([paintOrigin]): another root or stage, another paint cache, or a
+//     [paintCache.clear] or [paintCache.dropFrom] since the paint — a scheme or glyph apply, a
+//     reset, a watch's entry or exit, a mid-list placement (ADR 0039);
+//   - the paint is a stage view's, whose every row is a segment no block key names;
+//   - the stash is not one paint: no index, or a map not parallel to the lines.
+//
+// The base it hands back reads the stash in place; relayView only reads it and lays its paint into
+// fresh slices (ADR 0011).
+func (m Model) relayBase() (relayBase, bool) {
+	was, now := m.painted, m.frameKey()
+	origin := m.transcript.paintOrigin()
+	if was == (frameKey{}) || was.layout() != now.layout() || m.paintedLimit != m.viewport.Width() ||
+		m.paintedOrigin != origin || origin.cache == nil || origin.stage.isStage() ||
+		len(m.paintIndex) == 0 || len(m.lineTargets) != len(m.lines) || len(m.pads) != len(m.lines) ||
+		len(m.padSeps) != len(m.lines) {
+		return relayBase{}, false
+	}
+	return relayBase{
+		paint: renderedTranscript{
+			lines: m.lines, targets: m.lineTargets, pads: m.pads, padSeps: m.padSeps, index: m.paintIndex,
+		},
+		generationMoved: was.generation != now.generation,
 	}, true
 }
 

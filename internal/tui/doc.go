@@ -1211,7 +1211,10 @@
 // ([paintedSegment], adr-0040-amend-1210) — which rows each block, the separator above it and every
 // segment no block key names hold, partitioning the lines through the reserve — so a repaint can
 // replace one segment's rows and keep the rest, as the stream-only splice replaces the preview's
-// ([Model.splicedPaint]);
+// ([Model.splicedPaint]) and as every other repaint whose layout inputs, root, stage and paint cache
+// stand re-lays only the blocks whose key moved, the separators beside them and the segments no key
+// names, keeping every other block's rows ([Model.relayBase], [transcript.relayView]) — a cut to the
+// cache ([paintCache.cuts]: a clear, or dropFrom's mid-list insertion) forcing the full walk;
 // diagnostics.go the two hidden rendering-diagnostic seams (`--tui-trace`, which tees the
 // renderer's exact bytes to a file as quoted strings a virtual terminal can replay, and
 // `--tui-diag`, the log of what the terminal told the program about itself) — portable rather than

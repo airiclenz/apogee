@@ -275,17 +275,41 @@ func TestPaintCacheMatchesAColdRenderThroughEveryMutation(t *testing.T) {
 
 	// The frame's own two parameters travel with the script: a step may move either, and every check
 	// after it renders warm and cold at whatever they now are.
-	width, blink := 80, false
+	frame := &scriptFrame{width: 80}
 	check := func(what string) {
 		t.Helper()
-		sameRender(t, what, tr.renderView(th, width, blink, breadcrumbHint), coldRender(tr, th, width, blink))
+		sameRender(t, what, tr.renderView(th, frame.width, frame.blink, breadcrumbHint),
+			coldRender(tr, th, frame.width, frame.blink))
 	}
 	check("the opening scrollback") // also the cold fill: from here the cache holds every block
 
-	steps := []struct {
-		name   string
-		mutate func()
-	}{{
+	for _, s := range paintMutations(t, tr, th, frame, check) {
+		s.mutate()
+		check(s.name)
+	}
+}
+
+// scriptFrame is the frame's own two paint parameters, which a step of the mutation script may move
+// ([paintMutations]): the width the transcript is laid to and the live star's phase.
+type scriptFrame struct {
+	width int
+	blink bool
+}
+
+// paintMutation is one named step of the mutation script.
+type paintMutation struct {
+	name   string
+	mutate func()
+}
+
+// paintMutations is the mutation script both TestPaintCacheMatchesAColdRenderThroughEveryMutation
+// and TestPaintCacheRelaysThroughEveryMutation walk: every way the transcript moves under a paint
+// already laid. Each step mutates tr, may move frame, and calls check wherever it wants a paint
+// compared part-way; the caller checks again after every step. tr opens with a start-up box and one
+// prompt, and th is the theme the steps' own comparison paints are laid in.
+func paintMutations(t *testing.T, tr *transcript, th theme, frame *scriptFrame, check func(string)) []paintMutation {
+	t.Helper()
+	return []paintMutation{{
 		name: "a token appended to the streaming tail",
 		mutate: func() {
 			tr.apply(domain.TokenEvent{Text: "Let me read "})
@@ -328,11 +352,11 @@ func TestPaintCacheMatchesAColdRenderThroughEveryMutation(t *testing.T) {
 		mutate: func() {
 			runCall(tr, "c5", "go test ./...", "ok   internal/tui\nok   internal/agent\nok   internal/run\nok   internal/schedule\nok   internal/domain\nPASS", 0)
 			head := len(tr.entries) - 1
-			shut := tr.renderView(th, width, blink, breadcrumbHint)
+			shut := tr.renderView(th, frame.width, frame.blink, breadcrumbHint)
 			if !tr.toggleTypeExpanded(head) {
 				t.Fatalf("entries[%d] heads no run — the script's fixture is wrong", head)
 			}
-			listed := tr.renderView(th, width, blink, breadcrumbHint)
+			listed := tr.renderView(th, frame.width, frame.blink, breadcrumbHint)
 			check("the Run's type row opened")
 			if equalLines(shut.lines, listed.lines) {
 				t.Error("the type row painted identically open and shut — it lists nothing")
@@ -340,7 +364,7 @@ func TestPaintCacheMatchesAColdRenderThroughEveryMutation(t *testing.T) {
 			if !tr.toggleExpanded(head) {
 				t.Fatalf("entries[%d] is not a toggleable block — the script's fixture is wrong", head)
 			}
-			expanded := tr.renderView(th, width, blink, breadcrumbHint)
+			expanded := tr.renderView(th, frame.width, frame.blink, breadcrumbHint)
 			check("the Run expanded")
 			if equalLines(listed.lines, expanded.lines) {
 				t.Error("the Run painted identically open and shut — its output hides nothing")
@@ -350,19 +374,19 @@ func TestPaintCacheMatchesAColdRenderThroughEveryMutation(t *testing.T) {
 		},
 	}, {
 		name:   "a width change",
-		mutate: func() { width = 46 },
+		mutate: func() { frame.width = 46 },
 	}, {
 		// c4 never got its result, so the folded run above still holds an open call and its star is
 		// the one thing in the paint that follows the phase.
 		name: "a blink flip with a live block",
 		mutate: func() {
-			settled := tr.renderView(th, width, false, breadcrumbHint)
-			blink = true
+			settled := tr.renderView(th, frame.width, false, breadcrumbHint)
+			frame.blink = true
 			check("the star's hollow phase")
-			if equalLines(settled.lines, tr.renderView(th, width, true, breadcrumbHint).lines) {
+			if equalLines(settled.lines, tr.renderView(th, frame.width, true, breadcrumbHint).lines) {
 				t.Error("the two star phases painted identically — the script holds no open call")
 			}
-			blink = false
+			frame.blink = false
 		},
 	}, {
 		// The head changes PAINTER here without changing kind, depth or flags: a sub-agent call with
@@ -387,16 +411,16 @@ func TestPaintCacheMatchesAColdRenderThroughEveryMutation(t *testing.T) {
 		mutate: func() {
 			subAgentCall(tr, "s2", "check the docs", 0)
 			readCall(tr, "d1", "README.md", 1, 30, 1)
-			quiet := tr.renderView(th, width, blink, breadcrumbHint)
+			quiet := tr.renderView(th, frame.width, frame.blink, breadcrumbHint)
 			check("the second run, before its delegate has reported")
 			subAgentUsage(tr, 1, 12000, 32768)
-			first := tr.renderView(th, width, blink, breadcrumbHint)
+			first := tr.renderView(th, frame.width, frame.blink, breadcrumbHint)
 			check("the delegate's first reading")
 			if equalLines(quiet.lines, first.lines) {
 				t.Error("the first reading changed no line — the script's run paints no fill cell")
 			}
 			subAgentUsage(tr, 1, 18000, 32768)
-			if equalLines(first.lines, tr.renderView(th, width, blink, breadcrumbHint).lines) {
+			if equalLines(first.lines, tr.renderView(th, frame.width, frame.blink, breadcrumbHint).lines) {
 				t.Error("a moved reading served the previous figure — paintKey does not name it")
 			}
 		},
@@ -421,16 +445,16 @@ func TestPaintCacheMatchesAColdRenderThroughEveryMutation(t *testing.T) {
 				Content: "[File: d.go, 2 lines total, showing lines 1-2]\n…",
 				Summary: domain.ReadSpan{Start: 1, End: 2, Total: 2},
 			}})
-			small := tr.renderView(th, width, blink, breadcrumbHint)
+			small := tr.renderView(th, frame.width, frame.blink, breadcrumbHint)
 			check("the umbrella at rest, below the threshold")
 			tr.setToolsFoldOver(1)
-			folded := tr.renderView(th, width, blink, breadcrumbHint)
+			folded := tr.renderView(th, frame.width, frame.blink, breadcrumbHint)
 			check("the umbrella folded to its header")
 			if equalLines(small.lines, folded.lines) {
 				t.Error("the umbrella painted identically small and folded — the threshold moved nothing")
 			}
 			tr.setToolsOpen(true)
-			opened := tr.renderView(th, width, blink, breadcrumbHint)
+			opened := tr.renderView(th, frame.width, frame.blink, breadcrumbHint)
 			check("the large umbrella opened")
 			if equalLines(folded.lines, opened.lines) {
 				t.Error("the umbrella painted identically folded and open — the preference moved nothing")
@@ -440,10 +464,6 @@ func TestPaintCacheMatchesAColdRenderThroughEveryMutation(t *testing.T) {
 		},
 	}}
 
-	for _, s := range steps {
-		s.mutate()
-		check(s.name)
-	}
 }
 
 // The regression the fold's key terms guard: an umbrella's ▶/▼ and the rows beneath it are served
@@ -629,12 +649,15 @@ func sameAsFullRepaint(t *testing.T, what string, m Model) {
 // TestStreamSpliceMatchesAFullRepaint pins the stream-only repaint (Model.splicedPaint): a pure
 // append re-renders the preview alone onto the rows above it, and every frame it lays is the frame
 // a full, cache-less repaint lays. The paint cache's counters are the instrument for which path ran:
-// the splice consults no cache at all, and a full repaint consults it for every settled block.
+// the splice walks nothing and consults no cache at all, and a repaint re-laid against the paint on
+// screen (Model.relayBase) walks once and lays no settled block (cacheableLaid).
 func TestStreamSpliceMatchesAFullRepaint(t *testing.T) {
 	t.Parallel()
 
-	// paintsConsulted is how many cache lookups the transcript's paint has made so far.
+	// paintsConsulted is how many cache lookups the transcript's paint has made so far, and
+	// walksOf how many paints have walked it.
 	paintsConsulted := func(m Model) int { return m.transcript.paints.hits + m.transcript.paints.misses }
+	walksOf := func(m Model) int { return m.transcript.paints.walks }
 
 	t.Run("the preview ends the paint: each pure append splices", func(t *testing.T) {
 		t.Parallel()
@@ -652,19 +675,19 @@ func TestStreamSpliceMatchesAFullRepaint(t *testing.T) {
 			"```\n\nThat keeps a repaint cheap.",
 		}
 		for i, delta := range deltas {
-			before := paintsConsulted(m)
+			before, walks, laid := paintsConsulted(m), walksOf(m), cacheableLaid(m)
 			m = step(t, m, eventMsg{Event: domain.TokenEvent{Text: delta}})
 			what := fmt.Sprintf("delta %d", i)
 			sameAsFullRepaint(t, what, m)
 			if previewRowsOf(m) == 0 {
 				t.Errorf("%s: the paint records no preview rows at its end", what)
 			}
-			consulted := paintsConsulted(m) - before
+			consulted, walked, relaid := paintsConsulted(m)-before, walksOf(m)-walks, cacheableLaid(m)-laid
 			switch {
-			case i == 0 && consulted == 0:
-				t.Errorf("%s: the first token opened the preview without a full repaint", what)
-			case i > 0 && consulted != 0:
-				t.Errorf("%s: a pure append consulted the paint cache %d times — it walked the scrollback instead of splicing the preview", what, consulted)
+			case i == 0 && (walked == 0 || relaid != 0):
+				t.Errorf("%s: the first token opened the preview in %d walks laying %d settled blocks; want it re-laid against the paint on screen, no settled block laid", what, walked, relaid)
+			case i > 0 && (consulted != 0 || walked != 0):
+				t.Errorf("%s: a pure append walked %d times and consulted the paint cache %d times — it walked the scrollback instead of splicing the preview", what, walked, consulted)
 			}
 		}
 		raw := m.transcript
@@ -674,7 +697,7 @@ func TestStreamSpliceMatchesAFullRepaint(t *testing.T) {
 		}
 	})
 
-	t.Run("a parallel sibling's preview mid-list falls back to a full repaint", func(t *testing.T) {
+	t.Run("a parallel sibling's preview mid-list is re-laid, not spliced", func(t *testing.T) {
 		t.Parallel()
 		m := newModel(context.Background(), &fakeEngine{}, testOpts, nil)
 		m = step(t, m, tea.WindowSizeMsg{Width: paWidth, Height: paHeight})
@@ -694,21 +717,300 @@ func TestStreamSpliceMatchesAFullRepaint(t *testing.T) {
 		m.transcript.touch()
 		m = step(t, m, eventMsg{Event: domain.TokenEvent{EventBase: domain.EventBase{Depth: 1, CallID: "s1"}, Text: "child "}})
 		for i, delta := range []string{"words ", "and more ", "words"} {
-			before := paintsConsulted(m)
+			walks, laid := walksOf(m), cacheableLaid(m)
 			m = step(t, m, eventMsg{Event: domain.TokenEvent{EventBase: domain.EventBase{Depth: 1, CallID: "s1"}, Text: delta}})
 			what := fmt.Sprintf("sibling delta %d", i)
 			sameAsFullRepaint(t, what, m)
 			if rows := previewRowsOf(m); rows != 0 {
 				t.Errorf("%s: the paint ends in %d preview rows for a preview with a block below it; want 0", what, rows)
 			}
-			if paintsConsulted(m) == before {
-				t.Errorf("%s: the repaint consulted no cache — it spliced a preview that is not the last block", what)
+			// A pure append moves no block key, so the walk keeps every block and re-lays the
+			// preview between them; a splice would walk nothing at all.
+			if walked, relaid := walksOf(m)-walks, cacheableLaid(m)-laid; walked == 0 || relaid != 0 {
+				t.Errorf("%s: the repaint walked %d times laying %d settled blocks; want it re-laid against the paint on screen — a walk, no settled block laid", what, walked, relaid)
 			}
 		}
 		if !strings.Contains(strip(strings.Join(m.lines, "\n")), "child words and more words") {
 			t.Fatal("fixture: the member's words are not on the paint")
 		}
 	})
+}
+
+// cacheableLaid is how many cacheable blocks m's transcript has laid so far: its paint cache's
+// lookups less the paints of kinds the cache never stores (paintCache.uncached) — the start-up box,
+// the session log and the Workflow kinds, which a repaint lays again whenever the generation moves.
+func cacheableLaid(m Model) int {
+	c := m.transcript.paints
+	return c.hits + c.misses - c.uncached
+}
+
+// relaid repaints m through refreshViewport, failing unless that repaint is laid against the paint
+// on screen (Model.relayBase) and unless what it lays is the full repaint of the same model.
+func relaid(t *testing.T, what string, m Model) Model {
+	t.Helper()
+	if _, ok := m.relayBase(); !ok {
+		t.Fatalf("%s: the repaint takes the full walk; want it re-laid against the paint on screen", what)
+	}
+	m.refreshViewport()
+	sameAsFullRepaint(t, what, m)
+	return m
+}
+
+// relayModel is a ready Model whose transcript holds one prompt, painted once.
+func relayModel(t *testing.T) Model {
+	t.Helper()
+	m := newModel(context.Background(), &fakeEngine{}, testOpts, nil)
+	m = step(t, m, tea.WindowSizeMsg{Width: paWidth, Height: paHeight})
+	m.transcript.addUser("what changed?", nil)
+	m.refreshViewport()
+	return m
+}
+
+// The mutation script of TestPaintCacheMatchesAColdRenderThroughEveryMutation, hosted on a Model:
+// each step mutates the Model's transcript and repaints through refreshViewport, re-laid against the
+// paint on screen wherever no layout input moved — every step but the width change — and every frame
+// it lays is the full repaint of the same model.
+func TestPaintCacheRelaysThroughEveryMutation(t *testing.T) {
+	t.Parallel()
+
+	m := relayModel(t)
+	tr := &m.transcript
+	m.state = stateRunning // the star's phase reaches the paint only while a Turn runs (liveStarBlink)
+	frame := &scriptFrame{width: paWidth}
+	check := func(what string) {
+		t.Helper()
+		if m.width != frame.width {
+			m = step(t, m, tea.WindowSizeMsg{Width: frame.width, Height: paHeight}) // a layout input: the full walk
+		}
+		m.spin.frame = 0
+		if frame.blink {
+			m.spin.frame = m.spin.framesPerBlinkHalf(m.opts.UI.Spinner)
+		}
+		m = relaid(t, what, m)
+	}
+
+	for _, s := range paintMutations(t, tr, m.th, frame, check) {
+		s.mutate()
+		check(s.name)
+	}
+}
+
+// A fold toggle on one block of a long scrollback lays that one block: every other block keeps the
+// rows the paint on screen holds for it, and the frame is the full repaint's. The start-up box and
+// the session log are laid again on any generation move — kinds the cache never stores change in
+// place under an unmoved key — and are not counted (cacheableLaid).
+func TestFoldToggleLaysOnlyTheToggledBlock(t *testing.T) {
+	t.Parallel()
+
+	m := paModel(t, 300)
+	m = paStep(m, keyAltUp())
+	found := false
+	for range 12 { // the stop near the bottom whose ⏎ moves the frame, as BenchmarkPerfAuditFold finds it
+		before := paViewString(m)
+		probe := paStep(m, keyEnter())
+		if paViewString(probe) != before && probe.cursor.active {
+			m = paStep(probe, keyEnter()) // back to closed
+			found = true
+			break
+		}
+		m = paStep(m, tea.KeyPressMsg{Code: tea.KeyUp})
+	}
+	if !found {
+		t.Fatal("fixture: no stop near the bottom folds on ⏎")
+	}
+	blocks := 0
+	for _, seg := range m.paintIndex {
+		if seg.kind == segmentBlock {
+			blocks++
+		}
+	}
+	if blocks < 300 {
+		t.Fatalf("fixture: the paint holds %d blocks; want at least 300", blocks)
+	}
+
+	for _, what := range []string{"the fold opened", "the fold closed"} {
+		before, lines := cacheableLaid(m), m.lines
+		m = paStep(m, keyEnter())
+
+		if laid := cacheableLaid(m) - before; laid != 1 {
+			t.Errorf("%s: the repaint laid %d of %d blocks; want the toggled block alone", what, laid, blocks)
+		}
+		if equalLines(lines, m.lines) {
+			t.Errorf("%s: the toggle painted nothing new — the fixture's stop folds nothing", what)
+		}
+		sameAsFullRepaint(t, what, m)
+	}
+}
+
+// What no block key names is laid again by rule (adr-0040-amend-1210), and each such change, laid
+// against the paint on screen, is the full repaint's frame: the start-up box restated in place, a
+// note landing in the session log, a rooted view's task folding open, and — a layout input, so the
+// full walk — the breadcrumb's back hint changing.
+func TestPaintCacheRelaysWhatNoBlockKeyNames(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the start-up box restated after the model binds", func(t *testing.T) {
+		t.Parallel()
+		m := relayModel(t)
+		m.transcript.refreshStartup(startupView{Host: "localhost", Model: "qwen3.6-27b", Context: "32k", Version: "0.0.0"})
+		m = relaid(t, "the box restated", m)
+		if !strings.Contains(strip(strings.Join(m.lines, "\n")), "qwen3.6-27b") {
+			t.Error("the restated box does not name the bound model")
+		}
+	})
+
+	t.Run("a session-log note", func(t *testing.T) {
+		t.Parallel()
+		m := relayModel(t)
+		m.transcript.addLogNote("connected to the server")
+		m = relaid(t, "the first note", m)
+		m.transcript.addLogNote("loaded 3 skills")
+		relaid(t, "the second note", m)
+	})
+
+	t.Run("a rooted view's task fold and its back hint", func(t *testing.T) {
+		t.Parallel()
+		m := relayModel(t)
+		tr := &m.transcript
+		// one line, tall enough at this width to fold behind the see-more marker in the view
+		task := strings.TrimSpace(strings.Repeat("scout one more corner of the repository and say what it holds; ", 12))
+		subAgentCall(tr, "s1", task, 0)
+		readCall(tr, "r1", "a.go", 1, 5, 1)
+		subAgentReport(tr, "s1", "all clear", 0)
+		head := -1
+		for i := range tr.entries {
+			if tr.entries[i].headsRun() {
+				head = i
+			}
+		}
+		m.refreshViewport()
+		m = enterOnLastBlock(t, m) // a new root: the full walk
+		if got := m.viewedRun().spawn; got != "s1" {
+			t.Fatalf("fixture: ⏎ on the delegation opened run %q; want s1", got)
+		}
+		sameAsFullRepaint(t, "the view opened", m)
+
+		folded := m.lines
+		if !tr.setTaskExpanded(head, true) {
+			t.Fatalf("entries[%d] heads no run — the fixture is wrong", head)
+		}
+		m = relaid(t, "the task unfolded", m)
+		if equalLines(folded, m.lines) {
+			t.Error("the task painted identically folded and open — it folds nothing")
+		}
+
+		hint := m.backHint()
+		m.state = stateAwaitingAsk // a pane inside the view answers esc, so the header promises no way out
+		if m.backHint() == hint {
+			t.Fatalf("fixture: the back hint stayed %q", hint)
+		}
+		if _, ok := m.relayBase(); ok {
+			t.Fatal("a new back hint re-lays against the paint under the old one; want the full walk")
+		}
+		m.refreshViewport()
+		sameAsFullRepaint(t, "the back hint changed", m)
+	})
+}
+
+// A block head on one side only of the paint on screen and the walk is laid as a changed run, and
+// the frame is the full repaint's: here a Workflow retry appended at the end retires its earlier
+// attempt mid-list (retiredAttempts), and below a delegation member's fold elides or reveals its
+// span (resolveGroup).
+func TestPaintCacheMatchesAFullRepaintAcrossAWorkflowRetry(t *testing.T) {
+	t.Parallel()
+
+	const call = "f1"
+	m := relayModel(t)
+	tr := &m.transcript
+	tr.apply(domain.ToolCallEvent{Call: domain.ToolCall{ID: call, Tool: fanOutToolName, Arguments: []byte(`{"task":"check {item}"}`)}})
+	tr.apply(startedUnder(call))
+	tr.apply(itemStartedUnder(call, "run.1", "items", "alpha", 0, 1))
+	itemSays(tr, call, "run.1", "first try")
+	stampedPhase(tr, runRef{depth: 1, spawn: call, id: "run.1"}, domain.SubAgentFinished, "gave up")
+	m = relaid(t, "the first attempt", m)
+	first := workflowItemHeadAt(tr.entries, "run.1")
+
+	tr.apply(itemStartedUnder(call, "run.2", "items", "alpha", 0, 2))
+	m = relaid(t, "the retry started", m)
+	itemSays(tr, call, "run.2", "second try")
+	stampedPhase(tr, runRef{depth: 1, spawn: call, id: "run.2"}, domain.SubAgentFinished, "fixed it")
+	tr.apply(itemFinishedUnder(call, "run.2", "items", "alpha", 0, "ok", "all fixed"))
+	m = relaid(t, "the retry's receipt", m)
+
+	for _, seg := range m.paintIndex {
+		if seg.kind == segmentBlock && seg.head == first {
+			t.Errorf("the retired attempt's head %d is still a block of the paint", first)
+		}
+	}
+}
+
+// The delegation half of the rule above: a member of a group of delegations opened and shut again,
+// which reveals its span's blocks below its row and elides them once more.
+func TestPaintCacheMatchesAFullRepaintAcrossADelegationSpanFold(t *testing.T) {
+	t.Parallel()
+
+	m := relayModel(t)
+	tr := &m.transcript
+	delegationCall(tr, "", "s1", "scout-a", "scout a", 0)
+	delegatedRead(tr, "s1", "a1", "a.go", 1)
+	member := len(tr.entries) - 2
+	delegationCall(tr, "", "s2", "scout-b", "scout b", 0)
+	delegatedRead(tr, "s2", "b1", "b.go", 1)
+	tr.apply(domain.MessageEvent{Text: "both scouts are out"})
+	m = relaid(t, "the group", m)
+
+	for _, open := range []bool{true, false} {
+		shut := m.lines
+		tr.entries[member].expanded = open
+		tr.touch()
+		what := fmt.Sprintf("the first member open = %v", open)
+		m = relaid(t, what, m)
+		if equalLines(shut, m.lines) {
+			t.Errorf("%s: the member painted identically open and shut — its span elides nothing", what)
+		}
+	}
+}
+
+// A repaint after a cut — a /clear or a session restore reseating the session (Model.seatSession,
+// which resets the transcript and so clears its paint cache), or a delegated entry placed mid-list
+// (transcript.place, dropFrom) — takes the full walk: the rows the paint on screen holds for a head
+// may be about another entry now. The repaint after it may be re-laid again.
+func TestPaintCacheRelayTakesTheFullWalkAfterACut(t *testing.T) {
+	t.Parallel()
+
+	cuts := []struct {
+		name string
+		cut  func(m *Model)
+	}{{
+		name: "a /clear or a session restore",
+		cut:  func(m *Model) { m.seatSession(sessionSeed{}) },
+	}, {
+		name: "a delegated entry placed mid-list",
+		cut: func(m *Model) {
+			delegatedRead(&m.transcript, "s1", "a2", "c.go", 1) // s2 stands below s1's run
+		},
+	}}
+	for _, c := range cuts {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			m := relayModel(t)
+			tr := &m.transcript
+			delegationCall(tr, "", "s1", "scout-a", "scout a", 0)
+			delegatedRead(tr, "s1", "a1", "a.go", 1)
+			delegationCall(tr, "", "s2", "scout-b", "scout b", 0)
+			m = relaid(t, "the scrollback", m)
+
+			c.cut(&m)
+
+			if _, ok := m.relayBase(); ok {
+				t.Fatalf("%s re-lays against the paint on screen; want the full walk", c.name)
+			}
+			m.refreshViewport()
+			sameAsFullRepaint(t, c.name, m)
+			tr.apply(domain.MessageEvent{Text: "and on we go"})
+			relaid(t, "the repaint after", m)
+		})
+	}
 }
 
 // BenchmarkRenderViewStreaming is the evidence line for the item's perf claim: what ONE repaint of a

@@ -285,6 +285,76 @@ func eachBlockRow(head int, block blockPaint, row func(ln string, target lineTar
 // the repaint re-renders them ([transcript.renderPreview]) onto the rows above instead of calling
 // this ([Model.splicedPaint]).
 func (t *transcript) renderView(th theme, width int, blink bool, backHint string) renderedTranscript {
+	return t.paintView(th, width, blink, backHint, nil)
+}
+
+// relayView is [transcript.renderView] laid against the paint on screen (adr-0040-amend-1210): the
+// walk is the same and keys every block, but a block whose key is the one base recorded for its head
+// keeps the rows base holds for it — copied, never drawn and never looked up in the cache — and only
+// the blocks whose key moved, the separators beside them and every segment no block key names (the
+// rooted header and prompt, the preview) are laid again. A block of a kind the cache never stores
+// counts as moved whenever the generation did (base.generationMoved), since its content changes in
+// place under an unmoved key (paintcache.go, entryKindRules.cacheable).
+//
+// Its rows are held to the widget width by the caller's reserve as renderView's are, and the result
+// is byte-identical to that full paint's: a kept row is a row the same reserve already left in place
+// (heldCell), so the reserve has nothing to break or measure on it. The caller vouches that base was
+// laid under the same layout inputs, root and stage, and that no cut has been made since
+// ([Model.relayBase]); a stage view is never re-laid this way.
+func (t *transcript) relayView(th theme, width int, blink bool, backHint string, base relayBase) renderedTranscript {
+	return t.paintView(th, width, blink, backHint, &base)
+}
+
+// heldCell is the widget width a row [transcript.relayView] keeps from the paint on screen carries
+// (renderedTranscript.cells): that paint was already held to the widget width by reserveWidgetCells,
+// so the row fits by construction. It is a bound in the measure's place — as a row the stored break
+// cut carries the columns the cut gave it ([blockPaint.cells]) — and it tells the reserve there is
+// nothing to measure or break on the row.
+const heldCell = 0
+
+// relayBase is the paint on screen an incremental repaint is laid against ([transcript.relayView]):
+// its lines, click map, half rows and stood-in separators after the reserve, and the block-to-row
+// index over them, read in row order as the walk reaches each block's head.
+type relayBase struct {
+	paint renderedTranscript
+	// generationMoved says the transcript generation moved since base was laid, so a block of a kind
+	// the cache never stores is laid again even under its old key.
+	generationMoved bool
+	// next is the first segment of base's index the walk has not passed yet.
+	next int
+}
+
+// match returns base's segment for the walk block headed at entry head, and nil where base laid no
+// block there — the block is new, or base is nil. Block heads rise through the index, so the segments
+// it passes on the way — blocks the walk no longer lays (a retired attempt, a span a fold elided) and
+// segments no key names — are never matched again.
+func (b *relayBase) match(head int) *paintedSegment {
+	if b == nil {
+		return nil
+	}
+	for ; b.next < len(b.paint.index); b.next++ {
+		seg := &b.paint.index[b.next]
+		if seg.kind != segmentBlock || seg.head < head {
+			continue
+		}
+		if seg.head == head {
+			b.next++
+			return seg
+		}
+		return nil
+	}
+	return nil
+}
+
+// holds reports whether the block base laid as from may keep its rows under key: from was laid
+// under that very key, and — for a kind the cache never stores — the generation has not moved.
+func (b *relayBase) holds(from *paintedSegment, key paintKey) bool {
+	return from != nil && from.key == key && (key.kind.cacheable() || !b.generationMoved)
+}
+
+// paintView is the walk [transcript.renderView] and [transcript.relayView] share: base is nil for
+// the full paint, and otherwise the paint on screen whose rows a block with an unmoved key keeps.
+func (t *transcript) paintView(th theme, width int, blink bool, backHint string, base *relayBase) renderedTranscript {
 	if width < 1 {
 		width = 1
 	}
@@ -312,6 +382,72 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 	// and a spacer's rail follows the blocks it actually sits between rather than the entries the
 	// walk has passed.
 	prevBlockDepth := 0
+	// copyHeld appends the rows span of base's paint as they stand: kept rows the reserve already
+	// held to the widget width, so each carries heldCell rather than a measure.
+	copyHeld := func(span userBlock) {
+		end := span.start + span.count
+		lines = append(lines, base.paint.lines[span.start:end]...)
+		targets = append(targets, base.paint.targets[span.start:end]...)
+		pads = append(pads, base.paint.pads[span.start:end]...)
+		padSeps = append(padSeps, base.paint.padSeps[span.start:end]...)
+		for range span.count {
+			cells = append(cells, heldCell)
+		}
+	}
+	// openSegment lays the seam above the segment seg names — the separator row, or the half row
+	// that stands in for it — and records it on seg, then hands back the row whose half row stands
+	// in, -1 where none does; closeSegment writes that row's stood-in depth once the segment's own
+	// rows are down. opensOnPad says the segment's first row is a half row.
+	//
+	// The separator is what stands BETWEEN two blocks, so the header's own rows do not earn one:
+	// a rooted paint has already laid its blank spacer down, and a railed spacer on top of it
+	// would open the view with two blank rows. Outside a view header.count is 0 and this is the
+	// `len(lines) > 0` it has always been.
+	//
+	// A padded prompt block's half row stands in for the separator on the side it pads: a block
+	// that opens on one, or follows one, gets no blank row beside it. The ┊ closer is the one
+	// separator that is never stood in for — it is a mark, not a gap (railJoin) — though no
+	// prompt block is placed with closes set today.
+	//
+	// Where a half row stands in, the depth of the separator it replaced is recorded on it
+	// (padSeps): the upper block's ▀ where there is one, since at a seam between two padded
+	// blocks it is the one stand-in and the lower ▄ the added row, and otherwise this block's ▄.
+	openSegment := func(seg *paintedSegment, opensOnPad bool, from *paintedSegment) int {
+		seg.sep = userBlock{start: len(lines)}
+		seg.joinFrom = prevBlockDepth
+		if len(lines) <= header.count {
+			return -1
+		}
+		followsPad := len(pads) > 0 && pads[len(pads)-1]
+		closer := seg.closes && prevBlockDepth > seg.depth
+		switch {
+		case closer || !(opensOnPad || followsPad):
+			if from != nil && from.sep.count > 0 && from.joinFrom == seg.joinFrom &&
+				from.depth == seg.depth && from.closes == seg.closes {
+				copyHeld(from.sep)
+				seg.sep.count = from.sep.count
+				return -1
+			}
+			lines = append(lines, railJoin(th, prevBlockDepth, seg.depth, seg.closes))
+			targets = append(targets, lineTarget{}) // a separator belongs to neither block
+			cells = append(cells, -1)
+			pads = append(pads, false)
+			padSeps = append(padSeps, -1)
+			seg.sep.count = 1
+			return -1
+		case followsPad:
+			return len(lines) - 1
+		default:
+			return len(lines)
+		}
+	}
+	closeSegment := func(standIn, depth int) {
+		if standIn >= 0 && standIn < len(padSeps) {
+			padSeps[standIn] = min(prevBlockDepth, depth) // railJoin's spacer depth: no closer is stood in for
+		}
+		prevBlockDepth = depth
+	}
+
 	// head is the index into t.entries of the block's FIRST entry — the one a click on the block
 	// toggles wherever the block has a single state, and the base the painter's per-line member
 	// offsets are added to where it does not (a grouped run, whose members each own their state).
@@ -328,43 +464,14 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 	// Every call is one segment of the block-to-row index (renderedTranscript.index): kind and key
 	// say what laid it — key only for a block of the walk — and the call records the separator row it
 	// laid above the block, if any, the block's own rows and the seam railJoin read.
-	appendJoined := func(kind segmentKind, key paintKey, isUser, closes bool, depth, head int, block blockPaint) {
-		// The separator is what stands BETWEEN two blocks, so the header's own rows do not earn one:
-		// a rooted paint has already laid its blank spacer down, and a railed spacer on top of it
-		// would open the view with two blank rows. Outside a view header.count is 0 and this is the
-		// `len(lines) > 0` it has always been.
-		//
-		// A padded prompt block's half row stands in for the separator on the side it pads: a block
-		// that opens on one, or follows one, gets no blank row beside it. The ┊ closer is the one
-		// separator that is never stood in for — it is a mark, not a gap (railJoin) — though no
-		// prompt block is placed with closes set today.
-		//
-		// Where a half row stands in, the depth of the separator it replaced is recorded on it
-		// (padSeps): the upper block's ▀ where there is one, since at a seam between two padded
-		// blocks it is the one stand-in and the lower ▄ the added row, and otherwise this block's ▄.
+	//
+	// from is base's segment for the same block, nil where there is none: a separator it laid at the
+	// very seam this one joins — the same depths, the same closer — is a row railJoin would draw again
+	// byte for byte, so it is copied instead. seg arrives with its kind, head, key, depth and closes;
+	// the seam fills the rest.
+	appendJoined := func(seg paintedSegment, isUser bool, block blockPaint, from *paintedSegment) {
 		opensOnPad := len(block.targets) > 0 && block.targets[0].pad
-		followsPad := len(pads) > 0 && pads[len(pads)-1]
-		closer := closes && prevBlockDepth > depth
-		standIn := -1 // the row whose half row stands in for this seam's separator, if any
-		seg := paintedSegment{
-			kind: kind, head: head, key: key, sep: userBlock{start: len(lines)},
-			joinFrom: prevBlockDepth, depth: depth, closes: closes,
-		}
-		if len(lines) > header.count {
-			switch {
-			case closer || !(opensOnPad || followsPad):
-				lines = append(lines, railJoin(th, prevBlockDepth, depth, closes))
-				targets = append(targets, lineTarget{}) // a separator belongs to neither block
-				cells = append(cells, -1)
-				pads = append(pads, false)
-				padSeps = append(padSeps, -1)
-				seg.sep.count = 1
-			case followsPad:
-				standIn = len(lines) - 1
-			default:
-				standIn = len(lines)
-			}
-		}
+		standIn := openSegment(&seg, opensOnPad, from)
 		// A ROOTED paint registers none, whatever it is laying down: inside a view the breadcrumb is
 		// the only sticky header there is (header, above), and a user row that claimed the slot would
 		// freeze the child's task — or a message sent to it — over the child's own output.
@@ -373,17 +480,34 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 		}
 		seg.rows = userBlock{start: len(lines), count: len(block.lines)}
 		index = append(index, seg)
-		eachBlockRow(head, block, func(ln string, target lineTarget, cell int, pad bool) {
+		eachBlockRow(seg.head, block, func(ln string, target lineTarget, cell int, pad bool) {
 			lines = append(lines, ln)
 			targets = append(targets, target)
 			cells = append(cells, cell)
 			pads = append(pads, pad)
 			padSeps = append(padSeps, -1)
 		})
-		if standIn >= 0 && standIn < len(padSeps) {
-			padSeps[standIn] = min(prevBlockDepth, depth) // railJoin's spacer depth: no closer is stood in for
+		closeSegment(standIn, seg.depth)
+	}
+	// appendHeld is appendJoined for a block relayView keeps: its rows are from's, copied out of
+	// base as the reserve left them. A half row's stood-in separator is the one fact on them a seam
+	// wrote rather than the block, so the two rows a seam may write — the block's first and last —
+	// are cleared, and this seam and the next write them again as a full walk would.
+	appendHeld := func(seg paintedSegment, isUser bool, from *paintedSegment) {
+		rows := from.rows
+		opensOnPad := rows.count > 0 && base.paint.pads[rows.start]
+		standIn := openSegment(&seg, opensOnPad, from)
+		if isUser && !root.rooted() {
+			userBlocks = append(userBlocks, userBlock{start: len(lines), count: rows.count})
 		}
-		prevBlockDepth = depth
+		seg.rows = userBlock{start: len(lines), count: rows.count}
+		index = append(index, seg)
+		copyHeld(rows)
+		if rows.count > 0 {
+			padSeps[seg.rows.start] = -1
+			padSeps[seg.rows.start+rows.count-1] = -1
+		}
+		closeSegment(standIn, seg.depth)
 	}
 
 	// Drop memoised paints for entries the transcript no longer has (paintcache.go). It runs
@@ -442,15 +566,15 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 				text:       head.tool.task,
 				entryState: entryState{expanded: head.taskExpanded},
 			}
-			appendJoined(segmentPrompt, paintKey{}, false, false, 0, root.first-1,
-				renderEntryLines(th, prompt, width, blink).retargeted(targetTask))
+			appendJoined(paintedSegment{kind: segmentPrompt, head: root.first - 1}, false,
+				renderEntryLines(th, prompt, width, blink).retargeted(targetTask), nil)
 		}
 	}
 
 	// A stage view paints no preview at all ([transcript.previewAt]); its rows are its own walk.
 	if root.stage.isStage() {
 		t.paintStage(th, width, blink, root, func(depth, head int, block blockPaint) {
-			appendJoined(segmentStage, paintKey{}, false, false, depth, head, block)
+			appendJoined(paintedSegment{kind: segmentStage, head: head, depth: depth}, false, block, nil)
 		})
 		t.paints.laid(len(index))
 		return renderedTranscript{
@@ -463,7 +587,7 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 	// ([transcript.previewBlock]), as the index's preview segment.
 	paintPreview := func(at int) {
 		depth, preview := t.previewBlock(th, width, blink, root)
-		appendJoined(segmentPreview, paintKey{}, false, false, depth, at, preview)
+		appendJoined(paintedSegment{kind: segmentPreview, head: at, depth: depth}, false, preview, nil)
 	}
 
 	// records is the walk's one painter-record buffer: a block states its records into it
@@ -503,8 +627,15 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 		// the buffer handed back; the next block overwrites it
 		records = block.ins
 		key := block.key(th, width, blink, root)
-		appendJoined(segmentBlock, key, block.isUser, block.closes, in.depth, i,
-			t.paintBlock(i, key, func() blockPaint { return block.draw(th) }))
+		seg := paintedSegment{kind: segmentBlock, head: i, key: key, depth: in.depth, closes: block.closes}
+		// Laid against the paint on screen (relayView), a block whose key base recorded for its head
+		// keeps base's rows: it is neither drawn nor looked up. Every other block is laid as a full
+		// walk lays it.
+		if from := base.match(i); base.holds(from, key) {
+			appendHeld(seg, block.isUser, from)
+		} else {
+			appendJoined(seg, block.isUser, t.paintBlock(i, key, func() blockPaint { return block.draw(th) }), from)
+		}
 		// A block ending on an OPEN span does not end the run: that span follows, railed one level
 		// deeper, and the separator between the two belongs to THAT rail rather than to the block's
 		// own depth. Without it the frame would break for one blank row directly under the ┌─┶ that
