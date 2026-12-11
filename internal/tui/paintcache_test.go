@@ -772,6 +772,121 @@ func TestStreamSpliceMatchesAFullRepaint(t *testing.T) {
 	})
 }
 
+// previewMemoModel is a ready model mid-turn in the dark scheme and the unicode glyph set, with a
+// scheme host that switches to the built-in light scheme, so every change the preview's segment memo
+// must follow can be made on it.
+func previewMemoModel(t *testing.T) Model {
+	t.Helper()
+	opts := colorSchemeOpts(nil, []string{"dark", "light"},
+		func(string) (scheme.Scheme, []string) { return lightScheme(t), nil }, nil)
+	opts.UI.Glyphs = domain.GlyphsUnicode
+	m := newModel(context.Background(), &fakeEngine{}, opts, nil)
+	m = step(t, m, tea.WindowSizeMsg{Width: paWidth, Height: paHeight})
+	m.state = stateRunning
+	return m
+}
+
+// streamed folds one token into m at base's run and repaints, as the sink's flush does.
+func streamed(t *testing.T, m Model, base domain.EventBase, text string) Model {
+	t.Helper()
+	return step(t, m, eventMsg{Event: domain.TokenEvent{EventBase: base, Text: text}})
+}
+
+// TestPaintCachePreviewSegmentsMatchAFullRepaint pins the preview's segment memo (segmentMemo)
+// against a full, cache-less repaint after every change it is keyed on or cleared by: each delta of a
+// reply long enough that the 256-line window slides, a colour-scheme switch (applyColorScheme), a
+// glyph-set switch (tellGlyphs), and a delegate streaming at depth 1 the very words the parent's
+// preview drew at depth 0 at the same frame width — its body is narrower by the rail, so a key on
+// the frame width would serve the parent's wrap.
+func TestPaintCachePreviewSegmentsMatchAFullRepaint(t *testing.T) {
+	t.Parallel()
+	memoOf := func(m Model) *segmentMemo { return m.transcript.paints.previewSegments() }
+
+	t.Run("each delta, the window sliding", func(t *testing.T) {
+		t.Parallel()
+		m := streamed(t, previewMemoModel(t), domain.EventBase{}, numberedLines(previewTailLines+8)+previewMarkdown)
+		sameAsFullRepaint(t, "the opening token", m)
+		deltas := []string{" a repaint", " cheap.\n", "line", " grows\n\n## next\n", "```\ncode | x\n", "```\n\ndone"}
+		for i, delta := range deltas {
+			served := memoOf(m).served
+			m = streamed(t, m, domain.EventBase{}, delta)
+			what := fmt.Sprintf("delta %d", i)
+			sameAsFullRepaint(t, what, m)
+			if memoOf(m).served == served {
+				t.Errorf("%s: the preview served no segment from the memo; want only the moved ones drawn", what)
+			}
+		}
+	})
+
+	switches := []struct {
+		name   string
+		change func(t *testing.T, m Model) Model
+	}{
+		{"the colour scheme switches", func(t *testing.T, m Model) Model {
+			if _, _, err := m.applyColorScheme("light"); err != nil {
+				t.Fatalf("applyColorScheme: %v", err)
+			}
+			return m
+		}},
+		{"the glyph set switches", func(t *testing.T, m Model) Model {
+			m.opts.UI.Glyphs = domain.GlyphsSafe
+			m, _, _, err := tellGlyphs(m, string(domain.GlyphsSafe))
+			if err != nil {
+				t.Fatalf("tellGlyphs: %v", err)
+			}
+			return m
+		}},
+	}
+	for _, sw := range switches {
+		t.Run(sw.name, func(t *testing.T) {
+			t.Parallel()
+			m := streamed(t, previewMemoModel(t), domain.EventBase{}, previewMarkdown)
+			before := slices.Clone(m.lines)
+
+			m = sw.change(t, m)
+			m.refreshViewport()
+
+			if slices.Equal(m.lines, before) {
+				t.Fatal("setup: the switch left the paint as it was")
+			}
+			sameAsFullRepaint(t, sw.name, m)
+			m = streamed(t, m, domain.EventBase{}, " a repaint cheap.")
+			sameAsFullRepaint(t, sw.name+", then a token", m)
+		})
+	}
+
+	t.Run("a delegate streams the parent's words at depth 1", func(t *testing.T) {
+		t.Parallel()
+		words := strings.Repeat("the delegate reads every file the parent named and reports back, ", 6)
+		child := domain.EventBase{Depth: 1, CallID: "s1"}
+		m := streamed(t, previewMemoModel(t), domain.EventBase{}, words)
+		sameAsFullRepaint(t, "the parent's words", m)
+		m = step(t, m, eventMsg{Event: domain.ToolCallEvent{
+			Call: domain.ToolCall{ID: "s1", Tool: "sub_agent", Arguments: []byte(`{"task":"survey the tests"}`)},
+		}})
+		m = step(t, m, eventMsg{Event: domain.SubAgentPhaseEvent{EventBase: child, Phase: domain.SubAgentStarted}})
+		for i := range m.transcript.entries {
+			if m.transcript.entries[i].opensRun() {
+				m.transcript.entries[i].expanded = true
+			}
+		}
+		m.transcript.touch()
+		if len(memoOf(m).rows) == 0 {
+			t.Fatal("setup: the parent's segments left the memo before the delegate streamed")
+		}
+
+		m = streamed(t, m, child, words)
+
+		sameAsFullRepaint(t, "the delegate's words", m)
+		atDepth1 := slices.ContainsFunc(m.paintIndex, func(seg paintedSegment) bool {
+			return seg.kind == segmentPreview && seg.depth == 1 && seg.rows.count > 0
+		})
+		if !atDepth1 {
+			t.Fatal("setup: the paint holds no preview at depth 1; the delegate's words went unchecked")
+		}
+	})
+}
+
 // cacheableLaid is how many cacheable blocks m's transcript has laid so far: its paint cache's
 // lookups less the paints of kinds the cache never stores (paintCache.uncached) — the start-up box,
 // the session log and the Workflow kinds, which a repaint lays again whenever the generation moves.

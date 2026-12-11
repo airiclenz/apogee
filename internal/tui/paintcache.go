@@ -377,6 +377,11 @@ type paintCache struct {
 	// every copy of the Model writes through (a count on the transcript itself would be lost with
 	// the copy a value receiver scanned on). Nothing in production reads it.
 	liveStarScans int
+	// preview is the streaming preview's segment memo ([segmentMemo]): the live buffer is no entry
+	// and its text moves every frame, so no row above can serve it, and it is drawn segment by
+	// segment through this instead. It keeps its own counters and never touches hits, misses or
+	// uncached, which count block paints. [paintCache.clear] empties it with the rows.
+	preview *segmentMemo
 }
 
 // scannedLiveStar counts one walk of [transcript.hasLiveStar]; a nil cache counts nothing.
@@ -389,7 +394,18 @@ func (c *paintCache) scannedLiveStar() {
 // newPaintCache returns a ready cache. Production builds one in newModel and hands it to the
 // transcript, and a watch builds a second for the watched view while the first stays with the
 // parked session (watch.go, enterWatch); everything else runs against a nil cache and renders cold.
-func newPaintCache() *paintCache { return &paintCache{rows: make(map[int]paintRow)} }
+func newPaintCache() *paintCache {
+	return &paintCache{rows: make(map[int]paintRow), preview: newSegmentMemo()}
+}
+
+// previewSegments is the memo the streaming preview's markdown is drawn through, and nil — draw
+// every segment — for a nil cache.
+func (c *paintCache) previewSegments() *segmentMemo {
+	if c == nil {
+		return nil
+	}
+	return c.preview
+}
 
 // lookup returns the paint stored for this head index when it was stored under this exact key, and
 // counts the outcome. A nil cache answers "no" without counting: it is not missing, it is absent.
@@ -495,13 +511,16 @@ func (c *paintCache) laid(segments, rows int) {
 // anything renders again, so pruning against the entry COUNT would not notice that index 3 is now a
 // different conversation's message. The counters are left alone — they measure the cache's
 // lifetime, not one session's. It is counted as a cut ([paintCache.cuts]), so the repaint after it
-// takes the full walk.
+// takes the full walk. The preview's segment memo is emptied with the rows: a colour-scheme or
+// glyph switch clears through here too (applyColorScheme, tellGlyphs), and a segment drawn in the
+// outgoing palette or marks must not be served after it.
 func (c *paintCache) clear() {
 	if c == nil {
 		return
 	}
 	c.cuts++
 	clear(c.rows)
+	c.preview.clear()
 }
 
 // cutCount is [paintCache.cuts], and 0 for a nil cache.
@@ -510,6 +529,104 @@ func (c *paintCache) cutCount() uint64 {
 		return 0
 	}
 	return c.cuts
+}
+
+// segmentMemo is the streaming preview's markdown memo (render.go, previewBlock): the painted lines
+// of every segment ([markdownSegments]) the last preview drew, so the next one — a sink flush later,
+// the same reply a few tokens longer — draws only the segments whose source moved, typically the
+// last, and serves the rest. Before it the whole preview window was parsed, styled and wrapped cold
+// on every frame.
+//
+// Like the block rows it is a validation memo: a segment's paint is a function of its own lines, the
+// fence state it starts in and the width alone (markdownSegments), so those, with the theme's
+// measure, ARE its key ([appendSegmentKey]). The theme's colours and glyphs are covered as the block
+// rows' are — a switch clears the cache and this memo with it ([paintCache.clear]). The width is the
+// markdown body's own, inside the rail and the marker, so a delegate streaming at depth 1 never reads
+// a depth-0 paint of the same text at the same frame width.
+//
+// Every render ends in a sweep that drops the rows it did not use: the window slides and the last
+// segment grows on every frame, so a row the latest preview did not draw is about a text no longer
+// on screen, and the memo stays one preview's size. drawn and served count the segments drawn and
+// the ones served — diagnostics for the tests, which nothing in production reads.
+type segmentMemo struct {
+	rows map[string]*segmentRow
+	// generation is the render in progress: every row it draws or serves is stamped with it, and
+	// the sweep that ends the render drops every row stamped with an older one.
+	generation uint64
+	// key is the buffer each lookup's key is built in, reused so a served segment allocates nothing.
+	key    []byte
+	drawn  int
+	served int
+}
+
+// segmentRow is one memoised segment paint and the render that last drew or served it.
+type segmentRow struct {
+	lines      []string
+	generation uint64
+}
+
+// newSegmentMemo returns an empty memo.
+func newSegmentMemo() *segmentMemo { return &segmentMemo{rows: make(map[string]*segmentRow)} }
+
+// render returns seg's painted lines at width: the memo's row when it holds one under the same key,
+// else a fresh draw (renderMarkdownSegment), which it keeps. The lines returned are shared with the
+// memo and are never written to — the caller copies them out. A nil memo draws every time.
+func (s *segmentMemo) render(th theme, seg mdSegment, width int) []string {
+	if s == nil {
+		return renderMarkdownSegment(th, seg, width)
+	}
+	s.key = appendSegmentKey(s.key[:0], th, seg, width)
+	if row, ok := s.rows[string(s.key)]; ok {
+		row.generation = s.generation
+		s.served++
+		return row.lines
+	}
+	lines := renderMarkdownSegment(th, seg, width)
+	s.rows[string(s.key)] = &segmentRow{lines: lines, generation: s.generation}
+	s.drawn++
+	return lines
+}
+
+// sweep ends one render: it drops every row that render neither drew nor served, and starts the
+// next generation. A nil memo has nothing to sweep.
+func (s *segmentMemo) sweep() {
+	if s == nil {
+		return
+	}
+	for key, row := range s.rows {
+		if row.generation != s.generation {
+			delete(s.rows, key)
+		}
+	}
+	s.generation++
+}
+
+// clear empties the memo; a nil memo is already empty.
+func (s *segmentMemo) clear() {
+	if s != nil {
+		clear(s.rows)
+	}
+}
+
+// appendSegmentKey appends seg's memo key at width to b: the width, the theme's measure and the
+// fence state the segment starts in, then its lines joined by newlines. The fixed-shape prefix ends
+// at ';' and no line holds a newline, so two different segments never share a key.
+func appendSegmentKey(b []byte, th theme, seg mdSegment, width int) []byte {
+	b = strconv.AppendInt(b, int64(width), 10)
+	b = append(b, ',', '0'+byte(th.measure.method))
+	if seg.inFence {
+		b = append(b, '1')
+	} else {
+		b = append(b, '0')
+	}
+	b = append(b, ';')
+	for i, line := range seg.lines {
+		if i > 0 {
+			b = append(b, '\n')
+		}
+		b = append(b, line...)
+	}
+	return b
 }
 
 // segmentKind says what laid one segment of a painted transcript down: a block the walk resolved and

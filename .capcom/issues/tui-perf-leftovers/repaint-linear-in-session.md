@@ -17,3 +17,4 @@ Needs design work (likely an ADR amendment to the paint cache) before a plan.
 ## Log
 
 - 2026-12-10 Airic Lenz: Architecture review 2026-12-10 card 8 proposes the shared cause behind this, live-star-repaints-transcript and repaint-small-leaves: tracked as transcript-paint-unindexed.
+- 2026-12-11 Airic Lenz: Re-measured at the close of docs/plans/2026-12-11 - 00 - repaint-speed-plan.md (Pi 5, no -race): BenchmarkPerfAuditBlocks at N=900 — repaint (all-hit) 4.76 ms/op (4763449 ns, 1655584 B, 8273 allocs), resize (cold re-lay) 104.4 ms/op (104388377 ns, 14224510 B, 198693 allocs); view 1.41 ms/op. The cold repaint is still linear in session length: lazy, visible-first painting stayed out of that plan and still needs its own design.

@@ -691,13 +691,25 @@ func (t *transcript) previewAt(root paintRoot) int {
 // The live buffer is painted at the depth that FILLED it (transcript.pendingRun), like every
 // committed block above: its own rail is what says which run is talking, and a delegate that
 // streams before producing any entry needs nothing else to announce the level.
-func (t *transcript) previewBlock(th theme, width int, blink bool, root paintRoot) (int, blockPaint) {
+//
+// It paints as renderEntryLines paints an answer, with one difference: its markdown is drawn through
+// the paint cache's segment memo ([paintCache.previewSegments]), so a frame draws only the segments
+// the last token moved and serves the rest ([segmentMemo]). blink is the frame's, as every block
+// painter takes it; an answer has no star to blink, so its rows do not read it.
+func (t *transcript) previewBlock(th theme, width int, _ bool, root paintRoot) (int, blockPaint) {
 	depth := t.pendingRun.depth - root.depth
-	return depth, renderEntryLines(th, paintInput{
-		kind:  entryAssistant,
-		text:  previewTail(t.pending.tail(previewTailLines)),
-		depth: depth,
-	}, width, blink)
+	text := previewTail(t.pending.tail(previewTailLines))
+	return depth, renderAnswer(th, text, depth, railedWidth(width, depth), t.paints.previewSegments())
+}
+
+// renderAnswer paints an assistant message's text at depth: its markdown body inside the marker
+// gutter of the inner width (the width left of the rail gutter), the marker and then the rail
+// re-attached. memo serves the body's segments (renderMarkdownBodyThrough): the streaming preview
+// passes its own, and a committed reply, served whole from the block rows, passes nil.
+func renderAnswer(th theme, text string, depth, inner int, memo *segmentMemo) blockPaint {
+	marker := th.glyphs.assistant + " "
+	body := renderMarkdownBodyThrough(memo, th, text, inner-th.measure.Width(marker))
+	return plainPaint(railLines(th, withMarker(th, marker, body), depth))
 }
 
 // renderPreview is the preview's own rows alone — what renderView lays down for the live buffer
@@ -1381,15 +1393,17 @@ func (t *transcript) renderLines(th theme, width int) []string {
 }
 
 // previewTailLines is how much of the in-flight buffer the streaming preview renders: its last 256
-// raw (newline-delimited) lines, never the whole of it. The live buffer is the one block the paint
-// cache cannot serve — the cache is keyed by entry index (paintcache.go) and the buffer is not an
-// entry — so it is re-rendered on EVERY repaint, and repaints fire per 30 ms sink flush (sink.go)
-// and at 2 Hz while a tool call is open (model.go, spinner.go). Rendering the whole buffer each
-// time is therefore O(len(pending)) per repaint and O(N²) over a streaming turn: measured 95% CPU
-// and a 0.48 s click round-trip after 180 s of streaming, against a flat 0.05–0.07 s once the same
-// reply is committed and served from the cache. The preview contributes at most one viewport of
-// rows at the bottom of the frame, so everything above the tail was being wrapped, styled and then
-// thrown away.
+// raw (newline-delimited) lines, never the whole of it. The live buffer is the one block the
+// cache's block rows cannot serve — they are keyed by entry index (paintcache.go) and the buffer is
+// not an entry — so its block is laid again on EVERY repaint, and repaints fire per 30 ms sink flush
+// (sink.go) and at 2 Hz while a tool call is open (model.go, spinner.go). Rendering the whole buffer
+// each time was therefore O(len(pending)) per repaint and O(N²) over a streaming turn: measured 95%
+// CPU and a 0.48 s click round-trip after 180 s of streaming, against a flat 0.05–0.07 s once the
+// same reply is committed and served from the cache. The preview contributes at most one viewport
+// of rows at the bottom of the frame, so everything above the tail was being wrapped, styled and
+// then thrown away. Within the tail, the cache's segment memo ([segmentMemo]) then draws only the
+// markdown segments a token moved; this bound is what keeps the segmenting and the memo's keys a
+// viewport's cost.
 //
 // 256 is a bound, not a measurement — the render seam is handed a width and no height — and it is
 // deliberately at least double any realistic terminal: every raw line renders to one or more screen
@@ -1553,9 +1567,7 @@ func renderEntryLines(th theme, in paintInput, width int, blink bool) blockPaint
 		// whether the remark was delivered mid-run or flushed into a new Exchange.
 		return renderUserBlock(th, th.glyphs.interject+" ", in, inner).railed(th, in.depth)
 	case entryAssistant:
-		marker := th.glyphs.assistant + " "
-		body := renderMarkdownBody(th, in.text, inner-th.measure.Width(marker))
-		return plainPaint(railLines(th, withMarker(th, marker, body), in.depth))
+		return renderAnswer(th, in.text, in.depth, inner, nil)
 	case entryToolCall:
 		// A delegation that is OVER with nothing behind it reaches this branch as the ordinary tool
 		// block it is, and the prompt it carried has nowhere else to go: expanded, it opens the

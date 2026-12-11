@@ -258,7 +258,13 @@ Recast at the regression check (2026-12-11).
 - `go test -run '^$' -bench 'BenchmarkRenderViewStreaming|BenchmarkPerfAuditStream' -benchmem ./internal/tui/`
 **Commit:** `refactor(tui): render a markdown body as independent segments`
 
-## 11. Render only the streaming preview's changed segments
+## 11. Render only the streaming preview's changed segments — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): re-derived from "`previewBlock` (render.go) uses it" — since item 10 the per-segment loop the memo must sit in is renderMarkdownBody in markdown.go, so markdown.go gained renderMarkdownBodyThrough(memo, …) (renderMarkdownBody is it with a nil memo, which draws every segment), and render.go gained renderAnswer, the assistant-paint branch of renderEntryLines factored out so previewBlock paints the same rows through the memo while committed replies pass nil.
+NOTES (2026-12-11): segmentMemo (paintcache.go) is held by pointer in paintCache.preview, keyed by one string built in a reused buffer — body width (after rail and marker), the theme's measure, the starting fence state, then the segment's lines — so a served segment allocates nothing; each render stamps the rows it uses with a generation and a sweep at the end of the body drops the rest. It counts drawn/served on its own and never touches paints.hits/misses/uncached; paintCache.clear() empties it. previewBlock keeps its blink parameter (unused, documented) so renderPreview and model.go stay as they were.
+NOTES (2026-12-11): tests — TestPreviewDrawsOnlyTheSegmentATokenMoved (render_test.go: a last-line token draws 1 segment, serves the rest, the old segment is swept, paint == cold) and TestPaintCachePreviewSegmentsMatchAFullRepaint (paintcache_test.go: sameAsFullRepaint per delta over a sliding 256-line window with the memo serving, a scheme switch, a glyph switch, and a depth-1 delegate streaming the parent's words at the same frame width). Mutation-checked: removing the memo clear from paintCache.clear fails the scheme-switch case; dropping the width from the key fails the depth-1 case. The glyph-switch case cannot discriminate the memo (no markdown segment draws a glyph; the marker is added outside it) — it pins the frame only.
+NOTES (2026-12-11): benchmarks (Pi 5, no -race) before -> after: RenderViewStreaming growing tail 1109003 -> 195896 ns/op (184116 -> 108604 B/op, 2784 -> 284 allocs); warm 59045 -> 56017 ns/op (82 -> 71 allocs); cold 1579745 -> 1585535; run view 1406771 -> 1457836 (noise); PerfAuditStream session=0 2562357 -> 1657738 ns/delta, session=300 2868407 -> 1924799 ns/delta; PerfAuditBlocks N=900 repaint 4777950 -> 4763449 ns/op, resize 103496388 -> 104388377 ns/op (untouched by this item, as expected).
+NOTES (2026-12-11): the closing N=900 numbers were logged on repaint-linear-in-session with `capcom log`, as the item instructs (the issue stays open for the lazy-cold-paint design).
 
 Depends on item 10.
 

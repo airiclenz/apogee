@@ -497,6 +497,39 @@ func TestPreviewTailEdges(t *testing.T) {
 	}
 }
 
+// previewMarkdown is a streamed reply's opening: a heading, a paragraph, a fenced block, a list and
+// a table, so the preview's markdown cuts into several segments ([markdownSegments]) of styled rows.
+const previewMarkdown = "## Step 7\n\nThe fold turns each `domain.Event` into a transcript entry.\n\n" +
+	"```go\nfunc paint() {}\n```\n\n- a list item\n- a **bold** item\n\n" +
+	"| name | value |\n|---|---|\n| depth | 1 |\n\nThat keeps"
+
+// A token that only extends the preview's last line draws one markdown segment and serves every
+// other from the paint cache's segment memo (segmentMemo), the memo drops the segment no paint uses
+// any more — the last line as it stood — and the paint is the cold one.
+func TestPreviewDrawsOnlyTheSegmentATokenMoved(t *testing.T) {
+	t.Parallel()
+	th := newTheme(scheme.Default())
+	tr := warmed(streamingPreview(previewMarkdown))
+	tr.renderView(th, 80, false, breadcrumbHint)
+	memo := tr.paints.previewSegments()
+	drawn, served, kept := memo.drawn, memo.served, len(memo.rows)
+
+	tr.apply(domain.TokenEvent{Text: " a repaint cheap."})
+	got := tr.renderView(th, 80, false, breadcrumbHint)
+
+	if n := memo.drawn - drawn; n != 1 {
+		t.Errorf("the token drew %d segments; want only the last line's one", n)
+	}
+	if n := memo.served - served; n < 4 {
+		t.Errorf("the token served %d segments from the memo; want every segment above the last line", n)
+	}
+	if len(memo.rows) != kept {
+		t.Errorf("the memo keeps %d segments, %d before the token; want the last line's old segment dropped as its new one is drawn",
+			len(memo.rows), kept)
+	}
+	sameRender(t, "after the token", got, coldRender(tr, th, 80, false))
+}
+
 // ----------------------------------------------------------------------------
 // A transcript rooted at ONE run — the run view's paint (ADR 0063)
 // ----------------------------------------------------------------------------

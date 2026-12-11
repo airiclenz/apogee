@@ -1208,7 +1208,9 @@
 // repaint cost the live tail instead of the whole scrollback — a VALIDATION cache nothing
 // invalidates, safe exactly as long as [paintKey] keeps naming every input — which is why the
 // painters take a stated record of what they may read ([paintInput]) and the key is derived from it,
-// and beside it the [frameKey] — every input of the WHOLE paint, stashed by refreshViewport and
+// with the streaming preview's segment memo ([segmentMemo]) beside the block rows — the live buffer
+// is no entry, so it is drawn markdown segment by segment and a frame draws only the segments a
+// token moved, the memo emptied with the rows by every clear — and beside it the [frameKey] — every input of the WHOLE paint, stashed by refreshViewport and
 // compared at the end of every Update ([Model.settle]) so a repaint is a consequence of a fold
 // rather than a call each arm remembers, and the block-to-row index a paint keeps beside its lines
 // ([paintedSegment], adr-0040-amend-1210) — which rows each block, the separator above it and every

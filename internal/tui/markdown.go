@@ -36,14 +36,24 @@ import (
 // message yields one empty line so its marker still shows (matching the old wrapText("")
 // behaviour for a just-opened assistant buffer) — a rule of the joined body, never of a segment.
 func renderMarkdownBody(th theme, text string, width int) []string {
+	return renderMarkdownBodyThrough(nil, th, text, width)
+}
+
+// renderMarkdownBodyThrough is renderMarkdownBody with each segment's paint asked of memo
+// ([segmentMemo.render]), which draws only the segments it does not already hold and, once the body
+// is drawn, drops the ones this body did not use ([segmentMemo.sweep]). A nil memo draws every
+// segment, which is renderMarkdownBody. The streaming preview is the one caller with a memo
+// (previewBlock): its body is a new text on every frame, but only its last segments moved.
+func renderMarkdownBodyThrough(memo *segmentMemo, th theme, text string, width int) []string {
 	if width < 1 {
 		width = 1
 	}
 	lines := collapseBlankRuns(strings.Split(text, "\n"))
 	var out []string
 	for _, seg := range markdownSegments(th, lines, width) {
-		out = append(out, renderMarkdownSegment(th, seg, width)...)
+		out = append(out, memo.render(th, seg, width)...)
 	}
+	memo.sweep()
 	if len(out) == 0 {
 		return []string{""}
 	}
