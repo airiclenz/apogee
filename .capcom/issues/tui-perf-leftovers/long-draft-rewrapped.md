@@ -3,6 +3,7 @@ title: A long draft is re-read and re-wrapped many times per keystroke
 status: open
 type: task
 priority: 3
+plan: 2026-12-11 - 00 - repaint-speed-plan
 created: 2026-11-27T18:35:35Z
 ---
 

@@ -3,6 +3,7 @@ title: The streaming preview is re-rendered as markdown from scratch on every ba
 status: open
 type: task
 priority: 3
+plan: 2026-12-11 - 00 - repaint-speed-plan
 created: 2026-11-27T18:35:35Z
 ---
 

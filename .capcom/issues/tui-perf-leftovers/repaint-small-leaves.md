@@ -3,6 +3,7 @@ title: Smaller repaint costs left from audit item 11
 status: open
 type: task
 priority: 4
+plan: 2026-12-11 - 00 - repaint-speed-plan
 created: 2026-11-27T18:35:35Z
 ---
 

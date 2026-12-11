@@ -1,0 +1,227 @@
+# Repaint speed — plan
+
+**Goal:** remove the per-frame costs left open by the 2026-11-23 TUI perf audit: the tool-group shape worked out several times per block, unsized paint slices and lipgloss detail tones, a long draft re-wrapped many times per key, four side-panel sections repainted every frame, and the streaming preview's markdown rendered cold every batch. Each fix is measured before and after; the drawn output stays byte-identical.
+**Date:** 2026-12-11
+**Status:** unexecuted
+**sized for:** ~200k-context host
+**base:** e8de94760
+
+**Regression check (2026-12-11, e8de94760):**
+- 1: guard folded
+- 2: guard folded
+- 3: recast (per-memo-instance wrap counter)
+- 4: guard folded
+- 5: guard folded
+- 6: guard folded
+- 7: guard folded (writer's decision)
+- 8: guard folded (writer's decision: spinner style in the panel-memo key)
+- 9: guard folded (reuses item 8's key)
+- 10: recast (delimiter-row boundary rule, walker-owned fence state)
+- 11: guard folded
+- 5: rejected — "make the counter test top-level and non-parallel"; item 3's decision counts wraps per memo instance, so a parallel test reads only its own memo's wraps
+- 3 (re-check): guard folded (writer's decision: the Approach names the per-memo `wraps` field; counter scope and test name stated)
+- 10 (re-check): guard folded (Acceptance widened to the body-render pins; in-fence boundaries kept, walker-reached fence state)
+
+**Sources:**
+- `.capcom/issues/repaint-small-leaves.md`; `long-draft-rewrapped.md`; `panel-sections-repaint.md`; `preview-markdown-rerendered.md`; `viewport-position-repaints.md`; `repaint-linear-in-session.md`
+- `docs/reviews/tui-perf-audit-2026-11-23-results.md` §What stays open; `docs/reviews/architecture-review-2026-12-10.html` card 4
+- `docs/plans/archived/2026-12-10 - 05 - output-redaction-and-repaint-plan.md` (items 7, 9-11: `parkAt`, block-to-row index, incremental re-lay)
+- ADR 0040 (`adr-0040-consequences`, `adr-0040-amend-1210`: paint cache), ADR 0011 (Model copied by value; arm mutates, tail repaints)
+
+**Ratified design calls** (Airic Lenz, 2026-12-11):
+- **Lazy cold paint:** out of this plan. Item 11 re-measures the cold repaint and logs it on `repaint-linear-in-session`, which stays open for its own design.
+- **Viewport position:** `viewport-position-repaints` is closed as not worth a refactor (the symptom went with `parkAt`); item 1 folds `refreshViewportAnchored` into `parkAt`.
+
+**Writer's calls** (mechanical, no user-visible effect):
+- **Panel memo key:** each section's derived View (rows, summary, IsLive) compared by value plus its paint inputs, never a list of input identities.
+- **Preview segments:** split at every safe boundary with the fence state in the key.
+- **Textarea internals:** the bubbles textarea's own per-line hash is not patched or forked.
+
+**Standing requirements:**
+- skills: coding-standards
+- Drawn output stays byte-identical: paint changes are checked against a nil-cache repaint (`sameAsFullRepaint`, `coldRender`) and the golden frames.
+- No `strings.Builder` or other no-copy type held by value in the Model (ADR 0011); a memo is held by pointer.
+- Acceptance runs one package and one test pattern at a time; benchmarks run without `-race`.
+- Benchmarks named in an item run before and after; the numbers land as a NOTES line under the item.
+
+**Out of scope:**
+- lazy / visible-first cold painting (`repaint-linear-in-session`); coalescing `WindowSizeMsg` bursts
+- the reading-position refactor of `viewport-position-repaints`
+- patching the bubbles textarea; `reserveWidgetCells` re-measuring preview rows
+
+## 1. Work out a tool group's shape once per block
+
+**What:**
+**Goal:** a repaint resolves each tool block's shape (`toolBlockAt`) once per block and its fold state once per block; the key walkers read entries by pointer; `refreshViewportAnchored` no longer exists and its caller parks through `parkAt`; every frame equals a nil-cache full repaint.
+**Approach (assumed at the header base):** add `umbrellaIsLargeOf(b toolBlock)`, `blockFoldByOf` and `blockFoldedOf` variants taking the block `resolveBlock` already holds; `resolveBlock` and `resolveGroup` pass it; the head-taking wrappers stay for the fold actions. `sameLabelRun` (blockshape.go), `subAgentSpan` (subagentblock.go) and `blockSettled` (blockfold.go) index `&entries[j]` instead of copying `entry` values. The fold-toggle caller in mouse.go calls `parkAt`, which already repaints when the paint is stale; update every comment and doc.go passage naming `refreshViewportAnchored` (`grep -rn refreshViewportAnchored internal/`).
+**Regression guard.** The grep rule exempts settled_test.go:111 by name: it is a scanner-bite fixture line, not a reference to the method, and stays verbatim (moving it shifts the fixture.go:17-19 findings `TestArmsLeaveLayoutToTailBites` pins). The `toolBlockAt` counter follows `widgetMeasures` (render.go:901: `atomic.Int64`, its test not `t.Parallel`) and asserts one call per `resolveBlock` step (walked blocks), not per tool block. doc.go:1418's "positioning repaint whose paint always moved" is superseded in wording only: every fold writer `touch()`es the generation, so `parkAt`'s `paintStale` still repaints the toggle.
+**Files:** internal/tui/render.go; internal/tui/blockfold.go; internal/tui/blockshape.go; internal/tui/subagentblock.go; internal/tui/model.go; internal/tui/mouse.go; internal/tui/runview.go; internal/tui/doc.go; internal/tui/mouse_test.go; internal/tui/paintcache_test.go
+**Read first:** internal/tui/render.go — resolveBlock, resolveGroup, widgetMeasures; internal/tui/blockfold.go — blockFoldBy, umbrellaIsLarge, blockSettled; internal/tui/model.go — refreshViewportAnchored, parkAt, paintStale; internal/tui/blockshape.go — toolBlockAt
+**Closes:** viewport-position-repaints
+**Tests:** a counter test (not parallel, after `widgetMeasures`) that a full repaint of a fixture with umbrella, delegation and same-label groups calls `toolBlockAt` once per `resolveBlock` step; `TestPaintCacheMatchesAColdRenderThroughEveryMutation`, `TestPaintCacheRelaysThroughEveryMutation`, `TestFoldToggleLaysOnlyTheToggledBlock` stay green; the anchoring tests `TestTranscriptToggleKeepsTheClickedHeaderRow`, `TestTranscriptBodyClickKeepsTheAnchorRow`, `TestTranscriptClickTogglesWhileStreaming` and `TestArmsLeaveLayoutToTailBites` stay green; `BenchmarkPerfAuditBlocks` (`repaint`, `resize`) and `BenchmarkPerfAuditFold` before/after with a `-cpuprofile` each.
+**Acceptance:**
+- `go test -race -count=1 -run 'PaintCache|FoldToggle|Golden|BlockShape' ./internal/tui/`
+- `go test -race -count=1 -run 'TranscriptToggle|KeepsTheAnchorRow|ClickToggles|ArmsLeaveLayout' ./internal/tui/`
+- `go test -run '^$' -bench 'BenchmarkPerfAuditBlocks|BenchmarkPerfAuditFold' -benchmem ./internal/tui/`
+**Commit:** `perf(tui): resolve a tool group's shape once per block`
+
+## 2. Size the paint slices and paint detail tones through the span painter
+
+Depends on item 1.
+
+**What:**
+**Goal:** `paintView` allocates its line, target, cell, pad and pad-separator slices once at the size of the previous paint; the detail tones (`detailTone`, `paintRowMarker`, the leader-row paint, `th.subRail`) are painted through `spanPainter` with no lipgloss render per row; the frame is byte-identical.
+**Approach (assumed at the header base):** `paintCache` records the rows laid next to `segments` and exposes `rowCap()`; `paintView` passes it as the capacity of `lines`, `targets`, `cells`, `pads`, `padSeps`. Add `toolDetail`, `toolDetailBright` and `subRail` roles to `toolSpans` (theme.go) and a `detailSpan(th, expanded)`; `paintRowMarker` (toolbranch.go) and `leaderRowCells`' paint closure (toolleader.go) use it. `detailStyle` (needs a background) and `hangingWrap` keep their `lipgloss.Style`.
+**Regression guard.** The Goal's span-painter claim is narrowed to its sites: `paintRowMarker` and `leaderRowCells`' paint closure paint through `spans.toolDetail`/`toolDetailBright`/`subRail`. `detailStyle`, `hangingWrap` and the other `Render` sites (the `th.subRail` rail gutter in wrap.go, `th.toolDetail` in toolblock.go, toolbody.go and splitdiff.go) keep their `lipgloss.Style`.
+**Files:** internal/tui/render.go; internal/tui/paintcache.go; internal/tui/theme.go; internal/tui/toolbranch.go; internal/tui/toolleader.go; internal/tui/theme_test.go; internal/tui/paintcache_test.go
+**Read first:** internal/tui/render.go — paintView; internal/tui/paintcache.go — paintCache.indexCap, paintCache.laid; internal/tui/theme.go — toolSpans, newToolSpans, spanPainter; internal/tui/toolbranch.go — paintRowMarker, detailTone; internal/tui/toolleader.go — leaderRowCells
+**Closes:** repaint-small-leaves
+**Tests:** `TestSpanPainterMatchesLipgloss` extended to the three new roles in every shipped scheme; `TestAllHitRepaintAllocatesLittlePerBlock` stays under its ceiling; golden frames green; `BenchmarkPerfAuditBlocks` before/after with `-cpuprofile`, the detail-tone share of the resize profile recorded.
+**Acceptance:**
+- `go test -race -count=1 -run 'SpanPainter|AllHitRepaint|PaintCache|Golden' ./internal/tui/`
+- `go test -run '^$' -bench 'BenchmarkPerfAuditBlocks' -benchmem ./internal/tui/`
+**Commit:** `perf(tui): size paint slices and paint detail tones without lipgloss`
+
+## 3. Measure a key in a long draft, View included
+
+**What:**
+Recast at the regression check (2026-12-11).
+**Goal:** the tree has a draft-wrap call counter and a benchmark that times one keystroke at the end of a 400-line draft through Update and View, seeded through the same edit path a typed draft takes; the before numbers and a CPU profile breakdown are recorded.
+**Approach (assumed at the header base):** a `wraps int` field on `rowCountMemo` beside `misses` (prompteditor.go), bumped by the number of logical lines `inputContentRows` wraps on a memo miss in `rowCountMemo.rows` and read by tests; a nil memo counts nothing; a `BenchmarkPromptKeyLongDraft` sub-benchmark `view` that calls `View()` after each `Update`, seeding the draft through `editDraft` rather than `m.input.SetValue`. Test-only besides the counter.
+**Regression guard.** The wrap counter counts per memo instance (a field on the prompt memo read by tests), not one process-wide atomic, so the counting tests in items 3-5 stay correct alongside parallel tests. The counter counts the memo's own wraps only: the accent pass (`inputCellSpans`, inputaccent.go) and `lineEditor.caretVisualRow` (lineeditor.go) call `wrapRowStarts` outside the memo, so a later item that pins their wraps routes those calls through the same memo before asserting on it. The counter-logging test is `TestPromptKeyLongDraftWrapCount`.
+**Files:** internal/tui/editorgeometry.go; internal/tui/prompteditor.go; internal/tui/lineeditor_test.go
+**Read first:** internal/tui/prompteditor.go — rowCountMemo, rowCountMemo.rows, Model.editDraft; internal/tui/editorgeometry.go — inputContentRows, wrapRowStarts; internal/tui/lineeditor_test.go — BenchmarkPromptKeyLongDraft, longDraft; internal/tui/inputaccent.go — inputCellSpans
+**Tests:** the new sub-benchmark; `TestPromptKeyLongDraftWrapCount`, logging the prompt memo's own wrap counter for one key at 400 lines (baseline only, no ceiling yet).
+**Acceptance:**
+- `go test -race -count=1 -run 'InputContentRows|PromptKey' ./internal/tui/`
+- `go test -run '^$' -bench 'BenchmarkPromptKeyLongDraft|BenchmarkInputContentRows' -benchmem -cpuprofile /tmp/draft.prof ./internal/tui/`
+**Commit:** `test(tui): measure a long-draft keystroke through Update and View`
+
+## 4. Wrap a draft line only when it changed
+
+Depends on item 3.
+
+**What:**
+**Goal:** the draft's row count per width is kept per line, so a keystroke re-wraps only the lines it changed at each width the layout asks for; the counted rows equal `inputContentRows` over any edit sequence.
+**Approach (assumed at the header base):** replace `rowCountMemo`'s whole-draft slots (prompteditor.go) with per-width per-line rows that keep the unchanged prefix and suffix, after the `thinkingRowEntry.rewrap`/`lineShift` pattern in thinkingpane.go; expose per-line row starts for item 5. `inputContentRows` stays as the cold oracle. The memo is held by pointer.
+**Regression guard.** The memo stays nil-safe: a nil memo counts cold, as `rowCountMemo.rows` does today (prompteditor.go:495-497), and `TestInputContentRowsWithoutAMemo` stays green. The restated test reads the line wraps from its own memo instance's counter (item 3), never a process-wide one, since it and its subtests run in parallel.
+**Files:** internal/tui/prompteditor.go; internal/tui/editorgeometry.go; internal/tui/lineeditor_test.go; internal/tui/prompteditor_test.go; internal/tui/inputaccent_test.go
+**Read first:** internal/tui/prompteditor.go — rowCountMemo.rows, rowCountMemo.victim, promptEditor.contentRows; internal/tui/thinkingpane.go — thinkingRowEntry.rewrap, thinkingRowEntry.lineShift; internal/tui/inputaccent_test.go — TestInputContentRowsMeasuredOncePerKeypressAndView, TestInputContentRowsWithoutAMemo; internal/tui/editorgeometry.go — wrapRowStarts
+**Tests:** a property test of the memo against `inputContentRows` over random edits (character, newline insert and join, paste, delete, resize); `TestInputContentRowsMeasuredOncePerKeypressAndView` (inputaccent_test.go) restated as "line wraps per key ≤ widths × changed lines", read from the memo instance's counter; `TestInputContentRowsWithoutAMemo` green; `BenchmarkPromptKeyLongDraft` and `BenchmarkInputContentRows` before/after.
+**Acceptance:**
+- `go test -race -count=1 -run 'InputContentRows|PromptKey|RowCount' ./internal/tui/`
+- `go test -run '^$' -bench 'BenchmarkPromptKeyLongDraft|BenchmarkInputContentRows' -benchmem ./internal/tui/`
+**Commit:** `perf(tui): re-wrap only the draft lines a keystroke changed`
+
+## 5. Place the caret and the accents from one row-start table
+
+Depends on item 4.
+
+**What:**
+**Goal:** `caretVisualRow` and the accent spans read the per-line row starts kept by item 4 instead of splitting and re-wrapping every line above their target; a View of a draft with N accent tokens wraps no draft line.
+**Approach (assumed at the header base):** route `caretVisualRow` (lineeditor.go) and `accentTokens`/`inputCellSpans` (inputaccent.go) through the row-start table on the prompt memo; the cold path stays as the test oracle.
+**Regression guard.** `caretVisualRow` is a `lineEditor` method reached only through `lineEditor.wheelRows` (from `Model.draftWheel`, mouse.go), which cannot see `promptEditor.rowCount`: `Model.draftWheel` passes the prompt memo's row-start lookup into `wheelRows`/`caretVisualRow`, or both move to `promptEditor`; the cold `lineEditor` form stays as the oracle mouse_test.go:8022 calls. The Goal reads as the end state: the accent spans and the caret row are read from the per-line row-start table, and a View of an unchanged draft calls `wrapRowStarts` zero times (the caret row runs on a wheel notch, not in View).
+**Files:** internal/tui/lineeditor.go; internal/tui/inputaccent.go; internal/tui/prompteditor.go; internal/tui/mouse.go; internal/tui/inputaccent_test.go; internal/tui/lineeditor_test.go
+**Read first:** internal/tui/inputaccent.go — Model.accentTokens, inputCellSpans; internal/tui/lineeditor.go — lineEditor.caretVisualRow, lineEditor.wheelRows; internal/tui/mouse.go — Model.draftWheel; internal/tui/prompteditor.go — promptEditor.rowCount; internal/tui/mouse_test.go — TestWheelOverAnOverflowingPromptBoxScrollsTheDraft
+**Tests:** caret row and accent spans equal the cold computation over the item-4 edit property set; a counter test (the memo instance's counter, item 3) that a View with 20 accent tokens in a 400-line draft calls `wrapRowStarts` zero times when the draft is unchanged; a wheel notch over a long draft places the caret from the row-start table (`TestWheelOverAnOverflowingPromptBoxScrollsTheDraft` green); prompt-box golden frames green; `BenchmarkPromptKeyLongDraft/view` before/after.
+**Acceptance:**
+- `go test -race -count=1 -run 'Caret|Accent|PromptBox|Golden|WheelOverAnOverflowingPromptBox' ./internal/tui/`
+- `go test -run '^$' -bench 'BenchmarkPromptKeyLongDraft' -benchmem ./internal/tui/`
+**Commit:** `perf(tui): place the caret and accents from the draft's row starts`
+
+## 6. Stop re-sizing an unchanged prompt box on every key
+
+Depends on item 5.
+
+**What:**
+**Goal:** a keystroke that leaves the prompt box's height and width unchanged calls neither `SetHeight` nor `SetWidth` on the textarea, except where a stale scroll window must be re-clamped (recall, ask-restore); a recalled or restored draft still seats its caret on screen. When item 3's profile shows `textarea.Value()` at ≥ 5% of per-key CPU, the key path reads the draft once per key and passes it down.
+**Approach (assumed at the header base):** in `layout`, compare with the textarea's current `Height()`/`Width()` before setting; keep the deliberate `SetHeight(Height())` re-clamp after a recall (lineeditor.go) as an explicit call. Under the threshold, thread one `Value()` through `handleKey` → `editDraft` → `recomputeAutocomplete` and the skill-hint path; under it, a NOTES line records the share instead.
+**Regression guard.** The Goal keeps only the resize half, which Acceptance checks; the `Value()` threshold and its profile condition (item 3's profile) live in Approach and the NOTES line. If one `Value()` is threaded through, today's `recomputeAutocomplete`/`computeAutocomplete` (autocomplete.go) and `recomputeSkillHints` call (suggestband.go) signatures stay as wrappers over new value-taking forms, so the ~59 test call sites are untouched.
+**Files:** internal/tui/model.go; internal/tui/lineeditor.go; internal/tui/prompteditor.go; internal/tui/autocomplete.go; internal/tui/suggestband.go; internal/tui/lineeditor_test.go
+**Read first:** internal/tui/model.go — Model.layout, Model.inputRows, Model.handleKey; internal/tui/lineeditor.go — lineEditor.reseatInput, lineEditor.seatCaret, lineEditor.setValue; internal/tui/ask.go — Model.restoreAskDraft; internal/tui/autocomplete.go — Model.recomputeAutocomplete, Model.computeAutocomplete
+**Closes:** long-draft-rewrapped
+**Tests:** a counter or fake-height test that a plain keystroke does not re-size the textarea; recall of a long draft and ask-restore seat the caret visibly (existing recall tests, `TestAskGivesTheBorrowedDraftBack` and `TestAskDraftRestoreDropsAStaleSelection` green); `BenchmarkPromptKeyLongDraft` final numbers against item 3's baseline recorded.
+**Acceptance:**
+- `go test -race -count=1 -run 'Recall|AskGivesTheBorrowedDraftBack|AskDraftRestore|PromptKey|Caret|PromptScroll' ./internal/tui/`
+- `go test -run '^$' -bench 'BenchmarkPromptKeyLongDraft' -benchmem ./internal/tui/`
+**Commit:** `perf(tui): leave an unchanged prompt box un-resized on a keystroke`
+
+## 7. Fill every side-panel section in the panel benchmark
+
+**What:**
+**Goal:** `BenchmarkSidePanelView`'s fixture shows sub-agents (some running), unfinished tasks, a context fill of 50% or more and a failed MCP server next to the changed files, and its before numbers are recorded.
+**Approach (assumed at the header base):** extend `sidePanelBenchModel` (sidepanel test files). Test-only.
+**Regression guard.** Widen `everySectionEvents` and `panelDelegationCall` to `testing.TB` (or inline their events) so `sidePanelBenchModel` can use them.
+**Files:** internal/tui/sidepanel_test.go
+**Read first:** internal/tui/sidepanel_test.go — sidePanelBenchModel, BenchmarkSidePanelView, everySectionEvents, panelText, isPanelHeaderText; internal/tui/sidepanel_test.go — panelDelegationCall, panelUsageReading, panelMCPEvents; internal/tui/sidepanel.go — panelSectionsIn
+**Tests:** the extended benchmark; a test asserting the fixture's frame shows all five section headers.
+**Acceptance:**
+- `go test -race -count=1 -run 'SidePanel' ./internal/tui/`
+- `go test -run '^$' -bench 'BenchmarkSidePanelView' -benchmem ./internal/tui/`
+**Commit:** `test(tui): fill every side-panel section in the panel benchmark`
+
+## 8. Repaint the tasks and MCP sections only when they change
+
+Depends on item 7.
+
+**What:**
+**Goal:** the side panel's tasks and MCP section bodies are painted once and reused until their derived rows or their paint inputs (content width, chrome, glyphs, measure, padPrompts, scheme) change; the panel frame equals a cold paint (`m.panelMemo = nil`) after each input moves.
+**Approach (assumed at the header base):** extend `panelMemo` (panelframe.go) beside `filesSection`, keyed on each section's derived View compared by value plus the paint inputs; `panelSectionIn` (sidepanel.go) consults it; cleared wherever `panelMemo.clear()` already runs. Section bodies only; headers, `panelLayout` and stops are not memoised. Update the doc.go panel-memo paragraph.
+**Regression guard.** The shared panel-memo paint-input key includes the spinner style (`ui.spinner`, read by `panelLeadWidth`), and item 9 reuses that key.
+**Files:** internal/tui/panelframe.go; internal/tui/sidepanel.go; internal/tui/panelframe_test.go; internal/tui/sidepanel_test.go; internal/tui/doc.go
+**Read first:** internal/tui/panelframe.go — panelMemo, panelFilesKey, filesSection, clear; internal/tui/sidepanel.go — panelSectionIn, panelTaskRow, panelMCPRowIn, panelBodyLeadIn, panelLeadWidth; internal/tui/panelframe_test.go — TestPanelSectionsPaintOncePerView
+**Tests:** per section: a memo hit across two unchanged Views, and a cold-paint match after a task is added, completed and re-scoped, after an MCP server fails and recovers, and after a live `ui.spinner` switch; a scheme switch repaints both; `TestPanelSectionsPaintOncePerView` green.
+**Acceptance:**
+- `go test -race -count=1 -run 'SidePanel|PanelSection|PanelMemo' ./internal/tui/`
+**Commit:** `perf(tui): repaint the panel's tasks and MCP sections only on change`
+
+## 9. Repaint the sub-agents and usage sections only when they change
+
+Depends on item 8.
+
+**What:**
+**Goal:** the sub-agents and usage section bodies are reused until what they show changes: for sub-agents the rows with elapsed time as displayed (`panelElapsed`), the linger, run-view scope and, only while a row runs, the tinted spinner glyph; for usage the viewed fill (ctx fields, estimate state) and currency. The frame equals a cold paint after each input moves.
+**Approach (assumed at the header base):** same `panelMemo` mechanism as item 8; the sub-agent key holds the displayed elapsed string, never the Duration, so a second boundary repaints and a sub-second frame does not.
+**Regression guard.** Both keys reuse item 8's paint-input key, spinner style included. The usage key is the usage View (`UsageView`) compared by value — fill, split (`HasSplit`, System, Tools, History), totals, summary, IsLive — plus currency, not the fill alone: a `ContextCostEvent` moves the split with the fill unchanged. Every comment naming which panel sections the memo holds or that are "painted every frame" is updated, doc.go's panel-memo paragraph and the `panelMemo` comment included (`grep -n 'painted every frame\|paint memo\|panelMemo' internal/tui/*.go`).
+**Files:** internal/tui/panelframe.go; internal/tui/sidepanel.go; internal/tui/doc.go; internal/tui/panelframe_test.go; internal/tui/sidepanel_test.go
+**Read first:** internal/tui/sidepanel.go — panelSectionIn, panelSubAgentRowIn, panelElapsed, panelUsageRows, panelLeadWidth; internal/sidepanel/sidepanel.go — UsageView, UsageView.WithFill, lingerAfter; internal/tui/sidepanel_test.go — TestSidePanelRepaintsWhenTheSubAgentsLingerEnds
+**Closes:** panel-sections-repaint
+**Tests:** per section: memo hit across two Views within the same displayed second and spinner frame; cold-paint match after a sub-agent starts, ticks a second, finishes and lingers out, after a fill update, an estimate turning stale and a `ContextCostEvent`, and after a live `ui.spinner` switch with only done or queued sub-agent rows and with usage shown; `TestSidePanelRepaintsWhenTheSubAgentsLingerEnds` green; `BenchmarkSidePanelView` against item 7's baseline.
+**Acceptance:**
+- `go test -race -count=1 -run 'SidePanel|PanelSection|PanelMemo|Linger' ./internal/tui/`
+- `go test -run '^$' -bench 'BenchmarkSidePanelView' -benchmem ./internal/tui/`
+**Commit:** `perf(tui): repaint the panel's sub-agents and usage only on change`
+
+## 10. Split the markdown body render into independent segments
+
+**What:**
+Recast at the regression check (2026-12-11).
+**Goal:** `renderMarkdownBody` is a segmenter plus a per-segment renderer, and joining the segments' output equals the previous whole-body render byte for byte at every prefix of a streamed reply; a growing-tail benchmark records the before cost.
+**Approach (assumed at the header base):** a boundary before line i is safe when line i-1 is inside a fence, or outside a fence with no unescaped pipe; each segment carries the fence state it starts in. `collapseBlankRuns` runs over the whole window first; the empty-output `[""]` fallback applies to the joined body. Keep the old walker in the test file as the oracle. No memo yet.
+**Regression guard.** A boundary before line i is also unsafe when line i-1 parses as a delimiter row (`parseDelimiterRow` ok); segment boundaries and the fence state come from the walker's own block starts (a fitting table ends where `matchTableBlock` says), never from a separate fence toggle; add both fixtures (one-column table with a pipe-less "---" delimiter; a fence line carrying a pipe right after a table) to the property test; add internal/tui/paintcache_test.go to Files; the growing-tail sub-benchmark's comment states why it differs from the fixed-tail one; the byte-identity property is checked over whole committed replies (`renderEntryLines` callers) as well as the 256-line preview window, since `renderMarkdownBody` serves both. The fixed-tail comment on `BenchmarkRenderViewStreaming` (paintcache_test.go:1155-1157) stands; the item yields to it and adds its sub-benchmark beside it. A boundary inside a fenced code body is safe, since `renderCodeBlock` renders each code line on its own (markdown.go); such a segment starts in the in-fence state the walker itself reached at that line, so "block starts" above includes the in-fence line boundaries. The property test's name contains "Markdown".
+**Files:** internal/tui/markdown.go; internal/tui/render_test.go; internal/tui/paintcache_test.go; internal/tui/perfaudit_bench_test.go
+**Read first:** internal/tui/markdown.go — renderMarkdownBody, collapseBlankRuns, renderCodeBlock; internal/tui/mdtable.go — matchTableBlock, parseDelimiterRow; internal/tui/render.go — renderEntryLines; internal/tui/paintcache_test.go — BenchmarkRenderViewStreaming; internal/tui/mdtable_test.go — TestTableStreamingDegradesToParagraphs
+**Tests:** `TestMarkdownSegmentsMatchTheWholeBody`, a property test over every byte prefix of fixtures with fences, a partial fence line, a growing table, a one-column table with a pipe-less "---" delimiter, a fence line carrying a pipe right after a table, blank runs, lists, tabs and CJK, over whole committed replies and a 256-line window slide; `TestPreview*` green; a growing-32 KB-tail sub-benchmark of `BenchmarkRenderViewStreaming` (paintcache_test.go), its comment saying why it differs from the fixed tail, with before numbers.
+**Acceptance:**
+- `go test -race -count=1 -run 'Markdown|Preview|Golden|Table|Fenced|CollapsesBlank|Heading|List|PlainText|WidthNeverExceeds|EmptyMessage|WrappedSurfaces' ./internal/tui/`
+- `go test -run '^$' -bench 'BenchmarkRenderViewStreaming|BenchmarkPerfAuditStream' -benchmem ./internal/tui/`
+**Commit:** `refactor(tui): render a markdown body as independent segments`
+
+## 11. Render only the streaming preview's changed segments
+
+Depends on item 10.
+
+**What:**
+**Goal:** the streaming preview renders only the segments whose text, starting fence state, width or measure changed since the last paint; unused segments are dropped; every frame equals a nil-cache repaint, across a scheme switch too; `repaint-linear-in-session` carries a log line with `BenchmarkPerfAuditBlocks` `repaint` and `resize` at N=900 measured at the end of this plan.
+**Approach (assumed at the header base):** a segment memo held by pointer in `paintCache`, keyed (width, measure, fence state, segment text), swept of entries unused by the last render; `previewBlock` (render.go) uses it; a segment-render counter for tests. Update the doc.go paint-cache paragraph. Record the closing numbers with `capcom log repaint-linear-in-session "<numbers>"`.
+**Regression guard.** The segment memo keeps its own counters (the segment-render counter) and never touches `paints.hits`, `misses` or `uncached`, which `TestStreamSpliceMatchesAFullRepaint` and the `cacheableLaid`/misses pins count. `paintCache.clear()` also empties the segment memo, so a scheme or glyph switch never serves old SGR. The key's width is the width handed to the markdown body (after the rail and the marker, so depth is in it), not `previewBlock`'s width. Every comment saying the preview renders cold or uncached is updated, superseding render.go:1380-1384 (`grep -n -i 'cannot serve\|re-rendered on EVERY\|renders cold' internal/tui/*.go`).
+**Files:** internal/tui/render.go; internal/tui/paintcache.go; internal/tui/render_test.go; internal/tui/paintcache_test.go; internal/tui/doc.go; .capcom/issues/tui-perf-leftovers/repaint-linear-in-session.md (written by `capcom log`)
+**Read first:** internal/tui/render.go — previewBlock, renderEntryLines, previewTailLines; internal/tui/paintcache.go — paintCache, paintCache.clear; internal/tui/paintcache_test.go — TestStreamSpliceMatchesAFullRepaint, sameAsFullRepaint, coldRender, cacheableLaid; cmd/apogee/e2e_stream_splice_test.go — TestE2EStreamIntoALongSessionMatchesAColdRender
+**Closes:** preview-markdown-rerendered
+**Tests:** a delta touching only the last line renders one segment; `sameAsFullRepaint` per delta including a window slide, a scheme switch, a glyph switch and a delegate streaming at depth 1 at the same frame width; `TestStreamSpliceMatchesAFullRepaint` and `TestE2EStreamIntoALongSessionMatchesAColdRender` (cmd/apogee) green; `BenchmarkPerfAuditStream` and the item-10 sub-benchmark before/after.
+**Acceptance:**
+- `go test -race -count=1 -run 'Preview|Splice|PaintCache|Markdown' ./internal/tui/`
+- `go test -race -count=1 -run 'TestE2EStreamIntoALongSessionMatchesAColdRender' ./cmd/apogee/`
+- `go test -run '^$' -bench 'BenchmarkPerfAuditStream|BenchmarkRenderViewStreaming|BenchmarkPerfAuditBlocks' -benchmem ./internal/tui/`
+- `capcom show repaint-linear-in-session` shows the N=900 `repaint`/`resize` log line
+**Commit:** `perf(tui): render only the streaming preview's changed segments`
