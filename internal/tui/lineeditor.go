@@ -503,7 +503,14 @@ func (e *lineEditor) caretTo(visRow, visCol int) int {
 // this one conversion instead of each doing its own — and every one of them is then a pure function
 // of (value, offset), unit-testable without driving a widget.
 func (e lineEditor) caretByteOffset() int {
-	return byteOffsetOf(e.input.Value(), e.caretRune())
+	return e.caretByteOffsetIn(e.input.Value())
+}
+
+// caretByteOffsetIn is [lineEditor.caretByteOffset] over value, which must be the widget's current
+// value: a caller that has already read the draft passes it in instead of the draft being joined
+// again, once for the rune offset and once for the byte offset.
+func (e lineEditor) caretByteOffsetIn(value string) int {
+	return byteOffsetOf(value, caretOffset(value, e.input.Line(), e.input.Column()))
 }
 
 // seatCaret drives the textarea caret to a LOGICAL (row, column) and re-clamps the widget's

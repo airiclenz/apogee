@@ -84,6 +84,10 @@ type promptEditor struct {
 	// literal Model that never went through newPromptEditor counts afresh every time.
 	rowCount *rowCountMemo
 
+	// resizes counts the SetWidth and SetHeight calls [promptEditor.resize] made on the widget; read
+	// by the tests that pin a keystroke which leaves the box's size alone as resizing nothing.
+	resizes int
+
 	// sel is the prompt's mouse drag-selection (mouse.go); the zero value is "no selection". It
 	// is cleared by any keypress, a submit/reset, or a resize, so its visual coords never go
 	// stale. It and the Model's transcriptSel never coexist (region arbitration in the mouse
@@ -457,6 +461,27 @@ func (e *promptEditor) reset() {
 // derives from the window), so the Model passes it in rather than the editor duplicating it.
 func (e promptEditor) rows(innerWidth int) int {
 	return clampInt(e.contentRows(innerWidth), minInputRows, maxInputRows)
+}
+
+// resize sizes the box's widget to width text columns and height rows, calling the widget's setter
+// only for a dimension that moved, and reports whether either moved — the caller's cue to re-clamp
+// the widget's scroll onto the caret ([lineEditor.reseatInput]). An unchanged size is skipped rather
+// than re-applied because each setter is not free on a long draft: SetHeight re-runs the widget's
+// repositioning, which re-measures every wrapped line above the caret, and a keystroke's own widget
+// Update has just done that over the edited draft. The re-clamps that a value set OUTSIDE the
+// widget's Update owes — a recall, an ask's restored draft, a seated caret — are the setters' own
+// explicit calls ([lineEditor.setValue]'s MoveToEnd, [lineEditor.seatCaret]'s SetHeight), not this.
+func (e *promptEditor) resize(width, height int) bool {
+	widthBefore, heightBefore := e.input.Width(), e.input.Height()
+	if width != widthBefore {
+		e.input.SetWidth(width)
+		e.resizes++
+	}
+	if height != heightBefore {
+		e.input.SetHeight(height)
+		e.resizes++
+	}
+	return e.input.Width() != widthBefore || e.input.Height() != heightBefore
 }
 
 // contentRows is [inputContentRows] of the current draft at innerWidth, served from the rowCount

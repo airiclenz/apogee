@@ -633,3 +633,64 @@ func BenchmarkPromptPaste(b *testing.B) {
 		fresh.Update(msg)
 	}
 }
+
+// TestPromptKeyLeavesAnUnchangedBoxUnresized pins that a keystroke which leaves the prompt box's
+// height and text width where they were resizes nothing: layout's resize skips both widget setters,
+// whose SetHeight would re-run the widget's repositioning over every wrapped line above the caret.
+// Two boxes: one line in a one-row box, and the 400-line draft held at the box's cap.
+func TestPromptKeyLeavesAnUnchangedBoxUnresized(t *testing.T) {
+	t.Parallel()
+	short, long := longDraftModel(), longDraftModel()
+	short.editDraft(draftTo("hello"), draftRederive)
+	for name, m := range map[string]Model{"short": short, "long": long} {
+		m.layout() // the seed is a whole-value set, which lays nothing out itself
+		_ = m.View()
+		width, height, before := m.input.Width(), m.input.Height(), m.promptEditor.resizes
+
+		next, _ := m.Update(keyRune('x'))
+		m = next.(Model)
+		_ = m.View()
+
+		if m.input.Width() != width || m.input.Height() != height {
+			t.Fatalf("%s: box %d×%d after the key, was %d×%d — test premise broken",
+				name, m.input.Width(), m.input.Height(), width, height)
+		}
+		if got := m.promptEditor.resizes - before; got != 0 {
+			t.Errorf("%s: the key made %d widget resize calls; want none on a box whose size held", name, got)
+		}
+	}
+}
+
+// TestPromptKeyThatGrowsTheBoxResizesIt is the counterpart: the key that wraps a one-row draft onto
+// a second row does resize the widget, and the box draws both rows with the caret on the new one.
+func TestPromptKeyThatGrowsTheBoxResizesIt(t *testing.T) {
+	t.Parallel()
+	m := longDraftModel()
+	m.editDraft(draftTo(""), draftRederive)
+	m.layout()
+	width := m.inputInnerWidth() // the empty box's: no overflow bar takes its columns
+	fill := 1
+	for inputContentRows(strings.Repeat("a", fill+1), width) == 1 {
+		fill++
+	}
+	m.editDraft(draftTo(strings.Repeat("a", fill)), draftRederive)
+	m.layout()
+	_ = m.View()
+	if m.input.Height() != 1 {
+		t.Fatalf("seeded box is %d rows; want 1 — test premise broken", m.input.Height())
+	}
+	before := m.promptEditor.resizes
+
+	next, _ := m.Update(keyRune('a'))
+	m = next.(Model)
+
+	if m.input.Height() != 2 {
+		t.Fatalf("box is %d rows after the wrapping key; want 2", m.input.Height())
+	}
+	if m.promptEditor.resizes == before {
+		t.Error("the key that grew the box made no widget resize call")
+	}
+	if top := m.input.ScrollYOffset(); top != 0 {
+		t.Errorf("box scrolled to row %d; want 0 — both rows fit the grown box", top)
+	}
+}

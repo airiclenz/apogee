@@ -147,8 +147,13 @@ type autocompleteState struct {
 // — before it, after it, or both — which is what lets a command be summoned, a skill invoked, or a
 // mistyped id repaired without first emptying the box or walking the caret back to the end.
 func (m Model) computeAutocomplete(caret int) autocompleteState {
-	value := m.input.Value()
+	return m.computeAutocompleteIn(m.input.Value(), caret)
+}
 
+// computeAutocompleteIn is [Model.computeAutocomplete] over a draft the caller has already read: the
+// key path reads the widget's value once per keystroke ([Model.recomputeAutocompleteFor]) and hands
+// that one string down, because each read joins every line of the draft afresh.
+func (m Model) computeAutocompleteIn(value string, caret int) autocompleteState {
 	// Command + skill: the caret's word is a "/" token — one namespace, one menu.
 	if start, end, partial, ok := caretSlashToken(value, caret); ok {
 		items := m.slashSuggestions(partial, outsideRegion(value, start, end))
@@ -205,8 +210,14 @@ func outsideRegion(value string, start, end int) string {
 // resolved by the same shared provider a submitted one is, so a "/" token typed while the model
 // works must see the catalog as it stands now, exactly as one typed at idle does.
 func (m Model) recomputeAutocomplete() (Model, tea.Cmd) {
-	value := m.input.Value()
-	caret := m.caretByteOffset() // the one place the widget is asked where its cursor is
+	return m.recomputeAutocompleteFor(m.input.Value())
+}
+
+// recomputeAutocompleteFor is [Model.recomputeAutocomplete] over value, the draft the widget holds
+// now, read once by the caller: the caret's offset, the two region tests, the overlay and the
+// skill-hint schedule all read that one string rather than each joining the draft's lines again.
+func (m Model) recomputeAutocompleteFor(value string) (Model, tea.Cmd) {
+	caret := m.caretByteOffsetIn(value) // the one place the widget is asked where its cursor is
 	_, _, _, inMenu := caretSlashToken(value, caret)
 	var reload tea.Cmd
 	if inMenu && !m.skillRegion {
@@ -222,7 +233,7 @@ func (m Model) recomputeAutocomplete() (Model, tea.Cmd) {
 	if m.fileRegion {
 		listing = m.files.refreshCmd(m.opts.Workspace, time.Now())
 	}
-	m.autocomplete = m.computeAutocomplete(caret)
+	m.autocomplete = m.computeAutocompleteIn(value, caret)
 	// The skill-suggestion band is scheduled from the same edit, here rather than at each caller,
 	// because every caller of this function IS the edit path: a typed key, a paste, a splice, an undo,
 	// a withdrawn interjection put back in the box. Folding it in is what makes "the band tracks the

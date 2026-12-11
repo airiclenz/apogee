@@ -2246,7 +2246,8 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		}
-		if m.input.Value() == "" && msg.String() == "backspace" {
+		// The line count answers "not empty" for a multi-line draft without joining its lines.
+		if m.input.LineCount() <= 1 && m.input.Value() == "" && msg.String() == "backspace" {
 			// Backspace on an empty input un-does the last thing staged: it lifts the band's row
 			// nearest the box back into it — the newest queued command, and with none queued the
 			// newest queued interjection — and with no row queued at all it drops the newest pending
@@ -3037,11 +3038,10 @@ func (m *Model) layout() {
 	m.viewport.SetWidth(max(1, width))
 	// The box's text width moves with its own overflow bar ([Model.inputInnerWidth]), so a keystroke
 	// that crosses the cap, a recall, or a live ui.show-scrollbar change can re-wrap the draft at an
-	// unchanged height: the caret is re-seated on either change.
-	widthBefore, heightBefore := m.input.Width(), m.input.Height()
-	m.input.SetWidth(m.inputInnerWidth())
-	m.input.SetHeight(m.inputRows())
-	if m.input.Width() != widthBefore || m.input.Height() != heightBefore {
+	// unchanged height: the caret is re-seated on either change. A box whose size held is left
+	// un-resized ([promptEditor.resize]) — the common keystroke, whose widget Update already re-clamped
+	// its scroll onto the caret.
+	if m.promptEditor.resize(m.inputInnerWidth(), m.inputRows()) {
 		m.reseatInput() // the box grew/shrank or re-wrapped: re-clamp a stale scroll offset (ISSUES #2)
 	}
 
