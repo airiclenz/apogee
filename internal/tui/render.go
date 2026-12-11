@@ -93,6 +93,10 @@ type renderedTranscript struct {
 	// tail does ([Model.stickyHeaderSpan]). The zero value on every full paint, and on a partial one
 	// with no prompt above its tail.
 	stickyPrompt handedPrompt
+	// unlaidRows is a partial paint's estimate of the rows the full paint lays above its tail: the
+	// blocks above the tail times the rows-per-block average of the blocks it laid. 0 on every full
+	// paint. Carried like partial, and read by the scroll bar alone ([Model.renderScrollbar]).
+	unlaidRows int
 }
 
 // handedPrompt is one user prompt block's rows painted apart from the paint's own lines: its lines,
@@ -359,7 +363,8 @@ type walkHead struct {
 //
 // The user prompt last above the tail is painted on its own, into the cache, and handed to the
 // sticky-header path (renderedTranscript.stickyPrompt): it owns the top visible row whenever no
-// prompt of the tail does, and the blocks between it and the tail are never laid for it.
+// prompt of the tail does, and the blocks between it and the tail are never laid for it. The rows
+// above the tail are estimated, never drawn (renderedTranscript.unlaidRows), for the scroll bar.
 //
 // It takes the full paint — not partial — where a tail is no saving or cannot be stated as a
 // suffix: a nil cache, a tail that reaches the first block, and a rooted or stage view, whose
@@ -385,6 +390,7 @@ func (t *transcript) tailView(th theme, width int, blink bool, backHint string, 
 	t.paints.keepSizes(segments, laidRows)
 	paint.partial = true
 	paint.stickyPrompt = t.handPrompt(th, width, blink, root, heads[:first])
+	paint.unlaidRows = first * len(paint.lines) / max(1, len(heads)-first)
 	return paint
 }
 
@@ -973,7 +979,8 @@ func (t *transcript) renderPreview(th theme, width int, blink bool) (renderedTra
 // what the cold path gives. What it returns carries no cells: its broken rows were never measured.
 //
 // A partial paint's handed prompt (stickyPrompt) is held to the same limit by the same rule, so a
-// sticky row breaks where the full paint's row of that block does, and the partial mark rides along.
+// sticky row breaks where the full paint's row of that block does, and the partial mark and its
+// estimate of the rows above the tail (unlaidRows) ride along.
 func (r renderedTranscript) reserveWidgetCells(limit int) renderedTranscript {
 	if limit < 1 {
 		return r
@@ -1080,6 +1087,7 @@ func (r renderedTranscript) reserveWidgetCells(limit int) renderedTranscript {
 	return renderedTranscript{
 		lines: lines, userBlocks: blocks, targets: targets, header: header, pads: pads,
 		padSeps: padSeps, index: index, partial: r.partial, stickyPrompt: r.stickyPrompt,
+		unlaidRows: r.unlaidRows,
 	}
 }
 

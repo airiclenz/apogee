@@ -2095,3 +2095,156 @@ func benchmarkReserveAllHit(b *testing.B, tr *transcript, width int) {
 		tr.renderView(th, width, false, breadcrumbHint).reserveWidgetCells(width + bodyRightGutter)
 	}
 }
+
+// ----------------------------------------------------------------------------
+// The tail paint in the repaint (Model.refreshViewport, Model.completePaint)
+// ----------------------------------------------------------------------------
+
+// tailResize is the resize the cases below repaint on: a new width moves the frame key's layout, so
+// the repaint cannot re-lay against the paint on screen and would walk the whole transcript cold.
+var tailResize = tea.WindowSizeMsg{Width: 72, Height: 24}
+
+// tailPaintModel is an 80x24 Model holding twelve prompts, each answered by twenty replies that wrap
+// once, so a window's tail is a small fraction of the transcript; it is painted in full with the
+// paint cache behind it, follows the tail, and has the tail-paint switch off.
+func tailPaintModel(t *testing.T) Model {
+	t.Helper()
+	m := newTestModel(t)
+	m.transcript.reset()
+	for turn := range 12 {
+		m.transcript.addUser(fmt.Sprintf("question %d: what changed?", turn), nil)
+		for i := range 20 {
+			m.transcript.commitAssistant(
+				fmt.Sprintf("turn %d reply %02d, at enough length to wrap once at the width painted here", turn, i),
+				runRef{},
+			)
+		}
+	}
+	m.refreshViewport()
+	if m.paintPartial || m.transcript.paints == nil {
+		t.Fatalf("setup: partial = %t, cache = %v; want a full paint through the cache", m.paintPartial, m.transcript.paints)
+	}
+	return m
+}
+
+// coldTwin is m with no paint cache behind its transcript: every repaint it makes is the full,
+// cache-less paint, the reference a partial frame is held to.
+func coldTwin(m Model) Model {
+	m.transcript.paints = nil
+	return m
+}
+
+// A cold repaint that follows the tail lays the tail paint where the switch is set and every gate
+// holds, and stashes it partial with an estimate of the rows above; each gate that fails keeps the
+// full paint.
+func TestPartialRepaintFollowsTheTailOnlyWhereItsGatesHold(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		arrange     func(m *Model)
+		wantPartial bool
+	}{
+		{"every gate holds", func(m *Model) {}, true},
+		{"the switch is off", func(m *Model) { m.canTailPaint = false }, false},
+		{"no paint cache", func(m *Model) { m.transcript.paints = nil }, false},
+		{"the view is detached", func(m *Model) { m.detached = true }, false},
+		{"the navigation cursor is on", func(m *Model) { m.cursor.active = true }, false},
+		{"a selection is active", func(m *Model) {
+			m.transcriptSel = transcriptSel{active: true, anchor: contentCell{0, 0}, head: contentCell{0, 0}}
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := tailPaintModel(t)
+			m.canTailPaint = true
+			tc.arrange(&m)
+
+			m = step(t, m, tailResize)
+
+			if m.paintPartial != tc.wantPartial {
+				t.Fatalf("partial = %t after the resize; want %t", m.paintPartial, tc.wantPartial)
+			}
+			full := fullRepaint(m)
+			switch {
+			case tc.wantPartial && (len(m.lines) >= len(full.lines) || m.paintUnlaidRows <= 0):
+				t.Errorf("the partial paint holds %d of %d lines with %d rows estimated above; want fewer lines and a positive estimate",
+					len(m.lines), len(full.lines), m.paintUnlaidRows)
+			case !tc.wantPartial && m.paintUnlaidRows != 0:
+				t.Errorf("a full paint carries an estimate of %d unlaid rows; want 0", m.paintUnlaidRows)
+			}
+		})
+	}
+}
+
+// The incremental repaint never lays against a partial paint: its rows are the tail alone.
+func TestRelayBaseRefusesAPartialPaint(t *testing.T) {
+	t.Parallel()
+	m := tailPaintModel(t)
+	if _, ok := m.relayBase(); !ok {
+		t.Fatal("setup: the full paint on screen is no relay base, so the refusal below proves nothing")
+	}
+
+	m = partialModel(t, m)
+
+	if _, ok := m.relayBase(); ok {
+		t.Error("a partial paint was handed out as a relay base")
+	}
+}
+
+// A stream-only splice onto a partial paint stays partial, keeps the estimate of the rows above the
+// tail, and lays the full paint's suffix.
+func TestSpliceOnAPartialPaintKeepsTheEstimate(t *testing.T) {
+	t.Parallel()
+	m := tailPaintModel(t)
+	m.canTailPaint = true
+	m.transcript.apply(domain.TokenEvent{Text: "the last reply is "})
+	m = partialModel(t, m)
+	estimate := m.paintUnlaidRows
+	walks := m.transcript.paints.walks
+	m.transcript.apply(domain.TokenEvent{Text: "still streaming"})
+
+	m.refreshViewport()
+
+	if m.transcript.paints.walks != walks {
+		t.Fatal("the pure append walked the transcript instead of splicing")
+	}
+	if !m.paintPartial || m.paintUnlaidRows != estimate {
+		t.Errorf("after the splice partial = %t with %d rows estimated above; want partial with %d",
+			m.paintPartial, m.paintUnlaidRows, estimate)
+	}
+	full := fullRepaint(m)
+	if len(m.lines) > len(full.lines) || !slices.Equal(m.lines, full.lines[len(full.lines)-len(m.lines):]) {
+		t.Error("the spliced partial paint is not the full paint's suffix")
+	}
+}
+
+// completePaint lays the full paint over a partial one, serving the tail it already laid from the
+// cache, and stashes exactly what a full repaint stashes.
+func TestPaintCompletesAPartialPaint(t *testing.T) {
+	t.Parallel()
+	m := tailPaintModel(t)
+	m.canTailPaint = true
+	m = step(t, m, tailResize)
+	if !m.paintPartial {
+		t.Fatal("setup: the resize did not lay a partial paint")
+	}
+	tailBlocks := 0
+	for _, seg := range m.paintIndex {
+		if seg.kind == segmentBlock {
+			tailBlocks++
+		}
+	}
+	hits := m.transcript.paints.hits
+
+	m.completePaint()
+
+	if m.paintPartial || m.paintUnlaidRows != 0 || len(m.stickyPrompt.lines) != 0 {
+		t.Errorf("after completePaint partial = %t, %d rows estimated, %d handed rows; want a full paint",
+			m.paintPartial, m.paintUnlaidRows, len(m.stickyPrompt.lines))
+	}
+	sameAsFullRepaint(t, "completed paint", m)
+	if got := m.transcript.paints.hits - hits; got < tailBlocks {
+		t.Errorf("completing served %d blocks from the cache; want at least the %d the tail laid", got, tailBlocks)
+	}
+}

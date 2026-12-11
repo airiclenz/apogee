@@ -587,8 +587,16 @@ type Model struct {
 	// handed the sticky-header path (renderedTranscript.stickyPrompt), and the zero value on a full
 	// paint: [Model.stickyHeaderSpan] addresses its rows as content lines past the end of lines.
 	// Stashed beside the lines they describe, and like them never appended to in place (ADR 0011).
-	paintPartial bool
-	stickyPrompt handedPrompt
+	// paintUnlaidRows is that paint's estimate of the rows it did not lay above its tail
+	// (renderedTranscript.unlaidRows), 0 on a full paint: the scroll bar sizes and places its thumb
+	// against lines plus this estimate while the paint is partial ([Model.renderScrollbar]).
+	paintPartial    bool
+	stickyPrompt    handedPrompt
+	paintUnlaidRows int
+	// canTailPaint lets a cold repaint that follows the tail lay the tail paint alone
+	// ([Model.tailPaintApplies], [transcript.tailView]) and finish the rest later
+	// ([Model.completePaint]). Nothing in the shipped Model sets it yet: the tests set it directly.
+	canTailPaint bool
 	// painted is the frame key the lines above were rendered under ([frameKey], paintcache.go):
 	// every input of renderView, stashed by refreshViewport beside its output. The end of every
 	// Update compares it against the key the model now stands at ([Model.settle]) and lays out on a
@@ -3077,6 +3085,13 @@ func (m *Model) layout() {
 		m.refreshViewport()
 		return
 	}
+	// A partial paint covers the window it was laid for plus a margin ([transcript.tailView]); a
+	// height grown past its rows under the same frame key — a pane closed, the box shrank — would
+	// show a short window, so the paint is completed before this frame renders.
+	if m.paintPartial && m.viewport.Height() > len(m.lines) {
+		m.completePaint()
+		return
+	}
 	// The widget's height may have moved under unchanged content, and SetHeight does not clamp: the
 	// held offset is clamped back exactly as SetContentLines clamps it on a repaint, so the re-seat
 	// below starts from the state a repaint would have left. It runs unconditionally, height moved or
@@ -3414,9 +3429,11 @@ func (m Model) hiddenDraftRows() int {
 // A repaint whose key moved only in the live buffer's pure appends (frameKey.streamGen) does not
 // walk the scrollback at all: it keeps every row above the preview and re-renders the preview
 // alone ([Model.splicedPaint]). Any other repaint whose layout inputs stand walks the block keys
-// and re-lays only the blocks whose key moved ([Model.relayBase], [transcript.relayView]); the
-// rest lay the whole transcript. Everything after the paint — the selection rule, the restash, the
-// cursor seat — is the same for all three, and stated once, here.
+// and re-lays only the blocks whose key moved ([Model.relayBase], [transcript.relayView]). Of the
+// rest, a repaint that follows the tail lays only the tail window where the tail paint applies
+// ([Model.tailPaintApplies], [transcript.tailView]) and stashes it partial, and every other one lays
+// the whole transcript. Everything after the paint — the selection rule, the restash, the cursor
+// seat — is the same for all four, and stated once, here.
 func (m *Model) refreshViewport() {
 	m.freshenLiveStar() // the frame key below reads the predicate through its memo (spinner.go)
 	rendered, spliced := m.splicedPaint()
@@ -3424,12 +3441,38 @@ func (m *Model) refreshViewport() {
 		width, blink, hint := m.transcriptWidth(), m.liveStarBlink(), m.backHint()
 		if base, ok := m.relayBase(); ok {
 			rendered = m.transcript.relayView(m.th, width, blink, hint, base)
+		} else if m.tailPaintApplies() {
+			rendered = m.transcript.tailView(m.th, width, blink, hint, m.viewport.Height())
 		} else {
 			rendered = m.transcript.renderView(m.th, width, blink, hint)
 		}
 		rendered = rendered.reserveWidgetCells(m.viewport.Width())
 	}
 	m.stashPaint(rendered)
+}
+
+// tailPaintApplies reports whether a repaint that would walk the whole transcript may lay the tail
+// paint instead ([transcript.tailView]): the switch is set (canTailPaint), a paint cache stands
+// behind the transcript, the view follows the tail, no run or stage view is open, and neither the
+// navigation cursor nor a drag-selection is on. A detached view keeps the full paint and its
+// numeric offset; the cursor and the selection address rows by content line, which a partial paint
+// numbers differently.
+func (m Model) tailPaintApplies() bool {
+	return m.canTailPaint && m.transcript.paints != nil && !m.detached &&
+		m.transcript.root.isTop() && !m.transcript.stage.isStage() &&
+		!m.cursor.active && !m.transcriptSel.active
+}
+
+// completePaint lays the full paint over a partial one and stashes it ([Model.stashPaint]); on a
+// full paint it does nothing. The full walk goes through the paint cache, so the tail blocks the
+// partial paint laid are served from it rather than drawn again.
+func (m *Model) completePaint() {
+	if !m.paintPartial {
+		return
+	}
+	m.freshenLiveStar() // as refreshViewport: the stash reads the frame key through this memo
+	rendered := m.transcript.renderView(m.th, m.transcriptWidth(), m.liveStarBlink(), m.backHint())
+	m.stashPaint(rendered.reserveWidgetCells(m.viewport.Width()))
 }
 
 // stashPaint makes rendered — a paint already held to the widget width (reserveWidgetCells) — the
@@ -3453,6 +3496,7 @@ func (m *Model) stashPaint(rendered renderedTranscript) {
 	m.padSeps = rendered.padSeps
 	m.paintPartial = rendered.partial
 	m.stickyPrompt = rendered.stickyPrompt
+	m.paintUnlaidRows = rendered.unlaidRows
 	// The keyboard cursor stands on that same map, so it is re-seated against the paint that just
 	// landed: this is the ONE place the map is restashed, and a highlight left on a line whose
 	// meaning moved would be a ⏎ opening some other block (blockCursor.clamp, blockcursor.go). A
@@ -3483,7 +3527,8 @@ func (m *Model) stashPaint(rendered renderedTranscript) {
 // included, which joins the block above to a preview depth a pure append cannot move — so they are
 // the rows a full paint would lay again, and so is every segment of the index but the preview's,
 // whose rows alone change. A partial paint stays partial, and keeps the prompt it handed the sticky
-// header (renderedTranscript.stickyPrompt): a pure append moves neither. The result is built in
+// header (renderedTranscript.stickyPrompt) and its estimate of the rows above its tail
+// (renderedTranscript.unlaidRows): a pure append moves none of them. The result is built in
 // FRESH slices: the viewport's placeholders and spanUnchanged read m.lines, and every Model copy
 // shares its backing array, so nothing is ever appended to the stash in place (ADR 0011).
 func (m Model) splicedPaint() (renderedTranscript, bool) {
@@ -3522,6 +3567,7 @@ func (m Model) splicedPaint() (renderedTranscript, bool) {
 		index:        slices.Concat(m.paintIndex[:last], []paintedSegment{preview}),
 		partial:      m.paintPartial,
 		stickyPrompt: m.stickyPrompt,
+		unlaidRows:   m.paintUnlaidRows,
 	}, true
 }
 
@@ -3538,6 +3584,8 @@ func (m Model) splicedPaint() (renderedTranscript, bool) {
 //     [paintCache.clear] or [paintCache.dropFrom] since the paint — a scheme or glyph apply, a
 //     reset, a watch's entry or exit, a mid-list placement (ADR 0039);
 //   - the paint is a stage view's, whose every row is a segment no block key names;
+//   - the paint is partial ([transcript.tailView]): its rows are the tail alone, and a re-lay
+//     against them would lay no block above it;
 //   - the stash is not one paint: no index, or a map not parallel to the lines.
 //
 // The base it hands back reads the stash in place; relayView only reads it and lays its paint into
@@ -3546,7 +3594,7 @@ func (m Model) relayBase() (relayBase, bool) {
 	was, now := m.painted, m.frameKey()
 	origin := m.transcript.paintOrigin()
 	if was == (frameKey{}) || was.layout() != now.layout() || m.paintedLimit != m.viewport.Width() ||
-		m.paintedOrigin != origin || origin.cache == nil || origin.stage.isStage() ||
+		m.paintedOrigin != origin || origin.cache == nil || origin.stage.isStage() || m.paintPartial ||
 		len(m.paintIndex) == 0 || len(m.lineTargets) != len(m.lines) || len(m.pads) != len(m.lines) ||
 		len(m.padSeps) != len(m.lines) {
 		return relayBase{}, false
@@ -4322,12 +4370,20 @@ func (m Model) contentLines() int {
 // composed at the height the overlays leave (transcriptRows) on a local copy: sizing the thumb
 // against the stored, un-shrunk height would draw a bar for a taller transcript than the one on
 // screen.
+//
+// While the paint is partial ([transcript.tailView]) the widget holds the tail's rows alone, so the
+// thumb is sized against an estimated total — those rows plus the paint's estimate of the rows above
+// them (paintUnlaidRows) — and placed with the offset rebased onto it: a view following the tail
+// draws its thumb flush with the track's bottom. Once the paint is complete the counts are exact.
 func (m Model) renderScrollbar(vp viewport.Model) string {
 	h := vp.Height()
 	if h < 1 {
 		return ""
 	}
-	total := vp.TotalLineCount()
+	start, total := vp.YOffset(), vp.TotalLineCount()
+	if m.paintPartial {
+		start, total = start+m.paintUnlaidRows, total+m.paintUnlaidRows
+	}
 	if total <= h { // nothing to scroll — keep the gutter blank
 		rows := make([]string, h)
 		for i := range rows {
@@ -4338,7 +4394,7 @@ func (m Model) renderScrollbar(vp viewport.Model) string {
 	// A painted line of this bar IS a transcript line, so the window over the content and the height
 	// the bar is drawn at are the same count here; the shared geometry takes the two apart for the
 	// popup bar, where one row can cost several lines.
-	return strings.Join(scrollbarCells(m.th, vp.YOffset(), h, total, h), "\n")
+	return strings.Join(scrollbarCells(m.th, start, h, total, h), "\n")
 }
 
 // inputView renders the textarea inside the rounded, dark-gray, black-bg border, a CLOSED frame:

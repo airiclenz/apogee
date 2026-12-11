@@ -9718,3 +9718,125 @@ func TestLayoutReseatsADetachedChildSend(t *testing.T) {
 			m.viewport.YOffset())
 	}
 }
+
+// ----------------------------------------------------------------------------
+// The partial paint on screen (Model.refreshViewport's tail paint, renderScrollbar, layout)
+// ----------------------------------------------------------------------------
+
+// frameOutsideScrollbar is m's composed frame as plain rows with the scroll bar's cell cut off each
+// transcript row (joinScrollbar hangs it off the row's right edge): a partial paint's thumb is an
+// estimate by design, and everything else on screen is held to the full paint's.
+func frameOutsideScrollbar(t *testing.T, m Model) []string {
+	t.Helper()
+	if !m.opts.UI.ShowScrollbar {
+		t.Fatal("setup: the scroll bar is switched off, so there is no column to cut")
+	}
+	rows := strings.Split(plain(m.View()), "\n")
+	for i := range min(m.transcriptRows(), len(rows)) {
+		if runes := []rune(rows[i]); len(runes) > 0 {
+			rows[i] = string(runes[:len(runes)-1])
+		}
+	}
+	return rows
+}
+
+// sameFrameOutsideScrollbar fails unless got's frame shows exactly want's outside the scroll bar.
+func sameFrameOutsideScrollbar(t *testing.T, what string, got, want Model) {
+	t.Helper()
+	g, w := frameOutsideScrollbar(t, got), frameOutsideScrollbar(t, want)
+	if !slices.Equal(g, w) {
+		t.Errorf("%s: the frame is\n%s\nwant the full paint's\n%s", what, strings.Join(g, "\n"), strings.Join(w, "\n"))
+	}
+}
+
+// scrollbarColumn is the scroll bar's cell on each transcript row of m's frame.
+func scrollbarColumn(t *testing.T, m Model) []string {
+	t.Helper()
+	rows := transcriptRows(t, m)
+	cells := make([]string, len(rows))
+	for i, row := range rows {
+		runes := []rune(row)
+		if len(runes) == 0 {
+			t.Fatalf("transcript row %d is empty — it carries no scroll-bar cell", i)
+		}
+		cells[i] = string(runes[len(runes)-1])
+	}
+	return cells
+}
+
+// A resize that lays the tail paint shows the frame the cache-less full paint shows, outside the
+// scroll bar's column.
+func TestPartialPaintFrameMatchesTheFullPaintOnResize(t *testing.T) {
+	t.Parallel()
+	m := tailPaintModel(t)
+	cold := coldTwin(m)
+	m.canTailPaint = true
+
+	m = step(t, m, tailResize)
+	cold = step(t, cold, tailResize)
+
+	if !m.paintPartial || cold.paintPartial {
+		t.Fatalf("setup: partial = %t, cold partial = %t; want the tail paint against the full one", m.paintPartial, cold.paintPartial)
+	}
+	sameFrameOutsideScrollbar(t, "the partial paint", m, cold)
+}
+
+// While the paint is partial the thumb is sized against the estimated total and placed with the
+// offset rebased onto it, so a view following the tail draws it inside the track and flush with its
+// bottom.
+func TestScrollbarEstimatesAPartialPaint(t *testing.T) {
+	t.Parallel()
+	m := tailPaintModel(t)
+	m.canTailPaint = true
+	m = step(t, m, tailResize)
+	if !m.paintPartial || m.paintUnlaidRows <= 0 {
+		t.Fatalf("setup: partial = %t with %d rows estimated above; want a partial paint with an estimate",
+			m.paintPartial, m.paintUnlaidRows)
+	}
+	h := m.transcriptRows()
+	_, wantSize := scrollbarThumb(0, h, len(m.lines)+m.paintUnlaidRows, h)
+
+	cells := scrollbarColumn(t, m)
+
+	thumbs := 0
+	for _, c := range cells {
+		if c == glyphScrollThumb {
+			thumbs++
+		}
+	}
+	if thumbs != wantSize {
+		t.Errorf("the thumb is %d lines; want %d, sized against the estimated total %d over %d rows",
+			thumbs, wantSize, len(m.lines)+m.paintUnlaidRows, h)
+	}
+	if !slices.Equal(cells[len(cells)-thumbs:], slices.Repeat([]string{glyphScrollThumb}, thumbs)) {
+		t.Errorf("the thumb is not flush with the track's bottom while following the tail: %q", cells)
+	}
+}
+
+// A widget grown past the rows a partial paint covers, under the same frame key, completes the paint
+// before the frame renders: the window is never short, and shows the full paint's frame.
+func TestPartialPaintCompletesWhenTheWidgetGrowsPastIt(t *testing.T) {
+	t.Parallel()
+	m := tailPaintModel(t)
+	cold := coldTwin(m)
+	m.canTailPaint = true
+	m = step(t, m, tailResize)
+	cold = step(t, cold, tailResize)
+	if !m.paintPartial {
+		t.Fatal("setup: the resize did not lay a partial paint")
+	}
+	key, covered := m.frameKey(), len(m.lines)
+	grow := tea.WindowSizeMsg{Width: tailResize.Width, Height: covered + 40}
+
+	m = step(t, m, grow)
+	cold = step(t, cold, grow)
+
+	if m.frameKey() != key || m.viewport.Height() <= covered {
+		t.Fatalf("setup: the frame key moved (%t) or the widget is %d rows over the %d the paint covered",
+			m.frameKey() != key, m.viewport.Height(), covered)
+	}
+	if m.paintPartial {
+		t.Fatal("the paint is still partial after the widget grew past it")
+	}
+	sameFrameOutsideScrollbar(t, "after the widget grew", m, cold)
+}

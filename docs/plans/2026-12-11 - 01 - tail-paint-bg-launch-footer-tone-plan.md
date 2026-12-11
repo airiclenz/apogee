@@ -173,7 +173,12 @@ The handed prompt lives in a named `renderedTranscript` field (`stickyPrompt`: i
 - `go test -race -count=1 -run 'TestTail|TestPartial|TestDocMapNamesEveryFile|TestPaint' ./internal/tui/`
 **Commit:** `feat(tui): lay only the transcript's tail window`
 
-## 8. Use the tail paint for a cold repaint that follows the tail
+## 8. Use the tail paint for a cold repaint that follows the tail — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the estimate is stored as rows above the tail, not as a total. `renderedTranscript.unlaidRows` is set in `tailView` as blocks above the tail × (laid rows ÷ laid blocks), carried through `reserveWidgetCells` and `splicedPaint`, and stashed as `Model.paintUnlaidRows`. `renderScrollbar` uses total = len(m.lines) + paintUnlaidRows and start = YOffset + paintUnlaidRows, which is the plan's `YOffset + estimate − len(m.lines)`. A splice therefore keeps the estimated rows above the tail unchanged.
+NOTES (2026-12-11): the switch is `Model.canTailPaint`, and the gate is `Model.tailPaintApplies`. The gate checks: switch set, cache non-nil, `!detached`, `transcript.root.isTop()`, `!transcript.stage.isStage()`, `!cursor.active`, `!transcriptSel.active`. `refreshViewport` uses it only after the splice and `relayBase` have both refused. Nothing in the shipped code sets the switch. The tests set it directly.
+NOTES (2026-12-11): the "widget grew past the partial stash" rule is `m.paintPartial && m.viewport.Height() > len(m.lines)` in `layout`'s paint-stands branch, and it calls `completePaint`. A growth that stays within the laid rows keeps the partial paint, because every visible row is still laid.
+NOTES (2026-12-11): no docs updated. The switch is off at this commit, so there is no user-visible change. layout.md's scroll-bar section and the measurements are item 12's.
 
 **What:** Recast at the regression check (2026-12-11). Depends on item 7.
 **Goal:** when the Model's tail-paint switch is set and `refreshViewport` would take the full walk with a non-nil cache, the view following the tail (`!m.detached`), no run or stage view, the navigation cursor off and no selection active, it lays `tailView` and records the stash as partial; `relayBase` refuses a partial stash; `splicedPaint` still works on one; the visible part of `View` equals a nil-cache model's; the scroll-bar thumb is drawn from an estimated total (painted rows plus unpainted blocks × the painted rows-per-block average) while partial; a `completePaint` method lays the full paint, reusing the cached tail.
