@@ -151,13 +151,15 @@ func TestServerBindingApplyTo(t *testing.T) {
 		{
 			name: "switch states the dial facts, the request-extra, the API prefix, the seat's words, the ephemeral mark and all four bounds, and unbinds the model",
 			binding: UpstreamSpec{
-				Endpoint:                endpoint,
-				APIKey:                  key,
-				Wire:                    wire,
+				Dial: domain.Dial{
+					Endpoint:     endpoint,
+					APIKey:       key,
+					Wire:         wire,
+					RequestExtra: extra,
+					APIPrefix:    prefix,
+				},
 				ServerName:              "grunt",
 				ServerDescription:       "the cheap box",
-				RequestExtra:            extra,
-				APIPrefix:               prefix,
 				ServerEphemeral:         true,
 				MaxContextTokens:        window,
 				WorkingWindow:           working,
@@ -182,7 +184,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 		},
 		{
 			name:    "switch applies its zero bounds and clears the seat's words, the API prefix and the ephemeral mark as written",
-			binding: UpstreamSpec{Endpoint: endpoint}.binding(),
+			binding: UpstreamSpec{Dial: domain.Dial{Endpoint: endpoint}}.binding(),
 			want: func(c *bindingCells) {
 				c.Endpoint = endpoint
 				c.APIKey = ""
@@ -304,7 +306,7 @@ func TestServerBindingApplyToIsPure(t *testing.T) {
 	parent := bindingParent()
 	before := cellsOf(parent)
 
-	_ = UpstreamSpec{Endpoint: "http://elsewhere.local:1"}.binding().applyTo(parent)
+	_ = UpstreamSpec{Dial: domain.Dial{Endpoint: "http://elsewhere.local:1"}}.binding().applyTo(parent)
 
 	if got := cellsOf(parent); !reflect.DeepEqual(got, before) {
 		t.Errorf("applyTo wrote through to its argument:\n got %+v\nwant %+v", got, before)

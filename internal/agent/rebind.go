@@ -281,17 +281,14 @@ func (a *Agent) recalibrate() {
 // rule that makes the zero land is the binding's. The exception is StreamIdleTimeout, a pointer
 // whose nil keeps the session's window and whose stated value — 0 included — replaces it.
 type UpstreamSpec struct {
-	// Endpoint is the new Upstream's base URL. Required — errMissingEndpoint stands.
-	Endpoint string
-	// APIKey is the new server's bearer token; "" sends no auth header. Keys are per-server, so
-	// this replaces the old one outright rather than being carried over.
-	APIKey string
-	// Wire is the protocol family the new server speaks — the entry's `wire:` key, "openai" or
-	// "anthropic" (ADR 0078; domain.Config.Wire's spelling, converted at the dial). It rides the
-	// switch for the key's reason: a wire is a fact about the server being dialled, so the
-	// replacement client speaks the arrived-at server's protocol and never the retired one's. ""
-	// folds to openai, which is what every entry that names no wire has always been served.
-	Wire string
+	// Dial is the new Upstream's dial facts (domain.Dial's fields carry each one's meaning). The
+	// endpoint is required — errMissingEndpoint stands. The rest ride the switch because each is a fact
+	// about the server being dialled, so the replacement Client speaks the arrived-at server's
+	// protocol, sends its key, merges its `request-extra:` and dials its `api-prefix:`, never the
+	// retired one's. Every "" is applied, not skipped: no key sends no auth header, no wire folds to
+	// openai, no passthrough means none (the retired server's keys never reach this one), and no
+	// prefix is `/v1` again (`/` is no prefix at all).
+	domain.Dial
 	// ServerName and ServerDescription are the new Upstream in the HUMAN's words — the `servers:`
 	// entry being switched to and its free-text `description:` (ADR 0069, domain.Config's pair of
 	// the same name). They ride the switch rather than being pushed separately because they
@@ -301,16 +298,6 @@ type UpstreamSpec struct {
 	// nothing about the seat, which is what every session did before this existed.
 	ServerName        string
 	ServerDescription string
-	// RequestExtra is the new server's `request-extra:` passthrough (ADR 0085) — the entry's
-	// canonical JSON object, merged over every request body the replacement Client encodes. It
-	// rides the switch for the wire's reason: it is a fact about the server being dialled. "" ⇒
-	// the entry names none — applied, not skipped, so the retired server's keys never reach this one.
-	RequestExtra string
-	// APIPrefix is the new server's `api-prefix:` (domain.Config.APIPrefix): the path its standard
-	// API hangs off. It rides the switch for the wire's reason, a path being a fact about the server
-	// being dialled. "" ⇒ `/v1` and `/` ⇒ no prefix, both applied as written, so a move off a
-	// prefix-less server back to a default one dials `/v1` again.
-	APIPrefix string
 	// StreamIdleTimeout is the new server's stream-idle window — how long a stream from it may stay
 	// silent before the replacement Client cuts it (domain.Config.StreamIdleTimeout): the entry's
 	// own `stream-idle-timeout:`, else the root key, as the caller resolved it. It rides the switch

@@ -150,7 +150,7 @@ func TestDialerIsUsedForSwitchUpstreamAndRoutedSpawn(t *testing.T) {
 		t.Errorf("routed grandchild Upstream = %T, want the inherited Dialer's answer", grandchild.seating.upstream.responder())
 	}
 
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: switchedEndpoint, APIKey: "new-key", Wire: "anthropic", ServerName: "elsewhere-box"}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: switchedEndpoint, APIKey: "new-key", Wire: "anthropic"}, ServerName: "elsewhere-box"}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 	if a.seating.upstream.responder() != switched {
@@ -202,7 +202,7 @@ func TestStreamIdleWindowStatedBySwitchUpstreamAndTarget(t *testing.T) {
 	}
 
 	switchedWindow := 30 * time.Second
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: switchedEndpoint, StreamIdleTimeout: &switchedWindow}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: switchedEndpoint}, StreamIdleTimeout: &switchedWindow}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 	if got := a.cfg.StreamIdleTimeout; got != switchedWindow {
@@ -240,7 +240,7 @@ func TestStreamIdleWindowAbsentKeepsTheConfigs(t *testing.T) {
 		{"stated zero turns the cut off", &off, 0},
 	}
 	for _, tc := range cases {
-		upstream := UpstreamSpec{Endpoint: "http://x.local", StreamIdleTimeout: tc.window}
+		upstream := UpstreamSpec{Dial: domain.Dial{Endpoint: "http://x.local"}, StreamIdleTimeout: tc.window}
 		if got := upstream.binding().applyTo(cfg).StreamIdleTimeout; got != tc.want {
 			t.Errorf("UpstreamSpec, %s: StreamIdleTimeout = %v, want %v", tc.name, got, tc.want)
 		}

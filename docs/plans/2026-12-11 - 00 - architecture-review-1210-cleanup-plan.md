@@ -175,7 +175,10 @@ Depends on item 5.
 - `grep -n '^type Dial = domain.Dial' apogee.go` returns a hit; `awk '/^type Config struct/,/^}/' internal/domain/config.go | grep -E '^[[:space:]]+(Endpoint|APIKey|Wire|RequestExtra|APIPrefix)[[:space:]]'` prints nothing
 **Commit:** `refactor(domain): carry the dial facts as one embedded Dial in Config`
 
-## 7. UpstreamSpec embeds domain.Dial
+## 7. UpstreamSpec embeds domain.Dial — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the five per-field docs on UpstreamSpec (switch-specific: endpoint required, key replaced outright, each "" applied rather than skipped) were folded into one doc comment on the embedded `domain.Dial` field, keeping those switch contracts; the general meaning of each fact stays on `domain.Dial`'s own fields. `UpstreamSpec.binding()` is unchanged (it takes the promoted fields' addresses).
+NOTES (2026-12-11): gofmt split the one-line `SwitchUpstream` func literal in background_test.go's table onto three lines once the literal grew.
 
 Depends on item 6.
 

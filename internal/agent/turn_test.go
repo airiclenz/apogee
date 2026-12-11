@@ -562,7 +562,7 @@ func TestGrowthBounds_SwitchUpstreamIsReadLive(t *testing.T) {
 	}
 	before := a.compactTranscriptChars()
 
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: "http://elsewhere.invalid:9999", MaxContextTokens: 8192}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: "http://elsewhere.invalid:9999"}, MaxContextTokens: 8192}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 	after := a.compactTranscriptChars()

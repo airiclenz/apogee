@@ -55,7 +55,7 @@ func TestSwitchUpstreamUnbindsTheModelAndKeepsTheSession(t *testing.T) {
 	a.turns.foldSaturated() // the latch a switch must clear: it was judged against the old window
 	a.turns.foldFaulted()   // and the stand-down latch beside it: that fold faulted on the old server
 
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: "http://elsewhere.invalid:9999", APIKey: "new-key"}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: "http://elsewhere.invalid:9999", APIKey: "new-key"}}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 
@@ -123,7 +123,7 @@ func TestSwitchUpstreamSwapsTheProviderClient(t *testing.T) {
 	runExchange(t, a, "before the switch")
 	answered := retired.requests
 
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: newEndpoint, APIKey: "new-key"}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: newEndpoint, APIKey: "new-key"}}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 	// The new server's first observed model, applied through the ONE binding path.
@@ -182,7 +182,7 @@ func TestSwitchUpstreamRefusedMidExchange(t *testing.T) {
 		t.Fatal("the cancelled Exchange is not open; the refusal below would prove nothing")
 	}
 
-	err = a.SwitchUpstream(UpstreamSpec{Endpoint: "http://elsewhere.invalid:9999", APIKey: "new-key"})
+	err = a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: "http://elsewhere.invalid:9999", APIKey: "new-key"}})
 	if !errors.Is(err, domain.ErrInputPending) {
 		t.Errorf("SwitchUpstream mid-Exchange err = %v, want ErrInputPending", err)
 	}
@@ -200,7 +200,7 @@ func TestSwitchUpstreamRefusesAnEmptyEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newAgent: %v", err)
 	}
-	if err := a.SwitchUpstream(UpstreamSpec{APIKey: "new-key"}); !errors.Is(err, errMissingEndpoint) {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{APIKey: "new-key"}}); !errors.Is(err, errMissingEndpoint) {
 		t.Errorf("SwitchUpstream with no endpoint err = %v, want errMissingEndpoint", err)
 	}
 	assertUpstreamUnmoved(t, a, "old-key")
@@ -225,7 +225,7 @@ func TestSwitchUpstreamCarriesTheNewServersTokenBounds(t *testing.T) {
 	}
 
 	if err := a.SwitchUpstream(UpstreamSpec{
-		Endpoint: "http://big.invalid:9999", MaxContextTokens: 131072, MaxOutputTokens: 16384,
+		Dial: domain.Dial{Endpoint: "http://big.invalid:9999"}, MaxContextTokens: 131072, MaxOutputTokens: 16384,
 	}); err != nil {
 		t.Fatalf("SwitchUpstream onto the pinned entry: %v", err)
 	}
@@ -257,7 +257,7 @@ func TestSwitchUpstreamCarriesTheNewServersResponseReserveShare(t *testing.T) {
 	}
 
 	if err := a.SwitchUpstream(UpstreamSpec{
-		Endpoint: "http://halved.invalid:9999", MaxContextTokens: 100000, ResponseReserveFraction: 0.5,
+		Dial: domain.Dial{Endpoint: "http://halved.invalid:9999"}, MaxContextTokens: 100000, ResponseReserveFraction: 0.5,
 	}); err != nil {
 		t.Fatalf("SwitchUpstream onto the entry stating a share: %v", err)
 	}
@@ -312,7 +312,7 @@ func TestSwitchUpstreamClosesTheClientItReplaces(t *testing.T) {
 			}
 			a.seating.ownsUpstream = tc.owns
 
-			if err := a.SwitchUpstream(UpstreamSpec{Endpoint: "http://new.local:1234"}); err != nil {
+			if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: "http://new.local:1234"}}); err != nil {
 				t.Fatalf("SwitchUpstream: %v", err)
 			}
 			if retired.closes != tc.wantCloses {
@@ -359,7 +359,7 @@ func TestSwitchUpstreamDialsTheNewServersAPIPrefix(t *testing.T) {
 		{name: "a default server again", srv: back, prefix: ""},
 	}
 	for _, hop := range hops {
-		if err := a.SwitchUpstream(UpstreamSpec{Endpoint: hop.srv.URL, APIPrefix: hop.prefix}); err != nil {
+		if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: hop.srv.URL, APIPrefix: hop.prefix}}); err != nil {
 			t.Fatalf("SwitchUpstream to %s: %v", hop.name, err)
 		}
 		if err := a.Rebind(RebindSpec{Model: testModel, MaxContextTokens: 16384}); err != nil {

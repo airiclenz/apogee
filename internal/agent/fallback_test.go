@@ -453,7 +453,7 @@ func spareAnswer() FallbackAnswer {
 	return FallbackAnswer{
 		Verdict: FallbackSwitch,
 		Upstream: UpstreamSpec{
-			Endpoint: seatSpareEndpoint, APIKey: "spare-key", ServerName: "spare",
+			Dial: domain.Dial{Endpoint: seatSpareEndpoint, APIKey: "spare-key"}, ServerName: "spare",
 			Vision: true, MaxContextTokens: spareWindow,
 		},
 		Rebind: RebindSpec{
@@ -812,7 +812,7 @@ func (r *seatRig) backgroundChild(t *testing.T, name string) (host, child *Agent
 // spoke over (SwitchUpstream) — the one a background workflow's host copied.
 func (r *seatRig) switchAway(t *testing.T) {
 	t.Helper()
-	if err := r.parent.SwitchUpstream(UpstreamSpec{Endpoint: "http://elsewhere.local:4444"}); err != nil {
+	if err := r.parent.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: "http://elsewhere.local:4444"}}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 }
@@ -897,7 +897,7 @@ func TestFallbackBackgroundChildRetiredMidResolveAbandons(t *testing.T) {
 		switched := make(chan struct{})
 		go func() { // the human's `/server`, landing while the resolver waits
 			defer close(switched)
-			switchErr = r.parent.SwitchUpstream(UpstreamSpec{Endpoint: "http://elsewhere.local:4444"})
+			switchErr = r.parent.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: "http://elsewhere.local:4444"}})
 		}()
 		<-switched
 		return spareAnswer()

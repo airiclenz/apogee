@@ -90,7 +90,7 @@ func TestSecretValuesAreBuiltPerUse(t *testing.T) {
 	}
 
 	holder.Widen([]string{"APOGEE_TEST_SECRETS_ADOPTED"})
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: "http://other.local:2222", APIKey: "sk-arrived-key-22"}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: "http://other.local:2222", APIKey: "sk-arrived-key-22"}}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 
@@ -212,7 +212,7 @@ func TestSecretValuesBuiltWhileARebindRunsAreRaceFree(t *testing.T) {
 		if err := a.Rebind(RebindSpec{Model: testModel}); err != nil {
 			t.Errorf("Rebind %d: %v", i, err)
 		}
-		if err := a.SwitchUpstream(UpstreamSpec{Endpoint: "http://other.local:2222", APIKey: "sk-session-bound-key"}); err != nil {
+		if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: "http://other.local:2222", APIKey: "sk-session-bound-key"}}); err != nil {
 			t.Errorf("SwitchUpstream %d: %v", i, err)
 		}
 	}

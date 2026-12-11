@@ -265,8 +265,11 @@ func TestDial_UpstreamSpecCarriesTheDialFields(t *testing.T) {
 	spec := projectedBinding().upstreamSpec()
 
 	want := apogee.UpstreamSpec{
-		Endpoint: "http://box:8080", APIKey: dialKey, Wire: "anthropic", RequestExtra: `{"witness":"dial"}`,
-		Vision: true, StreamIdleTimeout: idleWindow(projectedIdle), APIPrefix: projectedPrefix,
+		Dial: apogee.Dial{
+			Endpoint: "http://box:8080", APIKey: dialKey, Wire: "anthropic", RequestExtra: `{"witness":"dial"}`,
+			APIPrefix: projectedPrefix,
+		},
+		Vision: true, StreamIdleTimeout: idleWindow(projectedIdle),
 	}
 	if !reflect.DeepEqual(spec, want) {
 		t.Errorf("upstreamSpec = %+v; want %+v", spec, want)

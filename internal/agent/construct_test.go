@@ -338,7 +338,7 @@ func TestInspectorSurvivesASwitchUpstream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: second.URL}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: second.URL}}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 	if err := a.Rebind(RebindSpec{Model: "test-model"}); err != nil {

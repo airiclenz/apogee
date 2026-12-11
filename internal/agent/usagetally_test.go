@@ -390,7 +390,7 @@ func TestUsageTallySwitchMidSessionSumsTwoPrices(t *testing.T) {
 	}
 
 	stepText(t, a, "one")
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: secondEndpoint, Price: pricedAt(3, 4, 3)}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: secondEndpoint}, Price: pricedAt(3, 4, 3)}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 	if err := a.Rebind(RebindSpec{Model: testModel}); err != nil {

@@ -268,7 +268,9 @@ func TestBackground_TheIdleOnlyMutatorsDoNotRaceARunningWorkflow(t *testing.T) {
 		mutate func(a *Agent) error
 	}{
 		{"Rebind", func(a *Agent) error { return a.Rebind(RebindSpec{Model: "moved-model"}) }},
-		{"SwitchUpstream", func(a *Agent) error { return a.SwitchUpstream(UpstreamSpec{Endpoint: "http://127.0.0.1:1"}) }},
+		{"SwitchUpstream", func(a *Agent) error {
+			return a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: "http://127.0.0.1:1"}})
+		}},
 		{"SwapTools", func(a *Agent) error { return a.SwapTools(domain.NewToolRegistry()) }},
 		{"SetProfile", func(a *Agent) error { return a.SetProfile(domain.ModelProfile{}) }},
 		{"SetJournal", func(a *Agent) error { a.SetJournal(undo.New(), ""); return nil }},

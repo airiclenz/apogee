@@ -783,13 +783,13 @@ func TestImageVisionRidesTheServerBinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: second}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: second}}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 	if a.cfg.Vision {
 		t.Error("a switch to an entry without vision kept the retired server's opt-in")
 	}
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: second, Vision: true}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: second}, Vision: true}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 	if err := a.Rebind(RebindSpec{Model: testModel}); err != nil {

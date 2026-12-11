@@ -656,7 +656,7 @@ func TestLoadProfileCrossAddressFollowsTheProfile(t *testing.T) {
 	// no `servers:` list, so it pins nothing of its own and the top-level pin — which survives a move
 	// — is what the engine budgets against on the other side of it.
 	wantSpec := apogee.UpstreamSpec{
-		Endpoint: "http://127.0.0.1:9090", APIKey: "llamacpp-key",
+		Dial:       apogee.Dial{Endpoint: "http://127.0.0.1:9090", APIKey: "llamacpp-key"},
 		ServerName: "there", MaxContextTokens: 16384, StreamIdleTimeout: idleWindow(fixtureIdleRoot),
 	}
 	if len(agent.specs) != 1 || !reflect.DeepEqual(agent.specs[0], wantSpec) {
@@ -863,7 +863,7 @@ func TestLoadProfileCrossAddressDialsTheLoopback(t *testing.T) {
 		t.Errorf("the committed move = %+v; want %+v", switched, want)
 	}
 	wantSpec := apogee.UpstreamSpec{
-		Endpoint: dial, APIKey: "llamacpp-key",
+		Dial:       apogee.Dial{Endpoint: dial, APIKey: "llamacpp-key"},
 		ServerName: "there", MaxContextTokens: 16384, StreamIdleTimeout: idleWindow(fixtureIdleRoot),
 	}
 	if len(agent.specs) != 1 || !reflect.DeepEqual(agent.specs[0], wantSpec) {
@@ -1496,7 +1496,7 @@ func TestMoveCarriesTheEntrysWindowAndReplyCap(t *testing.T) {
 	}
 
 	wantSpec := apogee.UpstreamSpec{
-		Endpoint: pinned.Endpoint, APIKey: pinned.APIKey,
+		Dial:       apogee.Dial{Endpoint: pinned.Endpoint, APIKey: pinned.APIKey},
 		ServerName: pinned.Name, ServerDescription: pinned.Description,
 		MaxContextTokens: 65536, MaxOutputTokens: 8192, StreamIdleTimeout: idleWindow(fixtureIdleRoot),
 	}
@@ -1537,7 +1537,7 @@ func TestMoveCarriesTheEntrysWindowAndReplyCap(t *testing.T) {
 		t.Fatalf("move onto the unpinned entry: %v", err)
 	}
 	wantSpec = apogee.UpstreamSpec{
-		Endpoint: bare.Endpoint, ServerName: bare.Name, MaxContextTokens: 16384,
+		Dial: apogee.Dial{Endpoint: bare.Endpoint}, ServerName: bare.Name, MaxContextTokens: 16384,
 		StreamIdleTimeout: idleWindow(fixtureIdleRoot),
 	}
 	if len(agent.specs) != 2 || !reflect.DeepEqual(agent.specs[1], wantSpec) {

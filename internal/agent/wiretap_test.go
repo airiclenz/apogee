@@ -4,6 +4,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/stubllm"
 	"github.com/airiclenz/apogee/internal/tools"
 	"github.com/airiclenz/apogee/internal/workflow"
@@ -53,7 +54,7 @@ func TestWireTap_BackgroundChildrenReadNoAgentState(t *testing.T) {
 	for round := range rounds {
 		stepOnce(t, a, "hi")
 		// A switch unbinds the model, so the Rebind after it is what lets the next round Submit.
-		if err := a.SwitchUpstream(UpstreamSpec{Endpoint: srv.URL}); err != nil {
+		if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: srv.URL}}); err != nil {
 			t.Fatalf("round %d: SwitchUpstream while the workflow runs: %v", round, err)
 		}
 		if err := a.Rebind(RebindSpec{Model: "moved-model"}); err != nil {

@@ -128,7 +128,7 @@ func TestSharedUpstreamSwitchLeavesBackgroundHost(t *testing.T) {
 	oldHolder := a.seating.upstream
 	host := a.backgroundHost()
 
-	if err := a.SwitchUpstream(UpstreamSpec{Endpoint: "http://new.local:1234"}); err != nil {
+	if err := a.SwitchUpstream(UpstreamSpec{Dial: domain.Dial{Endpoint: "http://new.local:1234"}}); err != nil {
 		t.Fatalf("SwitchUpstream: %v", err)
 	}
 	if a.seating.upstream == oldHolder {

@@ -734,7 +734,7 @@ func TestOrientation_DelegationsBulletFollowsAServerSwitch(t *testing.T) {
 	a := seatOrientationAgent(t)
 
 	if err := a.SwitchUpstream(UpstreamSpec{
-		Endpoint:          "http://hermes.local:1111",
+		Dial:              domain.Dial{Endpoint: "http://hermes.local:1111"},
 		ServerName:        movedName,
 		ServerDescription: movedDesc,
 	}); err != nil {
