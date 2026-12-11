@@ -467,9 +467,14 @@ func (e promptEditor) contentRows(innerWidth int) int {
 // rowCountMemo is the draft's row count at the last two widths it was measured at: the box measures
 // at its full text width to ask whether the overflow bar shows ([Model.inputScrollbarShown]) and at
 // the width the bar leaves to size and count the box ([Model.inputInnerWidth]), so one slot would
-// recount on every alternate ask. Each slot holds a (value, width) pair and its count; the value
-// comparison is a byte compare at worst, where a recount re-wraps every rune of the draft. A changed
-// draft invalidates both slots by value, so no explicit reset is needed.
+// recount on every alternate ask. Each slot holds a (value, width) pair, its count, and the wrap of
+// every logical line behind that count; the value comparison is a byte compare at worst.
+//
+// A changed draft misses both slots by value, and the recount at a width starts from the slot
+// already holding that width: a line's rows depend on nothing but the line and the width, so the
+// lines the edit left alone on either side of it — the unchanged prefix and suffix — keep their
+// wrap, and only the lines between are wrapped again. One key typed into a long draft costs one line
+// per width, not every line of the draft. No explicit reset is needed.
 type rowCountMemo struct {
 	slots  [rowCountSlots]rowCountSlot
 	last   int // index of the slot hit or filled most recently; the other is the eviction choice
@@ -481,41 +486,98 @@ type rowCountMemo struct {
 // one its overflow bar leaves.
 const rowCountSlots = 2
 
-// rowCountSlot is one memoised count: the draft value and width it was taken at.
+// rowCountSlot is one memoised measure: the draft value and width it was taken at, the value's
+// logical lines ([inputLines]), each line's [wrapRowStarts] at that width, and the rows they add up
+// to. Its slices are handed out read-only — a recount builds fresh ones and never writes into a
+// slot's, so a reader holding one is never changed under.
 type rowCountSlot struct {
-	value string
-	width int
-	count int
-	valid bool
+	value      string
+	width      int
+	count      int
+	lines      []string
+	lineStarts [][]int
+	valid      bool
 }
 
-// rows reports inputContentRows(value, width), recounting only when neither slot holds the pair. A
-// recount evicts an empty slot first, then one holding another draft, and otherwise the slot not
-// hit last — so after a resize the stale pair of one draft gives way to the new full and narrow
-// widths in turn instead of the two new widths evicting each other. A nil memo recounts every time
-// and tallies nothing.
+// rows reports inputContentRows(value, width), served from the memo ([rowCountMemo.measure]). A nil
+// memo recounts every time and tallies nothing.
 func (c *rowCountMemo) rows(value string, width int) int {
 	if c == nil {
 		return inputContentRows(value, width)
 	}
+	return c.measure(value, width).count
+}
+
+// measure is the slot for (value, width), recounting only when neither slot holds the pair. A
+// recount overwrites the slot holding the same width when there is one — it is the stale measure of
+// an earlier draft at this width, and the base the new one reuses lines from — and otherwise evicts
+// an empty slot first, then one holding another draft, and otherwise the slot not hit last, so after
+// a resize the stale pair of one draft gives way to the new full and narrow widths in turn instead
+// of the two new widths evicting each other. Its lineStarts are the per-line row starts the count
+// adds up, each indexing its own line's runes.
+func (c *rowCountMemo) measure(value string, width int) rowCountSlot {
+	width = max(width, 1) // inputContentRows' floor, so the two wrap alike
 	for i := range c.slots {
 		if s := c.slots[i]; s.valid && s.width == width && s.value == value {
 			c.last = i
-			return s.count
+			return s
 		}
 	}
-	victim := c.victim(value)
-	count, wrapped := wrapInputContent(value, width)
-	c.slots[victim] = rowCountSlot{value: value, width: width, count: count, valid: true}
+	victim := c.victim(value, width)
+	c.slots[victim] = c.recount(c.slots[victim], value, width)
 	c.last = victim
 	c.misses++
-	c.wraps += wrapped
-	return c.slots[victim].count
+	return c.slots[victim]
 }
 
-// victim picks the slot a recount of value overwrites: an empty slot, else one holding a different
-// draft, else the least recently hit.
-func (c *rowCountMemo) victim(value string) int {
+// recount measures value at width, reusing base's wrap for every line of the unchanged prefix and
+// suffix the two drafts share when base was taken at the same width. Each line actually wrapped is
+// tallied on wraps.
+func (c *rowCountMemo) recount(base rowCountSlot, value string, width int) rowCountSlot {
+	lines := inputLines(value)
+	starts := make([][]int, len(lines))
+	prefix, suffix := 0, 0
+	if base.valid && base.width == width {
+		prefix, suffix = sharedEnds(base.lines, lines)
+	}
+	count := 0
+	for i, line := range lines {
+		switch {
+		case i < prefix:
+			starts[i] = base.lineStarts[i]
+		case i >= len(lines)-suffix:
+			starts[i] = base.lineStarts[i-len(lines)+len(base.lines)]
+		default:
+			starts[i] = wrapRowStarts([]rune(line), width)
+			c.wraps++
+		}
+		count += len(starts[i])
+	}
+	return rowCountSlot{value: value, width: width, count: count, lines: lines, lineStarts: starts, valid: true}
+}
+
+// sharedEnds is how many leading and trailing lines old and next have in common, the two never
+// overlapping: together they cover at most the shorter of the two, so an edit that only inserted or
+// deleted whole lines leaves the rest matched once, never twice.
+func sharedEnds(old, next []string) (prefix, suffix int) {
+	limit := min(len(old), len(next))
+	for prefix < limit && old[prefix] == next[prefix] {
+		prefix++
+	}
+	for suffix < limit-prefix && old[len(old)-1-suffix] == next[len(next)-1-suffix] {
+		suffix++
+	}
+	return prefix, suffix
+}
+
+// victim picks the slot a recount of value at width overwrites: the slot holding width, else an
+// empty slot, else one holding a different draft, else the least recently hit.
+func (c *rowCountMemo) victim(value string, width int) int {
+	for i, s := range c.slots {
+		if s.valid && s.width == width {
+			return i
+		}
+	}
 	for i, s := range c.slots {
 		if !s.valid {
 			return i

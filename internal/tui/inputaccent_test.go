@@ -333,12 +333,15 @@ func TestInputContentRowsWithoutAMemo(t *testing.T) {
 }
 
 // One keypress and the frame it paints measure the draft's rows once: the box's height, the
-// transcript clamp and the hidden-row count on the border all read the one memoised count.
+// transcript clamp and the hidden-row count on the border all read the one memoised count. And that
+// measure re-wraps only the line the key changed: at most one line per width measured, however many
+// lines the draft holds.
 func TestInputContentRowsMeasuredOncePerKeypressAndView(t *testing.T) {
 	t.Parallel()
 	// A draft that fits is measured at one width; one past the cap is measured at two — the full
 	// width that asks whether the overflow bar shows, and the width the bar leaves. A resize while
-	// the draft overflows replaces both widths, after which repaints count nothing again.
+	// the draft overflows replaces both widths, after which repaints count nothing again. Both
+	// drafts hold many logical lines, so a recount that re-wrapped the whole draft would show.
 	cases := []struct {
 		name     string
 		draft    string
@@ -346,10 +349,11 @@ func TestInputContentRowsMeasuredOncePerKeypressAndView(t *testing.T) {
 		want     int
 		resizeTo int // window width to resize to after the first frame; 0 keeps it
 	}{
-		{"draft that fits", "a short draft", false, 1, 0},
-		{"draft past the cap", strings.Repeat("a long draft that wraps ", 40), true, 2, 0},
-		{"draft past the cap, window resized", strings.Repeat("a long draft that wraps ", 40), true, 2, 60},
+		{"draft that fits", "a short draft\nof a few\nlines", false, 1, 0},
+		{"draft past the cap", strings.Repeat("a long draft that wraps\n", 40), true, 2, 0},
+		{"draft past the cap, window resized", strings.Repeat("a long draft that wraps\n", 40), true, 2, 60},
 	}
+	const changedLines = 1 // the key lands on the draft's last line
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -357,8 +361,9 @@ func TestInputContentRowsMeasuredOncePerKeypressAndView(t *testing.T) {
 			m := newTestModel(t)
 			m.input.SetValue(c.draft)
 			m.input.CursorEnd()
-			memo := m.promptEditor.rowCount
-			memo.misses = 0
+			_ = m.View()                    // measure the draft before the key, so the key's recount has a base to keep
+			memo := m.promptEditor.rowCount // this subtest's own memo, so its counters are its own
+			memo.misses, memo.wraps = 0, 0
 
 			m = step(t, m, keyRune('x'))
 			_ = m.View()
@@ -369,6 +374,10 @@ func TestInputContentRowsMeasuredOncePerKeypressAndView(t *testing.T) {
 			if memo.misses != c.want {
 				t.Fatalf("one keypress + View counted the draft's rows %d times; want %d (one per measured width)",
 					memo.misses, c.want)
+			}
+			if limit := c.want * changedLines; memo.wraps > limit {
+				t.Fatalf("one keypress + View wrapped %d logical lines; want at most %d (%d widths × %d changed line)",
+					memo.wraps, limit, c.want, changedLines)
 			}
 			_ = m.View()
 			if memo.misses != c.want {

@@ -463,9 +463,9 @@ func BenchmarkPromptKeyLongDraft(b *testing.B) {
 	})
 }
 
-// TestPromptKeyLongDraftWrapCount logs how many logical lines the prompt's row-count memo wraps for
-// one key and the frame it paints at the end of a 400-line draft: the baseline the long-draft wrap
-// work is measured against, not yet a ceiling. The counter is the memo's own, so wraps the accent
+// TestPromptKeyLongDraftWrapCount pins how many logical lines the prompt's row-count memo wraps for
+// one key and the frame it paints at the end of a 400-line draft: the one line the key changed, once
+// per width the frame measures — never the draft. The counter is the memo's own, so wraps the accent
 // pass and the caret mirror take outside it (inputCellSpans, lineEditor.caretVisualRow) are not in it.
 func TestPromptKeyLongDraftWrapCount(t *testing.T) {
 	t.Parallel()
@@ -483,6 +483,10 @@ func TestPromptKeyLongDraftWrapCount(t *testing.T) {
 	}
 	if memo.wraps == 0 {
 		t.Fatal("one key and its frame wrapped no lines through the row-count memo — the counter is not wired")
+	}
+	if memo.wraps > memo.misses {
+		t.Fatalf("one key + View at %d lines wrapped %d logical lines over %d recounts; want at most one changed line per recount",
+			longDraftKeyLines, memo.wraps, memo.misses)
 	}
 	t.Logf("one key + View at %d lines: the row-count memo wrapped %d logical lines (%d recounts)",
 		longDraftKeyLines, memo.wraps, memo.misses)

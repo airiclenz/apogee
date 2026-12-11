@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1013,4 +1014,86 @@ func TestAcceptingACompletionAtErroredClosesTheMenu(t *testing.T) {
 	if got := m.input.Value(); !strings.HasPrefix(got, "/confi") || !strings.HasSuffix(got, " ") || got == "/confi " {
 		t.Errorf("draft = %q, want the accepted completion written in, ended by its separator", got)
 	}
+}
+
+// The row-count memo held to its cold oracle over a seeded run of the edits a draft takes — a rune
+// typed, a newline inserted, two lines joined, a multi-line paste, a run deleted, a resize: every
+// count it serves at the box's two widths equals inputContentRows, and the per-line row starts
+// behind the count equal each line's own wrapRowStarts, wherever the unchanged prefix and suffix
+// were kept from. And it kept them: the run wraps far fewer lines than recounting whole drafts would.
+// Deterministic — a fixed seed, so a failure is reproducible.
+func TestRowCountMemoMatchesInputContentRowsOverEdits(t *testing.T) {
+	t.Parallel()
+	glyphs := []string{"a", "b", " ", " ", "-", "word ", "あ", "⚠️", "\t", "\r"}
+	rng := rand.New(rand.NewSource(20261211))
+	text := func(n int) string {
+		var b strings.Builder
+		for range n {
+			b.WriteString(glyphs[rng.Intn(len(glyphs))])
+		}
+		return b.String()
+	}
+	memo := &rowCountMemo{}
+	draft := []rune(longDraft(12))
+	full := 24 // the box's full text width; the bar leaves one column less
+	wholeDraftWraps := 0
+
+	for step := range 1500 {
+		at := rng.Intn(len(draft) + 1)
+		edit := "resize"
+		switch rng.Intn(6) {
+		case 0:
+			edit = "type"
+			draft = spliceRunes(draft, at, at, text(1))
+		case 1:
+			edit = "newline"
+			draft = spliceRunes(draft, at, at, "\n")
+		case 2:
+			edit = "join"
+			if nl := strings.IndexRune(string(draft[at:]), '\n'); nl >= 0 {
+				at += len([]rune(string(draft[at:])[:nl]))
+				draft = spliceRunes(draft, at, at+1, "")
+			}
+		case 3:
+			edit = "paste"
+			draft = spliceRunes(draft, at, at, text(rng.Intn(20))+"\n"+text(rng.Intn(60))+"\n"+text(rng.Intn(20)))
+		case 4:
+			edit = "delete"
+			draft = spliceRunes(draft, at, min(len(draft), at+1+rng.Intn(40)), "")
+		default:
+			full = 1 + rng.Intn(60)
+		}
+		value := string(draft)
+		for _, w := range []int{full, full - 1} { // full-1 reaches 0 too: the floor to one column
+			if got, want := memo.rows(value, w), inputContentRows(value, w); got != want {
+				t.Fatalf("step %d (%s): memo rows at width %d = %d, inputContentRows = %d; draft %q",
+					step, edit, w, got, want, value)
+			}
+			lines := inputLines(value)
+			starts := memo.measure(value, w).lineStarts
+			if len(starts) != len(lines) {
+				t.Fatalf("step %d (%s): memo holds %d lines' row starts at width %d; the draft has %d lines",
+					step, edit, len(starts), w, len(lines))
+			}
+			for i, line := range lines {
+				if want := wrapRowStarts([]rune(line), max(w, 1)); !reflect.DeepEqual(starts[i], want) {
+					t.Fatalf("step %d (%s): line %d %q at width %d: memo row starts %v, wrapRowStarts %v",
+						step, edit, i, line, w, starts[i], want)
+				}
+			}
+		}
+		wholeDraftWraps += 2 * len(inputLines(value))
+	}
+	if memo.wraps*4 > wholeDraftWraps {
+		t.Fatalf("the memo wrapped %d lines over the run; recounting whole drafts wraps %d — the kept prefix and suffix are not reused",
+			memo.wraps, wholeDraftWraps)
+	}
+}
+
+// spliceRunes replaces rs[from:to] with insert, returning a fresh slice.
+func spliceRunes(rs []rune, from, to int, insert string) []rune {
+	out := make([]rune, 0, len(rs)-(to-from)+len(insert))
+	out = append(out, rs[:from]...)
+	out = append(out, []rune(insert)...)
+	return append(out, rs[to:]...)
 }

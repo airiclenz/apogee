@@ -111,7 +111,13 @@ Recast at the regression check (2026-12-11).
 - `go test -run '^$' -bench 'BenchmarkPromptKeyLongDraft|BenchmarkInputContentRows' -benchmem -cpuprofile /tmp/draft.prof ./internal/tui/`
 **Commit:** `test(tui): measure a long-draft keystroke through Update and View`
 
-## 4. Wrap a draft line only when it changed
+## 4. Wrap a draft line only when it changed — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): each `rowCountMemo` slot now holds the draft's logical lines and each line's `wrapRowStarts` at the slot's width. A recount reuses the unchanged prefix and suffix from the slot already at that width (`sharedEnds`). `victim` now prefers the slot that holds the same width, so the stale measure at a width becomes the base for the next measure there. Per-line row starts are exposed for item 5 as `rowCountMemo.measure(value, width).lineStarts`, read-only.
+NOTES (2026-12-11): item 3's `wrapInputContent` is replaced by `inputLines(value)` (editorgeometry.go), the CR-folding split that both `inputContentRows` and the memo use. The memo's `wraps` counter is still per instance and is fed by `recount`. A nil memo still counts cold through `inputContentRows`.
+NOTES (2026-12-11): tests. New `TestRowCountMemoMatchesInputContentRowsOverEdits` (prompteditor_test.go): 1500 seeded edits (type, newline, join, paste, delete, resize) at the full width and the bar width. It checks the counts and the per-line starts against the cold oracle, and checks that the memo wrapped fewer than 1/4 of a whole-draft recount. A mutation that mismaps the suffix fails it. `TestInputContentRowsMeasuredOncePerKeypressAndView` now uses multi-line drafts, warms the memo with a View before the key, and asserts wraps ≤ widths × 1 changed line. `TestPromptKeyLongDraftWrapCount` now asserts wraps ≤ recounts instead of only logging.
+NOTES (2026-12-11): before (Pi 5, no -race): BenchmarkPromptKeyLongDraft/update 21.3 ms/op, 2.95 MB/op, 29831 allocs/op; /view 36.6 ms/op, 5.05 MB/op, 56632 allocs/op; BenchmarkInputContentRows 8.68 ms/op, 277 KB/op, 11 allocs/op. TestPromptKeyLongDraftWrapCount: 800 lines wrapped over 2 recounts.
+NOTES (2026-12-11): after: /update 16.4 ms/op, 2.81 MB/op, 28132 allocs/op; /view 31.9 ms/op, 4.90 MB/op, 54920 allocs/op; BenchmarkInputContentRows 8.67 ms/op, unchanged (it measures the cold oracle). TestPromptKeyLongDraftWrapCount: 2 lines wrapped over 2 recounts.
 
 Depends on item 3.
 
