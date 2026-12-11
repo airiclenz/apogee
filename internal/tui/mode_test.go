@@ -450,14 +450,25 @@ func footerToneOpeners(t *testing.T, m Model) map[footerTone]string {
 
 // TestFooterTonesOnlyNonZeroGitCounts reads the styled bytes: a non-zero `Δ` opens the warning
 // tone and a non-zero `↑` the success tone, while a zero count and the branch stay on the footer's
-// own muted tone, so a clean tree draws no lit tone at all.
+// own muted tone, so a clean tree's git segment draws no lit tone at all. The model runs Auto
+// confined, so its marker paints " · confined" in the success tone too
+// (TestFooterMarkerSaysWhetherAutoIsConfined); that one run is taken out before the counts are
+// read, so they read the git segment alone.
 func TestFooterTonesOnlyNonZeroGitCounts(t *testing.T) {
 	t.Parallel()
 
 	m := withGitSnapshot(footerFactsModel(t), footerGitTestSnapshot)
 	tones := footerToneOpeners(t, m)
+	confined := tones[footerToneSuccess] + " · " + confinedWord
+	withoutConfined := func(footer string) string {
+		t.Helper()
+		if n := strings.Count(footer, confined); n != 1 {
+			t.Fatalf("footer paints %q in the success tone %d times, want once: %q", confinedWord, n, footer)
+		}
+		return strings.Replace(footer, confined, "", 1)
+	}
 
-	footer := m.footerContent(160)
+	footer := withoutConfined(m.footerContent(160))
 	for _, tc := range []struct {
 		name string
 		tone footerTone
@@ -480,7 +491,7 @@ func TestFooterTonesOnlyNonZeroGitCounts(t *testing.T) {
 	}
 
 	clean := withGitSnapshot(footerFactsModel(t), gitstatus.Snapshot{Branch: "main", Upstream: "origin/main", HasAheadBehind: true})
-	footer = clean.footerContent(160)
+	footer = withoutConfined(clean.footerContent(160))
 	for _, lit := range []footerTone{footerToneWarning, footerToneSuccess} {
 		if strings.Contains(footer, tones[lit]) {
 			t.Errorf("a clean, level tree opens a lit tone (%d): %q", lit, footer)
