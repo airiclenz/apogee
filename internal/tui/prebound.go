@@ -191,9 +191,10 @@ func (m Model) bindToServer(choice ServerChoice) (tea.Model, tea.Cmd) {
 // on the wire, the entry's name as the alias, the surviving window pin) and the start-up box is
 // restated in place, because its facts were frozen at construction when there was no server to name.
 //
-// What it does NOT do is reset the heartbeat state, and that is the difference from a switch: a
-// pre-bound session has beaten at nothing, failed at nothing and observed nothing, so there is no
-// old server's evidence to clear and no `switched` mark to set. This IS the cold start ADR 0024
+// What it does NOT do is reset the heartbeat state wholesale, and that is the difference from a
+// switch: a pre-bound session has beaten at nothing, failed at nothing and observed nothing, so there
+// is no old server's evidence to clear and no `switched` mark to set — [heartbeatState.leave]'s bind
+// move drops only the send pended on a check of no server. This IS the cold start ADR 0024
 // describes — the first beat lands quietly and the restated box is what says the model — it merely
 // begins a few seconds later than usual. The Cmd is that first beat, armed now rather than one
 // Interval from now.
@@ -201,9 +202,8 @@ func (m Model) foldServerBind(result ServerSwitchResult, record choiceRecord) (M
 	m.opts.Endpoint = result.Endpoint
 	m.opts.HostAlias = result.HostAlias
 	m.opts.ContextWindow = result.ContextWindow
-	// A bind is a server move: a send pended on a check of no server is owed to none
-	// ([heartbeatState.sendPending]).
-	m.hb.sendPending, m.hb.sendDraft, m.hb.sendDue = false, "", false
+	// A bind is a server move: what the state keeps is [heartbeatState.leave]'s to say.
+	m.hb = m.hb.leave(moveBind)
 	m.restateBox()
 	m.transcript.addNote(serverBindNote(m.opts, record.saved))
 	if w, ok := record.warn(); ok {

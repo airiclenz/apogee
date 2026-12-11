@@ -734,7 +734,9 @@
 // returns the display facts — while [Model.foldServerSwitch] is this package's: the Options adopt
 // the endpoint, the alias and the surviving window pin, the model is UNBOUND (the footer says
 // "connecting…" and blockedUpstream refuses a send, exactly as at a cold start), and the whole
-// heartbeatState is replaced rather than patched. That replacement is the design: the fresh
+// heartbeatState is replaced rather than patched. Every server move — this switch, a Server
+// fallback, a pre-bound session's first bind — takes the state through [heartbeatState.leave],
+// which alone decides what each keeps. The switch's replacement is the design: the fresh
 // generation retires the old chain so every beat and tick still in flight lands inert, the offering
 // empties with the server that advertised it, and the offline debounce returns to its cold-start
 // posture, so a dead new server is believed on its first failed beat instead of being debounced

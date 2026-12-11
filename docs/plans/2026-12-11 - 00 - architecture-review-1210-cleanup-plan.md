@@ -257,7 +257,11 @@ Depends on item 9.
 **Closes:** dial-facts-per-field
 **Commit:** `refactor(apogee): carry the host binding's dial facts as one embedded Dial`
 
-## 11. heartbeatState owns one leave-this-server transition
+## 11. heartbeatState owns one leave-this-server transition — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): leave(moveFallback) drops observedModel/observedWindow/observedDialect, and followFallback restates them from the fallback's beat right after, as it overwrote them before. The end state is the same, and the fate table records them as dropped on the fallback, not kept.
+NOTES (2026-12-11): doc.go had no sendPending reset line to replace, so its `/server` paragraph gained one sentence naming [heartbeatState.leave] as the transition every server move takes.
+NOTES (2026-12-11): the AST check of the three callers is a subtest ("every move goes through leave") of TestServerMoveClassifiesEveryHeartbeatField, so the Acceptance -run pattern covers it.
 
 **What:**
 **Goal:** `heartbeatState` has one `leave(move serverMove) heartbeatState` method (moves: switch, fallback, bind) that every server move goes through: the `/server` switch and a profile Move (`foldServerSwitch`), `followFallback`, and `foldServerBind`. A guard test fails when a `heartbeatState` field has no recorded fate for every move. Behaviour is unchanged in this item.
