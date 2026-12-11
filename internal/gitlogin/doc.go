@@ -10,6 +10,10 @@
 // ConfinedEnv returns (ConfinementHandoff); this package starts no git and reads no config of
 // its own.
 //
+// [Login.Blocked] decides, from what the login env applied and an [Outcome] of the finished run,
+// whether a failed run was a git login the box blocked; internal/tools renders the label the
+// model reads from that verdict.
+//
 // The package is a leaf: it imports the standard library and internal/gitconfigkeys and nothing
 // else — never internal/subprocess, internal/gitexec, internal/security or internal/tools.
 package gitlogin

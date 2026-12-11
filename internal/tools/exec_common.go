@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/gitlogin"
 	"github.com/airiclenz/apogee/internal/platform"
 	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/subprocess"
@@ -246,48 +247,17 @@ func confinementFailureLabel(res subprocess.SubprocessResult, ranGitNetworkVerb,
 	return label
 }
 
-// gitLoginFailureTexts are git's own words for a login it could not ask for: the username prompt
-// it could not read, and the prompt GIT_TERMINAL_PROMPT=0 turned off.
-var gitLoginFailureTexts = []string{"could not read Username", "terminal prompts disabled"}
-
-// gitOtherFailurePrefixes open the lines git writes for a failure that is not a login — a fatal
-// error, an error, a rejected ref — read on a line with its leading space trimmed.
-var gitOtherFailurePrefixes = []string{"fatal:", "error:", "! [rejected]"}
-
-// gitLoginFailed reports whether a failed run is a git login the box made impossible: a confined
-// run whose output carries git's login-failure text, or — on a non-zero exit that was not a
-// timeout — a run whose confined git override was applied (OverrideApplied: Git Credential Manager
-// skipped, terminal prompts off) where the line ran a git network verb (ranGitNetworkVerb) and the
-// output names no other failure. The verb-only arm covers a line that discarded git's stderr, and
-// stays with the override because only there is a silent failure of a network verb known to be a
-// login; a timeout needs the login text, since a fetch that ran out of time while transferring is
-// no login failure.
+// gitLoginFailed reports whether a failed run is a git login the box made impossible, as
+// gitlogin.Login.Blocked decides it from what the run's login env applied (res.GitLogin) and
+// whether the line ran a git network verb (ranGitNetworkVerb, security.RunsGitNetworkVerb).
 func gitLoginFailed(res subprocess.SubprocessResult, ranGitNetworkVerb bool) bool {
-	if res.ExitCode == 0 {
-		return false
-	}
-	if res.Confined {
-		for _, text := range gitLoginFailureTexts {
-			if strings.Contains(res.CombinedOutput, text) {
-				return true
-			}
-		}
-	}
-	return res.OverrideApplied && ranGitNetworkVerb && !res.TimedOut && !hasGitOtherFailureLine(res.CombinedOutput)
-}
-
-// hasGitOtherFailureLine reports whether output carries a line git writes for a failure other
-// than a login (gitOtherFailurePrefixes).
-func hasGitOtherFailureLine(output string) bool {
-	for line := range strings.Lines(output) {
-		trimmed := strings.TrimSpace(line)
-		for _, prefix := range gitOtherFailurePrefixes {
-			if strings.HasPrefix(trimmed, prefix) {
-				return true
-			}
-		}
-	}
-	return false
+	return res.GitLogin.Blocked(gitlogin.Outcome{
+		ExitCode:       res.ExitCode,
+		Confined:       res.Confined,
+		TimedOut:       res.TimedOut,
+		Output:         res.CombinedOutput,
+		RanNetworkVerb: ranGitNetworkVerb,
+	})
 }
 
 // resolveWorkdirInRoot resolves an execution tool's optional working directory within root

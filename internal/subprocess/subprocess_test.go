@@ -235,12 +235,12 @@ func TestConfinementHandoff(t *testing.T) {
 		// The child's env as os/exec reports it: on Windows that adds SYSTEMROOT to the caller's.
 		childEnv := cmd.Environ()
 
-		overrideApplied, err := prepare(cmd)
+		login, err := prepare(cmd)
 
 		if err != nil {
 			t.Fatalf("prepare err = %v, want nil", err)
 		}
-		if !overrideApplied {
+		if !login.PromptOff {
 			t.Error("prepare reported no override for a config naming Git Credential Manager")
 		}
 		if reader.dir != cmd.Dir || !slices.Equal(reader.environ, childEnv) || reader.sawHandle {
@@ -281,10 +281,10 @@ func TestConfinementHandoff(t *testing.T) {
 			// The child's env as os/exec reports it: on Windows that adds SYSTEMROOT to the caller's.
 			childEnv := cmd.Environ()
 
-			overrideApplied, err := prepare(cmd)
+			login, err := prepare(cmd)
 
-			if err != nil || overrideApplied {
-				t.Errorf("%s: prepare = (%v, %v), want (false, nil)", name, overrideApplied, err)
+			if err != nil || login.PromptOff {
+				t.Errorf("%s: prepare = (%v, %v), want (false, nil)", name, login.PromptOff, err)
 			}
 			if want := append(childEnv, "GIT_ASKPASS=", "SSH_ASKPASS="); !slices.Equal(cmd.Env, want) {
 				t.Errorf("%s: cmd.Env = %q, want the caller's env and the empty askpass entries only: %q", name, cmd.Env, want)
@@ -310,10 +310,10 @@ func TestConfinementHandoff(t *testing.T) {
 		cmd := exec.Command("sh")
 		cmd.Env = []string{"PATH=/usr/bin", "GIT_ASKPASS=/ide/askpass.sh", "SSH_ASKPASS=/usr/bin/ssh-askpass"}
 
-		overrideApplied, err := prepare(cmd)
+		login, err := prepare(cmd)
 
-		if err != nil || overrideApplied {
-			t.Fatalf("prepare = (%v, %v), want (false, nil) — the askpass entries are no override", overrideApplied, err)
+		if err != nil || login.PromptOff {
+			t.Fatalf("prepare = (%v, %v), want (false, nil) — the askpass entries are no override", login.PromptOff, err)
 		}
 		for _, variable := range []string{"GIT_ASKPASS", "SSH_ASKPASS"} {
 			if got := lastValue(cmd.Env, variable); got != "" {
@@ -389,9 +389,9 @@ func TestConfinedSpawnEnvironmentDependsOnNoHostCredentialHelper(t *testing.T) {
 		}
 		cmd := exec.Command("sh")
 		cmd.Dir = workspace
-		overrideApplied, err := prepare(cmd)
-		if err != nil || overrideApplied {
-			t.Fatalf("prepare = (%v, %v), want (false, nil) — a handle without a reader adds no override", overrideApplied, err)
+		login, err := prepare(cmd)
+		if err != nil || login.PromptOff {
+			t.Fatalf("prepare = (%v, %v), want (false, nil) — a handle without a reader adds no override", login.PromptOff, err)
 		}
 		return cmd.Env
 	}
@@ -774,7 +774,7 @@ func TestRunSubprocessUnconfinedRunKeepsTheHostEnv(t *testing.T) {
 
 // TestRunSubprocessConfinedRunReportsTheCredentialOverride pins the override at the funnel: a
 // confined run whose operator config names Git Credential Manager starts its child with git told
-// to skip it and never to prompt, and says so on the result (OverrideApplied); a config naming no
+// to skip it and never to prompt, and says so on the result (GitLogin.PromptOff); a config naming no
 // such helper leaves the prompt, the config count and the result as they were. Either way the
 // child's askpass variables are set and empty.
 func TestRunSubprocessConfinedRunReportsTheCredentialOverride(t *testing.T) {
@@ -813,8 +813,8 @@ func TestRunSubprocessConfinedRunReportsTheCredentialOverride(t *testing.T) {
 			if got := strings.TrimSpace(res.CombinedOutput); got != tc.wantOutput {
 				t.Errorf("confined child printed %q, want %q", got, tc.wantOutput)
 			}
-			if res.OverrideApplied != tc.wantOverride {
-				t.Errorf("OverrideApplied = %v, want %v", res.OverrideApplied, tc.wantOverride)
+			if res.GitLogin.PromptOff != tc.wantOverride {
+				t.Errorf("GitLogin.PromptOff = %v, want %v", res.GitLogin.PromptOff, tc.wantOverride)
 			}
 		})
 	}
@@ -843,8 +843,8 @@ func TestRunSubprocessOverrideNeverTouchesAnUnconfinedRun(t *testing.T) {
 	if got, want := res.CombinedOutput, strings.Join(hostEnv, "\n")+"\n"; got != want {
 		t.Errorf("unconfined child's env = %q, want the caller's %q byte for byte", got, want)
 	}
-	if res.OverrideApplied {
-		t.Error("OverrideApplied = true on an unconfined run")
+	if res.GitLogin.PromptOff {
+		t.Error("GitLogin.PromptOff = true on an unconfined run")
 	}
 }
 

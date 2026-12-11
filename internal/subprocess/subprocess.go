@@ -166,13 +166,13 @@ type SubprocessResult struct {
 	// a failed confined run) so the model learns WHY a write outside the box failed; an
 	// unconfined run must never carry that label, however EPERM-shaped its output.
 	Confined bool
-	// OverrideApplied reports that the confined spawn appended the git config override that makes
-	// the child's git skip Git Credential Manager (ConfinementHandoff) — the operator's effective
-	// git config named such a helper. The empty askpass entries every confined spawn carries
-	// (ConfinementHandoff) do not set it. A caller's git login rendering keys on it only for a failed
-	// git network verb whose output names no failure at all (its stderr discarded); git's own login
-	// text labels any Confined run, override or not. It is always false on an unconfined run.
-	OverrideApplied bool
+	// GitLogin is what the confined spawn's git login env applied (gitlogin.ConfinedEnv, via
+	// ConfinementHandoff): PromptOff when it carried the override that makes the child's git skip
+	// Git Credential Manager — the operator's effective git config named such a helper — and
+	// GIT_TERMINAL_PROMPT=0. The empty askpass entries every confined spawn carries do not set it.
+	// A caller decides from it whether a failed run was a login the box blocked
+	// (gitlogin.Login.Blocked). It is the zero Login on an unconfined run.
+	GitLogin gitlogin.Login
 	// Box is the confinement policy the run actually executed under, carried through so the
 	// denial labels can name the writable roots BY PATH instead of describing them. It is the
 	// zero box on an unconfined run, where no label is rendered at all.
@@ -345,9 +345,9 @@ func run(ctx context.Context, spec SubprocessSpec, streamStdout io.Writer) (Subp
 	if err != nil {
 		return SubprocessResult{}, err
 	}
-	var overrideApplied bool
+	var gitLogin gitlogin.Login
 	if prepare != nil {
-		if overrideApplied, err = prepare(cmd); err != nil {
+		if gitLogin, err = prepare(cmd); err != nil {
 			return SubprocessResult{}, err
 		}
 	}
@@ -398,7 +398,7 @@ func run(ctx context.Context, spec SubprocessSpec, streamStdout io.Writer) (Subp
 		return SubprocessResult{}, ctx.Err()
 	}
 
-	res := SubprocessResult{CombinedOutput: combinedOutput(&out, spec), Stdout: stdoutOnly.String(), Confined: confined, Box: box, OverrideApplied: overrideApplied}
+	res := SubprocessResult{CombinedOutput: combinedOutput(&out, spec), Stdout: stdoutOnly.String(), Confined: confined, Box: box, GitLogin: gitLogin}
 	res.TimedOut = runCtx.Err() == context.DeadlineExceeded
 	// A streamed stdout went to the caller's writer uncapped, so only the capped paths truncate.
 	if streamStdout == nil {
@@ -479,12 +479,12 @@ func combinedOutput(out *CappedBuffer, spec SubprocessSpec) string {
 //     every spawn, then — when the operator's credential helpers, read host-side before Confine
 //     from the cmd as the spawner assembled it (credentialManagerOverride), name Git Credential
 //     Manager — the override that makes the child's git skip it and GIT_TERMINAL_PROMPT=0;
-//     prepare reports whether that prompt-off was applied (gitlogin.Login.PromptOff) — the askpass
-//     entries alone do not count. confined is true and box is the policy the run executes under,
-//     for the spawner's denial labels to name the writable roots from.
+//     prepare returns the gitlogin.Login saying whether that prompt-off was applied (PromptOff) —
+//     the askpass entries alone do not count. confined is true and box is the policy the run
+//     executes under, for the spawner's denial labels to name the writable roots from.
 //
 // program is the argv[0] the refusal and the seed errors name.
-func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec.Cmd) (overrideApplied bool, err error), confined bool, box *domain.ConfinementBox, err error) {
+func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec.Cmd) (gitlogin.Login, error), confined bool, box *domain.ConfinementBox, err error) {
 	handle, ok := domain.ConfinementFromContext(ctx)
 	if !ok {
 		return nil, false, nil, nil
@@ -493,7 +493,7 @@ func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec
 		return nil, false, nil, fmt.Errorf("confine %s: %w: the installed handle carries no Confiner",
 			program, domain.ErrConfinementUnavailable)
 	}
-	prepare = func(cmd *exec.Cmd) (bool, error) {
+	prepare = func(cmd *exec.Cmd) (gitlogin.Login, error) {
 		// A confined toolchain is pointed at the scratch dir for its temp and cache files —
 		// /tmp and ~/.cache are outside the fence. The directories are created BEFORE Confine:
 		// the Windows backend labels the scratch root Low by walking what exists, with a
@@ -503,18 +503,18 @@ func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec
 		if handle.Box.ScratchDir != "" {
 			var err error
 			if seed, err = ScratchEnv(handle.Box); err != nil {
-				return false, fmt.Errorf("seed scratch env for %s: %w", program, err)
+				return gitlogin.Login{}, fmt.Errorf("seed scratch env for %s: %w", program, err)
 			}
 		}
 		environ := cmd.Environ()
 		helpers := credentialManagerOverride(ctx, handle, cmd.Dir, environ)
 		loginEnv, login := gitlogin.ConfinedEnv(helpers, environ)
 		if err := handle.Confiner.Confine(ctx, handle.Box, cmd); err != nil {
-			return false, fmt.Errorf("confine %s: %w", program, err)
+			return gitlogin.Login{}, fmt.Errorf("confine %s: %w", program, err)
 		}
 		env := append(cmd.Environ(), loginEnv...)
 		cmd.Env = append(env, seed...)
-		return login.PromptOff, nil
+		return login, nil
 	}
 	return prepare, true, &handle.Box, nil
 }

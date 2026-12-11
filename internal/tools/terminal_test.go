@@ -20,6 +20,7 @@ import (
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/gitexec"
+	"github.com/airiclenz/apogee/internal/gitlogin"
 	"github.com/airiclenz/apogee/internal/platform"
 	"github.com/airiclenz/apogee/internal/subprocess"
 	"github.com/airiclenz/apogee/internal/testtime"
@@ -1253,19 +1254,19 @@ func TestTerminal_GitLoginLabel(t *testing.T) {
 		wantLabel         bool
 	}{
 		{"login failure text", subprocess.SubprocessResult{
-			CombinedOutput: loginFailure, ExitCode: 128, Confined: true, OverrideApplied: true, Box: box}, true, true},
+			CombinedOutput: loginFailure, ExitCode: 128, Confined: true, GitLogin: gitlogin.Login{PromptOff: true}, Box: box}, true, true},
 		{"login failure text from a line with no network verb", subprocess.SubprocessResult{
-			CombinedOutput: loginFailure, ExitCode: 128, Confined: true, OverrideApplied: true, Box: box}, false, true},
+			CombinedOutput: loginFailure, ExitCode: 128, Confined: true, GitLogin: gitlogin.Login{PromptOff: true}, Box: box}, false, true},
 		{"network verb with empty output", subprocess.SubprocessResult{
-			ExitCode: 128, Confined: true, OverrideApplied: true, Box: box}, true, true},
+			ExitCode: 128, Confined: true, GitLogin: gitlogin.Login{PromptOff: true}, Box: box}, true, true},
 		{"timed out with login failure text", subprocess.SubprocessResult{
-			CombinedOutput: loginFailure, ExitCode: -1, TimedOut: true, Confined: true, OverrideApplied: true, Box: box}, true, true},
+			CombinedOutput: loginFailure, ExitCode: -1, TimedOut: true, Confined: true, GitLogin: gitlogin.Login{PromptOff: true}, Box: box}, true, true},
 		{"rejected push", subprocess.SubprocessResult{
 			CombinedOutput: " ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'origin'\n",
-			ExitCode:       1, Confined: true, OverrideApplied: true, Box: box}, true, false},
+			ExitCode:       1, Confined: true, GitLogin: gitlogin.Login{PromptOff: true}, Box: box}, true, false},
 		{"network verb with another fatal error", subprocess.SubprocessResult{
 			CombinedOutput: "fatal: 'origin' does not appear to be a git repository\n",
-			ExitCode:       128, Confined: true, OverrideApplied: true, Box: box}, true, false},
+			ExitCode:       128, Confined: true, GitLogin: gitlogin.Login{PromptOff: true}, Box: box}, true, false},
 		{"confined login failure text without the override", subprocess.SubprocessResult{
 			CombinedOutput: loginFailure, ExitCode: 128, Confined: true, Box: box}, true, true},
 		{"confined network verb without the override and a failing test", subprocess.SubprocessResult{
@@ -1277,14 +1278,14 @@ func TestTerminal_GitLoginLabel(t *testing.T) {
 			CombinedOutput: loginFailure, ExitCode: 128}, true, false},
 		{"timed-out network verb with progress output and no login text", subprocess.SubprocessResult{
 			CombinedOutput: "remote: Counting objects:  10% (1/10)\n",
-			ExitCode:       -1, TimedOut: true, Confined: true, OverrideApplied: true, Box: box}, true, false},
+			ExitCode:       -1, TimedOut: true, Confined: true, GitLogin: gitlogin.Login{PromptOff: true}, Box: box}, true, false},
 		{"empty output from a line with no network verb", subprocess.SubprocessResult{
-			ExitCode: 1, Confined: true, OverrideApplied: true, Box: box}, false, false},
+			ExitCode: 1, Confined: true, GitLogin: gitlogin.Login{PromptOff: true}, Box: box}, false, false},
 		{"clean exit", subprocess.SubprocessResult{
-			CombinedOutput: "abc123\trefs/heads/main\n", Confined: true, OverrideApplied: true, Box: box}, true, false},
+			CombinedOutput: "abc123\trefs/heads/main\n", Confined: true, GitLogin: gitlogin.Login{PromptOff: true}, Box: box}, true, false},
 		{"OS denial keeps its own label", subprocess.SubprocessResult{
 			CombinedOutput: "touch: /etc/f: Operation not permitted\n",
-			ExitCode:       1, Confined: true, OverrideApplied: true, Box: box}, true, false},
+			ExitCode:       1, Confined: true, GitLogin: gitlogin.Login{PromptOff: true}, Box: box}, true, false},
 	}
 	for _, tc := range cases {
 		for _, escalationOffered := range []bool{false, true} {

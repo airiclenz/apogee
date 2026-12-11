@@ -60,7 +60,12 @@ NOTES (2026-12-11): `docs/design/confinement-execution-contract.md` (~line 1478)
 - `go list -deps ./internal/gitlogin/ | grep -E 'internal/(subprocess|gitexec|security|tools)$'` prints nothing
 **Commit:** `refactor(gitlogin): produce the confined git child's login env in one package`
 
-## 2. gitlogin reads a failed run as a box-blocked login
+## 2. gitlogin reads a failed run as a box-blocked login — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the moved identifiers drop their `git` prefix inside package gitlogin to avoid stutter: `gitLoginFailureTexts` -> `loginFailureTexts`, `gitOtherFailurePrefixes` -> `otherFailurePrefixes`, `hasGitOtherFailureLine` -> `hasOtherFailureLine`.
+NOTES (2026-12-11): internal/tools/console_open.go needed no change — `_, err := prepare(cmd)` compiles unchanged against the hook's new `(gitlogin.Login, error)` return, so it is not in FILES.
+NOTES (2026-12-11): TestBlocked adds one row beyond the copied tools rows ("network verb with empty output without prompt-off" -> false) to pin that the verb-only arm needs PromptOff.
+NOTES (2026-12-11): consequential edit — internal/gitlogin/doc.go: made necessary by adding Login.Blocked to the package (the package doc described only ConfinedEnv).
 
 Depends on item 1.
 
