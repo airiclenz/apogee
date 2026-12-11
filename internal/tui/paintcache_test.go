@@ -2248,3 +2248,174 @@ func TestPaintCompletesAPartialPaint(t *testing.T) {
 		t.Errorf("completing served %d blocks from the cache; want at least the %d the tail laid", got, tailBlocks)
 	}
 }
+
+// ----------------------------------------------------------------------------
+// The gestures that complete a partial paint (Model.completePaint)
+// ----------------------------------------------------------------------------
+
+// addGestureTurns appends twelve turns to tr, each a prompt, one terminal call and twenty replies
+// that wrap once, so the transcript offers click targets and block-cursor stops all the way up and
+// a window's tail is a small fraction of it.
+func addGestureTurns(tr *transcript) {
+	for turn := range 12 {
+		tr.addUser(fmt.Sprintf("question %d: what changed?", turn), nil)
+		id := fmt.Sprintf("g%d", turn)
+		tr.apply(domain.ToolCallEvent{Call: domain.ToolCall{ID: id, Tool: "terminal",
+			Arguments: []byte(`{"command":"go test ./..."}`)}})
+		tr.apply(domain.ToolResultEvent{Result: domain.ToolResult{CallID: id, Content: "ok\nPASS"}})
+		for i := range 20 {
+			tr.commitAssistant(
+				fmt.Sprintf("turn %d reply %02d, at enough length to wrap once at the width painted here", turn, i),
+				runRef{},
+			)
+		}
+	}
+}
+
+// gesturePair is m twice: a cache-less twin holding its full paint, the reference a gesture is held
+// to, and m itself with the tail paint of its own window stashed and the tail-paint switch set.
+func gesturePair(t *testing.T, m Model) (partial, full Model) {
+	t.Helper()
+	m.refreshViewport()
+	if m.paintPartial || m.detached {
+		t.Fatalf("setup: partial = %t, detached = %t; want a full paint following the tail", m.paintPartial, m.detached)
+	}
+	full = coldTwin(m)
+	full.refreshViewport()
+	partial = partialModel(t, m)
+	partial.canTailPaint = true
+	return partial, full
+}
+
+// sameGestureOutcome fails unless got — the partial model after a gesture — completed its paint and
+// came to rest exactly where want, the fully painted model after the same gesture, did: the same
+// offset and follow policy, the same cursor and selection, and the same frame, scroll bar included.
+func sameGestureOutcome(t *testing.T, what string, got, want Model) {
+	t.Helper()
+	if got.paintPartial {
+		t.Fatalf("%s: the paint is still partial after the gesture", what)
+	}
+	if got.viewport.YOffset() != want.viewport.YOffset() || got.detached != want.detached {
+		t.Errorf("%s: offset %d detached %t; want the full paint's offset %d detached %t",
+			what, got.viewport.YOffset(), got.detached, want.viewport.YOffset(), want.detached)
+	}
+	if got.cursor != want.cursor {
+		t.Errorf("%s: cursor %+v; want the full paint's %+v", what, got.cursor, want.cursor)
+	}
+	if got.transcriptSel != want.transcriptSel {
+		t.Errorf("%s: selection %+v; want the full paint's %+v", what, got.transcriptSel, want.transcriptSel)
+	}
+	if g, w := plain(got.View()), plain(want.View()); g != w {
+		t.Errorf("%s: the frame is\n%s\nwant the full paint's\n%s", what, g, w)
+	}
+}
+
+// Every gesture that reads absolute rows or scrolls away from the tail completes a partial paint
+// first, then behaves exactly as on a fully painted model.
+func TestPartialPaintCompletesBeforeAGesture(t *testing.T) {
+	t.Parallel()
+	const x, y = 10, 5 // a transcript row of the 80x24 frame, clear of the sticky header
+	steps := func(msgs ...tea.Msg) func(*testing.T, Model) Model {
+		return func(t *testing.T, m Model) Model {
+			for _, msg := range msgs {
+				m = step(t, m, msg)
+			}
+			return m
+		}
+	}
+	cases := []struct {
+		name    string
+		gesture func(*testing.T, Model) Model
+	}{
+		{"page up", steps(tea.KeyPressMsg{Code: tea.KeyPgUp})},
+		{"a wheel notch up", steps(tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelUp})},
+		{"a press in the transcript", steps(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})},
+		{"a click on a transcript row", steps(
+			tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft},
+			tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft},
+		)},
+		{"a drag to the top edge and one auto-scroll step", func(t *testing.T, m Model) Model {
+			m = steps(
+				tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft},
+				tea.MouseMotionMsg{X: x, Y: 0, Button: tea.MouseLeft},
+			)(t, m)
+			if !m.dragScroll.running {
+				t.Fatal("setup: the drag to the top edge started no auto-scroll")
+			}
+			return step(t, m, dragScrollTickMsg{gen: m.dragScroll.gen})
+		}},
+		{"navigation entry", steps(keyAltUp())},
+		{"navigation entry and a step up", steps(keyAltUp(), keyUp())},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := newTestModel(t)
+			m.transcript.reset()
+			addGestureTurns(&m.transcript)
+			partial, full := gesturePair(t, m)
+
+			sameGestureOutcome(t, tc.name, tc.gesture(t, partial), tc.gesture(t, full))
+		})
+	}
+}
+
+// A panel jump reveals an entry the partial paint never laid exactly where it reveals it on a fully
+// painted model: the park addresses a row of the full paint.
+func TestPartialPaintCompletesBeforeARevealEntry(t *testing.T) {
+	t.Parallel()
+	m := newTestModel(t)
+	m.transcript.reset()
+	addGestureTurns(&m.transcript)
+	partial, full := gesturePair(t, m)
+	first := slices.IndexFunc(full.lineTargets, func(lt lineTarget) bool { return lt.kind != targetNone })
+	if first < 0 {
+		t.Fatal("setup: the full paint marks no click surface to reveal")
+	}
+	index := full.lineTargets[first].entry
+	if slices.ContainsFunc(partial.lineTargets, func(lt lineTarget) bool {
+		return lt.kind != targetNone && lt.entry == index
+	}) {
+		t.Fatalf("setup: the partial paint already lays entry %d, so the reveal proves nothing", index)
+	}
+
+	partial.revealEntry(index)
+	full.revealEntry(index)
+
+	sameGestureOutcome(t, "the reveal", partial, full)
+}
+
+// Bare /panel's overlay keeps ←'s return place as a row of the full paint, and ← lands on it as it
+// does on a fully painted model.
+func TestPartialPaintCompletesBeforeThePanelOverlay(t *testing.T) {
+	t.Parallel()
+	m := overlayModel(t, domain.SidePanelShowAuto, 100, domain.SidePanelWidth{}, panelStopEvents(t)...)
+	addGestureTurns(&m.transcript)
+	partial, full := gesturePair(t, m)
+
+	partial, full = partial.openPanelOverlay(), full.openPanelOverlay()
+	if !full.cursor.inPanel() || !full.panelOverlaid() {
+		t.Fatal("setup: bare /panel does not open the overlay")
+	}
+	sameGestureOutcome(t, "the overlay", partial, full)
+
+	sameGestureOutcome(t, "← out of the overlay", step(t, partial, keyLeft()), step(t, full, keyLeft()))
+}
+
+// A hover reads the partial paint as it stands — the pointer shape answers from the rows it laid
+// and the prompt it handed the sticky header — and never completes it.
+func TestPartialPaintSurvivesAHover(t *testing.T) {
+	t.Parallel()
+	m := newTestModel(t)
+	m.transcript.reset()
+	addGestureTurns(&m.transcript)
+	partial, _ := gesturePair(t, m)
+
+	for _, y := range []int{0, 5, partial.transcriptRows() - 1} {
+		partial = step(t, partial, tea.MouseMotionMsg{X: 10, Y: y, Button: tea.MouseNone})
+	}
+
+	if !partial.paintPartial {
+		t.Error("a hover completed the partial paint")
+	}
+}

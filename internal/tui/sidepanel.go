@@ -1590,6 +1590,7 @@ func (m *Model) revealEntry(index int) {
 	if m.paintStale() {
 		m.refreshViewport() // geometry: the lookup below reads lineTargets off the repaint that carries the block just unfolded, and the anchor reads its line
 	}
+	m.completePaint() // the park addresses a row of the full paint ([Model.completePaint])
 	line := slices.IndexFunc(m.lineTargets, func(t lineTarget) bool {
 		return t.kind != targetNone && t.entry == index
 	})
@@ -1897,6 +1898,7 @@ func (m Model) openPanelOverlay() Model {
 	if !frame.geometry.isOverlaid || len(frame.stops) == 0 {
 		return m
 	}
+	m.completePaint() // ←'s return place is a row of the full paint ([Model.completePaint])
 	cursor := blockCursor{active: true, region: regionPanel}
 	if stops := cursorStops(m.lineTargets, m.pads); len(stops) > 0 {
 		cursor.line = stops[len(stops)-1]

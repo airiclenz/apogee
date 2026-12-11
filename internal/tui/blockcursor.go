@@ -283,6 +283,7 @@ func (m Model) blockCursorKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 	if _, isEntry := navEntryDir(msg); !isEntry && !m.cursor.active {
 		return m, nil, false
 	}
+	m.completePaint() // the stops are rows of the full paint ([Model.completePaint])
 	return m.navigation().key(msg)
 }
 

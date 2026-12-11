@@ -2320,8 +2320,11 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // is always true there). Its tail, [Model.settleUserScroll], is the ONLY place a scroll sets
 // detached — the funnel every user scroll goes through, the drag-select edge auto-scroll
 // (mouse.go) included, since that scroll too is the human's pointer — which is what keeps a
-// programmatic reposition inside refreshViewport from ever reading as a human scroll.
+// programmatic reposition inside refreshViewport from ever reading as a human scroll. A partial
+// paint is completed first ([Model.completePaint]): a scroll away from the tail moves onto rows only
+// the full paint lays, and the offset it lands on is numbered against the full paint's lines.
 func (m Model) scrollViewport(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.completePaint()
 	var cmd tea.Cmd
 	m.viewport, cmd = m.viewport.Update(msg)
 	m.settleUserScroll()
@@ -3466,6 +3469,13 @@ func (m Model) tailPaintApplies() bool {
 // completePaint lays the full paint over a partial one and stashes it ([Model.stashPaint]); on a
 // full paint it does nothing. The full walk goes through the paint cache, so the tail blocks the
 // partial paint laid are served from it rather than drawn again.
+//
+// Every Update-path site that activates the navigation cursor, keeps an absolute row of the stash
+// or scrolls away from the tail calls it first — scrollViewport, the drag-scroll tick, the press in
+// the transcript, navigation entry, revealEntry, openPanelOverlay — so the gesture then behaves
+// exactly as on a fully painted model. The View-time readers (transcriptBody, applyStickyHeader,
+// contentLineAt, and blockTargetAt behind the hover's pointer shape) never call it: a partial paint
+// answers them for the rows it laid and the prompt it handed the sticky header.
 func (m *Model) completePaint() {
 	if !m.paintPartial {
 		return

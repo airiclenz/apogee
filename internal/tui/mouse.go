@@ -451,6 +451,16 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	// here, and every rect below is a READ of it rather than a fresh render of every overlay
 	// ([Model.withFrameSpans], model.go).
 	pre := m.withFrameSpans()
+	// A press on a transcript row of a partial paint completes it before anything reads a row: the
+	// selection it may arm, and the release's toggle, address content lines the full paint numbers
+	// ([Model.completePaint]). The frame is composed again over the completed paint, which leaves its
+	// geometry where it was — only the line numbering under it moves.
+	if m.paintPartial {
+		if _, _, onTranscript := pre.pointTranscriptRow(msg.X, msg.Y); onTranscript {
+			m.completePaint()
+			pre = m.withFrameSpans()
+		}
+	}
 	// The side panel's column is asked first: the panes' hits are y-only and the column stands
 	// beside every row they are drawn on, so a click on it must never reach a pane's row — an
 	// approval's included — or the transcript row under it (handleSidePanelClick, sidepanel.go).
@@ -778,6 +788,7 @@ func (m Model) foldDragScrollTick(msg dragScrollTickMsg) (tea.Model, tea.Cmd) {
 		m.stopDragScroll()
 		return m, nil
 	}
+	m.completePaint() // the step scrolls off the rows a partial paint laid ([Model.completePaint])
 	before := m.viewport.YOffset()
 	if m.dragScroll.up {
 		m.viewport.ScrollUp(1)
