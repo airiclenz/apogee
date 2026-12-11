@@ -71,13 +71,17 @@ type renderedTranscript struct {
 	// decided (appendJoined), so a copy reads the separator's own depth rather than guessing it
 	// from the rows around it ([padRows.copyText]).
 	padSeps []int
-	// previewRows is how many rows at the END of lines are the live buffer's preview — its own rows,
-	// the separator above it not counted — and 0 when the paint holds no preview or another block
-	// follows it. It is what a stream-only repaint splices at ([Model.splicedPaint]): everything above
-	// those rows is a function of the settled transcript alone, so a pure append keeps it and
-	// re-renders the preview ([transcript.renderPreview]). reserveWidgetCells carries it across the
-	// rows its breaks add.
-	previewRows int
+	// index is the paint's block-to-row index (adr-0040-amend-1210): one [paintedSegment] per block
+	// or other segment renderView laid down, in row order, which with header partitions lines. It is
+	// built in the same calls that append the rows it names (appendJoined) and, like userBlocks and
+	// header, moved and stretched by reserveWidgetCells; a paint that builds it afresh always hands a
+	// fresh slice, so no Model copy appends to another's (ADR 0011).
+	//
+	// It is also where a stream-only repaint splices ([Model.splicedPaint]): when the index's last
+	// segment is the live buffer's preview, everything above that segment's own rows — the separator
+	// above it included — is a function of the settled transcript alone, so a pure append keeps it
+	// and re-renders the preview ([transcript.renderPreview]).
+	index []paintedSegment
 }
 
 // blockPaint is one painted block: its physical lines and, parallel to them, what each line is to
@@ -276,8 +280,8 @@ func eachBlockRow(head int, block blockPaint, row func(ln string, target lineTar
 // every writer of those fields bumps one of the two, and the Update tail repaints on the bump
 // ([Model.settle], [frameKey]). A new field read here is a field whose writers must touch.
 //
-// When the preview is the LAST block the paint lays down, the paint says how many of its trailing
-// rows it is (renderedTranscript.previewRows): a bump of streamGen alone moves only those rows, so
+// When the preview is the LAST block the paint lays down, the paint's index ends in the preview's
+// segment (renderedTranscript.index): a bump of streamGen alone moves only that segment's rows, so
 // the repaint re-renders them ([transcript.renderPreview]) onto the rows above instead of calling
 // this ([Model.splicedPaint]).
 func (t *transcript) renderView(th theme, width int, blink bool, backHint string) renderedTranscript {
@@ -297,6 +301,10 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 	var padSeps []int
 	var userBlocks []userBlock
 	var header userBlock
+	var index []paintedSegment // the block-to-row index (renderedTranscript.index)
+	if n := t.paints.indexCap(); n > 0 {
+		index = make([]paintedSegment, 0, n)
+	}
 
 	// prevBlockDepth is the depth of the block appended last — the left half of the next spacer's
 	// join. It is deliberately per-APPENDED-BLOCK rather than per-entry: an OPEN delegation's head
@@ -316,7 +324,11 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 	// group of one's lone delegation included, which has no list to resume (docs/layout/tool-layout.md, "Grouped
 	// Sub-agents"). Only the block being placed knows which, so the answer rides the block
 	// [transcript.resolveBlock] resolved; the streaming preview, which resumes no list, answers no.
-	appendJoined := func(isUser, closes bool, depth, head int, block blockPaint) {
+	//
+	// Every call is one segment of the block-to-row index (renderedTranscript.index): kind and key
+	// say what laid it — key only for a block of the walk — and the call records the separator row it
+	// laid above the block, if any, the block's own rows and the seam railJoin read.
+	appendJoined := func(kind segmentKind, key paintKey, isUser, closes bool, depth, head int, block blockPaint) {
 		// The separator is what stands BETWEEN two blocks, so the header's own rows do not earn one:
 		// a rooted paint has already laid its blank spacer down, and a railed spacer on top of it
 		// would open the view with two blank rows. Outside a view header.count is 0 and this is the
@@ -334,6 +346,10 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 		followsPad := len(pads) > 0 && pads[len(pads)-1]
 		closer := closes && prevBlockDepth > depth
 		standIn := -1 // the row whose half row stands in for this seam's separator, if any
+		seg := paintedSegment{
+			kind: kind, head: head, key: key, sep: userBlock{start: len(lines)},
+			joinFrom: prevBlockDepth, depth: depth, closes: closes,
+		}
 		if len(lines) > header.count {
 			switch {
 			case closer || !(opensOnPad || followsPad):
@@ -342,6 +358,7 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 				cells = append(cells, -1)
 				pads = append(pads, false)
 				padSeps = append(padSeps, -1)
+				seg.sep.count = 1
 			case followsPad:
 				standIn = len(lines) - 1
 			default:
@@ -354,6 +371,8 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 		if isUser && !root.rooted() {
 			userBlocks = append(userBlocks, userBlock{start: len(lines), count: len(block.lines)})
 		}
+		seg.rows = userBlock{start: len(lines), count: len(block.lines)}
+		index = append(index, seg)
 		eachBlockRow(head, block, func(ln string, target lineTarget, cell int, pad bool) {
 			lines = append(lines, ln)
 			targets = append(targets, target)
@@ -423,28 +442,28 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 				text:       head.tool.task,
 				entryState: entryState{expanded: head.taskExpanded},
 			}
-			appendJoined(false, false, 0, root.first-1,
+			appendJoined(segmentPrompt, paintKey{}, false, false, 0, root.first-1,
 				renderEntryLines(th, prompt, width, blink).retargeted(targetTask))
 		}
 	}
 
 	// A stage view paints no preview at all ([transcript.previewAt]); its rows are its own walk.
 	if root.stage.isStage() {
-		t.paintStage(th, width, blink, root, appendJoined)
+		t.paintStage(th, width, blink, root, func(depth, head int, block blockPaint) {
+			appendJoined(segmentStage, paintKey{}, false, false, depth, head, block)
+		})
+		t.paints.laid(len(index))
 		return renderedTranscript{
 			lines: lines, userBlocks: userBlocks, targets: targets, header: header, cells: cells,
-			pads: pads, padSeps: padSeps,
+			pads: pads, padSeps: padSeps, index: index,
 		}
 	}
 	previewAt := t.previewAt(root)
 	// paintPreview appends the in-progress buffer as a block of its own run, at index at
-	// ([transcript.previewBlock]), and records the span its own rows hold: should nothing follow
-	// them, they are the paint's previewRows.
-	previewStart, previewEnd := -1, -1
+	// ([transcript.previewBlock]), as the index's preview segment.
 	paintPreview := func(at int) {
 		depth, preview := t.previewBlock(th, width, blink, root)
-		appendJoined(false, false, depth, at, preview)
-		previewStart, previewEnd = len(lines)-len(preview.lines), len(lines)
+		appendJoined(segmentPreview, paintKey{}, false, false, depth, at, preview)
 	}
 
 	// records is the walk's one painter-record buffer: a block states its records into it
@@ -484,7 +503,7 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 		// the buffer handed back; the next block overwrites it
 		records = block.ins
 		key := block.key(th, width, blink, root)
-		appendJoined(block.isUser, block.closes, in.depth, i,
+		appendJoined(segmentBlock, key, block.isUser, block.closes, in.depth, i,
 			t.paintBlock(i, key, func() blockPaint { return block.draw(th) }))
 		// A block ending on an OPEN span does not end the run: that span follows, railed one level
 		// deeper, and the separator between the two belongs to THAT rail rather than to the block's
@@ -498,13 +517,10 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 	if previewAt >= 0 {
 		paintPreview(root.last)
 	}
-	previewRows := 0
-	if previewEnd == len(lines) { // the preview is the last block laid down: no separator, no row after it
-		previewRows = previewEnd - previewStart
-	}
+	t.paints.laid(len(index))
 	return renderedTranscript{
 		lines: lines, userBlocks: userBlocks, targets: targets, header: header, cells: cells,
-		pads: pads, padSeps: padSeps, previewRows: previewRows,
+		pads: pads, padSeps: padSeps, index: index,
 	}
 }
 
@@ -551,8 +567,8 @@ func (t *transcript) previewBlock(th theme, width int, blink bool, root paintRoo
 }
 
 // renderPreview is the preview's own rows alone — what renderView lays down for the live buffer
-// when it is the last block, the separator above it excluded — as a paint of their own
-// (previewRows covering all of them), and false where renderView would paint no preview at all. It
+// when it is the last block, the separator above it excluded — as a paint of their own, with no
+// index of its own (the splice keeps the preview's segment), and false where renderView would paint no preview at all. It
 // is the stream-only repaint's half of the paint ([Model.splicedPaint]): a pure append moves
 // nothing above those rows (transcript.streamGen), so the rows the last full paint laid above them
 // stand and these replace the old preview. The rows go through renderView's own [eachBlockRow], so
@@ -584,7 +600,6 @@ func (t *transcript) renderPreview(th theme, width int, blink bool) (renderedTra
 		out.pads = append(out.pads, pad)
 		out.padSeps = append(out.padSeps, -1)
 	})
-	out.previewRows = n
 	return out, true
 }
 
@@ -615,7 +630,7 @@ func (t *transcript) renderPreview(th theme, width int, blink bool) (renderedTra
 // two measures agree about (everything without a VS16 or ZWJ cluster) nothing here fires and the
 // paint is returned as it came.
 //
-// Lines, targets, pads and user-block spans move TOGETHER. A continuation row carries the target
+// Lines, targets, pads, user-block spans and the block-to-row index move TOGETHER. A continuation row carries the target
 // and the pad flag of the line it came from (and a half row's stood-in separator rides its first
 // row alone, so a break never copies it twice) — every physical row a header occupies is the same click surface
 // ([blockPaint.add]) — and a block's span is moved by the rows added above it and stretched by the
@@ -723,16 +738,20 @@ func (r renderedTranscript) reserveWidgetCells(limit int) renderedTranscript {
 	if header.count > 0 {
 		header = moved(header)
 	}
-	// The preview's rows end the paint, so they still do: what they grew by is the rows added from
-	// their first line on.
-	previewRows := 0
-	if r.previewRows > 0 && r.previewRows <= len(r.lines) {
-		start := len(r.lines) - r.previewRows
-		previewRows = len(lines) - (start + shift[start])
+	// The index is the same rule twice per segment: its separator and its own rows are spans of
+	// their own, so the rows a break adds are counted where they landed and the index still
+	// partitions the lines.
+	var index []paintedSegment
+	if r.index != nil {
+		index = make([]paintedSegment, len(r.index))
+		for i, seg := range r.index {
+			seg.sep, seg.rows = moved(seg.sep), moved(seg.rows)
+			index[i] = seg
+		}
 	}
 	return renderedTranscript{
 		lines: lines, userBlocks: blocks, targets: targets, header: header, pads: pads,
-		padSeps: padSeps, previewRows: previewRows,
+		padSeps: padSeps, index: index,
 	}
 }
 
@@ -973,14 +992,14 @@ func (r paintRoot) trail(entries []entry) string {
 // `attempt N` sub-rows beneath it, each marked as that attempt's own run head (targetHeader), so a
 // click or ⏎ opens it ([Model.openRunAt]).
 func (t *transcript) paintStage(th theme, width int, blink bool, root paintRoot,
-	appendJoined func(isUser, closes bool, depth, head int, block blockPaint)) {
+	appendJoined func(depth, head int, block blockPaint)) {
 	at := root.first - 1
 	name := t.entries[at].workflow.stages[root.stage.index()].name
 	var records []paintInput
 	for _, row := range stageRows(t.entries, at, name) {
 		if row.head < 0 {
 			header := hangingWrap(th, th.toolLabel, "", workflowRoundWord+strconv.Itoa(row.round), width)
-			appendJoined(false, false, 0, at, plainPaint(header))
+			appendJoined(0, at, plainPaint(header))
 			continue
 		}
 		in := root.painted(&t.entries[row.head])
@@ -994,7 +1013,7 @@ func (t *transcript) paintStage(th theme, width int, blink bool, root paintRoot,
 			label := stageAttemptWord + strconv.Itoa(t.entries[attempt].item.attempt)
 			paint.addFor(attempt-row.head, hangingWrap(th, th.toolLeader, workflowBodyIndent+workflowBodyIndent, label, width), targetHeader)
 		}
-		appendJoined(false, false, in.depth, row.head, paint)
+		appendJoined(in.depth, row.head, paint)
 	}
 }
 

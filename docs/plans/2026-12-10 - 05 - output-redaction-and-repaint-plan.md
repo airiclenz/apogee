@@ -247,7 +247,12 @@ internal/tui/autocomplete.go — recomputeAutocomplete; internal/tui/doc.go — 
 - `go test -run '^$' -bench 'BenchmarkBandKeystroke' ./internal/tui/`
 **Commit:** `perf(tui): arm one skill-hint tick per keystroke burst`
 
-## 9. Keep a block-to-row index beside the painted transcript
+## 9. Keep a block-to-row index beside the painted transcript — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the index is one `paintedSegment` per appendJoined call (kind block/prompt/preview/stage; head, paint key — zero for non-block kinds —, separator span, own-row span, and the seam railJoin read: joinFrom, depth, closes); with the rooted `header` it partitions the lines. paintStage's join callback is narrowed to (depth, head, block) and renderView wraps it as a stage segment.
+NOTES (2026-12-11): `renderedTranscript.previewRows` and `Model.previewRows` are removed rather than kept beside the index (the plan's guard text still names previewRows as carried by the reserve): splicedPaint now reads the preview's rows off the index's last segment (kind preview, ending the lines), so a second record of the same count would be unread state. Tests read it through a `previewRowsOf` helper; sameAsFullRepaint compares the whole index instead.
+NOTES (2026-12-11): the index grew TestAllHitRepaintAllocatesLittlePerBlock past its 1024 B/block ceiling (1053/1298/1325 B; base 460/704/722) through slice regrowth of a 232-byte segment, so the paint cache keeps a capacity hint (`paintCache.segments`, `indexCap`, `laid`): now 695/939/958 B per block — under the ceiling, but the multi-entry fixture's margin is ~65 B, which items 10–11 should watch.
+NOTES (2026-12-11): sameRender now also asserts index equality against the cold oracle and that the index partitions the lines (indexPartitionsLines), so every warm-vs-cold check in the package — the mutation script, the rooted-paint and reserve tests, and the splice test's post-reserve VS16 delta — covers the index; a mutation that skipped moving the index in reserveWidgetCells was caught by TestStreamSplice/WidgetCells.
 
 Depends on item 6.
 

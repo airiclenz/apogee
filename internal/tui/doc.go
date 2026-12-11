@@ -1207,7 +1207,11 @@
 // painters take a stated record of what they may read ([paintInput]) and the key is derived from it,
 // and beside it the [frameKey] — every input of the WHOLE paint, stashed by refreshViewport and
 // compared at the end of every Update ([Model.settle]) so a repaint is a consequence of a fold
-// rather than a call each arm remembers;
+// rather than a call each arm remembers, and the block-to-row index a paint keeps beside its lines
+// ([paintedSegment], adr-0040-amend-1210) — which rows each block, the separator above it and every
+// segment no block key names hold, partitioning the lines through the reserve — so a repaint can
+// replace one segment's rows and keep the rest, as the stream-only splice replaces the preview's
+// ([Model.splicedPaint]);
 // diagnostics.go the two hidden rendering-diagnostic seams (`--tui-trace`, which tees the
 // renderer's exact bytes to a file as quoted strings a virtual terminal can replay, and
 // `--tui-diag`, the log of what the terminal told the program about itself) — portable rather than

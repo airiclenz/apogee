@@ -30,9 +30,10 @@ func warmed(tr *transcript) *transcript {
 	return tr
 }
 
-// sameRender fails when two renders differ in a single line or a single target mark. The two
-// slices are compared element by element rather than with reflect.DeepEqual so a failure names the
-// line that moved.
+// sameRender fails when two renders differ in a single line, a single target mark or their
+// block-to-row index, or when got's index does not partition its lines (indexPartitionsLines). The
+// two slices are compared element by element rather than with reflect.DeepEqual so a failure names
+// the line that moved.
 func sameRender(t *testing.T, what string, got, want renderedTranscript) {
 	t.Helper()
 	if len(got.lines) != len(want.lines) {
@@ -51,6 +52,38 @@ func sameRender(t *testing.T, what string, got, want renderedTranscript) {
 			t.Errorf("%s: target %d = %+v through the cache; want %+v", what, i, got.targets[i], want.targets[i])
 		}
 	}
+	indexPartitionsLines(t, what, got)
+	if !slices.Equal(got.index, want.index) {
+		t.Errorf("%s: the block-to-row index differs through the cache:\n got %+v\nwant %+v", what, got.index, want.index)
+	}
+}
+
+// indexPartitionsLines fails unless r's block-to-row index accounts for every line of r exactly
+// once (adr-0040-amend-1210): from the rooted header's end, each segment's separator starts where
+// the segment before it ended, its own rows follow the separator, and the last segment ends the
+// lines — so the index rows sum to len(lines) with no gap and no overlap.
+func indexPartitionsLines(t *testing.T, what string, r renderedTranscript) {
+	t.Helper()
+	at := r.header.start + r.header.count
+	for i, seg := range r.index {
+		if seg.sep.start != at || seg.rows.start != seg.sep.start+seg.sep.count || seg.sep.count < 0 || seg.rows.count < 0 {
+			t.Fatalf("%s: index segment %d = %+v does not follow row %d", what, i, seg, at)
+		}
+		at = seg.rows.start + seg.rows.count
+	}
+	if at != len(r.lines) {
+		t.Fatalf("%s: the index accounts for %d rows; the paint has %d", what, at, len(r.lines))
+	}
+}
+
+// previewRowsOf is how many rows at the end of m's paint are the live buffer's preview, read off
+// the paint's index as the splice reads it (Model.splicedPaint), and 0 when the index does not
+// end in the preview.
+func previewRowsOf(m Model) int {
+	if n := len(m.paintIndex); n > 0 && m.paintIndex[n-1].kind == segmentPreview {
+		return m.paintIndex[n-1].rows.count
+	}
+	return 0
 }
 
 // coldRender paints the same entries with no cache behind them — the oracle every warm render is
@@ -575,12 +608,12 @@ func fullRepaint(m Model) renderedTranscript {
 }
 
 // sameAsFullRepaint fails when anything refreshViewport stashed differs from the full repaint of the
-// same model: the lines, the click map, the half rows and their separators, the user blocks, the
-// sticky header, and where the preview's rows start.
+// same model: the lines, the click map, the block-to-row index — which must partition the lines
+// after the reserve — the half rows and their separators, the user blocks and the sticky header.
 func sameAsFullRepaint(t *testing.T, what string, m Model) {
 	t.Helper()
 	want := fullRepaint(m)
-	sameRender(t, what, renderedTranscript{lines: m.lines, targets: m.lineTargets}, want)
+	sameRender(t, what, renderedTranscript{lines: m.lines, targets: m.lineTargets, header: m.header, index: m.paintIndex}, want)
 	if !slices.Equal(m.pads, want.pads) {
 		t.Errorf("%s: the half-row map differs from a full repaint", what)
 	}
@@ -590,9 +623,6 @@ func sameAsFullRepaint(t *testing.T, what string, m Model) {
 	if !slices.Equal(m.userBlocks, want.userBlocks) || m.header != want.header {
 		t.Errorf("%s: user blocks %v / header %v; a full repaint gives %v / %v",
 			what, m.userBlocks, m.header, want.userBlocks, want.header)
-	}
-	if m.previewRows != want.previewRows {
-		t.Errorf("%s: previewRows = %d; a full repaint gives %d", what, m.previewRows, want.previewRows)
 	}
 }
 
@@ -626,7 +656,7 @@ func TestStreamSpliceMatchesAFullRepaint(t *testing.T) {
 			m = step(t, m, eventMsg{Event: domain.TokenEvent{Text: delta}})
 			what := fmt.Sprintf("delta %d", i)
 			sameAsFullRepaint(t, what, m)
-			if m.previewRows == 0 {
+			if previewRowsOf(m) == 0 {
 				t.Errorf("%s: the paint records no preview rows at its end", what)
 			}
 			consulted := paintsConsulted(m) - before
@@ -668,8 +698,8 @@ func TestStreamSpliceMatchesAFullRepaint(t *testing.T) {
 			m = step(t, m, eventMsg{Event: domain.TokenEvent{EventBase: domain.EventBase{Depth: 1, CallID: "s1"}, Text: delta}})
 			what := fmt.Sprintf("sibling delta %d", i)
 			sameAsFullRepaint(t, what, m)
-			if m.previewRows != 0 {
-				t.Errorf("%s: previewRows = %d for a preview with a block below it; want 0", what, m.previewRows)
+			if rows := previewRowsOf(m); rows != 0 {
+				t.Errorf("%s: the paint ends in %d preview rows for a preview with a block below it; want 0", what, rows)
 			}
 			if paintsConsulted(m) == before {
 				t.Errorf("%s: the repaint consulted no cache — it spliced a preview that is not the last block", what)

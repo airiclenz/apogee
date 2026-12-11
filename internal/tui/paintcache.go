@@ -351,6 +351,11 @@ type paintCache struct {
 	rows   map[int]paintRow
 	hits   int
 	misses int
+	// segments is how many segments the last paint through this cache laid into its block-to-row
+	// index ([paintedSegment]): the size the next paint's index is allocated at ([paintCache.indexCap]),
+	// so a repaint of an unchanged scrollback allocates its index once rather than regrowing it
+	// segment by segment. A capacity hint and nothing more: no paint reads it for its rows.
+	segments int
 }
 
 // newPaintCache returns a ready cache. Production builds one in newModel and hands it to the
@@ -416,6 +421,24 @@ func (c *paintCache) dropFrom(index int) {
 	}
 }
 
+// indexCap is the capacity a paint's block-to-row index is allocated at: the segments the last
+// paint laid, with room for one more block and a preview beside them, and 0 — let the index grow
+// — for a nil cache or a cache no paint has gone through.
+func (c *paintCache) indexCap() int {
+	if c == nil || c.segments == 0 {
+		return 0
+	}
+	return c.segments + 2
+}
+
+// laid records how many segments a paint laid into its index, for the next paint's
+// [paintCache.indexCap].
+func (c *paintCache) laid(segments int) {
+	if c != nil {
+		c.segments = segments
+	}
+}
+
 // clear empties the cache. transcript.reset calls it, and that is the whole of the wholesale-
 // replacement guard: /clear and a session switch both drop every entry and re-fill the list before
 // anything renders again, so pruning against the entry COUNT would not notice that index 3 is now a
@@ -426,6 +449,51 @@ func (c *paintCache) clear() {
 		return
 	}
 	clear(c.rows)
+}
+
+// segmentKind says what laid one segment of a painted transcript down: a block the walk resolved and
+// keyed, or one of the segments no block key names, which the paint contract re-lays by rule
+// (adr-0040-amend-1210).
+type segmentKind uint8
+
+const (
+	// segmentBlock is a block of the walk ([transcript.renderView]), laid under its [paintKey].
+	segmentBlock segmentKind = iota
+	// segmentPrompt is a rooted paint's prompt: the task the run was handed, painted as a user row.
+	segmentPrompt
+	// segmentPreview is the live buffer's preview ([transcript.previewBlock]).
+	segmentPreview
+	// segmentStage is one row of a stage view's walk: a round sub-header or an item row with its
+	// earlier attempts ([transcript.paintStage]).
+	segmentStage
+)
+
+// paintedSegment is one entry of a paint's block-to-row index (adr-0040-amend-1210): which rows of
+// the paint ONE call of renderView's appendJoined laid down, and under what. The index lists every
+// segment in row order, and with the rooted header (renderedTranscript.header) its rows partition
+// the paint — header.count plus every segment's sep.count and rows.count is len(lines) — so a later
+// repaint can replace the rows of one segment and keep the rest.
+type paintedSegment struct {
+	// head is the entry index the segment was laid at: a block's first entry, the run head of a
+	// rooted prompt, the walk's index where the preview was reached.
+	head int
+	// key is the key a block was laid under, and the zero value for every other kind: the rows of a
+	// segment no key names are re-laid on every incremental repaint.
+	key paintKey
+	// sep is the separator row above the segment — railJoin's spacer or ┊ closer, which belongs to
+	// neither neighbour — and a span of count 0 where there is none: the first segment, or a seam a
+	// padded prompt's half row stands in for (renderedTranscript.padSeps).
+	sep userBlock
+	// rows is the segment's own rows.
+	rows userBlock
+	// joinFrom, depth and closes are the seam above the segment as railJoin read it: the depth of the
+	// block laid before it (an open span's tail hands the next seam its own, deeper depth), the depth
+	// this segment is laid at, and whether it closes a delegation's span. The separator's depth is
+	// railJoin's answer over them, so a seam re-laid on its own draws the row the walk drew.
+	joinFrom, depth int
+	closes          bool
+	// kind says what laid the segment. It sits last, beside closes, so the two bytes share one word.
+	kind segmentKind
 }
 
 // frameKey is [paintKey]'s twin one level up: everything the whole transcript paint depends on —
