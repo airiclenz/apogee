@@ -182,7 +182,7 @@ internal/agent/reactions.go — callAdvise doc comment; internal/config/reaction
 - `go vet ./internal/tools/`
 **Commit:** `docs: state that tool output and gate answers are redacted`
 
-## 6. Amend the paint contract for the block-to-row index
+## 6. Amend the paint contract for the block-to-row index — ✅ DONE (2026-12-11)
 
 **What:**
 Recast at the regression check (2026-12-10).
