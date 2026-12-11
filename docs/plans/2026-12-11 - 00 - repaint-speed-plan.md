@@ -237,7 +237,13 @@ Depends on item 8.
 - `go test -run '^$' -bench 'BenchmarkSidePanelView' -benchmem ./internal/tui/`
 **Commit:** `perf(tui): repaint the panel's sub-agents and usage only on change`
 
-## 10. Split the markdown body render into independent segments
+## 10. Split the markdown body render into independent segments — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): renderMarkdownBody = collapseBlankRuns over the whole text, then markdownSegments (segmenter) + renderMarkdownSegment (per-segment walker, starts in the segment's carried fence state); the empty `[""]` fallback is applied to the joined body. A cut is made only at a walk step start (every in-fence code line included) where the walk is inside a fence, or the line above has no unescaped pipe and is no delimiter row. Fence state is the walk's own (markdownStep), not a toggle.
+NOTES (2026-12-11): deviation from "boundaries come from the walker's block starts" — to keep the segmenter from rendering tables every frame, a run of piped-or-delimiter lines with no fence-shaped line is stepped over whole (every walk through it, fitting or not, reaches the run's end as a block start outside a fence and no cut inside is safe); only a run carrying a fence-shaped line asks renderTable whether its tables fit. Mutation-checked: forcing "always fits" or dropping table handling from the segmenter fails TestMarkdownSegmentsMatchTheWholeBody.
+NOTES (2026-12-11): the property test (render_test.go, old walker kept there as the oracle `wholeMarkdownBody`) checks every byte prefix of 10 fixtures at widths 8/24/80 (tables fit at 24/80, not at 8; the fence-with-pipe and chained-table fixtures got wider cells so the narrow width actually un-fits them), whole committed replies through renderEntryLines, a 256-line previewTail slide over a >296-line reply (cut at each line end and mid-line), and that segments partition the body into ≥2 parts.
+NOTES (2026-12-11): BenchmarkRenderViewStreaming gained a "growing tail" sub-benchmark (16-byte tokens of paAnswer text, restart outside the timer at 32 KB); its `settled` builder was split out of `build` so the sub-benchmark streams onto a warmed scrollback. perfaudit_bench_test.go (listed in Files) needed no edit — the sub-benchmark only reuses its paAnswer.
+NOTES (2026-12-11): benchmarks (Pi 5, no -race) before -> after: RenderViewStreaming cold 1608333 -> 1585091 ns/op (2193 -> 2270 allocs); warm 58266 -> 58709 ns/op (80 -> 82 allocs); run view 1407558 -> 1420183 ns/op; growing tail 1059949 -> 1092748 ns/op (170555 -> 185210 B/op, 2593 -> 2808 allocs) — the before cost item 11's memo targets; PerfAuditStream session=0 2538919 -> 2584353 ns/delta, session=300 2804543 -> 2824230 ns/delta (within noise; the small alloc rise is the per-segment output slices).
 
 **What:**
 Recast at the regression check (2026-12-11).

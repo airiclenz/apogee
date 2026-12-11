@@ -947,3 +947,157 @@ func TestDelegationKeysMatchTheRecordPath(t *testing.T) {
 		}
 	}
 }
+
+// ----------------------------------------------------------------------------
+// Markdown body segments (markdown.go)
+// ----------------------------------------------------------------------------
+
+// wholeMarkdownBody is renderMarkdownBody as it was before the body was cut into segments: one walk
+// over the whole body. It is kept here as the oracle the segmented render is held to, byte for
+// byte.
+func wholeMarkdownBody(th theme, text string, width int) []string {
+	if width < 1 {
+		width = 1
+	}
+	lines := collapseBlankRuns(strings.Split(text, "\n"))
+	var out []string
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		switch {
+		case isFence(line):
+			var code []string
+			j := i + 1
+			for ; j < len(lines) && !isFence(lines[j]); j++ {
+				code = append(code, lines[j])
+			}
+			out = append(out, renderCodeBlock(th, code, width)...)
+			if j < len(lines) {
+				i = j
+			} else {
+				i = j - 1
+			}
+		case isHeading(line):
+			out = append(out, renderHeadingLine(th, headingText(line), width)...)
+		default:
+			if tbl, span, ok := matchTableBlock(lines, i); ok {
+				if rendered, fits := renderTable(th, tbl, width); fits {
+					out = append(out, rendered...)
+					i += span - 1
+					continue
+				}
+			}
+			if li, ok := matchListItem(line); ok {
+				out = append(out, renderListItem(th, li, width)...)
+				continue
+			}
+			out = append(out, renderParagraphLine(th, line, width)...)
+		}
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
+}
+
+// markdownSegmentFixtures are the bodies the segment property is checked over: each names the
+// construct whose boundary it exercises.
+var markdownSegmentFixtures = []struct{ name, text string }{
+	{"fence", "Intro text\n\n```go\nfunc a() {\n\treturn 1\n}\n```\n\nAfter the fence.\n"},
+	{"unclosed fence", "text before\n```\nstill streaming | in\n\nmore code"},
+	{"growing table", "| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 | 4 |\nafter the table\nand more"},
+	{"one-column table, pipe-less delimiter", "| a |\n---\n| b |\n| c |\nplain line\n---\nrule-ish"},
+	{"fence line with a pipe after a table", "| name one | value two |\n|---|---|\n| 1 | 2 |\n```go|x\ncode | y\n```\nend\n```\nopen"},
+	{"chained tables", "|alpha|beta|\n|-|-|\n|x|\n---\n|y|\n```|z\nend\n```\nlast"},
+	{"blank runs", "a\n\n\n\nb\n```\n\n\n\n```\n\n\nc\n\n\n"},
+	{"lists", "- one\n- two\n  - nested **bold**\n1. first\n2) second\n- | -\nafter"},
+	{"tabs and CJK", "\tindented `code`\n```\n\tx := 1\n```\n漢字のテキストです。とても長い行が折り返されます。\n| 名前 | 値 |\n|---|---|\n| 漢字 | 二 |\n終わり"},
+	{"headings", "# Title\n## Sub | pipe\ntext\n### Three\n"},
+}
+
+// sameMarkdownBody fails when the segmented render of text differs from the whole-body walk.
+func sameMarkdownBody(t *testing.T, th theme, what, text string, width int) {
+	t.Helper()
+	got, want := renderMarkdownBody(th, text, width), wholeMarkdownBody(th, text, width)
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s at width %d, body %q:\nsegmented %q\nwhole     %q", what, width, text, got, want)
+	}
+}
+
+// Cutting a markdown body into segments and rendering each on its own draws exactly what one walk
+// over the whole body draws: at every byte prefix of a streamed reply (fences, a partial fence
+// line, a growing table, a one-column table under a pipe-less delimiter, a fence-shaped table row,
+// blank runs, lists, tabs and CJK), at widths where the tables fit and where they do not, over
+// whole committed replies as renderEntryLines paints them, and over the 256-line window the
+// streaming preview slides down a long reply.
+func TestMarkdownSegmentsMatchTheWholeBody(t *testing.T) {
+	t.Parallel()
+	th := newTheme(scheme.Default())
+	widths := []int{8, 24, 80}
+
+	t.Run("every prefix", func(t *testing.T) {
+		t.Parallel()
+		for _, fx := range markdownSegmentFixtures {
+			for _, w := range widths {
+				for n := 0; n <= len(fx.text); n++ {
+					sameMarkdownBody(t, th, fx.name, fx.text[:n], w)
+				}
+			}
+		}
+	})
+
+	t.Run("segments partition the body and cut it", func(t *testing.T) {
+		t.Parallel()
+		for _, fx := range markdownSegmentFixtures {
+			lines := collapseBlankRuns(strings.Split(fx.text, "\n"))
+			segs := markdownSegments(th, lines, 80)
+			var joined []string
+			for _, seg := range segs {
+				joined = append(joined, seg.lines...)
+			}
+			if !slices.Equal(joined, lines) {
+				t.Errorf("%s: segments join to %q; want the body's lines %q", fx.name, joined, lines)
+			}
+			if len(segs) < 2 {
+				t.Errorf("%s: %d segment(s); want the body cut at its safe boundaries", fx.name, len(segs))
+			}
+		}
+	})
+
+	t.Run("whole committed replies", func(t *testing.T) {
+		t.Parallel()
+		marker := th.glyphs.assistant + " "
+		for _, fx := range markdownSegmentFixtures {
+			for _, w := range widths {
+				width := w + th.measure.Width(marker)
+				got := renderEntryLines(th, paintInput{kind: entryAssistant, text: fx.text}, width, false).lines
+				want := withMarker(th, marker, wholeMarkdownBody(th, fx.text, w))
+				if !slices.Equal(got, want) {
+					t.Fatalf("%s at width %d:\nentry %q\nwhole %q", fx.name, width, got, want)
+				}
+			}
+		}
+	})
+
+	t.Run("preview window slide", func(t *testing.T) {
+		t.Parallel()
+		var b strings.Builder
+		for b.Len() == 0 || strings.Count(b.String(), "\n") < previewTailLines+40 {
+			for _, fx := range markdownSegmentFixtures {
+				b.WriteString(fx.text)
+				b.WriteString("\n\n")
+			}
+		}
+		reply := b.String()
+		for cut := 0; cut < len(reply); {
+			nl := strings.IndexByte(reply[cut:], '\n')
+			if nl < 0 {
+				break
+			}
+			mid := cut + nl/2 // a cut inside the line, mid-token
+			for _, end := range []int{mid, cut + nl} {
+				sameMarkdownBody(t, th, "preview window", previewTail(reply[:end]), 40)
+			}
+			cut += nl + 1
+		}
+	})
+}

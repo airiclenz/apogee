@@ -1194,7 +1194,7 @@ func TestPaintCacheRelayTakesTheFullWalkAfterACut(t *testing.T) {
 // under test is the per-frame one, which the pending tail's own length does not change.
 func BenchmarkRenderViewStreaming(b *testing.B) {
 	th := newTheme(scheme.Default())
-	build := func() *transcript {
+	settled := func() *transcript {
 		tr := &transcript{}
 		for i := range 25 {
 			tr.addUser(fmt.Sprintf("question %d — what does the fold do here?", i), nil)
@@ -1202,6 +1202,10 @@ func BenchmarkRenderViewStreaming(b *testing.B) {
 				"Answer %d. The fold turns each `domain.Event` into a transcript entry, and the\n"+
 					"renderer turns entries into lines — long enough that re-parsing it is real work.", i)})
 		}
+		return tr
+	}
+	build := func() *transcript {
+		tr := settled()
 		tr.apply(domain.TokenEvent{Text: "the next reply is still coming in"})
 		return tr
 	}
@@ -1231,6 +1235,36 @@ func BenchmarkRenderViewStreaming(b *testing.B) {
 		tr.setRoot(root)
 		tr.renderView(th, 100, false, breadcrumbHint)
 		repaint(b, tr)
+	})
+	// Growing tail: unlike the fixed tail above, every repaint here first streams one more token
+	// into the reply, so the preview's markdown is a NEW text on every frame — the frame a streaming
+	// session actually paints, and the cost a per-segment preview memo exists to cut. The fixed tail
+	// measures the settled scrollback's repaint with the preview held still; this one measures the
+	// preview itself. The reply restarts (outside the timer) once 32 KB has streamed, so every
+	// iteration sits in the same range — long past the 256-line preview window, which therefore
+	// slides on every frame — rather than a later iteration measuring a longer reply.
+	b.Run("growing tail", func(b *testing.B) {
+		const tailBytes, token = 32 << 10, 16
+		reply := strings.Repeat(paAnswer(7)+"\n\n", tailBytes/len(paAnswer(7))+1)[:tailBytes]
+		restart := func() *transcript {
+			tr := warmed(settled())
+			tr.renderView(th, 100, false, breadcrumbHint)
+			return tr
+		}
+		tr, at := restart(), 0
+		b.ReportAllocs()
+		for b.Loop() {
+			if at+token > len(reply) {
+				b.StopTimer()
+				tr, at = restart(), 0
+				b.StartTimer()
+			}
+			tr.apply(domain.TokenEvent{Text: reply[at : at+token]})
+			at += token
+			if got := tr.renderView(th, 100, false, breadcrumbHint); len(got.lines) == 0 {
+				b.Fatal("rendered nothing")
+			}
+		}
 	})
 }
 

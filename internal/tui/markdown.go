@@ -28,38 +28,152 @@ import (
 
 // renderMarkdownBody renders an assistant message's markdown into styled physical lines at the
 // content width — the columns inside the ✦ marker gutter; the caller re-attaches the marker via
-// withMarker. It walks the text block by block: fenced code blocks, ATX headings, pipe tables,
-// bullet/numbered list items, then plain paragraphs. The table matcher is offered a line before
-// the list matcher, which would otherwise read a delimiter row written without outer pipes
-// ("- | -") as a bullet; a block that is no table — or is one the width cannot fit — falls through
-// to the paragraph path, which is what it rendered as before tables existed. An empty message
-// yields one empty line so its marker still shows (matching the old wrapText("") behaviour for a
-// just-opened assistant buffer). Runs of two or more blank lines are collapsed to one first
+// withMarker. Runs of two or more blank lines are collapsed to one first, over the whole text
 // (collapseBlankRuns), so a padded message never opens a two- or three-row gap inside its own
-// block.
+// block. The lines are then cut into independent segments (markdownSegments) and each segment is
+// rendered on its own (renderMarkdownSegment): joined, their output is what one walk over the whole
+// body draws, byte for byte, which is what lets a segment's paint stand for itself. An empty
+// message yields one empty line so its marker still shows (matching the old wrapText("")
+// behaviour for a just-opened assistant buffer) — a rule of the joined body, never of a segment.
 func renderMarkdownBody(th theme, text string, width int) []string {
 	if width < 1 {
 		width = 1
 	}
 	lines := collapseBlankRuns(strings.Split(text, "\n"))
 	var out []string
-	for i := 0; i < len(lines); i++ {
+	for _, seg := range markdownSegments(th, lines, width) {
+		out = append(out, renderMarkdownSegment(th, seg, width)...)
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
+}
+
+// mdSegment is one independently renderable run of a markdown body's source lines: lines is a
+// sub-slice of the body, and inFence says whether the walk over the whole body stands inside a
+// fenced code block where the segment starts — the one piece of state a segment cannot read off
+// its own lines.
+type mdSegment struct {
+	lines   []string
+	inFence bool
+}
+
+// markdownSegments cuts a markdown body's (already blank-collapsed) lines into the segments
+// renderMarkdownSegment renders one at a time. A cut is made only where the walk over the whole
+// body starts a block — every line inside a fenced code body counts, since renderCodeBlock renders
+// each code line on its own — and only where the line above the cut leaves nothing for the walk to
+// look ahead from: the walk is inside a fence there, or the line above carries no unescaped pipe
+// (no table can start on it or run through it) and is no delimiter row (no one-column table can
+// continue below it). Cutting at every such boundary makes a segment's render a function of its
+// own lines, its fence state and the width alone.
+//
+// The fence state is the walk's own, never a separate fence toggle: a fence-shaped line inside a
+// table that fits is a table row, not a fence. Where a table fits therefore matters only when a
+// fence-shaped line sits among the piped lines, so a run of piped or delimiter lines with no
+// fence-shaped line among them is stepped over whole — every walk through it, fitting or not,
+// starts its next block at the run's end, outside any fence, and no cut inside it is safe — and
+// only a run that does carry a fence-shaped line asks renderTable whether its tables fit.
+func markdownSegments(th theme, lines []string, width int) []mdSegment {
+	var segs []mdSegment
+	start, startInFence := 0, false
+	inFence := false
+	for i := 0; i < len(lines); {
+		if i > start && safeSegmentCut(lines[i-1], inFence) {
+			segs = append(segs, mdSegment{lines: lines[start:i], inFence: startInFence})
+			start, startInFence = i, inFence
+		}
+		if !inFence {
+			if end, ok := plainPipedRun(lines, i); ok {
+				i = end
+				continue
+			}
+		}
+		i, inFence = markdownStep(th, lines, i, inFence, width)
+	}
+	if start < len(lines) {
+		segs = append(segs, mdSegment{lines: lines[start:], inFence: startInFence})
+	}
+	return segs
+}
+
+// safeSegmentCut reports whether a segment may end after prev, the walk standing inside a fence
+// (inFence) or outside one at the line below it.
+func safeSegmentCut(prev string, inFence bool) bool {
+	if inFence {
+		return true
+	}
+	if hasUnescapedPipe(prev) {
+		return false
+	}
+	_, delimiter := parseDelimiterRow(prev)
+	return !delimiter
+}
+
+// plainPipedRun reports whether lines[i] opens a run of lines that each carry an unescaped pipe or
+// parse as a delimiter row, none of them fence-shaped, and returns where that run ends.
+func plainPipedRun(lines []string, i int) (int, bool) {
+	j := i
+	for ; j < len(lines); j++ {
+		line := lines[j]
+		if !hasUnescapedPipe(line) {
+			if _, delimiter := parseDelimiterRow(line); !delimiter {
+				break
+			}
+		}
+		if isFence(line) {
+			return 0, false
+		}
+	}
+	return j, j > i
+}
+
+// markdownStep is one step of the walk renderMarkdownSegment takes, without the rendering: from
+// lines[i], with the walk inside a fence or not, it returns the index of the next step and whether
+// the walk is inside a fence there. Inside a fence each line is a step of its own.
+func markdownStep(th theme, lines []string, i int, inFence bool, width int) (int, bool) {
+	line := lines[i]
+	switch {
+	case inFence:
+		return i + 1, !isFence(line) // a fence line closes the block; a code line stays inside it
+	case isFence(line):
+		return i + 1, true
+	case isHeading(line):
+		return i + 1, false
+	}
+	if tbl, span, ok := matchTableBlock(lines, i); ok {
+		if _, fits := renderTable(th, tbl, width); fits {
+			return i + span, false
+		}
+	}
+	return i + 1, false
+}
+
+// renderMarkdownSegment renders one segment's lines at the content width. It walks them block by
+// block: fenced code blocks, ATX headings, pipe tables, bullet/numbered list items, then plain
+// paragraphs — a segment that starts inside a fence first renders its lines up to the closing
+// fence as code. The table matcher is offered a line before the list matcher, which would
+// otherwise read a delimiter row written without outer pipes ("- | -") as a bullet; a block that
+// is no table — or is one the width cannot fit — falls through to the paragraph path, which is
+// what it rendered as before tables existed.
+func renderMarkdownSegment(th theme, seg mdSegment, width int) []string {
+	lines := seg.lines
+	var out []string
+	i := 0
+	if seg.inFence {
+		code, next := fencedCode(lines, 0)
+		out = append(out, renderCodeBlock(th, code, width)...)
+		i = next
+	}
+	for ; i < len(lines); i++ {
 		line := lines[i]
 		switch {
 		case isFence(line):
-			// Collect the body until the closing fence or EOF (an unterminated fence — mid-stream
-			// — still renders what has arrived). The fence lines themselves are dropped.
-			var code []string
-			j := i + 1
-			for ; j < len(lines) && !isFence(lines[j]); j++ {
-				code = append(code, lines[j])
-			}
+			// The body runs to the closing fence or EOF (an unterminated fence — mid-stream — still
+			// renders what has arrived). The fence lines themselves are dropped.
+			code, next := fencedCode(lines, i+1)
 			out = append(out, renderCodeBlock(th, code, width)...)
-			if j < len(lines) {
-				i = j // skip the closing fence
-			} else {
-				i = j - 1 // EOF: there is no closing fence to skip
-			}
+			i = next - 1 // the loop's own i++ steps past the closing fence
 		case isHeading(line):
 			out = append(out, renderHeadingLine(th, headingText(line), width)...)
 		default:
@@ -77,10 +191,20 @@ func renderMarkdownBody(th theme, text string, width int) []string {
 			out = append(out, renderParagraphLine(th, line, width)...)
 		}
 	}
-	if len(out) == 0 {
-		return []string{""}
-	}
 	return out
+}
+
+// fencedCode returns a fenced block's code lines from lines[from] up to the closing fence or EOF,
+// and the index just past the closing fence (len(lines) at EOF, where there is none to skip).
+func fencedCode(lines []string, from int) ([]string, int) {
+	j := from
+	for j < len(lines) && !isFence(lines[j]) {
+		j++
+	}
+	if j < len(lines) {
+		return lines[from:j], j + 1
+	}
+	return lines[from:j], j
 }
 
 // collapseBlankRuns returns lines with every run of two or more blank lines reduced to the first
