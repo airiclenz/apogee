@@ -5317,7 +5317,7 @@ func TestSubAgent_RoutedDelegateFoldIsBoundedByTheTargetsStreamIdleWindow(t *tes
 	}
 	a.dial = dialerTo(responder).dial // the routed child speaks to the same script, numbering intact
 	window := 20 * time.Millisecond
-	a.SetDelegationTarget(&DelegationTarget{Endpoint: "http://grunt.local:1111", Model: "cheap-4b", StreamIdleTimeout: &window})
+	a.SetDelegationTarget(&DelegationTarget{Dial: domain.Dial{Endpoint: "http://grunt.local:1111"}, Model: "cheap-4b", StreamIdleTimeout: &window})
 	if err := a.Submit(domain.UserInput{Text: "please research"}); err != nil {
 		t.Fatalf("Submit: %v", err)
 	}

@@ -1101,7 +1101,7 @@ func TestFallbackSwitchAccessorReadsRaceTheRehomeCleanly(t *testing.T) {
 func TestFallbackSwitchLeavesARoutedChildOnItsOwnSeat(t *testing.T) {
 	t.Parallel()
 	r := newSeatRig(t, nil)
-	r.parent.SetDelegationTarget(&DelegationTarget{Endpoint: seatGruntEndpoint, Model: "grunt-model"})
+	r.parent.SetDelegationTarget(&DelegationTarget{Dial: domain.Dial{Endpoint: seatGruntEndpoint}, Model: "grunt-model"})
 	routed := r.child(t, "routed")
 	if routed.seating.upstream == r.parent.seating.upstream || routed.seating.upstream.seatOf() != domain.UpstreamSeatSubAgents {
 		t.Fatalf("routed child seat = %q on the parent's holder = %v; want a Sub-agents holder of its own",
@@ -1143,7 +1143,7 @@ func TestFallbackRoutedChildConsultsItsTargetsResolver(t *testing.T) {
 	r.grunt.turns = [][]provider.Delta{faultDeltas(provider.UpstreamFault{Class: provider.FaultStatus, Code: 503})}
 	seatResolver := spareSeatResolver()
 	r.parent.SetDelegationTarget(&DelegationTarget{
-		Endpoint: seatGruntEndpoint, Model: "grunt-model", ServerName: "grunt", Fallback: seatResolver,
+		Dial: domain.Dial{Endpoint: seatGruntEndpoint}, Model: "grunt-model", ServerName: "grunt", Fallback: seatResolver,
 	})
 	routed := r.child(t, "routed")
 	if routed.seating.fallback != seatResolver {
@@ -1185,7 +1185,7 @@ func TestFallbackRoutedSwitchAnnouncedWithAResolverThatSetsNoClaim(t *testing.T)
 	r := newSeatRig(t, nil)
 	r.grunt.turns = [][]provider.Delta{faultDeltas(provider.UpstreamFault{Class: provider.FaultStatus, Code: 503})}
 	r.parent.SetDelegationTarget(&DelegationTarget{
-		Endpoint: seatGruntEndpoint, Model: "grunt-model", ServerName: "grunt", Fallback: spareSeatResolver(),
+		Dial: domain.Dial{Endpoint: seatGruntEndpoint}, Model: "grunt-model", ServerName: "grunt", Fallback: spareSeatResolver(),
 	})
 
 	for _, name := range []string{"first", "later"} {
@@ -1220,7 +1220,7 @@ func TestFallbackRoutedSwitchAnnouncedWithAnUncomparableResolver(t *testing.T) {
 	r := newSeatRig(t, nil)
 	r.grunt.turns = [][]provider.Delta{faultDeltas(provider.UpstreamFault{Class: provider.FaultStatus, Code: 503})}
 	r.parent.SetDelegationTarget(&DelegationTarget{
-		Endpoint: seatGruntEndpoint, Model: "grunt-model", ServerName: "grunt",
+		Dial: domain.Dial{Endpoint: seatGruntEndpoint}, Model: "grunt-model", ServerName: "grunt",
 		Fallback: resolverFunc(func(context.Context, FallbackReport) FallbackAnswer { return spareAnswer() }),
 	})
 
@@ -1252,7 +1252,7 @@ func newRelatchRig(t *testing.T, resolverFor func(answer FallbackAnswer) Fallbac
 	t.Helper()
 	r := &relatchRig{seatRig: newSeatRig(t, nil)}
 	r.grunt.turns = [][]provider.Delta{faultDeltas(provider.UpstreamFault{Class: provider.FaultStatus, Code: 503})}
-	r.spareTarget = &DelegationTarget{Endpoint: seatSpareEndpoint, Model: spareModel, ServerName: "spare", ParallelAgents: 4}
+	r.spareTarget = &DelegationTarget{Dial: domain.Dial{Endpoint: seatSpareEndpoint}, Model: spareModel, ServerName: "spare", ParallelAgents: 4}
 	answer := spareAnswer()
 	answer.Target = r.spareTarget
 	if resolverFor == nil {
@@ -1263,7 +1263,7 @@ func newRelatchRig(t *testing.T, resolverFor func(answer FallbackAnswer) Fallbac
 	r.resolver = resolverFor(answer)
 	r.spareTarget.Fallback = r.resolver
 	r.gruntTarget = &DelegationTarget{
-		Endpoint: seatGruntEndpoint, Model: "grunt-model", ServerName: "grunt", ParallelAgents: 2, Fallback: r.resolver,
+		Dial: domain.Dial{Endpoint: seatGruntEndpoint}, Model: "grunt-model", ServerName: "grunt", ParallelAgents: 2, Fallback: r.resolver,
 	}
 	r.parent.SetDelegationTarget(r.gruntTarget)
 	return r
@@ -1326,7 +1326,7 @@ func TestFallbackRoutedRehomeRelatchesTheTreeAndStatesTheFarWidth(t *testing.T) 
 func TestFallbackRoutedRelatchYieldsToANewerSeat(t *testing.T) {
 	t.Parallel()
 	otherResolver := spareSeatResolver()
-	relisted := &DelegationTarget{Endpoint: "http://other.local:4444", Model: "other-model", ParallelAgents: 3, Fallback: otherResolver}
+	relisted := &DelegationTarget{Dial: domain.Dial{Endpoint: "http://other.local:4444"}, Model: "other-model", ParallelAgents: 3, Fallback: otherResolver}
 	cases := []struct {
 		name string
 		// resolverFor builds the seat's resolver; nil uses the rig's comparable stub.
@@ -1522,7 +1522,7 @@ func TestFallbackRoutedSiblingsAnnounceOnce(t *testing.T) {
 	r := newSeatRig(t, nil)
 	r.grunt.turns = [][]provider.Delta{faultDeltas(provider.UpstreamFault{Class: provider.FaultStatus, Code: 503})}
 	r.parent.SetDelegationTarget(&DelegationTarget{
-		Endpoint: seatGruntEndpoint, Model: "grunt-model", ServerName: "grunt", Fallback: spareSeatResolver(),
+		Dial: domain.Dial{Endpoint: seatGruntEndpoint}, Model: "grunt-model", ServerName: "grunt", Fallback: spareSeatResolver(),
 	})
 	children := make([]*Agent, n)
 	for i := range children {
@@ -1574,7 +1574,7 @@ func TestFallbackRoutedSiblingsAnnounceWhenFirstIsCancelled(t *testing.T) {
 	starterGone := make(chan struct{})
 	joined := make(chan struct{}, siblings)
 	r.parent.SetDelegationTarget(&DelegationTarget{
-		Endpoint: seatGruntEndpoint, Model: "grunt-model", ServerName: "grunt",
+		Dial: domain.Dial{Endpoint: seatGruntEndpoint}, Model: "grunt-model", ServerName: "grunt",
 		Fallback: &stubResolver{answer: func(ctx context.Context, _ FallbackReport) FallbackAnswer {
 			if arrivals.Add(1) == 1 {
 				close(graceStarted)

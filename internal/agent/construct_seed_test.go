@@ -86,7 +86,7 @@ func TestConstructionSeed_TheTargetStatesTheFarWidthOverASeededSeat(t *testing.T
 			cfg := baseConfig(&recordingSink{})
 			cfg.ParallelAgents = 2
 			seat := &DelegationSeat{Name: "grunt"}
-			target := &DelegationTarget{Endpoint: "http://grunt.local:1111", Model: "cheap-4b", ParallelAgents: 5}
+			target := &DelegationTarget{Dial: domain.Dial{Endpoint: "http://grunt.local:1111"}, Model: "cheap-4b", ParallelAgents: 5}
 
 			a := mustSeed(t, c, cfg, WithDelegationTarget(target), WithDelegationSeat(seat))
 

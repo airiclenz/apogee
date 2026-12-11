@@ -507,7 +507,7 @@ func TestLateEngineRemembersTheDelegationTargetUntilTheBind(t *testing.T) {
 	engine := newLateEngine(domain.ModeAskBefore, true)
 	t.Cleanup(func() { _ = engine.Close() })
 
-	target := &apogee.DelegationTarget{Endpoint: "http://127.0.0.1:2222", Model: "loaded-model", ParallelAgents: 2}
+	target := &apogee.DelegationTarget{Dial: apogee.Dial{Endpoint: "http://127.0.0.1:2222"}, Model: "loaded-model", ParallelAgents: 2}
 	engine.SetDelegationTarget(target)
 	if engine.pendingDelegation != target {
 		t.Fatalf("pendingDelegation = %+v; want the target held for the bind", engine.pendingDelegation)

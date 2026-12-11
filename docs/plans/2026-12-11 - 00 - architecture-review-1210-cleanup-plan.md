@@ -195,7 +195,10 @@ Depends on item 6.
 - `awk '/^type UpstreamSpec struct/,/^}/' internal/agent/rebind.go | grep -E '^[[:space:]]+(Endpoint|APIKey|Wire|RequestExtra|APIPrefix)[[:space:]]'` prints nothing
 **Commit:** `refactor(agent): carry UpstreamSpec's dial facts as one embedded Dial`
 
-## 8. DelegationTarget embeds domain.Dial
+## 8. DelegationTarget embeds domain.Dial — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the five per-field docs on DelegationTarget (target-specific: endpoint required or the host latches nil, each fact the TARGET's own value with "" applied and never the parent's) were folded into one doc comment on the embedded `domain.Dial` field, which now sits first in the struct; `ServerName` keeps its place. `(*DelegationTarget).binding()` is unchanged (it takes the promoted fields' addresses; item 9 collapses it).
+NOTES (2026-12-11): literals that set a single dial fact use the one-line `Dial: domain.Dial{Endpoint: …}` form (`apogee.Dial` in cmd/apogee); gofmt re-aligned the neighbouring keys in the touched literals.
 
 Depends on item 7.
 

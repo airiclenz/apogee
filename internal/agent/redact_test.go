@@ -59,7 +59,7 @@ func TestSecretValuesHoldsEnvBoundAndDelegationKeys(t *testing.T) {
 		"   ",
 		"",
 	}, &reported)
-	a.SetDelegationTarget(&DelegationTarget{Endpoint: "http://grunt.local:1111", Model: "cheap-4b", APIKey: "sk-delegation-target-key"})
+	a.SetDelegationTarget(&DelegationTarget{Dial: domain.Dial{Endpoint: "http://grunt.local:1111", APIKey: "sk-delegation-target-key"}, Model: "cheap-4b"})
 
 	want := []string{"sk-delegation-target-key", "sk-bound-key-00002", "sk-env-token-0001"}
 	if got := a.secretValues(&a.cfg); !slices.Equal(got, want) {
@@ -111,7 +111,7 @@ func TestDelegatedChildSecretValuesHoldTheParentsAndItsOwnKey(t *testing.T) {
 
 	var reported []string
 	parent, holder := secretsAgent(t, &recordingSink{}, "sk-parent-bound-key", nil, &reported)
-	parent.SetDelegationTarget(&DelegationTarget{Endpoint: "http://grunt.local:1111", Model: "cheap-4b", APIKey: "sk-first-target-key"})
+	parent.SetDelegationTarget(&DelegationTarget{Dial: domain.Dial{Endpoint: "http://grunt.local:1111", APIKey: "sk-first-target-key"}, Model: "cheap-4b"})
 
 	child, err := parent.newChildAgent("call_sub", "the delegated task", "")
 	if err != nil {
@@ -121,7 +121,7 @@ func TestDelegatedChildSecretValuesHoldTheParentsAndItsOwnKey(t *testing.T) {
 		t.Fatalf("routed child bound key = %q, want the target's", child.cfg.APIKey)
 	}
 
-	parent.SetDelegationTarget(&DelegationTarget{Endpoint: "http://grunt.local:3333", Model: "cheap-4b", APIKey: "sk-second-target-key"})
+	parent.SetDelegationTarget(&DelegationTarget{Dial: domain.Dial{Endpoint: "http://grunt.local:3333", APIKey: "sk-second-target-key"}, Model: "cheap-4b"})
 	holder.Widen([]string{"APOGEE_TEST_SECRETS_PARENT_ENV"})
 
 	got := child.secretValues(&child.cfg)

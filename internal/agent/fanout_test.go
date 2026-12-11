@@ -1057,7 +1057,7 @@ func routeToGrunt(a *Agent, grunt gruntResponder, parallelAgents int) {
 // gruntTarget is a usable Delegation target pointing at endpoint with the given fan-out width.
 func gruntTarget(endpoint string, parallelAgents int) *DelegationTarget {
 	return &DelegationTarget{
-		Endpoint:       endpoint,
+		Dial:           domain.Dial{Endpoint: endpoint},
 		Model:          "cheap-4b",
 		ContextWindow:  32768,
 		ParallelAgents: parallelAgents,

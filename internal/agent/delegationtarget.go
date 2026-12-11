@@ -40,30 +40,19 @@ import (
 // that, so a snapshot taken at a spawn stays valid for the life of the child even as later beats
 // replace what the latch holds.
 type DelegationTarget struct {
-	// Endpoint is the OpenAI-compatible base URL a routed child dials — the flagged entry's
-	// `endpoint:`. Required: a target without one cannot be dialed, so the host latches nil
-	// instead and the spawn falls back.
-	Endpoint string
-	// APIKey is that endpoint's bearer token, empty for a server that needs none.
-	APIKey string
-	// Wire is the protocol family the target server speaks — the flagged entry's `wire:` key,
-	// "openai" or "anthropic" (ADR 0078; domain.Config.Wire's spelling, converted at the dial). A
-	// routed child dials with the TARGET's own value and never falls back to the parent's: the
-	// child is on another server, and a wire is a fact about the server, so "" here means the
-	// target names none and folds to openai — the parent's wire says nothing about this box.
-	Wire string
+	// Dial is the target server's dial facts — the flagged entry's `endpoint:`, its key, `wire:`,
+	// `request-extra:` and `api-prefix:` (domain.Dial's fields carry each one's meaning). The
+	// endpoint is required: a target without one cannot be dialed, so the host latches nil instead
+	// and the spawn falls back. The rest are the TARGET's own values, "" included, and a routed
+	// child never falls back to the parent's: the child is on another server, and each is a fact
+	// about the server. So no key sends no auth header, no wire folds to openai, no passthrough
+	// means none, and no prefix is `/v1` (`/` is no prefix at all) — the parent's values say
+	// nothing about this box.
+	domain.Dial
 	// ServerName is the flagged `servers:` entry's name — the server the routed child dials, in the
 	// human's words. It lands on the child's Config as written, "" included, so a routed child is
 	// never identified by the name of the parent's server.
 	ServerName string
-	// RequestExtra is the flagged entry's `request-extra:` passthrough (ADR 0085) — canonical JSON
-	// the child's Client merges over every body it sends. The TARGET's own value, "" included: a
-	// passthrough is a fact about the server, so a routed child never carries the parent's.
-	RequestExtra string
-	// APIPrefix is the flagged entry's `api-prefix:` (domain.Config.APIPrefix) — the path the target
-	// server's standard API hangs off. The TARGET's own value, "" included ("" ⇒ `/v1`, `/` ⇒ no
-	// prefix): a path is a fact about the server, so a routed child never dials the parent's.
-	APIPrefix string
 	// StreamIdleTimeout is the target server's stream-idle window — how long a stream from it may
 	// stay silent before the routed child's Client cuts it (domain.Config.StreamIdleTimeout): the
 	// flagged entry's own `stream-idle-timeout:`, else the root key, as the host resolved it. It

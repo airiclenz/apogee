@@ -26,8 +26,10 @@ import (
 // have (so "the child parses in the grunt model's dialect" is observable).
 func routedTarget() *DelegationTarget {
 	return &DelegationTarget{
-		Endpoint:       "http://grunt.local:1111",
-		APIKey:         "grunt-key",
+		Dial: domain.Dial{
+			Endpoint: "http://grunt.local:1111",
+			APIKey:   "grunt-key",
+		},
 		Model:          "cheap-4b",
 		ContextWindow:  32768,
 		ParallelAgents: 3,

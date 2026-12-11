@@ -1366,8 +1366,8 @@ func TestOnceRoutesADelegationToTheSpecsTarget(t *testing.T) {
 
 	spec := delegatingSpec(t, sessionUp)
 	spec.DelegationTarget = &agent.DelegationTarget{
-		Endpoint: targetUp.URL,
-		Model:    targetUp.Model,
+		Dial:  domain.Dial{Endpoint: targetUp.URL},
+		Model: targetUp.Model,
 	}
 
 	res, err := Once(context.Background(), spec)
@@ -1485,7 +1485,7 @@ func TestOnceKeepsTheFarWidthOfTheSpecsTarget(t *testing.T) {
 	spec.Config.ParallelAgents = sessionWidth
 	spec.DelegationSeat = &agent.DelegationSeat{Name: "grunt", Description: "the cheap box", Model: "grunt-model"}
 	spec.DelegationTarget = &agent.DelegationTarget{
-		Endpoint: "http://127.0.0.1:1", ServerName: "grunt", Model: "grunt-model", ParallelAgents: farWidth,
+		Dial: domain.Dial{Endpoint: "http://127.0.0.1:1"}, ServerName: "grunt", Model: "grunt-model", ParallelAgents: farWidth,
 	}
 
 	if _, err := Once(context.Background(), spec); err != nil {

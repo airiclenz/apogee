@@ -205,11 +205,13 @@ func (b upstreamBinding) upstreamSpec() apogee.UpstreamSpec {
 func (b upstreamBinding) delegationTarget() apogee.DelegationTarget {
 	window := b.StreamIdleTimeout
 	return apogee.DelegationTarget{
-		Endpoint:          b.Endpoint,
-		APIKey:            b.APIKey,
-		Wire:              b.Wire,
-		RequestExtra:      b.RequestExtra,
-		APIPrefix:         b.APIPrefix,
+		Dial: apogee.Dial{
+			Endpoint:     b.Endpoint,
+			APIKey:       b.APIKey,
+			Wire:         b.Wire,
+			RequestExtra: b.RequestExtra,
+			APIPrefix:    b.APIPrefix,
+		},
 		StreamIdleTimeout: &window,
 		Price:             b.Price,
 		Vision:            b.Vision,

@@ -113,7 +113,7 @@ func TestLateEngineBindKeepsTheFarWidthOfThePendingTarget(t *testing.T) {
 	t.Cleanup(func() { _ = engine.Close() })
 	engine.SetDelegationSeat(&apogee.DelegationSeat{Name: "grunt", Description: "the cheap box", Model: "grunt-model"})
 	engine.SetDelegationTarget(&apogee.DelegationTarget{
-		Endpoint: "http://127.0.0.1:1", ServerName: "grunt", Model: "grunt-model", ParallelAgents: farWidth,
+		Dial: apogee.Dial{Endpoint: "http://127.0.0.1:1"}, ServerName: "grunt", Model: "grunt-model", ParallelAgents: farWidth,
 	})
 
 	// The Delegation bounds bullet is rendered only when the Agent's own roster holds sub_agent, and

@@ -336,9 +336,11 @@ func TestDelegationWiringRecordsTheTargetsBindingForNaming(t *testing.T) {
 	}
 
 	wiring.land(wiring.generation, "grunt", &apogee.DelegationTarget{
-		Endpoint:      "http://127.0.0.1:2222/v1",
-		APIKey:        "sk-grunt",
-		Wire:          "anthropic",
+		Dial: apogee.Dial{
+			Endpoint: "http://127.0.0.1:2222/v1",
+			APIKey:   "sk-grunt",
+			Wire:     "anthropic",
+		},
 		Model:         "cheap-7b",
 		EffortDialect: provider.EffortDialectReasoning,
 	}, nil)
@@ -623,8 +625,8 @@ func TestFiringConfigNamesARoutedChildOnTheSubAgentServer(t *testing.T) {
 func TestFiringNamerFollowsTheLatchedSubAgentsTarget(t *testing.T) {
 	t.Parallel()
 
-	primary := &apogee.DelegationTarget{Endpoint: "http://grunt", Model: "grunt-model"}
-	fallback := &apogee.DelegationTarget{Endpoint: "http://backup", Model: "backup-model",
+	primary := &apogee.DelegationTarget{Dial: apogee.Dial{Endpoint: "http://grunt"}, Model: "grunt-model"}
+	fallback := &apogee.DelegationTarget{Dial: apogee.Dial{Endpoint: "http://backup"}, Model: "backup-model",
 		EffortDialect: provider.EffortDialectKwargs}
 	session := upstreamBinding{Endpoint: "http://session", Model: "session-model"}
 

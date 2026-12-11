@@ -35,8 +35,10 @@ func TestSetDelegationTargetStoresAndClears(t *testing.T) {
 
 	bypass := true
 	want := &DelegationTarget{
-		Endpoint:       "http://grunt.local:1111",
-		APIKey:         "grunt-key",
+		Dial: domain.Dial{
+			Endpoint: "http://grunt.local:1111",
+			APIKey:   "grunt-key",
+		},
 		Model:          "cheap-4b",
 		ContextWindow:  32768,
 		ParallelAgents: 3,
@@ -89,7 +91,7 @@ func TestDelegationTargetConcurrentSetAndSnapshot(t *testing.T) {
 		defer wg.Done()
 		for i := range beats {
 			if i%2 == 0 {
-				a.SetDelegationTarget(&DelegationTarget{Endpoint: "http://grunt.local:1111", Model: "cheap-4b"})
+				a.SetDelegationTarget(&DelegationTarget{Dial: domain.Dial{Endpoint: "http://grunt.local:1111"}, Model: "cheap-4b"})
 				continue
 			}
 			a.SetDelegationTarget(nil) // an unusable beat: the fallback push
@@ -135,7 +137,7 @@ func TestChildSharesTheParentsDelegationLatch(t *testing.T) {
 		t.Fatalf("child target before any push = %+v, want nil", got)
 	}
 
-	parent.SetDelegationTarget(&DelegationTarget{Endpoint: "http://grunt.local:1111", Model: "cheap-4b"})
+	parent.SetDelegationTarget(&DelegationTarget{Dial: domain.Dial{Endpoint: "http://grunt.local:1111"}, Model: "cheap-4b"})
 
 	if got := child.delegationTarget(); got == nil || got.Model != "cheap-4b" {
 		t.Errorf("child target after the parent's push = %+v, want the latched cheap-4b", got)

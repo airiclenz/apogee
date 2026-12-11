@@ -176,7 +176,7 @@ func TestSeatBindingInheritance(t *testing.T) {
 		},
 		{
 			name:   "routed child",
-			target: &DelegationTarget{Endpoint: seatGruntEndpoint, Model: "grunt-model", Fallback: targetResolver},
+			target: &DelegationTarget{Dial: domain.Dial{Endpoint: seatGruntEndpoint}, Model: "grunt-model", Fallback: targetResolver},
 			spawn:  func(t *testing.T, r *seatRig) *Agent { return r.child(t, "routed") },
 			routed: true,
 		},

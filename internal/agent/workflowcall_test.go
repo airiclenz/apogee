@@ -879,7 +879,7 @@ func TestWorkflowContextLimit(t *testing.T) {
 		{"an unrouted session uses its own window", 0, nil, 32000},
 		{"an unrouted session uses its own working bound", 20000, nil, 20000},
 		{"a routed one uses the target's window", 0, gruntTarget("http://grunt", 2), 32768},
-		{"a target naming no window keeps the session's", 0, &DelegationTarget{Endpoint: "http://grunt", Model: "m"}, 32000},
+		{"a target naming no window keeps the session's", 0, &DelegationTarget{Dial: domain.Dial{Endpoint: "http://grunt"}, Model: "m"}, 32000},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

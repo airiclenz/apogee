@@ -244,7 +244,7 @@ func TestStreamIdleWindowAbsentKeepsTheConfigs(t *testing.T) {
 		if got := upstream.binding().applyTo(cfg).StreamIdleTimeout; got != tc.want {
 			t.Errorf("UpstreamSpec, %s: StreamIdleTimeout = %v, want %v", tc.name, got, tc.want)
 		}
-		target := &DelegationTarget{Endpoint: "http://x.local", Model: "m", StreamIdleTimeout: tc.window}
+		target := &DelegationTarget{Dial: domain.Dial{Endpoint: "http://x.local"}, Model: "m", StreamIdleTimeout: tc.window}
 		if got := target.binding().applyTo(cfg).StreamIdleTimeout; got != tc.want {
 			t.Errorf("DelegationTarget, %s: StreamIdleTimeout = %v, want %v", tc.name, got, tc.want)
 		}

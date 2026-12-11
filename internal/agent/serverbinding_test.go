@@ -204,12 +204,14 @@ func TestServerBindingApplyTo(t *testing.T) {
 		{
 			name: "target states the dial facts, its name, the request-extra, the API prefix, a configured server's false ephemeral mark, the model, the window, both inner bounds, the share, the profile, the dialect and the posture",
 			binding: (&DelegationTarget{
-				Endpoint:                endpoint,
-				APIKey:                  key,
-				Wire:                    wire,
+				Dial: domain.Dial{
+					Endpoint:     endpoint,
+					APIKey:       key,
+					Wire:         wire,
+					RequestExtra: extra,
+					APIPrefix:    prefix,
+				},
 				ServerName:              "grunt",
-				RequestExtra:            extra,
-				APIPrefix:               prefix,
 				Model:                   model,
 				ContextWindow:           window,
 				WorkingWindow:           working,
@@ -240,8 +242,8 @@ func TestServerBindingApplyTo(t *testing.T) {
 		{
 			name: "target with no window, no share, no dialect and no posture keeps the parent's four and zeroes the rest, the name, the request-extra and the API prefix included",
 			binding: (&DelegationTarget{
-				Endpoint: endpoint,
-				Model:    model,
+				Dial:  domain.Dial{Endpoint: endpoint},
+				Model: model,
 			}).binding(),
 			want: func(c *bindingCells) {
 				c.Endpoint = endpoint
@@ -260,7 +262,7 @@ func TestServerBindingApplyTo(t *testing.T) {
 		{
 			name: "target's negative window folds in with none",
 			binding: (&DelegationTarget{
-				Endpoint:      endpoint,
+				Dial:          domain.Dial{Endpoint: endpoint},
 				Model:         model,
 				ContextWindow: -1,
 				Bypass:        &yes,

@@ -232,7 +232,7 @@ func TestDelegationWiringRecordsTheTargetsRequestExtraForNaming(t *testing.T) {
 		"grunt", staticServerList(entries), &delegationSpy{}, noProfiles, defaultIdleRoot, nil, config.NewKeyResolver(""))
 
 	wiring.land(wiring.generation, "grunt", &apogee.DelegationTarget{
-		Endpoint: grunt.URL, Model: "cheap-7b", ServerName: "grunt", RequestExtra: targetExtra,
+		Dial: apogee.Dial{Endpoint: grunt.URL, RequestExtra: targetExtra}, Model: "cheap-7b", ServerName: "grunt",
 	}, nil)
 
 	binding, _, ok := wiring.routedBinding()

@@ -189,9 +189,13 @@ func TestDial_BindingsOfEachSource(t *testing.T) {
 		{
 			name: "delegation target",
 			got: bindingOfTarget(&apogee.DelegationTarget{
-				Endpoint: "http://grunt:8080", Model: "cheap-7b", APIKey: dialKey, Wire: "openai",
-				RequestExtra: `{"witness":"grunt"}`, EffortDialect: provider.EffortDialectReasoning,
-				StreamIdleTimeout: idleWindow(projectedIdle), APIPrefix: projectedPrefix,
+				Dial: apogee.Dial{
+					Endpoint: "http://grunt:8080", APIKey: dialKey, Wire: "openai",
+					RequestExtra: `{"witness":"grunt"}`, APIPrefix: projectedPrefix,
+				},
+				Model:             "cheap-7b",
+				EffortDialect:     provider.EffortDialectReasoning,
+				StreamIdleTimeout: idleWindow(projectedIdle),
 			}),
 			want: upstreamBinding{
 				Endpoint: "http://grunt:8080", Model: "cheap-7b", APIKey: dialKey, Wire: "openai",
