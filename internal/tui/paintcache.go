@@ -506,6 +506,25 @@ func (c *paintCache) laid(segments, rows int) {
 	}
 }
 
+// sizes is the segments and rows the last paint through this cache laid ([paintCache.laid]), 0 and 0
+// for a nil cache.
+func (c *paintCache) sizes() (segments, rows int) {
+	if c == nil {
+		return 0, 0
+	}
+	return c.segments, c.laidRows
+}
+
+// keepSizes puts back the segment and row counts a paint read off [paintCache.sizes] before a walk
+// that laid fewer — a tail paint ([transcript.tailView]) — so the next paint is still allocated at
+// the full paint's size. The walk itself stays counted.
+func (c *paintCache) keepSizes(segments, rows int) {
+	if c != nil {
+		c.segments = segments
+		c.laidRows = rows
+	}
+}
+
 // clear empties the cache. transcript.reset calls it, and that is the whole of the wholesale-
 // replacement guard: /clear and a session switch both drop every entry and re-fill the list before
 // anything renders again, so pruning against the entry COUNT would not notice that index 3 is now a

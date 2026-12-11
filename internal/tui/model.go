@@ -582,6 +582,13 @@ type Model struct {
 	// padSeps is the depth of the separator each half row stands in for, -1 elsewhere
 	// (renderedTranscript.padSeps): what a copy puts on the clipboard for a half row (padRows).
 	padSeps []int
+	// paintPartial says the lines are a partial paint's: the transcript's tail window alone
+	// (renderedTranscript.partial, [transcript.tailView]). stickyPrompt is the prompt that paint
+	// handed the sticky-header path (renderedTranscript.stickyPrompt), and the zero value on a full
+	// paint: [Model.stickyHeaderSpan] addresses its rows as content lines past the end of lines.
+	// Stashed beside the lines they describe, and like them never appended to in place (ADR 0011).
+	paintPartial bool
+	stickyPrompt handedPrompt
 	// painted is the frame key the lines above were rendered under ([frameKey], paintcache.go):
 	// every input of renderView, stashed by refreshViewport beside its output. The end of every
 	// Update compares it against the key the model now stands at ([Model.settle]) and lays out on a
@@ -3422,6 +3429,15 @@ func (m *Model) refreshViewport() {
 		}
 		rendered = rendered.reserveWidgetCells(m.viewport.Width())
 	}
+	m.stashPaint(rendered)
+}
+
+// stashPaint makes rendered — a paint already held to the widget width (reserveWidgetCells) — the
+// paint on screen: it applies the selection's keep-if-unchanged rule against the outgoing lines,
+// restashes the lines with everything the paint published beside them under the frame key the
+// Model stands at now, re-seats the block cursor on the new map and hands the widget its
+// placeholders. It is the one place the paint is stashed ([Model.refreshViewport]).
+func (m *Model) stashPaint(rendered renderedTranscript) {
 	if !m.transcriptSel.spanUnchanged(m.lines, rendered.lines) {
 		m.transcriptSel = transcriptSel{} // the ground under the span moved: let go (mouse.go)
 	}
@@ -3435,6 +3451,8 @@ func (m *Model) refreshViewport() {
 	m.lineTargets = rendered.targets // the paint's own click surface, for the mouse (render.go)
 	m.pads = rendered.pads
 	m.padSeps = rendered.padSeps
+	m.paintPartial = rendered.partial
+	m.stickyPrompt = rendered.stickyPrompt
 	// The keyboard cursor stands on that same map, so it is re-seated against the paint that just
 	// landed: this is the ONE place the map is restashed, and a highlight left on a line whose
 	// meaning moved would be a ⏎ opening some other block (blockCursor.clamp, blockcursor.go). A
@@ -3464,9 +3482,10 @@ func (m *Model) refreshViewport() {
 // The rows above the preview are a function of the settled transcript alone — its separator
 // included, which joins the block above to a preview depth a pure append cannot move — so they are
 // the rows a full paint would lay again, and so is every segment of the index but the preview's,
-// whose rows alone change. The result is built in FRESH slices: the viewport's placeholders and
-// spanUnchanged read m.lines, and every Model copy shares its backing array, so nothing is ever
-// appended to the stash in place (ADR 0011).
+// whose rows alone change. A partial paint stays partial, and keeps the prompt it handed the sticky
+// header (renderedTranscript.stickyPrompt): a pure append moves neither. The result is built in
+// FRESH slices: the viewport's placeholders and spanUnchanged read m.lines, and every Model copy
+// shares its backing array, so nothing is ever appended to the stash in place (ADR 0011).
 func (m Model) splicedPaint() (renderedTranscript, bool) {
 	now, was := m.frameKey(), m.painted
 	last := len(m.paintIndex) - 1
@@ -3494,13 +3513,15 @@ func (m Model) splicedPaint() (renderedTranscript, bool) {
 	// neither — and takes the rows it re-rendered to.
 	preview.rows.count = len(tail.lines)
 	return renderedTranscript{
-		lines:      slices.Concat(m.lines[:keep], tail.lines),
-		targets:    slices.Concat(m.lineTargets[:keep], tail.targets),
-		pads:       slices.Concat(m.pads[:keep], tail.pads),
-		padSeps:    slices.Concat(m.padSeps[:keep], tail.padSeps),
-		userBlocks: m.userBlocks,
-		header:     m.header,
-		index:      slices.Concat(m.paintIndex[:last], []paintedSegment{preview}),
+		lines:        slices.Concat(m.lines[:keep], tail.lines),
+		targets:      slices.Concat(m.lineTargets[:keep], tail.targets),
+		pads:         slices.Concat(m.pads[:keep], tail.pads),
+		padSeps:      slices.Concat(m.padSeps[:keep], tail.padSeps),
+		userBlocks:   m.userBlocks,
+		header:       m.header,
+		index:        slices.Concat(m.paintIndex[:last], []paintedSegment{preview}),
+		partial:      m.paintPartial,
+		stickyPrompt: m.stickyPrompt,
 	}, true
 }
 
@@ -4115,6 +4136,11 @@ func (m Model) promptCursor() *tea.Cursor {
 //
 // It is the single source of truth for the overlay's geometry: applyStickyHeader draws from it and
 // contentLineAt inverts it, so what the mouse addresses can never drift from what is drawn.
+//
+// On a partial paint the prompt owning the top row may lie above the tail the paint laid: then it is
+// the prompt the paint handed over (Model.stickyPrompt), whose rows are addressed as the content
+// lines that follow the end of m.lines ([Model.handedRow]) — so the span reads exactly as the full
+// paint's would, its rows merely numbered past the tail rather than above it.
 func (m Model) stickyHeaderSpan() (start, count int) {
 	// A rooted paint hands the overlay its OWN header — the run view's breadcrumb — and registers no
 	// user block at all (render.go), so inside a view there is one header and it never hands over:
@@ -4133,7 +4159,8 @@ func (m Model) stickyHeaderSpan() (start, count int) {
 		}
 		return m.header.start, m.header.count
 	}
-	if len(m.userBlocks) == 0 {
+	handed := len(m.stickyPrompt.lines) > 0
+	if len(m.userBlocks) == 0 && !handed {
 		return 0, 0
 	}
 	o := m.viewport.YOffset()
@@ -4145,10 +4172,17 @@ func (m Model) stickyHeaderSpan() (start, count int) {
 			break
 		}
 	}
-	if cur < 0 {
+	var b userBlock
+	switch {
+	case cur >= 0:
+		b = m.userBlocks[cur]
+	case handed:
+		// No prompt of a partial paint's tail starts at or above the top row: the prompt above the
+		// tail owns it, and the tail's first prompt is the one coming up to push it out.
+		b = userBlock{start: len(m.lines), count: len(m.stickyPrompt.lines)}
+	default:
 		return 0, 0 // the top content sits above the first prompt — nothing to stick
 	}
-	b := m.userBlocks[cur]
 	// A prompt block as tall as the screen sticks without its half rows, the prompt's version of the
 	// trail-only rule above: the pads are breathing room, and on a frame with none to spare they
 	// would cover rows of the prompt itself.
@@ -4168,10 +4202,16 @@ func (m Model) stickyHeaderSpan() (start, count int) {
 	return b.start + push, b.count - push // the still-visible (bottom) header rows
 }
 
-// withoutPads is b less the ▄/▀ half rows at either end of it (Model.pads). A span with no pad
-// rows — a colourless profile, or a hand-built paint that carries no pad map — comes back as it was.
+// withoutPads is b less the ▄/▀ half rows at either end of it (Model.pads, and the handed prompt's
+// own for its rows, [Model.handedRow]). A span with no pad rows — a colourless profile, or a
+// hand-built paint that carries no pad map — comes back as it was.
 func (m Model) withoutPads(b userBlock) userBlock {
-	isPad := func(i int) bool { return i >= 0 && i < len(m.pads) && m.pads[i] }
+	isPad := func(i int) bool {
+		if row, ok := m.handedRow(i); ok {
+			return row < len(m.stickyPrompt.pads) && m.stickyPrompt.pads[row]
+		}
+		return i >= 0 && i < len(m.pads) && m.pads[i]
+	}
 	if b.count > 0 && isPad(b.start) {
 		b.start, b.count = b.start+1, b.count-1
 	}
@@ -4201,8 +4241,9 @@ func (m *Model) floorShortScreenOffset() {
 	}
 }
 
-// contentLineAt maps a viewport row to the index into m.lines of the content ACTUALLY DRAWN there,
-// or −1 when the row draws no transcript content at all. Off the header zone the mapping is just
+// contentLineAt maps a viewport row to the index into m.lines of the content ACTUALLY DRAWN there
+// (on a sticky row of a partial paint, the handed prompt's content line past the end of m.lines,
+// [Model.handedRow]), or −1 when the row draws no transcript content at all. Off the header zone the mapping is just
 // the scroll offset plus the row; within it, it is the overlaid header line — the sticky header
 // covers the content the offset would otherwise put there, so addressing that content by row would
 // name text the human cannot see. Selection (the mouse maps a click through here) and the selection
@@ -4243,12 +4284,30 @@ func (m Model) applyStickyHeader(view string) string {
 		return view
 	}
 	viewLines := strings.Split(view, "\n")
-	for i, hl := range m.lines[start : start+count] {
-		if i < len(viewLines) {
-			viewLines[i] = hl
+	for i := range min(count, len(viewLines)) {
+		line := start + i
+		if row, ok := m.handedRow(line); ok {
+			viewLines[i] = m.stickyPrompt.lines[row]
+		} else {
+			viewLines[i] = m.lines[line]
 		}
 	}
 	return strings.Join(viewLines, "\n")
+}
+
+// handedRow reports whether content line line is a row of the prompt a partial paint handed the
+// sticky header (Model.stickyPrompt), and which of its rows: those rows are numbered on from the end
+// of m.lines, so every index into m.lines refuses them by its own bound, and only the readers that
+// know the handed prompt — the overlay, the click map ([Model.blockTargetAt]) — resolve them.
+func (m Model) handedRow(line int) (int, bool) {
+	row := line - len(m.lines)
+	return row, row >= 0 && row < len(m.stickyPrompt.lines)
+}
+
+// contentLines is how many content lines the rows of the transcript can address: the paint's own
+// lines and, on a partial paint, the handed prompt's rows numbered after them ([Model.handedRow]).
+func (m Model) contentLines() int {
+	return len(m.lines) + len(m.stickyPrompt.lines)
 }
 
 // renderScrollbar draws the one-column gutter reserved at the transcript's right edge (layout).

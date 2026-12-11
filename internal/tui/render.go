@@ -82,6 +82,39 @@ type renderedTranscript struct {
 	// above it included — is a function of the settled transcript alone, so a pure append keeps it
 	// and re-renders the preview ([transcript.renderPreview]).
 	index []paintedSegment
+	// partial says the paint laid only the transcript's tail window ([transcript.tailView]): its rows
+	// are the full paint's suffix from the first tail block's first row, and nothing above that row
+	// is laid. A full paint is never partial. Like every other field it is carried through
+	// reserveWidgetCells and a stream-only splice ([Model.splicedPaint]), which rebuild the struct
+	// field by field.
+	partial bool
+	// stickyPrompt is the user prompt a partial paint hands the sticky-header path: the last prompt
+	// above the tail, painted on its own, which owns the top visible row whenever no prompt of the
+	// tail does ([Model.stickyHeaderSpan]). The zero value on every full paint, and on a partial one
+	// with no prompt above its tail.
+	stickyPrompt handedPrompt
+}
+
+// handedPrompt is one user prompt block's rows painted apart from the paint's own lines: its lines,
+// their click map and their half rows, as the full walk would lay them for the block
+// ([eachBlockRow]). A partial paint hands one to the sticky-header path
+// (renderedTranscript.stickyPrompt) so the prompt that owns the top row is drawn, addressed and
+// hovered exactly as a full paint's, without laying the blocks between it and the tail.
+type handedPrompt struct {
+	lines   []string
+	targets []lineTarget
+	pads    []bool
+}
+
+// reserved is p held to the widget width limit by the reserve's own rule
+// ([renderedTranscript.reserveWidgetCells]), so the handed rows break where the full paint's rows of
+// the same block do.
+func (p handedPrompt) reserved(limit int) handedPrompt {
+	if len(p.lines) == 0 {
+		return p
+	}
+	r := renderedTranscript{lines: p.lines, targets: p.targets, pads: p.pads}.reserveWidgetCells(limit)
+	return handedPrompt{lines: r.lines, targets: r.targets, pads: r.pads}
 }
 
 // blockPaint is one painted block: its physical lines and, parallel to them, what each line is to
@@ -303,6 +336,126 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 // ([Model.relayBase]); a stage view is never re-laid this way.
 func (t *transcript) relayView(th theme, width int, blink bool, backHint string, base relayBase) renderedTranscript {
 	return t.paintView(th, width, blink, backHint, &base, fromFirstHead)
+}
+
+// tailMarginRows is how many rows past the window's height [transcript.tailView] covers, so a short
+// scroll up from the tail still finds laid rows above the window.
+const tailMarginRows = 48
+
+// walkHead is one block head of the full walk as [transcript.walkHeads] enumerates it: the block's
+// first entry, and whether the block is a user prompt (a sticky-header section).
+type walkHead struct {
+	head   int
+	isUser bool
+}
+
+// tailView is [transcript.renderView] for a view following the tail: it lays only the blocks whose
+// rows cover rows — the window's height — plus [tailMarginRows], taken from the end, and marks the
+// paint partial (renderedTranscript.partial). Its rows are the full paint's suffix from the first
+// tail block's first row, the separator before that block excluded, with the index rebased to row 0
+// ([transcript.paintView] walked from that head). A preview the full walk lays between the block
+// above the tail and the tail's first block is laid with them: the tail then opens one block
+// higher, so the preview keeps its place and is never laid twice.
+//
+// The user prompt last above the tail is painted on its own, into the cache, and handed to the
+// sticky-header path (renderedTranscript.stickyPrompt): it owns the top visible row whenever no
+// prompt of the tail does, and the blocks between it and the tail are never laid for it.
+//
+// It takes the full paint — not partial — where a tail is no saving or cannot be stated as a
+// suffix: a nil cache, a tail that reaches the first block, and a rooted or stage view, whose
+// header band and rooted prompt sit above the first block. The block heads are enumerated by a
+// head walk ([transcript.walkHeads]) that draws nothing, and the cache's row and segment counts
+// are left at the last full paint's, so the paint that completes this one is allocated once at
+// full size ([paintCache.keepSizes]).
+func (t *transcript) tailView(th theme, width int, blink bool, backHint string, rows int) renderedTranscript {
+	root := t.paintRoot()
+	if t.paints == nil || root.rooted() {
+		return t.renderView(th, width, blink, backHint)
+	}
+	if width < 1 {
+		width = 1 // the clamp paintView makes, so the keys asked here are the ones it lays under
+	}
+	heads := t.walkHeads(width, blink, root)
+	first := t.tailStart(th, width, blink, root, heads, rows+tailMarginRows)
+	if first == 0 {
+		return t.renderView(th, width, blink, backHint)
+	}
+	segments, laidRows := t.paints.sizes()
+	paint := t.paintView(th, width, blink, backHint, nil, heads[first].head)
+	t.paints.keepSizes(segments, laidRows)
+	paint.partial = true
+	paint.stickyPrompt = t.handPrompt(th, width, blink, root, heads[:first])
+	return paint
+}
+
+// walkHeads is every block head the full walk reaches over root, in walk order: the walk's own
+// step ([transcript.paintView] — a superseded attempt stepped over whole, every other block
+// resolved and stepped past), without drawing or keying a block.
+func (t *transcript) walkHeads(width int, blink bool, root paintRoot) []walkHead {
+	var heads []walkHead
+	var records []paintInput
+	retired := retiredAttempts(t.entries)
+	for i := root.first; i < root.last; {
+		if retired[i] {
+			i += 1 + subAgentSpan(t.entries, i)
+			continue
+		}
+		block := t.resolveBlock(i, root.painted(&t.entries[i]), width, blink, root, records)
+		records = block.ins
+		heads = append(heads, walkHead{head: i, isUser: block.isUser})
+		i = block.next
+	}
+	return heads
+}
+
+// tailStart is the index into heads of the first block the tail lays: blocks taken from the end,
+// each painted through the cache ([transcript.paintHead]), until their own rows reach need. The
+// separators between them are not counted, so the tail covers at least need rows. A preview the
+// full walk lays just above that block — after the head before it — takes that head in too
+// ([transcript.tailView]). 0 means the tail reaches the first block.
+func (t *transcript) tailStart(th theme, width int, blink bool, root paintRoot, heads []walkHead, need int) int {
+	var records []paintInput
+	covered, k := 0, len(heads)
+	for k > 0 && covered < need {
+		k--
+		var block blockPaint
+		block, records = t.paintHead(th, width, blink, root, heads[k].head, records)
+		covered += len(block.lines)
+	}
+	if at := t.previewAt(root); k > 0 && k < len(heads) && heads[k-1].head < at && at <= heads[k].head {
+		k--
+	}
+	return k
+}
+
+// handPrompt is the last user prompt of above painted on its own through the cache, as the rows
+// the full walk lays for it ([eachBlockRow]), and the zero value where above holds none.
+func (t *transcript) handPrompt(th theme, width int, blink bool, root paintRoot, above []walkHead) handedPrompt {
+	for i := len(above) - 1; i >= 0; i-- {
+		if !above[i].isUser {
+			continue
+		}
+		block, _ := t.paintHead(th, width, blink, root, above[i].head, nil)
+		var p handedPrompt
+		eachBlockRow(above[i].head, block, func(ln string, target lineTarget, _ int, pad bool) {
+			p.lines = append(p.lines, ln)
+			p.targets = append(p.targets, target)
+			p.pads = append(p.pads, pad)
+		})
+		return p
+	}
+	return handedPrompt{}
+}
+
+// paintHead is the paint of the block headed at head, served from or stored into the cache under
+// the key the full walk asks for it ([transcript.paintBlock]), so the walk that lays the block next
+// finds it there. records is the walk's record buffer, handed back for the next block
+// ([transcript.resolveBlock]).
+func (t *transcript) paintHead(th theme, width int, blink bool, root paintRoot, head int,
+	records []paintInput) (blockPaint, []paintInput) {
+	block := t.resolveBlock(head, root.painted(&t.entries[head]), width, blink, root, records)
+	key := block.key(th, width, blink, root)
+	return t.paintBlock(head, key, func() blockPaint { return block.draw(th) }), block.ins
 }
 
 // heldCell is the widget width a row [transcript.relayView] keeps from the paint on screen carries
@@ -818,10 +971,14 @@ func (t *transcript) renderPreview(th theme, width int, blink bool) (renderedTra
 // break matches it only at limit = width + bodyRightGutter, the one viewport a paint composed to
 // width is shown in (Model.transcriptWidth); reserved at any other limit, a cached paint is not
 // what the cold path gives. What it returns carries no cells: its broken rows were never measured.
+//
+// A partial paint's handed prompt (stickyPrompt) is held to the same limit by the same rule, so a
+// sticky row breaks where the full paint's row of that block does, and the partial mark rides along.
 func (r renderedTranscript) reserveWidgetCells(limit int) renderedTranscript {
 	if limit < 1 {
 		return r
 	}
+	r.stickyPrompt = r.stickyPrompt.reserved(limit)
 	// widthOf is line i's width in the widget's measure: the width its block stored when it was
 	// painted (renderedTranscript.cells), measured here only for a line no block measured.
 	widthOf := func(i int) int {
@@ -922,7 +1079,7 @@ func (r renderedTranscript) reserveWidgetCells(limit int) renderedTranscript {
 	}
 	return renderedTranscript{
 		lines: lines, userBlocks: blocks, targets: targets, header: header, pads: pads,
-		padSeps: padSeps, index: index,
+		padSeps: padSeps, index: index, partial: r.partial, stickyPrompt: r.stickyPrompt,
 	}
 }
 

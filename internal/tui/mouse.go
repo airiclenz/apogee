@@ -283,7 +283,8 @@ func (m Model) pointInputRow(x, y int) (visRow, visCol int, ok bool) {
 // another and the pointer names one glyph while the clipboard takes its neighbour.
 func (m Model) pointTranscriptRow(x, y int) (line, col int, ok bool) {
 	line = m.contentLineAt(y) // −1 off the transcript's own rows, overlay rows included
-	if line < 0 || line >= len(m.lines) {
+	// a partial paint's handed sticky rows are content lines too, numbered past the end of m.lines
+	if line < 0 || line >= m.contentLines() {
 		return 0, 0, false
 	}
 	col = clampInt(x, 0, m.viewport.Width())
@@ -995,8 +996,16 @@ func (m Model) toggleBlockAt(line, releaseRow int) (Model, tea.Cmd) {
 // click there hands [Model.toggleBlockAt] — and whether there is one at all: false off the stashed map
 // (an anchor can outlive the paint it was taken in) and on a line no block marked. It is the one
 // lookup the toggle and the pointer-shape classifier (pointershape.go) both read, so a line shows the
-// pointer exactly where a click there would act on a block.
+// pointer exactly where a click there would act on a block. A sticky row of a partial paint answers
+// from the handed prompt's own click map ([Model.handedRow]), the targets the full paint lays there.
 func (m Model) blockTargetAt(line int) (lineTarget, bool) {
+	if row, ok := m.handedRow(line); ok {
+		if row >= len(m.stickyPrompt.targets) {
+			return lineTarget{}, false
+		}
+		target := m.stickyPrompt.targets[row]
+		return target, target.kind != targetNone
+	}
 	if line < 0 || line >= len(m.lineTargets) {
 		return lineTarget{}, false
 	}

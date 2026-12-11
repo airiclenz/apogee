@@ -24,7 +24,9 @@
 // (each later tool adds one entry; where a card's facts come from is the tool-summary paragraph
 // below); render.go is the line-oriented renderer (the full-width user block, ✦ assistant/tool
 // headers, ┝/┕ tool-detail branches, depth indenting, and the [userBlock] ranges the sticky
-// header rides on so the owning prompt sticks to the top while a reply streams). The
+// header rides on so the owning prompt sticks to the top while a reply streams; its
+// [transcript.tailView] lays only the blocks a tail-following window needs — a partial paint — and
+// hands the prompt owning the top row to the sticky header on its own). The
 // transcript now groups a tool call with its result by ToolCall ID, the input box is a rounded,
 // auto-growing black field, and the chrome is a braille status line plus a footer bar — seven plain
 // segments in reading order (host alias ✦ model ✦ effort ✦ workdir, the workspace's git state —
