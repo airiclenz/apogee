@@ -3584,15 +3584,48 @@ func (m *Model) seatViewportOffset() {
 // a user block's lines, and a user block marks no click surface at all (render.go), so a resolved
 // target's line is always the offset's own.
 //
-// detached is then re-derived from where the view actually ended up, exactly as a wheel scroll
-// derives it (scrollViewport), which keeps "detached ⇔ off the bottom" total: an anchor holding the
-// view off the tail IS the human looking away from it, and following the stream again would move
-// the very line the toggle promised to keep still.
+// The park itself — the offset, its floor and the detachment — is [Model.parkAt]'s, which the
+// repaint just made fresh, so it parks over the lines that repaint laid.
 func (m *Model) refreshViewportAnchored(line, row int) {
 	m.refreshViewport()
+	m.parkAt(line, row)
+}
+
+// parkAt holds content line `line` on screen row `row` — the park a block toggle ends in
+// ([Model.refreshViewportAnchored]), and the whole of a move that changes only WHERE the reader
+// stands: the block cursor following itself off the screen ([Model.followBlockCursor]) and a
+// side-panel jump to a block ([Model.revealEntry]). It repaints first only when the stored paint is
+// stale ([Model.paintStale]); a cursor step or a jump to an already-open block moved nothing
+// renderView reads, so its lines are the lines a repaint would lay again and the scrollback is not
+// walked for them.
+//
+// The offset is drawnLineAt's mapping read backwards (line = offset + row), so the line lands on
+// its own row; SetYOffset clamps, so a line the content cannot scroll to settles at the nearest end
+// rather than scrolling into blank. The mapping's OTHER branch — the rows the sticky header is
+// overlaid on — is the caller's to step around: a toggle never arrives through it (a user block
+// marks no click surface, render.go), and the cursor and the panel jump ask again below the header
+// after a first park.
+//
+// detached is then re-derived from where the view actually ended up, exactly as a wheel scroll
+// derives it (scrollViewport), which keeps "detached ⇔ off the bottom" total: a park holding the
+// view off the tail IS the human looking away from it, and following the stream again would move
+// the very line the park promised to keep still.
+func (m *Model) parkAt(line, row int) {
+	if m.paintStale() {
+		m.refreshViewport()
+	}
 	m.viewport.SetYOffset(line - row)
 	m.floorShortScreenOffset()
 	m.detached = !m.viewport.AtBottom()
+}
+
+// paintStale reports whether the stored paint no longer answers to the Model: no paint yet, lines
+// held to a widget width other than the widget's now (paintedLimit, reserveWidgetCells), or a frame
+// key the lines were not rendered under ([Model.frameKey], which names every input of renderView).
+// It is the question [Model.parkAt] asks before trusting the lines on screen, and the one a caller
+// that reads the paint's click map before parking asks too ([Model.revealEntry]).
+func (m Model) paintStale() bool {
+	return m.lines == nil || m.paintedLimit != m.viewport.Width() || m.frameKey() != m.painted
 }
 
 // ----------------------------------------------------------------------------

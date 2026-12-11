@@ -1520,21 +1520,25 @@ func (m Model) panelTargetLive(target panelTarget) bool {
 	}
 }
 
-// revealEntry repaints the transcript and scrolls it so entries[index]'s first marked line sits on
-// the top row the sticky header leaves uncovered — [Model.followBlockCursor]'s park, asked again
-// after the first one because the header's span is a function of the offset. An entry the paint
-// marks no line for leaves the view where the repaint put it.
+// revealEntry scrolls the transcript so entries[index]'s first marked line sits on the top row the
+// sticky header leaves uncovered — [Model.followBlockCursor]'s park ([Model.parkAt]), asked again
+// after the first one because the header's span is a function of the offset. It repaints only when
+// the paint is stale ([Model.paintStale]): a jump that unfolded something moved the frame key and
+// repaints once, and a jump to a block already open moves no key and only parks. An entry the
+// paint marks no line for leaves the view where it was.
 func (m *Model) revealEntry(index int) {
-	m.refreshViewport() // geometry: the lookup below reads lineTargets off the repaint that carries the block just unfolded, and the anchor reads its line
+	if m.paintStale() {
+		m.refreshViewport() // geometry: the lookup below reads lineTargets off the repaint that carries the block just unfolded, and the anchor reads its line
+	}
 	line := slices.IndexFunc(m.lineTargets, func(t lineTarget) bool {
 		return t.kind != targetNone && t.entry == index
 	})
 	if line < 0 {
 		return
 	}
-	m.refreshViewportAnchored(line, 0)
+	m.parkAt(line, 0)
 	if _, header := m.stickyHeaderSpan(); header > 0 && header < m.transcriptRows() {
-		m.refreshViewportAnchored(line, header)
+		m.parkAt(line, header)
 	}
 }
 

@@ -201,7 +201,10 @@ internal/tui/render.go — renderView, appendJoined; internal/tui/model.go — r
 - `capcom check`
 **Commit:** `docs(adr): amend ADR 0040 with the transcript block-to-row index`
 
-## 7. Park the view on a cursor move or panel jump without repainting
+## 7. Park the view on a cursor move or panel jump without repainting — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): parkAt's staleness test is a named predicate, Model.paintStale (model.go): no lines, paintedLimit ≠ viewport width, or frameKey ≠ painted. revealEntry's leading repaint is that same predicate guarding its existing `// geometry:`-annotated refreshViewport() call. The lineTargets lookup has to read a fresh paint before the first parkAt, so the conditional repaint could not move inside parkAt there. No layoutCallNames entry was added.
+NOTES (2026-12-11): refreshViewportAnchored (the mouse toggle path) still repaints unconditionally, then ends in parkAt, which now holds the offset, floor and detached logic once.
 
 **What:**
 **Goal:** moving the block cursor, or a side-panel jump to an already-open block, leaves the paint cache's `hits+misses` unchanged and the frame equal to a full repaint; expanding an already-open block does not move the transcript generation.

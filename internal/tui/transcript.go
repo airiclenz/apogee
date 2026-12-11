@@ -2202,6 +2202,10 @@ func (t *transcript) hasLiveStar() bool {
 // row's outcome slot instead of a line of its own (collapsedRemainder), and every marked line is a
 // toggle.
 //
+// A set to the state the block already holds still answers true — the block was found — but moves
+// no generation: nothing renderView reads changed, so a side-panel jump to an open block costs no
+// repaint (touch's own rule).
+//
 // Holding the state is not the same as showing it. What an expanded block actually paints is the
 // painter's business (render.go), and a block with nothing to hide — a prompt that fits inside the
 // collapsed row cap at the current width — simply paints the same either way. That is deliberate:
@@ -2233,8 +2237,10 @@ func (t *transcript) setExpanded(index int, expanded bool) bool {
 	if head := t.entries[index]; head.headsRun() && (subAgentSpan(t.entries, index) > 0 || !subAgentReported(head.painted())) {
 		return false
 	}
-	t.entries[index].expanded = expanded
-	t.touch()
+	if t.entries[index].expanded != expanded {
+		t.entries[index].expanded = expanded
+		t.touch()
+	}
 	return true
 }
 

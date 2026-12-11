@@ -334,9 +334,10 @@ func (m Model) blockCursorRow() int {
 // all while the cursor is already on the screen — a walk down a long body must not yank the view
 // every step.
 //
-// The scroll goes through [Model.refreshViewportAnchored], the same anchoring a click uses, so
-// following and toggling park the view by one rule: the cursor's line goes on the row named, and
-// detachment is re-derived from where that left the view. The row named is the near EDGE — the top
+// The scroll goes through [Model.parkAt], the same park a click's anchoring ends in, so following
+// and toggling park the view by one rule: the cursor's line goes on the row named, and detachment is
+// re-derived from where that left the view. A step moves nothing the paint reads, so the park
+// repaints nothing: the lines on screen are the lines a repaint would lay again. The row named is the near EDGE — the top
 // when the cursor walked above the view, the bottom when it walked below — so the next step in the
 // same direction has a screenful to walk through before the view moves again.
 //
@@ -356,12 +357,12 @@ func (m *Model) followBlockCursor() {
 	if m.cursor.line < m.viewport.YOffset() {
 		row = 0
 	}
-	m.refreshViewportAnchored(m.cursor.line, row)
+	m.parkAt(m.cursor.line, row)
 	if m.blockCursorRow() >= 0 {
 		return
 	}
 	if _, header := m.stickyHeaderSpan(); header > 0 && header < rows {
-		m.refreshViewportAnchored(m.cursor.line, header)
+		m.parkAt(m.cursor.line, header)
 	}
 }
 

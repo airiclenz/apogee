@@ -480,3 +480,101 @@ func TestBlockCursorHighlightsPaddedPromptRow(t *testing.T) {
 		t.Errorf("the highlighted row reads %q; want the prompt's ❯ row as ▌ alpha", got)
 	}
 }
+
+// paintLookups is how many times the paint cache has been asked for a block — the instrument for
+// whether a gesture walked the scrollback at all: a repaint asks once per settled block, a park asks
+// nothing.
+func paintLookups(m Model) int {
+	return m.transcript.paints.hits + m.transcript.paints.misses
+}
+
+// TestCursorMoveDoesNotRepaintTheTranscript pins a cursor step's cost against the scrollback: a walk
+// that leaves the screen moves the view (followBlockCursor's park) and nothing renderView reads, so
+// the step re-parks the offset over the lines already stored — not one paint-cache lookup — and the
+// frame stays the one a full repaint lays.
+func TestCursorMoveDoesNotRepaintTheTranscript(t *testing.T) {
+	t.Parallel()
+	m := step(t, paModel(t, 300), keyAltUp())
+	lines, lookups, offset := m.lines, paintLookups(m), m.viewport.YOffset()
+
+	scrolled := false
+	for i := 0; i < 4*m.transcriptRows() && !scrolled; i++ {
+		m = step(t, m, keyUp())
+		scrolled = m.viewport.YOffset() != offset
+	}
+
+	if !scrolled {
+		t.Fatalf("setup: the walk never left the screen (offset %d)", offset)
+	}
+	if m.blockCursorRow() < 0 {
+		t.Errorf("the park left the cursor's line %d off the screen (offset %d)", m.cursor.line, m.viewport.YOffset())
+	}
+	if !sameLines(lines, m.lines) {
+		t.Error("a cursor step replaced the transcript's lines: the scrollback was repainted for a move")
+	}
+	if got := paintLookups(m); got != lookups {
+		t.Errorf("paint cache consulted by cursor steps: %d lookups → %d; want unchanged", lookups, got)
+	}
+	sameAsFullRepaint(t, "after the cursor scrolled the view", m)
+}
+
+// TestPanelJumpDoesNotRepaintTheTranscript pins a side-panel jump to an already-open block: the
+// block's state is set to what it already holds, which moves no generation, so the jump only parks
+// the view on the block — not one paint-cache lookup — and the frame stays the one a full repaint
+// lays. It is asked of a group of one far up the scrollback and of a member of an umbrella's type
+// row, the jump that also re-opens the type row; the first jump to each opens what it needs and is
+// the setup, the second one, from elsewhere in the scrollback, is the claim.
+func TestPanelJumpDoesNotRepaintTheTranscript(t *testing.T) {
+	t.Parallel()
+	base := paModel(t, 300)
+	one := slices.IndexFunc(base.transcript.entries, func(e entry) bool { return e.kind == entryToolCall })
+	head := len(base.transcript.entries)
+	readCall(&base.transcript, "u1", "internal/a.go", 1, 40, 0)
+	readCall(&base.transcript, "u2", "internal/b.go", 1, 40, 0)
+	runCall(&base.transcript, "u3", "go vet ./...", "ok", 0)
+	member := head + 2 // the second read's call: entries run call, result, call, result
+	if base.transcript.entries[member].kind != entryToolCall {
+		t.Fatalf("setup: entries[%d] is kind %v, want the second read's call", member, base.transcript.entries[member].kind)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		entry int
+		away  func(*Model) // stands the view somewhere the entry is not
+	}{
+		{"group of one", one, func(m *Model) { m.viewport.GotoBottom(); m.detached = false }},
+		{"umbrella member", member, func(m *Model) { m.viewport.SetYOffset(0); m.detached = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			jump := func(m Model) Model {
+				next, _ := m.followPanelTarget(panelTarget{kind: panelTargetBlock, entry: tc.entry, run: m.viewedRun()})
+				return next.(Model)
+			}
+			m := jump(base)
+			tc.away(&m)
+			offset := m.viewport.YOffset()
+			lines, lookups, gen := m.lines, paintLookups(m), m.transcript.generation
+
+			m = jump(m)
+
+			if m.viewport.YOffset() == offset {
+				t.Fatalf("setup: the jump did not move the view (offset %d)", offset)
+			}
+			if gen != m.transcript.generation {
+				t.Errorf("the jump to an open block moved the generation %d → %d", gen, m.transcript.generation)
+			}
+			if !sameLines(lines, m.lines) {
+				t.Error("the jump replaced the transcript's lines: the scrollback was repainted for a park")
+			}
+			if got := paintLookups(m); got != lookups {
+				t.Errorf("paint cache consulted by the jump: %d lookups → %d; want unchanged", lookups, got)
+			}
+			if !slices.ContainsFunc(m.lineTargets[m.viewport.YOffset():], func(target lineTarget) bool {
+				return target.kind != targetNone && target.entry == tc.entry
+			}) {
+				t.Errorf("the jump left entries[%d] above the view", tc.entry)
+			}
+			sameAsFullRepaint(t, "after the jump", m)
+		})
+	}
+}

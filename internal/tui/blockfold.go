@@ -548,13 +548,16 @@ func (t *transcript) revealBlockMember(index int) bool {
 // stops heading a run is simply a flag nothing reads — where a gate on the live derivation would
 // make the same click succeed or fail depending on what the model called next. The flag survives
 // either way, which is what lets a reader open a type row and keep it open while the umbrella grows
-// beneath it.
+// beneath it. A set to the state the row already holds answers true and moves no generation, as
+// setExpanded's does.
 func (t *transcript) setTypeExpanded(index int, expanded bool) bool {
 	if index < 0 || index >= len(t.entries) || t.entries[index].kind != entryToolCall {
 		return false
 	}
-	t.entries[index].typeExpanded = expanded
-	t.touch()
+	if t.entries[index].typeExpanded != expanded {
+		t.entries[index].typeExpanded = expanded
+		t.touch()
+	}
 	return true
 }
 
