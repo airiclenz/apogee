@@ -503,11 +503,12 @@ func detailTone(th theme, expanded bool) lipgloss.Style {
 
 // detailSpan is detailTone as a span painter ([toolSpans]): the same tone for the same state, for
 // the sites that paint a short span of a row — the leader row's target and marker — rather than band
-// a whole one, and so need no lipgloss render per row. It hands back the theme's own painter rather
-// than a copy of it, since a painter carries its whole lipgloss.Style.
-func detailSpan(th theme, expanded bool) *spanPainter {
+// a whole one, and so need no lipgloss render per row. It hands the painter back by value, as
+// summarySpan does: taking the address of a theme style's namesake would trip the shared-styles
+// guard (TestThemeStylesAreWrittenOnlyByNewTheme), and the copy is one per row, not one per span.
+func detailSpan(th theme, expanded bool) spanPainter {
 	if expanded {
-		return &th.spans.toolDetailBright
+		return th.spans.toolDetailBright
 	}
-	return &th.spans.toolDetail
+	return th.spans.toolDetail
 }
