@@ -285,7 +285,7 @@ func eachBlockRow(head int, block blockPaint, row func(ln string, target lineTar
 // the repaint re-renders them ([transcript.renderPreview]) onto the rows above instead of calling
 // this ([Model.splicedPaint]).
 func (t *transcript) renderView(th theme, width int, blink bool, backHint string) renderedTranscript {
-	return t.paintView(th, width, blink, backHint, nil)
+	return t.paintView(th, width, blink, backHint, nil, fromFirstHead)
 }
 
 // relayView is [transcript.renderView] laid against the paint on screen (adr-0040-amend-1210): the
@@ -302,7 +302,7 @@ func (t *transcript) renderView(th theme, width int, blink bool, backHint string
 // laid under the same layout inputs, root and stage, and that no cut has been made since
 // ([Model.relayBase]); a stage view is never re-laid this way.
 func (t *transcript) relayView(th theme, width int, blink bool, backHint string, base relayBase) renderedTranscript {
-	return t.paintView(th, width, blink, backHint, &base)
+	return t.paintView(th, width, blink, backHint, &base, fromFirstHead)
 }
 
 // heldCell is the widget width a row [transcript.relayView] keeps from the paint on screen carries
@@ -352,9 +352,25 @@ func (b *relayBase) holds(from *paintedSegment, key paintKey) bool {
 	return from != nil && from.key == key && (key.kind.cacheable() || !b.generationMoved)
 }
 
+// fromFirstHead is the start [transcript.renderView] and [transcript.relayView] hand
+// [transcript.paintView]: below every window's first head, so the clamp there lifts it to the root's
+// own first head and the walk lays the whole window. No caller computes the root.
+const fromFirstHead = 0
+
 // paintView is the walk [transcript.renderView] and [transcript.relayView] share: base is nil for
 // the full paint, and otherwise the paint on screen whose rows a block with an unmoved key keeps.
-func (t *transcript) paintView(th theme, width int, blink bool, backHint string, base *relayBase) renderedTranscript {
+//
+// from is the block head the walk starts at, clamped into the window the paint covers: at or below
+// the root's first head ([fromFirstHead]) the walk is the full paint, the rooted header and prompt
+// included. From a later head k it lays the full walk's suffix from block k's first row and nothing
+// above it — no rooted header or prompt, no preview the full walk lays before block k, and no
+// separator before block k, since a seam belongs to neither block and the block above it is not
+// laid. The rows and the index start at 0 there, and the one record of that missing seam — the
+// separator depth a half row opening block k would stand in for (renderedTranscript.padSeps), and
+// the joinFrom of block k's segment — is the walk's opening value rather than the full walk's. A
+// head is a block's first entry as the full walk reaches it: an index inside a folded run or a
+// collapsed span is not one. A stage view lays its item rows whole and reads no from.
+func (t *transcript) paintView(th theme, width int, blink bool, backHint string, base *relayBase, from int) renderedTranscript {
 	if width < 1 {
 		width = 1
 	}
@@ -362,6 +378,10 @@ func (t *transcript) paintView(th theme, width int, blink bool, backHint string,
 	// ([paintRoot]). Everything below reads the answer instead of the root itself, so the bounds the
 	// walk keeps and the depth its rows are rebased by cannot come to disagree.
 	root := t.paintRoot()
+	// start is the head the walk lays first; suffix says it is not the window's first, so what the
+	// full walk lays above block start is left out. A stage view's walk is its own (paintStage).
+	start := min(max(from, root.first), root.last)
+	suffix := start > root.first && !root.stage.isStage()
 	// The row slices, sized at the rows the last paint laid ([paintCache.rowCap]) so a repaint
 	// allocates each once rather than regrowing it as the walk appends.
 	rowCap := t.paints.rowCap()
@@ -535,7 +555,7 @@ func (t *transcript) paintView(th theme, width int, blink bool, backHint string,
 	// exactly right for a row that must not open a second view of the run already on screen (ADR
 	// 0063: a run has two shapes, the collapsed row and this view) and exactly wrong for a marker
 	// advertising rows to unfold.
-	if root.rooted() {
+	if root.rooted() && !suffix {
 		head := t.entries[root.first-1]
 		// The header is FOUR rows. The first three are the band: a blank black row, the trail, and
 		// another blank black row (breadcrumbBandRows), all three one click surface — the band is the
@@ -586,6 +606,11 @@ func (t *transcript) paintView(th theme, width int, blink bool, backHint string,
 		}
 	}
 	previewAt := t.previewAt(root)
+	// The full walk lays the preview the moment it reaches a head at or past previewAt, so one at or
+	// before start is laid above block start and is no part of the suffix.
+	if suffix && previewAt >= 0 && previewAt <= start {
+		previewAt = -1
+	}
 	// paintPreview appends the in-progress buffer as a block of its own run, at index at
 	// ([transcript.previewBlock]), as the index's preview segment.
 	paintPreview := func(at int) {
@@ -602,7 +627,7 @@ func (t *transcript) paintView(th theme, width int, blink bool, backHint string,
 	// The item runs a retry superseded (retiredAttempts): each is stepped over whole, head and run,
 	// because an item keeps ONE row — the one its latest attempt heads.
 	retired := retiredAttempts(t.entries)
-	for i := root.first; i < root.last; {
+	for i := start; i < root.last; {
 		// The preview is painted the moment the walk reaches its run's end. The test is >= rather
 		// than == because the walk SKIPS index ranges — a collapsed run's span, a folded tool run's
 		// members — and a preview whose index fell inside one would otherwise never be painted.

@@ -131,7 +131,12 @@ NOTES (2026-12-11): commands.md also gains a `/bg` sentence in the "Some command
 - `capcom know show "ADR 0040" | grep -q 'adr-0040-amend-1211'`
 **Commit:** `docs(adr): amend ADR 0040 with the tail-first partial paint`
 
-## 6. Let the paint walk start at a given block head
+## 6. Let the paint walk start at a given block head — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the head enumeration was not factored out into its own function. `paintView` takes a `from` head instead: it clamps it to `[root.first, root.last]`, and `renderView`/`relayView` pass `fromFirstHead` (0), so no caller computes the root. A walk from a later head skips the rooted header/prompt and any preview laid at or before that head. It lays no separator before block k, and the index starts at row 0. The stood-in depth on a half row opening block k, and block k's `joinFrom`, are the walk's opening values. A stage view ignores `from`. Item 7 can factor the enumeration if it needs one.
+NOTES (2026-12-11): a suffix walk still calls `t.paints.laid`, so it records its own smaller row/segment counts. The plan leaves keeping the last full paint's counts to item 7 (`tailView`).
+NOTES (2026-12-11): `paintcache.go` needed no change. The new test `TestPaintWalkFromAHeadLaysTheFullWalksSuffix` (+ `suffixFixture`, `sameSuffix`) compares against a warm full walk, because a cold walk leaves the widget widths (`cells`) at -1.
+NOTES (2026-12-11): benchmark numbers for the commit body. `go test -run '^$' -bench BenchmarkPerfAuditBlocks -benchtime 3x ./internal/tui/`, Pi 5, ns/op. BASE is HEAD 8a0a362ad before this change; `render.go`/`paintcache.go` are unchanged since header base 9564f4cb7. view N=48/300/900: 1407709/1421962/1453999 at BASE, 1367503/1494088/1424355 after. repaint N=48/300/900: 1627405/2781548/4493137 at BASE, 1580038/2496588/4515327 after. resize N=48/300/900: 5913914/24717466/70307647 at BASE, 12224731/24972489/70982284 after. Allocs/op are unchanged within ±10. The resize N=48 gap is noise from a 3x run.
 
 **What:** Depends on item 5.
 **Goal:** `paintView` can lay the transcript from any block head, and a walk from the first head produces byte-identical output to the walk at the header base (lines, targets, pads, padSeps, user blocks, header, paint index); the all-hit repaint benchmark's numbers at BASE and at this commit are logged in the commit message.

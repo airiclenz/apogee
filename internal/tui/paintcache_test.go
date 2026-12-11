@@ -1503,6 +1503,147 @@ func TestAllHitRepaintAllocatesLittlePerBlock(t *testing.T) {
 	}
 }
 
+// suffixFixture is a short conversation of every seam a walk from a later head must start on:
+// padded prompts beside answers, a delegation list whose members close their spans, a Tools
+// umbrella, a lone collapsed run, and a streaming reply at the end.
+func suffixFixture() *transcript {
+	tr := &transcript{}
+	tr.addUser("what changed?", nil)
+	tr.apply(domain.MessageEvent{Text: "let me look, at enough length to wrap once at the width painted here"})
+	for _, spawn := range []string{"a", "b"} { // the group: two adjacent delegations
+		delegationCall(tr, "", spawn, "scout-"+spawn, "scout "+spawn, 0)
+		delegatedRead(tr, spawn, spawn+"-r1", spawn+"-1.go", 1)
+		delegatedRead(tr, spawn, spawn+"-r2", spawn+"-2.go", 1)
+	}
+	readCall(tr, "u1", "x.go", 1, 5, 0) // the umbrella: two adjacent reads
+	readCall(tr, "u2", "y.go", 1, 5, 0)
+	tr.addUser("and the tests?", nil)
+	tr.addUser("the docs as well", nil) // two padded prompts meet
+
+	delegationCall(tr, "", "c", "scout-c", "scout c", 0) // a lone collapsed run
+	delegatedRead(tr, "c", "c-r1", "c-1.go", 1)
+	tr.apply(domain.MessageEvent{Text: "nearly done"})
+	tr.apply(domain.TokenEvent{Text: "the last reply is still "})
+	return tr
+}
+
+// A walk started at a block head lays the full walk's suffix from that block's first row: the same
+// lines, click map, widget widths, half rows and user blocks, and the same index rebased to row 0 —
+// with no separator before the block, since the block above it is not laid. The stood-in depth on a
+// half row opening the block and the joinFrom of its segment are that missing seam's record, so they
+// are the walk's opening values. A walk from the window's first head is the full walk itself.
+func TestPaintWalkFromAHeadLaysTheFullWalksSuffix(t *testing.T) {
+	t.Parallel()
+
+	runView := func() *transcript {
+		tr, root := rootedFixture()
+		tr.apply(domain.TokenEvent{EventBase: domain.EventBase{Depth: 1, CallID: "s1"}, Text: "still looking"})
+		tr.setRoot(root)
+		return tr
+	}
+	for _, padded := range []bool{true, false} {
+		th := newTheme(scheme.Default())
+		th.padPrompts = padded
+		for _, fx := range []struct {
+			name  string
+			build func() *transcript
+			// padsBlocks says a padded prompt opens some block past the first head
+			padsBlocks bool
+		}{
+			{"the whole conversation", suffixFixture, true},
+			{"a run view", runView, false},
+		} {
+			t.Run(fmt.Sprintf("%s, padded=%t", fx.name, padded), func(t *testing.T) {
+				t.Parallel()
+				tr := warmed(fx.build())
+				const width = 60
+				// The full walk through the cache, which stores the widget widths a cold walk leaves
+				// at -1, so every walk below is laid warm against it.
+				full := tr.renderView(th, width, false, breadcrumbHint)
+				sameRender(t, "the full walk", full, coldRender(tr, th, width, false))
+				first := tr.paintRoot().first
+				fromFirst := tr.paintView(th, width, false, breadcrumbHint, nil, first)
+				sameRender(t, "the walk from the first head", fromFirst, full)
+				if !slices.Equal(fromFirst.cells, full.cells) || !slices.Equal(fromFirst.pads, full.pads) ||
+					!slices.Equal(fromFirst.padSeps, full.padSeps) || !slices.Equal(fromFirst.userBlocks, full.userBlocks) ||
+					fromFirst.header != full.header {
+					t.Error("the walk from the first head differs from the full walk off its lines and index")
+				}
+
+				separated, stoodIn := 0, 0
+				for k, seg := range full.index {
+					if seg.kind != segmentBlock || seg.head == first {
+						continue
+					}
+					if seg.sep.count > 0 {
+						separated++
+					}
+					if seg.rows.count > 0 && full.padSeps[seg.rows.start] >= 0 {
+						stoodIn++
+					}
+					what := fmt.Sprintf("the walk from head %d", seg.head)
+					got := tr.paintView(th, width, false, breadcrumbHint, nil, seg.head)
+					sameSuffix(t, what, got, full, k)
+				}
+				if separated == 0 {
+					t.Fatal("no block of the fixture had a separator above it to leave out")
+				}
+				if padded && fx.padsBlocks && stoodIn == 0 {
+					t.Fatal("no block of the fixture opened on a half row standing in for its separator")
+				}
+			})
+		}
+	}
+}
+
+// sameSuffix fails unless got is full's suffix from the first row of full's index segment k, as
+// [TestPaintWalkFromAHeadLaysTheFullWalksSuffix] states it.
+func sameSuffix(t *testing.T, what string, got, full renderedTranscript, k int) {
+	t.Helper()
+	off := full.index[k].rows.start
+	if !slices.Equal(got.lines, full.lines[off:]) {
+		t.Fatalf("%s: lines differ from the full walk's suffix:\n got %q\nwant %q",
+			what, strip(strings.Join(got.lines, "\n")), strip(strings.Join(full.lines[off:], "\n")))
+	}
+	if !slices.Equal(got.targets, full.targets[off:]) {
+		t.Fatalf("%s: targets = %+v; want %+v", what, got.targets, full.targets[off:])
+	}
+	if !slices.Equal(got.cells, full.cells[off:]) {
+		t.Fatalf("%s: cells = %v; want %v", what, got.cells, full.cells[off:])
+	}
+	if !slices.Equal(got.pads, full.pads[off:]) {
+		t.Fatalf("%s: pads = %v; want %v", what, got.pads, full.pads[off:])
+	}
+	if len(got.padSeps) == 0 || got.padSeps[0] != -1 || !slices.Equal(got.padSeps[1:], full.padSeps[off+1:]) {
+		t.Fatalf("%s: padSeps = %v; want -1 then %v", what, got.padSeps, full.padSeps[off+1:])
+	}
+	if got.header != (userBlock{}) {
+		t.Errorf("%s: header = %+v; want none", what, got.header)
+	}
+	var users []userBlock
+	for _, u := range full.userBlocks {
+		if u.start >= off {
+			users = append(users, userBlock{start: u.start - off, count: u.count})
+		}
+	}
+	if !slices.Equal(got.userBlocks, users) {
+		t.Errorf("%s: user blocks = %+v; want %+v", what, got.userBlocks, users)
+	}
+	want := slices.Clone(full.index[k:])
+	for i := range want {
+		want[i].sep.start -= off
+		want[i].rows.start -= off
+	}
+	want[0].sep = userBlock{}
+	if len(got.index) > 0 {
+		want[0].joinFrom = got.index[0].joinFrom
+	}
+	indexPartitionsLines(t, what, got)
+	if !slices.Equal(got.index, want) {
+		t.Errorf("%s: the index differs from the full walk's suffix:\n got %+v\nwant %+v", what, got.index, want)
+	}
+}
+
 // equalLines is the plain slice comparison the blink assertion needs (the house has no shared one).
 func equalLines(a, b []string) bool {
 	if len(a) != len(b) {
