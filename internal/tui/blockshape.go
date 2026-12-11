@@ -7,6 +7,8 @@ package tui
 // them ([toolBlockAt]: which block entries[i] is in, its head, end and member position). Paint, fold
 // and hit-testing ask these rather than restating the order or the group-of-one rule.
 
+import "sync/atomic"
+
 // blockShape names which shape [transcript.resolveBlock] answered with for a block — the shape
 // itself, not anything derived from it. Every value is spent by that one resolver, as the shape
 // field of the [resolvedBlock] it returns, so the enum and the decision that picks from it cannot
@@ -75,13 +77,13 @@ func sameLabelRun(entries []entry, i int) int {
 	if i < 0 || i >= len(entries) {
 		return 0
 	}
-	head := entries[i]
+	head := &entries[i]
 	if head.kind != entryToolCall || !groupable(head.tool) {
 		return 0
 	}
 	n := 1
 	for j := i + 1; j < len(entries); j++ {
-		e := entries[j]
+		e := &entries[j]
 		if e.kind != entryToolCall || e.depth != head.depth || e.tool.Label != head.tool.Label || !groupable(e.tool) {
 			break
 		}
@@ -309,6 +311,7 @@ func (b toolBlock) groupOfOne() bool {
 // is in neither shape — narration, a solo or targetless call, a background sub-agent, a workflow
 // block, an index outside the list — answers shapeEntry over [i, i+1).
 func toolBlockAt(entries []entry, i int) toolBlock {
+	toolBlockAsks.Add(1)
 	if ownGroupedAt(entries, i) {
 		if group, pos, ok := ownGroupAt(entries, i, entries[i].tool.name); ok {
 			kind := shapeSkillGroup
@@ -333,6 +336,12 @@ func toolBlockAt(entries []entry, i int) toolBlock {
 	}
 	return toolBlock{kind: shapeToolSuper, head: head, end: end, sup: sup}
 }
+
+// toolBlockAsks counts toolBlockAt calls, process-wide — [widgetMeasures]' pattern. It exists for
+// the test that pins a repaint to one shape answer per block it walks (paintcache_test.go) and is
+// read by nothing else; it is atomic because the transcript renders from parallel tests, and that
+// test reads it only when running alone.
+var toolBlockAsks atomic.Int64
 
 // groupShape is the shape answer for a member at pos of a Sub-agent or Skill group: the block
 // starts at the first member and reaches past the last member's span.

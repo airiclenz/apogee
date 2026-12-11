@@ -3637,44 +3637,30 @@ func (m *Model) seatViewportOffset() {
 	m.floorShortScreenOffset()
 }
 
-// refreshViewportAnchored re-renders the transcript and then holds ONE content line on the screen
-// row it was already drawn on — the line a motionless click landed on (mouse.go). It is the
-// anchoring half of the block-toggle rule: a block grows and shrinks BELOW its header, so pinning
-// the clicked line's row is the whole of what keeps the line under the cursor still while the body
-// appears or goes (layout.md, "Collapsed and expanded blocks").
-//
-// The repaint itself goes through refreshViewport, so the stash, the keep-if-unchanged rule and the
-// short-content padding stay stated once; what this overrides is where that path PARKED the view.
-// Its attached path ends at GotoBottom, which would yank the transcript to the tail on every
-// toggle — the human clicked a header halfway up the scrollback, not the bottom of it. The offset
-// is drawnLineAt's mapping read backwards (line = offset + row), so the clicked line lands back on
-// its own row; SetYOffset clamps, so a collapse that took the content out from under the anchor
-// settles at the bottom rather than scrolling into blank. That mapping's OTHER branch — the rows
-// the sticky header is overlaid on — can never be the one a toggle arrived through: those rows draw
-// a user block's lines, and a user block marks no click surface at all (render.go), so a resolved
-// target's line is always the offset's own.
-//
-// The park itself — the offset, its floor and the detachment — is [Model.parkAt]'s, which the
-// repaint just made fresh, so it parks over the lines that repaint laid.
-func (m *Model) refreshViewportAnchored(line, row int) {
-	m.refreshViewport()
-	m.parkAt(line, row)
-}
-
 // parkAt holds content line `line` on screen row `row` — the park a block toggle ends in
-// ([Model.refreshViewportAnchored]), and the whole of a move that changes only WHERE the reader
-// stands: the block cursor following itself off the screen ([Model.followBlockCursor]) and a
-// side-panel jump to a block ([Model.revealEntry]). It repaints first only when the stored paint is
-// stale ([Model.paintStale]); a cursor step or a jump to an already-open block moved nothing
-// renderView reads, so its lines are the lines a repaint would lay again and the scrollback is not
-// walked for them.
+// ([Model.toggleBlockAt]), and the whole of a move that changes only WHERE the reader stands: the
+// block cursor following itself off the screen ([Model.followBlockCursor]) and a side-panel jump to
+// a block ([Model.revealEntry]). It repaints first only when the stored paint is stale
+// ([Model.paintStale]); a cursor step or a jump to an already-open block moved nothing renderView
+// reads, so its lines are the lines a repaint would lay again and the scrollback is not walked for
+// them. A toggle always repaints here: every fold writer touches the transcript's generation, which
+// the frame key names, so the flip leaves the paint stale.
+//
+// It is the anchoring half of the block-toggle rule: a block grows and shrinks BELOW its header, so
+// pinning the clicked line's row is the whole of what keeps the line under the cursor still while
+// the body appears or goes (layout.md, "Collapsed and expanded blocks"). The repaint goes through
+// refreshViewport, so the stash, the keep-if-unchanged rule and the short-content padding stay
+// stated once; what this overrides is where that path PARKED the view — its attached path ends at
+// GotoBottom, which would yank the transcript to the tail on every toggle, when the human clicked a
+// header halfway up the scrollback.
 //
 // The offset is drawnLineAt's mapping read backwards (line = offset + row), so the line lands on
 // its own row; SetYOffset clamps, so a line the content cannot scroll to settles at the nearest end
-// rather than scrolling into blank. The mapping's OTHER branch — the rows the sticky header is
-// overlaid on — is the caller's to step around: a toggle never arrives through it (a user block
-// marks no click surface, render.go), and the cursor and the panel jump ask again below the header
-// after a first park.
+// rather than scrolling into blank — a collapse that took the content out from under the anchor
+// settles at the bottom. The mapping's OTHER branch — the rows the sticky header is overlaid on —
+// is the caller's to step around: a toggle never arrives through it (a user block marks no click
+// surface, render.go, so a resolved target's line is always the offset's own), and the cursor and
+// the panel jump ask again below the header after a first park.
 //
 // detached is then re-derived from where the view actually ended up, exactly as a wheel scroll
 // derives it (scrollViewport), which keeps "detached ⇔ off the bottom" total: a park holding the

@@ -897,7 +897,7 @@ func (m Model) handleMouseRelease(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) 
 // almost always no target at all. One press, one intent, the same answer at any stream rate.
 //
 // releaseRow stays a SCREEN row because the anchoring half of the rule is a screen fact: the
-// toggled line goes back on the row the pointer is resting on (refreshViewportAnchored), so what
+// toggled line goes back on the row the pointer is resting on ([Model.parkAt]), so what
 // the human is looking at holds still while the body appears or goes.
 //
 // The lookup reads the PAINT'S OWN accounting — m.lineTargets, which refreshViewport stashes from
@@ -987,7 +987,7 @@ func (m Model) toggleBlockAt(line, releaseRow int) (Model, tea.Cmd) {
 	default:
 		return m, nil
 	}
-	m.refreshViewportAnchored(line, releaseRow)
+	m.parkAt(line, releaseRow)
 	return m, nil
 }
 

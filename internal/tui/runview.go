@@ -310,7 +310,7 @@ func (m Model) pushView(level runView) Model {
 	// its own: the legend is derived at paint from the stack this just pushed ([Model.legend]), so
 	// the move sets nothing.
 	//
-	// The repaint is the move's own and stays here, beside refreshViewportAnchored: opening a view
+	// The repaint is the move's own and stays here, beside a toggle's park (parkAt): opening a view
 	// is a POSITIONING — following was re-armed above, and this is what lands the view on the run's
 	// tail — so a Model handed back from openRun is already standing on the run, rather than on a
 	// frame Update's tail has yet to settle (the moved root would miss the frame key and repaint
@@ -326,7 +326,7 @@ func (m Model) pushView(level runView) Model {
 // The level below is restored to where it was, by the rule the scroll flag already states
 // everywhere else: a reader who had scrolled AWAY from the tail gets their offset back, and the
 // invariant "detached ⇔ off the bottom" is re-derived from where that landed
-// (refreshViewportAnchored takes the same care). A reader who was FOLLOWING gets the tail — which
+// (parkAt takes the same care). A reader who was FOLLOWING gets the tail — which
 // is where the conversation has grown to while they were away, not the row the tail stood on when
 // they left.
 //

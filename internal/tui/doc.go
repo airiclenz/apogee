@@ -1415,8 +1415,9 @@
 // Outside model.go "says so" is literal: a layout() or refreshViewport() call, on any receiver,
 // carries a same-line "// geometry:" comment naming what the arm reads after it, and
 // TestArmsLeaveLayoutToTail (settled_test.go) fails on one that does not.
-// The positioning repaints keep their calls under that reading: [Model.refreshViewportAnchored]
-// (an anchored block — a toggle, whose paint always moved), the run view's [Model.pushView] (the one move in, which openRun lands
+// The positioning repaints keep their calls under that reading: a block toggle parks through
+// [Model.parkAt] (an anchored block, whose fold writer always touched the generation, so the park
+// finds its paint stale and repaints), the run view's [Model.pushView] (the one move in, which openRun lands
 // through) and [Model.upRun] (a view landed or restored, runview.go), the child-addressed send's
 // [Model.stageChildMessage] (follow-the-tail re-armed for the message just sent: a lay-out whose
 // offset seat lands it at the tail, repainting only if the frame key moved, interject.go),

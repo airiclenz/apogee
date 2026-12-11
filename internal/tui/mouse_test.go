@@ -1406,7 +1406,7 @@ func TestTranscriptToggleKeepsTheClickedHeaderRow(t *testing.T) {
 // TestTranscriptBodyClickKeepsTheAnchorRow is that same invariant asked of the rows the whole-block
 // surface added: a reader who closes a block from the bottom of its output must not have the view
 // yanked out from under them. The clicked line goes back on the screen row the pointer is resting on
-// (refreshViewportAnchored), and because a block shrinks BELOW its header, everything above the
+// (parkAt), and because a block shrinks BELOW its header, everything above the
 // pointer holds still with it — so the header is on the row it was on before the click.
 func TestTranscriptBodyClickKeepsTheAnchorRow(t *testing.T) {
 	t.Parallel()

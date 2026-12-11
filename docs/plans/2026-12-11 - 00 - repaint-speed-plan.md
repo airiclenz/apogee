@@ -49,7 +49,12 @@
 - the reading-position refactor of `viewport-position-repaints`
 - patching the bubbles textarea; `reserveWidgetCells` re-measuring preview rows
 
-## 1. Work out a tool group's shape once per block
+## 1. Work out a tool group's shape once per block — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): benchmarks, before → after (-count=3, no -race, Pi 5; a -cpuprofile each): BenchmarkPerfAuditBlocks repaint N=48 1.78 → 1.71 ms/op (5327 → 5183 allocs), N=300 3.42 → 2.96 ms/op (7036 → 6135 allocs), N=900 7.0 → 5.63 ms/op (11054 → 8354 allocs); resize N=48 8.12 → 8.14 ms, N=300 38.6 → 38.1 ms, N=900 110.8 → 109.6 ms (205316 → 202644 allocs); BenchmarkPerfAuditFold N=48 2.93 → 2.87 ms/op, N=300 4.65 → 4.19 ms/op (7614 → 6713 allocs). Profile: toolBlockAt's cumulative share of the blocks run fell from 4.05% to 0.93%, and sameLabelRun, blockFoldBy and umbrellaIsLarge left the hot list.
+NOTES (2026-12-11): the counter is `toolBlockAsks` (blockshape.go, atomic.Int64 after widgetMeasures); its test is TestBlockShapeIsAskedOncePerWalkedBlock (paintcache_test.go, not parallel, named to fall under the Acceptance's `BlockShape` pattern). It counts walked blocks from paintWalk and pins a cold paint, an all-hit repaint and a repaint after a shared-fold flip; on the old umbrella path it reads 12 asks for 8 walked blocks.
+NOTES (2026-12-11): resolveGroup asks `pos == 0 && blockFoldedOf(b)` instead of `blockFolded(head)`: pos == 0 is exactly head == b.head for a group, so a member further in still answers open. The fold actions' head-taking wrappers (blockFoldBy, blockFolded, umbrellaIsLarge) keep their behaviour and now delegate to the Of variants.
+NOTES (2026-12-11): pre-existing gap in the test oracle, not fixed: coldRender (paintcache_test.go) copies toolsOpen and toolsFoldOver but not toolsAutoCollapse, so under auto-collapse its frame differs from a warm render of the same transcript. The new counter test therefore makes no oracle comparison.
 
 **What:**
 **Goal:** a repaint resolves each tool block's shape (`toolBlockAt`) once per block and its fold state once per block; the key walkers read entries by pointer; `refreshViewportAnchored` no longer exists and its caller parks through `parkAt`; every frame equals a nil-cache full repaint.

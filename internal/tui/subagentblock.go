@@ -34,7 +34,7 @@ const subAgentToolName = "sub_agent"
 // (a child that failed before its first event) — either way the head is an ordinary tool block with
 // nothing behind it, and renderView paints it as one.
 func subAgentSpan(entries []entry, i int) int {
-	head := entries[i]
+	head := &entries[i]
 	if !head.headsRun() && !head.headsWorkflow() {
 		return 0
 	}

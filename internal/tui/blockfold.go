@@ -176,10 +176,18 @@ func (t *transcript) setToolsFoldOver(n int) bool {
 // umbrella, answers false.
 func (t *transcript) umbrellaIsLarge(head int) bool {
 	b := toolBlockAt(t.entries, head)
-	if b.kind != shapeToolSuper || b.head != head {
+	if b.head != head {
 		return false
 	}
-	return t.toolsFoldOver > 0 && len(b.sup) > t.toolsFoldOver
+	return t.umbrellaIsLargeOf(b)
+}
+
+// umbrellaIsLargeOf is [transcript.umbrellaIsLarge] asked of a shape answer the caller already holds
+// — the painter's ([transcript.resolveBlock]) — so a repaint resolves each block's shape once
+// rather than once per fold question. It answers for the block's own head; a block that is no
+// umbrella answers false.
+func (t *transcript) umbrellaIsLargeOf(b toolBlock) bool {
+	return b.kind == shapeToolSuper && t.toolsFoldOver > 0 && len(b.sup) > t.toolsFoldOver
 }
 
 // blockFoldRule names which rule decides an umbrella's fold ([transcript.blockFoldBy]) — the
@@ -221,23 +229,36 @@ const (
 // foldByNone, as does every index in no foldable block.
 func (t *transcript) blockFoldBy(head int) blockFoldRule {
 	block := toolBlockAt(t.entries, head)
-	if !block.foldable() || block.head != head {
+	if block.head != head {
 		return foldByNone
 	}
-	headEntry := t.entries[head]
+	return t.blockFoldByOf(block)
+}
+
+// blockFoldByOf is [transcript.blockFoldBy] asked of a shape answer the caller already holds — the
+// painter's ([transcript.resolveBlock], [transcript.resolveGroup]) — so a repaint resolves each
+// block's shape once rather than once per fold question. It answers for the block's own head
+// ([toolBlock.head]): the caller asks it only where it stands on that head, and a block that folds
+// as none answers foldByNone.
+func (t *transcript) blockFoldByOf(block toolBlock) blockFoldRule {
+	if !block.foldable() {
+		return foldByNone
+	}
+	headEntry := &t.entries[block.head]
 	switch {
-	case t.toolsAutoCollapse && !headEntry.foldTouched && t.blockSettled(head, block.end):
+	case t.toolsAutoCollapse && !headEntry.foldTouched && t.blockSettled(block.head, block.end):
 		return foldBySettled
 	case headEntry.foldTouched && headEntry.foldOwn:
 		return foldByHead
-	case block.kind == shapeToolSuper && t.umbrellaIsLarge(head):
+	case t.umbrellaIsLargeOf(block):
 		return foldByShared
 	}
 	return foldByHead
 }
 
 // blockFolded reports whether the umbrella headed by entries[head] stands folded to its header
-// line — the one question the painter asks of a Tools umbrella (render.go's resolveBlock) — as the
+// line — the one question the painter asks of a Tools umbrella, of the shape answer it holds
+// ([transcript.blockFoldedOf], render.go's resolveBlock) — as the
 // rule [transcript.blockFoldBy] names answers it: a settled, untouched block under
 // auto-collapse is folded — from the moment its run's reply text first shows past it, and through
 // a call joining it after a stream reset, unless a member waits on the human
@@ -249,13 +270,23 @@ func (t *transcript) blockFoldBy(head int) blockFoldRule {
 // and follows the flag again if the threshold is raised back over it. An index heading no umbrella
 // answers false.
 func (t *transcript) blockFolded(head int) bool {
-	switch t.blockFoldBy(head) {
+	block := toolBlockAt(t.entries, head)
+	if block.head != head {
+		return false
+	}
+	return t.blockFoldedOf(block)
+}
+
+// blockFoldedOf is [transcript.blockFolded] asked of a shape answer the caller already holds, for
+// [transcript.blockFoldByOf]'s reason and on its terms: it answers for the block's own head.
+func (t *transcript) blockFoldedOf(block toolBlock) bool {
+	switch t.blockFoldByOf(block) {
 	case foldBySettled:
 		return true
 	case foldByShared:
 		return !t.toolsOpen
 	case foldByHead:
-		return t.entries[head].folded
+		return t.entries[block.head].folded
 	}
 	return false
 }
@@ -302,7 +333,7 @@ func (t *transcript) blockSettled(head, end int) bool {
 	depth := t.entries[head].depth
 	passed, waiting, finished := false, false, true
 	for i := head; i < end; i++ {
-		e := t.entries[i]
+		e := &t.entries[i]
 		if e.depth != depth {
 			continue
 		}

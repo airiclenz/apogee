@@ -1554,6 +1554,65 @@ func TestWidgetCellsAreMeasuredOncePerPaintedBlock(t *testing.T) {
 	}
 }
 
+// A repaint asks each block it walks for its shape ONCE: resolveBlock answers the shape
+// (toolBlockAt) at the walk's index and asks the fold of that answer, rather than re-deriving it
+// for the size and the fold questions — which asked it up to three times more per umbrella and
+// once more per group. It is counted per walked block, not per tool block: an ordinary entry
+// asks the shape too, and answers that it is none. The fixture holds an umbrella of one
+// same-label row, a LARGE umbrella of two rows, a two-member delegation group and a lone collapsed
+// run, under auto-collapse, so every fold rule is asked. Not parallel: toolBlockAsks is
+// process-wide, and a neighbour's render would be counted as this one's.
+func TestBlockShapeIsAskedOncePerWalkedBlock(t *testing.T) {
+	th := newTheme(scheme.Default())
+	const width = 100
+	tr := &transcript{toolsAutoCollapse: true, toolsFoldOver: 1}
+	delegate := func(spawn string) {
+		delegationCall(tr, "", spawn, "scout-"+spawn, "scout "+spawn, 0)
+		for k := range 3 {
+			delegatedRead(tr, spawn, fmt.Sprintf("%s-r%d", spawn, k), fmt.Sprintf("%s-%d.go", spawn, k), 1)
+		}
+	}
+	tr.addUser("question", nil)
+	delegate("a") // the group: two adjacent delegations
+	delegate("b")
+	tr.apply(domain.MessageEvent{Text: "answer"})
+	readCall(tr, "u1", "x.go", 1, 5, 0) // a one-row umbrella: two same-label reads
+	readCall(tr, "u2", "y.go", 1, 5, 0)
+	tr.apply(domain.MessageEvent{Text: "more"})
+	readCall(tr, "m1", "z.go", 1, 5, 0) // a large umbrella: a read row and a terminal row
+	runCall(tr, "m2", "go test", "ok", 0)
+	tr.apply(domain.MessageEvent{Text: "then"})
+	delegate("c") // a lone collapsed run
+
+	walked := paintWalk(t, tr)
+	shapes := map[blockShape]int{}
+	for _, b := range walked {
+		shapes[b.shape]++
+	}
+	if shapes[shapeToolSuper] != 2 || shapes[shapeSubAgentGroup] < 2 {
+		t.Fatalf("setup: the walk resolved %v; want two umbrellas and both delegation groups", shapes)
+	}
+	asked := func(f func()) int64 {
+		before := toolBlockAsks.Load()
+		f()
+		return toolBlockAsks.Load() - before
+	}
+	paint := func() { tr.renderView(th, width, false, breadcrumbHint) }
+	for _, step := range []struct {
+		what   string
+		before func()
+	}{
+		{"a cold paint", func() {}},
+		{"an all-hit repaint", func() {}},
+		{"a repaint after the shared fold flipped", func() { tr.setToolsOpen(!tr.toolsOpen) }},
+	} {
+		step.before()
+		if got := asked(paint); got != int64(len(walked)) {
+			t.Errorf("%s asked the shape %d times; want once per walked block, %d", step.what, got, len(walked))
+		}
+	}
+}
+
 // The stored widths change nothing the reserve decides: over wide and narrow viewports, and under
 // either painter measure (WcWidth before a terminal answers mode 2027, GraphemeWidth after), the
 // reserved lines, targets and spans equal what measuring every line of the cold paint where it stands

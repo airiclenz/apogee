@@ -1277,7 +1277,7 @@ func (t *transcript) resolveBlock(head int, in paintInput, width int, blink bool
 		sup := b.sup
 		covers := t.entries[b.head:b.end]
 		live := anyOpenEntry(covers)
-		fold := umbrellaFold{large: t.umbrellaIsLarge(b.head), folded: t.blockFolded(b.head)}
+		fold := umbrellaFold{large: t.umbrellaIsLargeOf(b), folded: t.blockFoldedOf(b)}
 		groupOfOne := b.groupOfOne()
 		// The head record's level, read here so draw closes over an int and not the record.
 		depth := in.depth
@@ -1451,8 +1451,9 @@ func (t *transcript) resolveGroup(head int, in paintInput, width int, blink bool
 	root paintRoot, buf []paintInput, b toolBlock) resolvedBlock {
 	grp, pos := b.group, b.pos
 	// Only the group's first block carries the header, and so only it can stand folded: a member
-	// further in is no block's head (toolBlockAt), so it answers open.
-	folded := t.blockFolded(head)
+	// further in is no block's head (toolBlockAt), so it answers open. The fold is asked of the
+	// shape answer resolveBlock already holds, never re-derived from head.
+	folded := pos == 0 && t.blockFoldedOf(b)
 	end := len(grp) - 1
 	for k := pos; k < len(grp) && !folded; k++ {
 		if t.entries[grp[k].at].expanded {
