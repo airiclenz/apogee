@@ -79,7 +79,13 @@ NOTES (2026-12-11): the new -race test `TestBackground_ALaunchRacesTheRehomeClea
 - `go vet ./internal/agent/ ./internal/tui/`
 **Commit:** `fix(agent): copy what a background launch reads under the bind lock`
 
-## 3. /bg and the ctrl+r re-run start at once while the model works
+## 3. /bg and the ctrl+r re-run start at once while the model works — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): `canLaunchBg` was narrowed, not retired: it now reads `!holding(holdsBlockingBgLaunch) && !hasQueuedCommands`, with the new group `holdsBlockingBgLaunch = holdBgLaunch | holdGitAction`. `engineHolds.commandRunnable` answers a `/bg` line with `canLaunchBg` before the general rule, so the `whileRunning` flag `/bg` now carries only removes the menu tag and never lets a second launch take the hold twice. `TestEngineHolds_Questions` gains `launchesBg: true` on the worker-running, awaiting-approval and worker+actuation rows and `false` on the command-queued row, and every row now also checks that `commandRunnable(/bg)` agrees with `canLaunchBg`.
+NOTES (2026-12-11): added a `bgVerb = "bg"` constant (commandrun.go), used by the command table row, the `/bg` branch in `commandRunnable` and the `actuationBlocked(bgVerb)` call in workflowsVerb, replacing the `"bg"` literal there. New wording of `workflowRerunNotIdle`: "a re-run waits for the /bg launch, git action or queued command ahead of it — press ^r again once it lands".
+NOTES (2026-12-11): `TestBgLaunchKeepsARebindStashedPastAnExchangeEnd` now starts its stub worker before typing `/bg`, which is the order a real mid-Turn launch has, instead of forcing a worker under a launch already in flight. Its comment is restated to match. `interject_test.go` is listed in the plan but needed no change: `TestCommandWhileRunningIsQueued` stays green as written.
+NOTES (2026-12-11): consequential edit — internal/tui/interject.go: made necessary by marking /bg runnable mid-Turn (the stageInterjection and stageCommand docs said only reporting lines run on the spot).
+NOTES (2026-12-11): pre-existing, not changed: the launch predicate does not test `holdQuitting`, so a `/bg` typed during a quit that waits for the worker to end now launches instead of queueing (and the queue is dropped at exit anyway). A `/bg` at idle under a deferred quit already launched before this item.
 
 **What:** Recast at the regression check (2026-12-11). Depends on item 2.
 **Goal:** `/bg` typed while a Turn runs calls `StartRecipe` at once with no `queued command:` row and no "runs at idle" tag in the menu; the `/workflows` ctrl+r re-run calls `RerunFailed` at once mid-Turn instead of noting `workflowRerunNotIdle`; while a `/bg` launch or a git action already holds (`holdBgLaunch|holdGitAction`) or a command is queued, a second `/bg` is still queued exactly as today, and a ctrl+r re-run is refused with a note (a key chord has no queue).

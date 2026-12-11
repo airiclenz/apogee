@@ -13,7 +13,10 @@ const (
 	// holdActuation: a launcher verb is in flight and the server the engine dials is restarting
 	// under it (the actuation latch, ADR 0029).
 	holdActuation
-	// holdBgLaunch: a /bg launch is reading the Agent off the loop (foldBgStarted releases it).
+	// holdBgLaunch: a /bg launch or a /workflows ^r re-run is reading the Agent off the loop
+	// (foldBgStarted releases it). It may stand beside a running Turn: the launch copies what it
+	// reads under the Agent's bind lock, so it races no Step, while the worker keeps its own rebind,
+	// wake and queueing rules.
 	holdBgLaunch
 	// holdSessionLoad: a /sessions load is restoring the engine.
 	holdSessionLoad
@@ -44,8 +47,13 @@ const (
 	holdsOwningEngine = holdWorker | holdActuation
 	// holdsTakingAgent are the holds under which a verb driven now would race something reading
 	// or driving the Agent — or, for a git action, changing the workspace under it: an idle-only
-	// command or a second /bg launch waits for them.
+	// command waits for them.
 	holdsTakingAgent = holdWorker | holdBgLaunch | holdGitAction
+	// holdsBlockingBgLaunch are the holds a /bg launch or a ^r re-run waits out: another launch still
+	// reading the Agent, whose hold would be taken twice, or a git action rewriting the workspace the
+	// launched workflow reads. A worker is not among them — the launch reads the Agent under its bind
+	// lock, so it starts beside a running Turn.
+	holdsBlockingBgLaunch = holdBgLaunch | holdGitAction
 	// holdsBlockingRebind are the holds under which Agent.Rebind, idle-only by construction, must
 	// be stashed for the boundary rather than applied.
 	holdsBlockingRebind = holdsOwningEngine | holdBgLaunch
@@ -147,9 +155,14 @@ func (h engineHolds) holding(group engineHold) bool {
 }
 
 // commandRunnable reports whether parsed's verb may be driven now: every verb while nothing takes
-// the Agent, and only the reporting lines (parsedInput.safeWhileRunning) while a worker or a /bg
-// launch does. The name is [Model.commandRunnable]'s (ADR 0027 decision 6).
+// the Agent, and only the reporting lines (parsedInput.safeWhileRunning) while a worker, a /bg
+// launch or a git action does. /bg answers to its own question instead (canLaunchBg): it runs
+// beside a worker, and waits — queued — only behind another launch, a git action or a command
+// already queued. The name is [Model.commandRunnable]'s (ADR 0027 decision 6).
 func (h engineHolds) commandRunnable(parsed parsedInput) bool {
+	if parsed.command == bgVerb {
+		return h.canLaunchBg()
+	}
 	return !h.holding(holdsTakingAgent) || parsed.safeWhileRunning()
 }
 
@@ -178,9 +191,11 @@ func (h engineHolds) canEditConfigExternally() bool {
 	return !h.holding(holdsOwningEngine)
 }
 
-// canLaunchBg reports whether a /bg launch may start now: nothing else takes the Agent.
+// canLaunchBg reports whether a /bg launch or a ^r re-run may start now — a running Turn
+// included: no other launch or git action holds (holdsBlockingBgLaunch), and no command is queued,
+// so a launch typed behind a queued command runs after it, FIFO (ADR 0025 D10, amended 2026-09-14).
 func (h engineHolds) canLaunchBg() bool {
-	return !h.holding(holdsTakingAgent)
+	return !h.holding(holdsBlockingBgLaunch) && !h.hasQueuedCommands
 }
 
 // quiescent reports whether nothing this session owns is in flight, the fact the Gate holds a due

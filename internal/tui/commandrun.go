@@ -45,10 +45,12 @@ func (m Model) refuseUnknownSlash(parsed parsedInput) (tea.Model, tea.Cmd) {
 // At a quiescent boundary every verb is runnable. While a worker owns the engine (m.busy() — the
 // same predicate that decides whether Esc stops something), or a /bg launch is reading it off the
 // loop (holdBgLaunch — an idle state whose engine is still not the loop's to mutate), only the
-// reporting lines are: parsedInput.safeWhileRunning owns which those are, and it is deliberately
-// asked about the parsed LINE rather than the bare verb, because "/confine" and "/confine off" are
-// the same verb and only one of them is a report. The rule itself is the hold set's
-// ([engineHolds.commandRunnable]).
+// reporting lines — and /bg, which starts beside a worker — are: parsedInput.safeWhileRunning owns
+// which those are, and it is deliberately asked about the parsed LINE rather than the bare verb,
+// because "/confine" and "/confine off" are the same verb and only one of them is a report. A /bg
+// line answers to the launch question instead (engineHolds.canLaunchBg), so it queues behind
+// another launch, a git action or a queued command, never behind a worker. The rule itself is the
+// hold set's ([engineHolds.commandRunnable]).
 func (m Model) commandRunnable(parsed parsedInput) bool {
 	return m.engineHolds().commandRunnable(parsed)
 }
@@ -378,7 +380,7 @@ func (m *Model) resetSessionBoards() {
 // nothing — the table is the authority, as it is for every other reader of a row.
 //
 // It is reached at stateIdle — where the engine is quiescent and ClearContext/Compact are safe to
-// launch — OR, for a reporting line alone, while a worker runs. Its callers own that gate
+// launch — OR, for a reporting line or a /bg launch alone, while a worker runs. Its callers own that gate
 // ([Model.commandRunnable]); by the time a verb arrives here it is either at a boundary or
 // boundary-FREE — a line that is neither is queued (queueCommand) and arrives here at the next
 // idle instead. The verbs that can arrive mid-run are boundary-free by inspection: /version and
@@ -388,8 +390,10 @@ func (m *Model) resetSessionBoards() {
 // ask while a Step dispatches (agent.go — the SetMode class). /effort belongs to that last class in
 // both of its halves: the verb itself only opens a popup, and the accept behind it drives two doors
 // the Agent serves under that same RWMutex, writing an override that is read when the NEXT request
-// is built — so the Turn already in flight is untouched (ADR 0050). Everything else is idle-only
-// and waits in deferredCommands until it may get here.
+// is built — so the Turn already in flight is untouched (ADR 0050). /bg is boundary-free for the
+// same reason: its launch runs off the loop and the engine copies what it reads under the Agent's
+// bind lock (runBg). Everything else is idle-only and waits in deferredCommands until it may get
+// here.
 //
 // It never touches the editor: the CALLER has already put the box where it belongs, and the two
 // callers disagree on purpose. A whole-input invocation arrives from submit, which empties the box
@@ -597,6 +601,11 @@ func (m Model) foldCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 	return m.drainThenFlush(cmd)
 }
 
+// bgVerb is /bg's command verb, read by the command table, the launch gate the hold set asks of a
+// /bg line ([engineHolds.commandRunnable]) and the actuation latch the ^r re-run shares with it
+// (workflowsVerb).
+const bgVerb = "bg"
+
 // The notes /bg answers with (ADR 0089 D1): the id of the workflow it started, or — when the line
 // names no recipe skill — a refusal listing the recipe skills there are.
 const (
@@ -621,12 +630,17 @@ type bgStartedMsg struct {
 // The launch runs in a tea.Cmd rather than on this loop, because it opens the workflow's folder on
 // disk; the context it is handed is the program's, never an Exchange's, since the running workflow
 // lives under a context the engine's manager owns, which the conversation's esc never reaches
-// (ADR 0089 D5). /bg is idle-only, so no worker drives the engine when the launch starts, and the
-// launch is latched until its answer folds (holdBgLaunch, released by foldBgStarted) the way a
-// /sessions load is: while the Cmd reads the Agent, a heartbeat's rebind is stashed, a wake is held
-// and every idle-only command — a second /bg among them — is queued, so no idle-only mutator runs
+// (ADR 0089 D5). /bg runs while the model works as well as at idle: the engine copies what the
+// launch reads under the Agent's bind lock, so a running Turn's Steps — a Server fallback rehome
+// among them — never race it. A /bg typed while another launch or a git action holds, or behind a
+// queued command, is queued instead (canLaunchBg, read through commandRunnable), so the latch below
+// is never taken twice. The launch is latched until its answer folds (holdBgLaunch, released by
+// foldBgStarted) the way a /sessions load is: while the Cmd reads the Agent, a heartbeat's rebind is
+// stashed, a wake is held and every idle-only command is queued, so no idle-only mutator runs
 // against the launch-time snapshot; every Exchange opener refuses or waits with the launch's note
-// (exchangeRefusal), so no Exchange opens while the launch reads the Agent either.
+// (exchangeRefusal), so no Exchange opens while the launch reads the Agent either — a running
+// Turn's own Steps go on, and its completion flush, turned away under the latch, goes once
+// foldBgStarted releases it (flushAfterFold).
 func (m Model) runBg(rest string) (tea.Model, tea.Cmd) {
 	token, text := cutToken(rest)
 	id, named := strings.CutPrefix(token, "/")
@@ -652,8 +666,10 @@ func (m Model) runBg(rest string) (tea.Model, tea.Cmd) {
 // loop's again — binds a rebind a beat stashed meanwhile (releaseEngine, unless a worker or an
 // actuation still holds the engine) and runs the commands queued behind the launch, in order. No
 // worker can have started meanwhile — every Exchange opener refuses or waits while the launch holds
-// the engine (exchangeRefusal) — though releaseEngine and the drain still defer to one (finishWorker). A
-// held wake is tried by the Update tail (wakeAfterFold).
+// the engine (exchangeRefusal) — but a launch typed mid-Turn runs beside the worker that was already
+// there, so releaseEngine and the drain defer to it, and its own end (finishWorker) binds and drains
+// instead. A held wake and a turned-away completion flush are tried by the Update tail
+// (wakeAfterFold, flushAfterFold).
 func (m Model) foldBgStarted(msg bgStartedMsg) (tea.Model, tea.Cmd) {
 	m.holds.release(holdBgLaunch)
 	if msg.err != nil {

@@ -586,9 +586,8 @@ func TestWorkflowsViewCtrlXStopsTheShownWorkflow(t *testing.T) {
 	}
 }
 
-// In a workflow's detail ^r re-runs its failed items: at idle the launch goes off the loop under the
-// /bg latch and folds as a /bg launch does; while a Turn runs it is refused with a note and the
-// engine is not reached.
+// In a workflow's detail ^r re-runs its failed items: the launch goes off the loop under the /bg
+// latch and folds as a /bg launch does — at idle, and at once while a Turn runs.
 func TestWorkflowsViewCtrlRRerunsTheFailedItems(t *testing.T) {
 	t.Parallel()
 	if workflowRerunKey != "ctrl+r" || workflowStopKey != "ctrl+x" {
@@ -617,12 +616,58 @@ func TestWorkflowsViewCtrlRRerunsTheFailedItems(t *testing.T) {
 
 	busy := m
 	busy.state = stateRunning
-	busy = workflowsVerbStep(t, busy, keyCtrl('r'))
-	if _, reruns := eng.workflowActions(); len(reruns) != 1 {
-		t.Errorf("a ^r mid-Turn reached the engine: reruns = %v", reruns)
+	busy, cmd = stepCmd(t, busy, keyCtrl('r'))
+	if !busy.holds.has(holdBgLaunch) {
+		t.Error("a ^r mid-Turn did not latch the launch")
 	}
-	if note := lastNote(busy); note != workflowRerunNotIdle {
-		t.Errorf("a ^r mid-Turn noted %q, want %q", note, workflowRerunNotIdle)
+	for _, msg := range cmdMsgs(cmd) {
+		busy, _ = stepCmd(t, busy, msg)
+	}
+	if _, reruns := eng.workflowActions(); !slices.Equal(reruns, []string{id, id}) {
+		t.Errorf("reruns = %v, want a second re-run of %s started mid-Turn", reruns, id)
+	}
+	if busy.holds.has(holdBgLaunch) || busy.state != stateRunning {
+		t.Errorf("latched %v in state %v; want the latch released and the Turn still running",
+			busy.holds.has(holdBgLaunch), busy.state)
+	}
+}
+
+// ^r is a chord with no queue to wait in, so while another launch or a git action holds, or a
+// command is queued ahead of it, it is refused with workflowRerunNotIdle and the engine is not
+// reached — mid-Turn or not.
+func TestWorkflowsViewCtrlRRerunRefusedBehindALaunchAGitActionOrAQueuedCommand(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		setup func(*Model)
+	}{
+		{"a /bg launch in flight", func(m *Model) { m.holds.hold(holdBgLaunch) }},
+		{"a git action running", func(m *Model) { m.holds.hold(holdGitAction) }},
+		{"a command queued mid-Turn", func(m *Model) {
+			m.state = stateRunning
+			m.deferredCommands = []parsedInput{parseInput("/clear", nil)}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			m := workflowsPaneModel(t, workflowsAtDetail)
+			eng := m.eng.(*fakeEngine)
+			c.setup(&m)
+			latched := m.holds.has(holdBgLaunch)
+
+			m = workflowsVerbStep(t, m, keyCtrl('r'))
+
+			if _, reruns := eng.workflowActions(); len(reruns) != 0 {
+				t.Errorf("a refused ^r reached the engine: reruns = %v", reruns)
+			}
+			if m.holds.has(holdBgLaunch) != latched {
+				t.Errorf("a refused ^r changed the launch latch to %v", m.holds.has(holdBgLaunch))
+			}
+			if note := lastNote(m); note != workflowRerunNotIdle {
+				t.Errorf("a refused ^r noted %q, want %q", note, workflowRerunNotIdle)
+			}
+		})
 	}
 }
 

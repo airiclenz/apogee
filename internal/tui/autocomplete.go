@@ -466,8 +466,9 @@ const idleOnlyTag = "— runs at idle"
 // already stood first in the alphabetical table.
 //
 // busy says a worker owns the engine, which is what fills the tag cell: the verbs
-// commandSpec.whileRunning marks as reporting-only leave it empty (they run right here), every other
-// row carries the tag and is queued to run at the next idle if accepted. The tag is a property of the
+// commandSpec.whileRunning marks as safe mid-run — the reporting verbs, and /bg, whose launch starts
+// beside a running Turn — leave it empty (they run right here), every other row carries the tag and
+// is queued to run at the next idle if accepted. The tag is a property of the
 // MOMENT, not of the verb, so it is a parameter rather than a second table column. At idle no row
 // fills that cell at all and the whole column collapses (layoutPopupRow), costing the pane nothing.
 //

@@ -1195,6 +1195,131 @@ func TestBgLaunchQueuesIdleOnlyCommandsUntilItLands(t *testing.T) {
 	}
 }
 
+// runningRecipeModel is runningModel over eng and the recipe catalog: a Turn in flight, with the
+// /audit recipe a /bg line can launch.
+func runningRecipeModel(t *testing.T, eng *fakeEngine) Model {
+	t.Helper()
+	m := newTestModelEng(t, eng, recipeOpts())
+	m.input.SetValue("open the exchange")
+	m, _ = stepCmd(t, m, keyEnter())
+	if m.state != stateRunning {
+		t.Fatalf("precondition: state = %v, want running", m.state)
+	}
+	return m
+}
+
+// /bg typed while the model works starts its launch at once — no "queued command" row, no
+// "— runs at idle" tag on its menu row — and the Turn runs on beside it.
+func TestBgWhileTheModelWorksStartsAtOnce(t *testing.T) {
+	t.Parallel()
+	eng := &fakeEngine{startRecipeFn: func(context.Context, domain.RecipeLaunch) (string, error) {
+		return testWorkflowID, nil
+	}}
+	m := runningRecipeModel(t, eng)
+
+	m = runBgLine(t, m, "/bg /audit internal/")
+
+	if want := []domain.RecipeLaunch{{SkillID: "audit", Text: "internal/", Background: true}}; !reflect.DeepEqual(eng.launches(), want) {
+		t.Fatalf("StartRecipe calls = %+v, want %+v", eng.launches(), want)
+	}
+	if len(m.deferredCommands) != 0 || strings.Contains(plain(m.View()), "queued command") {
+		t.Errorf("queued commands = %v; want the /bg run, not queued", commandLines(m))
+	}
+	if m.state != stateRunning || m.holds.has(holdBgLaunch) {
+		t.Errorf("state %v, latched %v; want the Turn still running and the latch released", m.state, m.holds.has(holdBgLaunch))
+	}
+	assertLastNote(t, m, "started "+testWorkflowID+" in the background")
+	for _, item := range commandSuggestions(bgVerb, m.busy(), false) {
+		if item.value == bgVerb && item.cells[2] != "" {
+			t.Errorf("the /bg row is tagged %q mid-Turn, want no tag", item.cells[2])
+		}
+	}
+}
+
+// While the model works a second /bg still queues behind a launch that holds: the latch is never
+// taken twice. The queued /bg waits for the Turn's end too — the drain runs only at idle — and
+// launches there.
+func TestBgWhileTheModelWorksQueuesBehindAHeldLaunch(t *testing.T) {
+	t.Parallel()
+	eng := &fakeEngine{startRecipeFn: func(context.Context, domain.RecipeLaunch) (string, error) {
+		return testWorkflowID, nil
+	}}
+	m := runningRecipeModel(t, eng)
+
+	m.input.SetValue("/bg /audit a")
+	m, first := stepCmd(t, m, keyEnter()) // the launch Cmd is held: the launch is still in flight
+	m = stageRow(t, m, "/bg /audit b")
+
+	if got := commandLines(m); !reflect.DeepEqual(got, []string{"/bg /audit b"}) {
+		t.Fatalf("queued commands = %v, want the second /bg queued behind the held launch", got)
+	}
+	for _, msg := range cmdMsgs(first) {
+		if started, ok := msg.(bgStartedMsg); ok {
+			m = step(t, m, started)
+		}
+	}
+	if len(m.deferredCommands) != 1 || m.holds.has(holdBgLaunch) {
+		t.Fatalf("queued %d, latched %v; want the second /bg still queued while the Turn runs",
+			len(m.deferredCommands), m.holds.has(holdBgLaunch))
+	}
+
+	m = step(t, m, exchangeDoneMsg{})
+
+	if len(m.deferredCommands) != 0 || !m.holds.has(holdBgLaunch) {
+		t.Errorf("queued %d, latched %v; want the second /bg launching at the Turn's end",
+			len(m.deferredCommands), m.holds.has(holdBgLaunch))
+	}
+}
+
+// A /bg typed behind a command already queued mid-Turn queues behind it (ADR 0025 D10, amended
+// 2026-09-14): at the Turn's end the /clear runs first, then the /bg launches.
+func TestBgWhileTheModelWorksQueuesBehindAQueuedCommand(t *testing.T) {
+	t.Parallel()
+	eng := &fakeEngine{startRecipeFn: func(context.Context, domain.RecipeLaunch) (string, error) {
+		return testWorkflowID, nil
+	}}
+	m := runningRecipeModel(t, eng)
+	m = stageRow(t, m, "/clear")
+
+	m = stageRow(t, m, "/bg /audit a")
+
+	if got := commandLines(m); !reflect.DeepEqual(got, []string{"/clear", "/bg /audit a"}) {
+		t.Fatalf("queued commands = %v, want the /bg queued behind the /clear", got)
+	}
+
+	m = step(t, m, exchangeDoneMsg{})
+
+	if eng.clearCalls != 1 || !m.holds.has(holdBgLaunch) || len(m.deferredCommands) != 0 {
+		t.Errorf("clear calls %d, latched %v, queued %d; want the /clear run and then the /bg launched",
+			eng.clearCalls, m.holds.has(holdBgLaunch), len(m.deferredCommands))
+	}
+}
+
+// A Turn that ends while a mid-Turn /bg launch is still in flight turns its completion flush away
+// under the launch's note; the staged row goes out once the launch lands (flushAfterFold).
+func TestBgWhileTheModelWorksFlushesStagedRowsOnceTheLaunchLands(t *testing.T) {
+	t.Parallel()
+	eng := &fakeEngine{startRecipeFn: func(context.Context, domain.RecipeLaunch) (string, error) {
+		return testWorkflowID, nil
+	}}
+	m := runningRecipeModel(t, eng)
+	m.input.SetValue("/bg /audit a")
+	m, _ = stepCmd(t, m, keyEnter()) // the launch Cmd is held: the launch is still in flight
+	m = stageRow(t, m, "and the docs")
+
+	m = step(t, m, exchangeDoneMsg{})
+
+	assertFlushHeld(t, m, "under the launch")
+	assertLastNote(t, m, bgLaunchHoldNote)
+	if !m.flushPending {
+		t.Error("the turned-away flush left no retry pending")
+	}
+
+	m = step(t, m, bgStartedMsg{id: testWorkflowID})
+
+	assertFlushed(t, m, "and the docs")
+}
+
 // A background workflow that ends while a /bg launch is in flight does not wake the agent beside
 // the launch: the wake is held and tried when the launch lands.
 func TestBgLaunchHoldsAWakeUntilItLands(t *testing.T) {
@@ -1220,8 +1345,9 @@ func TestBgLaunchHoldsAWakeUntilItLands(t *testing.T) {
 
 // An Exchange that ends while a /bg launch is in flight is not the boundary a stashed rebind waits
 // for: finishWorker driving the rebind there would meet the launch-time snapshot still reading the
-// Agent. A typed message no longer opens such an Exchange — submit refuses it under the launch
-// (TestSendDuringBgLaunch) — so the overlap is forced here to pin finishWorker's own deferral. The
+// Agent. A typed message cannot open such an Exchange — submit refuses it under the launch
+// (TestSendDuringBgLaunch) — but a /bg typed while the model works launches beside the worker
+// already running, which is the overlap pinned here, with a stub standing in for that worker. The
 // stash stands until the launch lands.
 func TestBgLaunchKeepsARebindStashedPastAnExchangeEnd(t *testing.T) {
 	t.Parallel()
@@ -1235,9 +1361,12 @@ func TestBgLaunchKeepsARebindStashedPastAnExchangeEnd(t *testing.T) {
 	m := newTestModelEng(t, eng, opts)
 	m = foldBeatMsg(t, m, upBeat("test-model", 32768)) // the baseline binding, at idle
 
+	startStubWorker(t, &m) // the Turn the /bg is typed into
 	m.input.SetValue("/bg /audit internal/")
 	m, _ = stepCmd(t, m, keyEnter()) // the launch Cmd is held: the launch is still in flight
-	startStubWorker(t, &m)           // forced: a worker driving the engine while the launch is in flight
+	if !m.holds.has(holdBgLaunch) {
+		t.Fatal("the mid-Turn /bg took no launch hold")
+	}
 	m = foldBeatMsg(t, m, upBeat("new-model", 16384))
 	m = step(t, m, exchangeDoneMsg{})
 

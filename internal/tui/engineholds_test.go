@@ -15,7 +15,7 @@ type engineAnswers struct {
 	rebinds         bool
 	beatCounts      bool
 	editsConfig     bool
-	launchesBg      bool
+	launchesBg      bool // canLaunchBg — and commandRunnable for a /bg line, which must agree
 	isQuiescent     bool
 	resumesWorkflow bool
 	wakes           bool
@@ -42,6 +42,7 @@ func TestEngineHolds_Questions(t *testing.T) {
 
 	idleOnly := parseInput("/clear", nil)
 	report := parseInput("/version", nil)
+	bg := parseInput("/bg /audit a", nil)
 	tests := []struct {
 		name  string
 		setup func(*Model)
@@ -55,12 +56,16 @@ func TestEngineHolds_Questions(t *testing.T) {
 		{
 			name:  "worker running",
 			setup: func(m *Model) { m.state = stateRunning },
-			want:  engineAnswers{runsReport: true, startsMCPDials: true, opensExchange: true, fetchesGit: true},
+			want: engineAnswers{
+				runsReport: true, launchesBg: true, startsMCPDials: true, opensExchange: true, fetchesGit: true,
+			},
 		},
 		{
 			name:  "worker blocked on an approval",
 			setup: func(m *Model) { m.state = stateAwaitingApproval },
-			want:  engineAnswers{runsReport: true, startsMCPDials: true, opensExchange: true, fetchesGit: true},
+			want: engineAnswers{
+				runsReport: true, launchesBg: true, startsMCPDials: true, opensExchange: true, fetchesGit: true,
+			},
 		},
 		{
 			name:  "errored counts idle for quiescent, not for wake or resume",
@@ -147,7 +152,7 @@ func TestEngineHolds_Questions(t *testing.T) {
 		{
 			name:  "command queued",
 			setup: func(m *Model) { m.deferredCommands = []parsedInput{idleOnly} },
-			want:  atRestExcept(func(a *engineAnswers) { a.isQuiescent = false }),
+			want:  atRestExcept(func(a *engineAnswers) { a.isQuiescent, a.launchesBg = false, false }),
 		},
 		{
 			name: "boundary confirm open",
@@ -169,7 +174,7 @@ func TestEngineHolds_Questions(t *testing.T) {
 				m.state = stateRunning
 				m.actuation.inFlight = true
 			},
-			want: engineAnswers{runsReport: true, startsMCPDials: true, fetchesGit: true},
+			want: engineAnswers{runsReport: true, launchesBg: true, startsMCPDials: true, fetchesGit: true},
 		},
 		{
 			// The parked session is at rest, so quiescent — asked of the parked view — still says yes.
@@ -215,6 +220,9 @@ func TestEngineHolds_Questions(t *testing.T) {
 
 			if got != tt.want {
 				t.Errorf("answers = %+v, want %+v", got, tt.want)
+			}
+			if runsBg := holds.commandRunnable(bg); runsBg != got.launchesBg {
+				t.Errorf("commandRunnable(/bg) = %v, want canLaunchBg's %v", runsBg, got.launchesBg)
 			}
 			if mine := pickModelGates(got); mine != today {
 				t.Errorf("hold-set answers %+v disagree with the Model's own gates %+v", mine, today)

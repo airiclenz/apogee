@@ -76,7 +76,7 @@ const (
 	workflowOutputFailed  = " — could not read: "
 	workflowNoTranscript  = "conversation: none saved yet"
 	workflowTranscriptBad = "conversation: could not read: "
-	workflowRerunNotIdle  = "a re-run starts only while the agent is idle — press ^r again once it is"
+	workflowRerunNotIdle  = "a re-run waits for the /bg launch, git action or queued command ahead of it — press ^r again once it lands"
 	workflowAnswerNotIdle = "a question opens only while the agent is idle — press ^a again once it is"
 	workflowSavePrompt    = "save as recipe — skill name: "
 	workflowSaveRecipe    = "only a fan_out workflow saves as a recipe — this one already runs the recipe /%s"
@@ -347,10 +347,13 @@ func (m Model) workflowsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // workflowsVerb answers a chord in a workflow's detail, on the workflow it shows. ^x stops it off the
 // Update loop (a queued one's stop writes its status.json); the engine refuses one it neither runs
-// nor queues, and that refusal is noted. ^r re-runs its failed items: the launch reads the engine
-// for its snapshot, so it goes only at idle, off the loop and under the /bg launch latch
-// (holdBgLaunch), and folds as a /bg launch does (foldBgStarted); while an actuation is in flight it
-// is refused through the predicate that refuses /bg (actuationBlocked), with the latch's own note. ^s opens the name row that saves it
+// nor queues, and that refusal is noted. ^r re-runs its failed items through the launch /bg takes:
+// the engine copies what it reads under the Agent's bind lock, so it starts at once — while the
+// model works as well as at idle — off the loop and under the /bg launch latch (holdBgLaunch), and
+// folds as a /bg launch does (foldBgStarted). While another launch or a git action holds, or a
+// command is queued (canLaunchBg), it is refused with workflowRerunNotIdle rather than queued, since
+// a chord has no queue to wait in; while an actuation is in flight it is refused through the
+// predicate that refuses /bg (actuationBlocked), with the latch's own note. ^s opens the name row that saves it
 // as a recipe (openWorkflowSave). ^a opens the prompt it waits on (answerShownWorkflow). Any other
 // key is swallowed.
 func (m Model) workflowsVerb(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -359,7 +362,7 @@ func (m Model) workflowsVerb(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case workflowStopKey:
 		return m, func() tea.Msg { return workflowStoppedMsg{err: eng.StopWorkflow(id)} }
 	case workflowRerunKey:
-		if m.actuation.inFlight && actuationBlocked("bg") {
+		if m.actuation.inFlight && actuationBlocked(bgVerb) {
 			m.transcript.addNote(m.actuationBlockNote())
 			return m, nil
 		}

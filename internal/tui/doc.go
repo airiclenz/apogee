@@ -133,7 +133,9 @@
 // stay open while the model WORKS — the namespace is most wanted exactly where it used to vanish,
 // on the message being composed for next — under the per-command policy the table carries
 // (commandSpec.whileRunning, read off the parsed line by [parsedInput.safeWhileRunning] so
-// "/confine" and "/confine off" can differ): the reporting verbs run mid-run, every other row is
+// "/confine" and "/confine off" can differ): the reporting verbs run mid-run, and so does /bg,
+// whose launch the engine reads under the Agent's bind lock (queued only behind another launch, a
+// git action or a queued command — engineHolds.canLaunchBg); every other row is
 // TAGGED "— runs at idle" in the menu and is QUEUED instead of running ([Model.queueCommand] —
 // a "queued command: /verb" row in the band above the box, drained FIFO at the next idle by
 // [Model.runDeferredCommands] before any held message is sent; ADR 0025 D7 and D10, amended

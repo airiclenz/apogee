@@ -395,11 +395,16 @@ type Model struct {
 	//   - holdSessionLoad marks a /sessions load in flight — the record is being read off the loop,
 	//     and the restore that follows (resumeLoaded) takes the engine at idle — so a wake is held
 	//     until it lands, and every Exchange opener refuses or waits (exchangeRefusal).
-	//   - holdBgLaunch marks a /bg launch in flight (runBg sets it, foldBgStarted releases it): the
-	//     launch reads the Agent off the loop where the idle-only mutators must not run
-	//     (StartRecipe's launch-time snapshot), so until it lands a heartbeat's rebind is stashed
-	//     (observeBinding), a wake is held (canWake), an idle-only command is queued rather
-	//     than run (commandRunnable), and every Exchange opener refuses or waits (exchangeRefusal).
+	//   - holdBgLaunch marks a /bg launch or a ^r re-run in flight (runBg and workflowsVerb set it,
+	//     foldBgStarted releases it): the launch reads the Agent off the loop where the idle-only
+	//     mutators must not run (StartRecipe's launch-time snapshot), so until it lands a heartbeat's
+	//     rebind is stashed (observeBinding), a wake is held (canWake), an idle-only command — a
+	//     second /bg among them — is queued rather than run (commandRunnable), and every Exchange
+	//     opener refuses or waits (exchangeRefusal). It may stand beside a running Turn, since the
+	//     engine copies what the launch reads under the Agent's bind lock: the worker keeps its own
+	//     rebind, wake and queueing rules, foldBgStarted's rebind and drain defer to it
+	//     (releaseEngine, canRunDeferred), and a completion flush the latch turned away goes once it
+	//     is released (flushAfterFold).
 	//   - holdGitAction marks a footer git action running or waiting on a background fetch
 	//     (startGitAction sets it, foldGitActionDone releases it, gitactions.go): until it lands a
 	//     wake and a workflow resume are held, an idle-only command is queued, every Exchange opener

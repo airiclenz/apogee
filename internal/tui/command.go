@@ -102,10 +102,13 @@ type parsedInput struct {
 //     spawned, which no sub-agent already in flight can be reached by (ADR 0045). Any of the three:
 //     no engine mutation, no worker of its own, no quiescent boundary needed. /git carries it for a
 //     fourth reason: mid-run its run only says that git actions wait for the Turn to end, where a
-//     queued /git would open the picker at some later idle nobody asked for. Every other verb is
-//     idle-only and is queued mid-run to run at the next idle (Model.queueCommand) instead of
-//     running (parsedInput.safeWhileRunning is where the flag is read, and /confine's reporting
-//     FORM is the one nuance it adds).
+//     queued /git would open the picker at some later idle nobody asked for. /bg carries it for a
+//     fifth: its launch runs off the loop and the engine copies what it reads under the Agent's
+//     bind lock, so it starts beside a running Turn — though it still queues behind another launch,
+//     a git action or a queued command, which the hold set's launch question decides for it
+//     (engineHolds.canLaunchBg). Every other verb is idle-only and is queued mid-run to run at the
+//     next idle (Model.queueCommand) instead of running (parsedInput.safeWhileRunning is where the
+//     flag is read, and /confine's reporting FORM is the one nuance it adds).
 //
 //   - noRecall — a sent invocation of this verb is NEVER recorded as a recallable prompt, in memory
 //     or on disk. The session-reset pair /clear and /new carry it because recall exists so a line
@@ -320,7 +323,7 @@ var commandSpecs []commandSpec
 func init() {
 	commandSpecs = []commandSpec{
 		{name: "advice", summary: "what advice the model saw, by Turn", whileRunning: true, noRecall: true, run: bareVerb(Model.runAdviceCommand)},
-		{name: "bg", summary: "start a recipe in the background — /bg /<recipe> <text>", takesArgs: true, touchesServer: true, run: restVerb(Model.runBg)},
+		{name: bgVerb, summary: "start a recipe in the background — /bg /<recipe> <text>", takesArgs: true, whileRunning: true, touchesServer: true, run: restVerb(Model.runBg)},
 		{name: "clear", summary: "reset the model's memory of this session", noRecall: true, run: bareVerb(Model.startNewSession)},
 		{name: "color-scheme", summary: "list, switch or export the screen's colour schemes", takesArgs: true, parseArgs: verbGrammar(parseColorScheme), run: typedVerb(Model.runColorScheme)},
 		{name: "compact", summary: "summarise the conversation to reclaim context", opensExchange: true, run: bareVerb(Model.runCompact)},
@@ -530,7 +533,9 @@ func verbArgsOf[T any](p parsedInput) T {
 // IS its reporting form (confineStatus, skillsList, panelReport), so those three tests read true
 // for every other verb without naming one — and an argument error, which every one of these parses
 // reports as the zero value, stays runnable so a mistyped line earns its usage line mid-run exactly
-// as it does at idle.
+// as it does at idle. A /bg line reads true here too, but the gate asks the hold set's launch
+// question of it first (engineHolds.commandRunnable, canLaunchBg), because a /bg typed while
+// another launch holds must still queue.
 func (p parsedInput) safeWhileRunning() bool {
 	spec, ok := commandByName(p.command)
 	return ok && spec.whileRunning &&

@@ -259,8 +259,9 @@ func (m Model) stageWhileRunning(now bool) (tea.Model, tea.Cmd) {
 //
 // Six outcomes, and the input's fate is the difference between them: a REPORTING /command runs on
 // the spot — /version, /skills, /confine status answer while the model works, because they touch no
-// boundary (commandRunnable), and the box empties exactly as it does at idle since a whole-input
-// invocation IS the command line; any other /command is QUEUED to run at the next idle, and the box
+// boundary (commandRunnable), and /bg starts its launch beside the Turn unless another launch, a
+// git action or a queued command is ahead of it — and the box empties exactly as it does at idle
+// since a whole-input invocation IS the command line; any other /command is QUEUED to run at the next idle, and the box
 // empties the same way (stageCommand — ADR 0025 D10, amended 2026-09-14); a lone /word that names
 // nothing is refused with the typo guard's note and the line left exactly where it was
 // (refuseUnknownSlash — a mistyped invocation must no more be queued for the model than sent to
@@ -323,8 +324,8 @@ func (m Model) stageInterjection(now bool) (tea.Model, tea.Cmd) {
 // (the whole-input command rule), so emptying it is exactly stripping the verb, and the line is
 // recorded for ↑ on the same terms a submitted one is (recall.go, decision 3) — a queued command is
 // a line the human sent, and the noRecall carve-out submit makes is kept here for the same reason.
-// A reporting line then runs on the spot; every other line is queued to run at the next idle
-// (queueCommand, ADR 0025 D10 amended 2026-09-14).
+// A reporting line, or a /bg the hold set lets launch now, then runs on the spot; every other line
+// is queued to run at the next idle (queueCommand, ADR 0025 D10 amended 2026-09-14).
 func (m Model) stageCommand(parsed parsedInput, sent string) (tea.Model, tea.Cmd) {
 	var record tea.Cmd
 	m.promptEditor.reset()
