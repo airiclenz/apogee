@@ -258,7 +258,17 @@ The rule also covers tests that set the viewport directly after a following pain
 - `go test -run '^$' -bench 'BenchmarkPerfAuditBlocks' -benchtime 3x ./internal/tui/`
 **Commit:** `perf(tui): lay only the tail on a cold repaint that follows the tail`
 
-## 12. Measure the tail paint and document it
+## 12. Measure the tail paint and document it — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the measured N=900 numbers are logged on repaint-linear-in-session with `capcom log`, so the issue file is in FILES; the N=48 figure in that log line was corrected by hand from a 3x run (3.2 ms) to a default-benchtime run (3.5 ms), since the existing `resize` sub-benchmark's first op resizes to the width the model already has (a no-op) and skews short runs. The new `resize+drain` starts its alternation at 1 so every op is a real resize; `resize` was left as written.
+
+NOTES (2026-12-11): N=900 (Pi 5, no -race): view 1.39 ms; repaint 4.7-4.9 ms; resize (tail paint, first frame) 5.3-5.4 ms vs 104-106 ms with canTailPaint off; resize+drain 352-361 ms (150 drain messages: ~138 ms of Updates, ~220 ms of the View the program renders after every message, ~1.4 ms each); resume 51-53 ms. Resize first frame: 3.5 ms N=48, 4.0 ms N=300, 5.3 ms N=900.
+
+NOTES (2026-12-11): verifier observation (a): only entryStartup is uncacheable, and it sits at the transcript's head, so the double draw of an uncacheable tail block (tailStart then paintView) does not arise in this fixture and only could in a session too short to take the tail paint; not measurable here.
+
+NOTES (2026-12-11): verifier observation (b): resize B/op grows with N while its time barely does (0.79 MB N=48, 1.23 MB N=300, 2.28 MB N=900), consistent with paintView preallocating at the full paint's kept rowCap on a tail walk (paintCache.keepSizes); the head walk's heads slice is a small part of that.
+
+NOTES (2026-12-11): verifier observation (c): confirmed by reading — tailView computes unlaidRows from the pre-reserve len(paint.lines), and refreshViewport calls reserveWidgetCells after it, so a tail row the stored break splits is not in the ratio; the fixture's rows fit at 120 columns, so no undercount shows here.
 
 **What:** Depends on item 11.
 **Goal:** `BenchmarkPerfAuditBlocks` has `resize+drain` and `resume` sub-benchmarks beside `resize`; `internal/tui/doc.go` and `layout.md` §The scroll bar and the column it hangs in describe the partial paint and the estimated thumb; the measured N=900 numbers (repaint, resize, resize+drain) are logged on `repaint-linear-in-session`.

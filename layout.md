@@ -756,6 +756,18 @@ a hairline. The two tones do the rest of the work: the thumb takes the dim foreg
 the chrome uses, the track the recessive one. Both glyphs are one cell wide, which is what lets the
 column stay a single column.
 
+**While the transcript is only partly painted, the thumb is an estimate.** A repaint that has to
+lay the whole transcript again — a resize, a change of scheme — while the view follows the tail
+draws only the blocks that fill the window, plus a small margin above it, and paints the rest of
+the scrollback afterwards, a chunk at a time, between whatever else the session is doing. Until
+that rest has landed apogee does not know how many rows sit above the window, so it estimates them
+from the rows per block of what it has drawn, and sizes and places the thumb against that estimated
+total: the thumb stays flush with the bottom of the track, as a view at the tail draws it, though
+its length may differ a little from the one it ends at. Once the whole transcript is painted the counts are
+exact and the thumb settles to its true size. Scrolling up, or anything else that addresses rows
+above the window, finishes the paint first, so the thumb is only ever an estimate while the view
+is at the tail.
+
 **Every overflowing popup carries the same bar.** A bordered pane whose list is longer than the
 window it was granted paints those same two weights down the last column *inside* its border —
 the picker, the session browser, `/settings` and its sub-lists, `/usage`, `/inspect`, `/thinking`, `/advice`, `/mcp`, the dropdown,

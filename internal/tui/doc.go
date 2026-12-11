@@ -28,7 +28,10 @@
 // [transcript.tailView] lays only the blocks a tail-following window needs — a partial paint — and
 // hands the prompt owning the top row to the sticky header on its own; paintdrain.go then draws the
 // blocks above that tail into the paint cache a fixed chunk per message, [paintDrainMsg], and ends
-// the chain in the full paint, [Model.completePaint], which finds them all cached). The
+// the chain in the full paint, [Model.completePaint], which finds them all cached; while the paint
+// is partial the transcript's scroll bar sizes and places its thumb against an estimated total — the
+// rows laid plus the tail paint's estimate of the rows above them, scaled from the average rows per
+// laid block — and against the exact counts once the paint is complete, [Model.renderScrollbar]). The
 // transcript now groups a tool call with its result by ToolCall ID, the input box is a rounded,
 // auto-growing black field, and the chrome is a braille status line plus a footer bar — seven plain
 // segments in reading order (host alias ✦ model ✦ effort ✦ workdir, the workspace's git state —

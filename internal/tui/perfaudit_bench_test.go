@@ -155,10 +155,30 @@ func BenchmarkPerfAuditStream(b *testing.B) {
 
 // ---------------------------------------------------------------- blocks
 
+// paDrain steps m through the drain chain cmd starts (paintdrain.go) — one Update and View per
+// drain message, as the program folds them — until a fold sends no further drain message, and
+// returns the model with the number of messages stepped.
+func paDrain(m Model, cmd tea.Cmd) (Model, int) {
+	steps := 0
+	for drains := drainMsgs(cmd); len(drains) > 0; drains = drainMsgs(cmd) {
+		var next tea.Model
+		next, cmd = m.Update(drains[0])
+		m = next.(Model)
+		_ = m.View()
+		steps++
+	}
+	return m, steps
+}
+
 // BenchmarkPerfAuditBlocks: a resumed session of N tool blocks at the bottom of the transcript.
 // view: View alone on an unchanged model. repaint: refreshViewport (the paint-cache path every
 // Update's repaint tail takes when the transcript moved) then View. resize: a WindowSizeMsg
-// alternating 120/119 columns (invalidates every block's paint) then View.
+// alternating 120/119 columns (invalidates every block's paint) then View — following the tail, so
+// the repaint lays the tail paint alone and leaves it partial ([transcript.tailView]).
+// resize+drain: the same resize, then every drain message it arms stepped through Update and View
+// until the full paint is laid ([Model.foldPaintDrain]): the whole cost the tail paint spreads over
+// the drain's Updates. resume: a fresh model resumed onto the session (the --resume path), its
+// first WindowSizeMsg and View — the first frame, the drain it arms not run.
 func BenchmarkPerfAuditBlocks(b *testing.B) {
 	for _, tools := range []int{48, 300, 900} {
 		b.Run(fmt.Sprintf("view/N=%d", tools), func(b *testing.B) {
@@ -183,6 +203,33 @@ func BenchmarkPerfAuditBlocks(b *testing.B) {
 			for b.Loop() {
 				m = paStep(m, tea.WindowSizeMsg{Width: paWidth - i%2, Height: paHeight})
 				i++
+			}
+		})
+		b.Run(fmt.Sprintf("resize+drain/N=%d", tools), func(b *testing.B) {
+			m := paModel(b, tools)
+			b.ReportAllocs()
+			i, steps := 1, 0 // from 1: the model stands at paWidth, so the first op resizes to paWidth-1
+			for b.Loop() {
+				next, cmd := m.Update(tea.WindowSizeMsg{Width: paWidth - i%2, Height: paHeight})
+				m = next.(Model)
+				_ = m.View()
+				var n int
+				m, n = paDrain(m, cmd)
+				if m.paintPartial {
+					b.Fatal("the drain ended with the paint still partial")
+				}
+				steps += n
+				i++
+			}
+			b.ReportMetric(float64(steps)/float64(i-1), "drain-msgs/op")
+		})
+		b.Run(fmt.Sprintf("resume/N=%d", tools), func(b *testing.B) {
+			opts := testOpts
+			opts.Resumed = &ResumedSession{Transcript: paSession(b, tools), Title: "perf audit"}
+			b.ReportAllocs()
+			for b.Loop() {
+				m := newModel(context.Background(), &fakeEngine{}, opts, nil)
+				_ = paStep(m, tea.WindowSizeMsg{Width: paWidth, Height: paHeight})
 			}
 		})
 	}
