@@ -26,7 +26,9 @@
 // headers, ┝/┕ tool-detail branches, depth indenting, and the [userBlock] ranges the sticky
 // header rides on so the owning prompt sticks to the top while a reply streams; its
 // [transcript.tailView] lays only the blocks a tail-following window needs — a partial paint — and
-// hands the prompt owning the top row to the sticky header on its own). The
+// hands the prompt owning the top row to the sticky header on its own; paintdrain.go then draws the
+// blocks above that tail into the paint cache a fixed chunk per message, [paintDrainMsg], and ends
+// the chain in the full paint, [Model.completePaint], which finds them all cached). The
 // transcript now groups a tool call with its result by ToolCall ID, the input box is a rounded,
 // auto-growing black field, and the chrome is a braille status line plus a footer bar — seven plain
 // segments in reading order (host alias ✦ model ✦ effort ✦ workdir, the workspace's git state —

@@ -597,6 +597,10 @@ type Model struct {
 	// ([Model.tailPaintApplies], [transcript.tailView]) and finish the rest later
 	// ([Model.completePaint]). Nothing in the shipped Model sets it yet: the tests set it directly.
 	canTailPaint bool
+	// drain is the chain draining a partial paint into the paint cache a chunk of blocks per message
+	// (paintdrain.go): the stash it serves and its sequence number. Update's tail arms it for a
+	// partial paint it does not yet serve ([drainAfterFold]). Plain comparable values (ADR 0011).
+	drain paintDrain
 	// painted is the frame key the lines above were rendered under ([frameKey], paintcache.go):
 	// every input of renderView, stashed by refreshViewport beside its output. The end of every
 	// Update compares it against the key the model now stands at ([Model.settle]) and lays out on a
@@ -1242,7 +1246,9 @@ func (m Model) Update(msg tea.Msg) (next tea.Model, cmd tea.Cmd) {
 	// at whichever fold releases the engine, and a dial requested mid-Turn starts at once. After
 	// both, and for the same any-fold reason, the busy indicator is kept in step (busyAfterFold,
 	// busy.go): a wait an idle fold began gets its clock and its spinner chain — after the wake,
-	// because a wake that launched a worker has left the session running, not waiting.
+	// because a wake that launched a worker has left the session running, not waiting. Last of all,
+	// once the frame has settled, a partial paint the settle left is drained into the paint cache
+	// (drainAfterFold, paintdrain.go): it reads the stash the settle stored, so it follows it.
 	defer func() {
 		next = resumeAfterFold(next)
 		next, cmd = adoptAfterFold(next, cmd)
@@ -1252,6 +1258,7 @@ func (m Model) Update(msg tea.Msg) (next tea.Model, cmd tea.Cmd) {
 		next, cmd = mcpAfterFold(next, cmd)
 		next, cmd = busyAfterFold(next, cmd)
 		next = reportActivity(settleFrame(msg, next))
+		next, cmd = drainAfterFold(next, cmd)
 	}()
 
 	// The --tui-diag observation point (diagnostics.go). It consumes nothing — every message it
@@ -1815,6 +1822,11 @@ func (m Model) fold(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A separator drag's latest target width is applied, and the repaint tail lays the frame out
 		// at it once for every motion queued ahead (sidepanel.go) — unless the drag has ended since.
 		return m.foldPanelDragSettle(), nil
+
+	case paintDrainMsg:
+		// One chunk of a partial paint's drain into the paint cache, or the full paint that ends it
+		// (paintdrain.go) — unless the stash it was sent for is no longer the paint on screen.
+		return m.foldPaintDrain(msg)
 
 	default:
 		// Every other Bubble Tea Msg belongs to a widget: route it to the focused input, which is

@@ -466,7 +466,7 @@ func watchRouteOf(msg tea.Msg) watchRoute {
 		tea.KeyPressMsg, tea.PasteMsg, clipboardImageMsg, clipboardTextMsg,
 		ctrlCResetMsg, escStopResetMsg, tea.CursorPositionMsg,
 		tea.MouseWheelMsg, tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg,
-		spinnerTickMsg, skillHintTickMsg, flashClearMsg, dragScrollTickMsg, panelDragSettleMsg,
+		spinnerTickMsg, skillHintTickMsg, flashClearMsg, dragScrollTickMsg, panelDragSettleMsg, paintDrainMsg,
 		gitStatusMsg, gitStatusTickMsg, gitFetchMsg, gitFetchTickMsg, filesListedMsg:
 		return watchRouteView
 	case sessionListMsg, sessionLoadedMsg, workflowsListMsg, workflowItemMsg,

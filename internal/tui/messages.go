@@ -39,6 +39,7 @@ var (
 	_ tea.Msg = routingNoticeMsg{}
 	_ tea.Msg = hookNoticeMsg{}
 	_ tea.Msg = runtimeNoticeMsg{}
+	_ tea.Msg = paintDrainMsg{}
 )
 
 // eventMsg carries one engine Event into the Update loop. The teaSink wraps every Event
