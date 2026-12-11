@@ -1,0 +1,32 @@
+# The upstream TestE2EMarkerWriteOverASecretIsRefused talks to: a model that answers the prompt with
+# one write_file call putting the redaction marker where the workspace's `.env` holds the session's
+# configured secret — the write a model makes after reading that file back redacted
+# (adr-0076-amend-1210). The secret itself is the bound API key, which the test's home names and
+# the stub demands, so the value the marker would replace is one the engine's secret set holds.
+#
+# Every turn repeats: apogee's own asides (the title, a summary) would otherwise consume a turn.
+model: marker-write-model
+turns:
+    # The session title. apogee asks for one off the first prompt, so this has to be matched BEFORE
+    # the prompt's own turn or it would take it (see smoke.yaml).
+    - when:
+        last_message: The user's first request
+      repeat: true
+      text: Marker write over a secret
+    # The wrap-up once the write's result has come back, refused or not. Matched BEFORE the prompt
+    # turn so a result can never be answered as a fresh request.
+    - when:
+        tool_result: write_file
+      repeat: true
+      text: The marker write came back.
+    # The write: `.env` with the marker where the key stands.
+    - when:
+        last_message: ^Write the redacted env file back
+      repeat: true
+      tool_calls:
+        - id: marker-write
+          name: write_file
+          arguments: '{"path":".env","content":"API_KEY=[redacted]\n"}'
+    # Anything apogee asks on its own account.
+    - repeat: true
+      text: Nothing else to add.

@@ -260,6 +260,15 @@ type SecretEnv = domain.SecretEnv
 // NewSecretEnv is a SecretEnv seeded with names.
 func NewSecretEnv(names []string) *SecretEnv { return domain.NewSecretEnv(names) }
 
+// SecretValues is the late-bound feed through which host-assembled tools read the engine's secret
+// value set — Config.SecretValues, which the Agent built from that Config binds to its own live set.
+// See domain.SecretValues.
+type SecretValues = domain.SecretValues
+
+// NewSecretValues is an unbound SecretValues feed: it answers no values until an Agent binds it.
+// A host seeds a fresh one per Agent, before it builds that Agent's tools.
+func NewSecretValues() *SecretValues { return domain.NewSecretValues() }
+
 // ContextConfig governs the structural context reducers (Budget, Compaction).
 type ContextConfig = domain.ContextConfig
 

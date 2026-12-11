@@ -625,6 +625,13 @@ func firingConfig(ctx context.Context, in firingInputs) (apogee.Config, firingRo
 	// `sub-agents-context: on` and leaves nil otherwise. It is built HERE, after the scratch dir
 	// above is bound, because the registry copies ReadMounts by value: one built earlier would carry
 	// a read root that never names the dir this run announces as writable.
+	//
+	// The secret value feed goes in first, for the same reason: the tools take it when they are
+	// built. The four file writers in that set read it to refuse a write of "[redacted]" over a
+	// secret (adr-0076-amend-1210), and the one Agent run.Once builds from this Config binds it. It is a fresh feed per Firing and is
+	// seeded here rather than in firingSeatTools, which `apogee probe context` also calls: the probe
+	// builds several Agents from one Config, and a shared feed would answer whichever was built last.
+	cfg.SecretValues = apogee.NewSecretValues()
 	cfg.Tools = firingSeatTools(cfg, in.opts, in.roots.workspace)
 	cfg.ToolsForRoster = firingRosterBuilder(cfg, in.opts, in.roots.workspace)
 

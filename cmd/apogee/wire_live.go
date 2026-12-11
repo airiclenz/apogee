@@ -230,6 +230,14 @@ func (w *rootWiring) wireSession(ctx context.Context) error {
 	// there. A closure rather than the method value, because the engine holder is only constructed
 	// further down; nothing calls it before then, since no tool runs before the engine does.
 	w.cfg.ReadMounts.Scratch = func() string { return w.engine.ScratchDir() }
+	// The feed through which the set's four file writers read the secret value set, so they refuse
+	// a write of "[redacted]" over a secret the file holds (adr-0076-amend-1210). It is seeded HERE,
+	// before the build below, because the tools take the feed when they are built
+	// (tools.HostToolsOf), and it is a FRESH one: the session's Agent, built once from this Config
+	// (lateEngine.Bind), binds it to its own live set, and a rebuild below carries the same pointer
+	// forward. No other Agent is built from this Config — a Firing composes its own (firingConfig) —
+	// so nothing binds over it.
+	w.cfg.SecretValues = apogee.NewSecretValues()
 	w.cfg.Tools = registryWithMCP(w.roots.workspace, w.cfg, seatChoice, subAgentContext, offersBackground,
 		w.mcpSet.tools())
 	// What the set the session runs was BUILT from — the values a later rebuild has to carry rather

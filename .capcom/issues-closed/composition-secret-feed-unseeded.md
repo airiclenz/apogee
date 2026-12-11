@@ -1,9 +1,11 @@
 ---
 title: cmd/apogee never seeds Config.SecretValues, so the marker-write guard checks nothing in the TUI, headless and daemon
-status: open
+status: done
 type: bug
 priority: 2
 created: 2026-12-11T07:06:26Z
+closed: 2026-12-11T08:53:04Z
+reason: "cmd/apogee seeds a fresh Config.SecretValues feed before building its tools: wireSession (TUI, bound by the one Agent lateEngine.Bind builds) and firingConfig (headless, daemon and /schedule Firings, bound by run.Once's Agent). probeContextConfig composes from bindFiringConfig and stays unseeded, so its several Agents each make their own. TestE2EMarkerWriteOverASecretIsRefused (TUI) and TestFiringConfigSeedsAFreshSecretFeedForItsTools (Firing; distinct feeds per Firing, none for the probe) fail without the fix."
 ---
 
 Deferred out of plan `2026-12-10 - 05 - output-redaction-and-repaint-plan` (item 2, notes-2).
