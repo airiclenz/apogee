@@ -117,7 +117,7 @@ NOTES (2026-12-11): commands.md also gains a `/bg` sentence in the "Some command
 - `go test -count=1 -run 'Drift|Doc' ./cmd/apogee/`
 **Commit:** `docs: record that a background launch starts beside a running Turn`
 
-## 5. Amend ADR 0040 for the tail-first partial paint
+## 5. Amend ADR 0040 for the tail-first partial paint — ✅ DONE (2026-12-11)
 
 **What:**
 **Goal:** ADR 0040 carries `adr-0040-amend-1211`, named on its Status line and in its reading-order list, stating: while the view follows the tail, a full walk (layout-input change, cut, scheme apply) lays only the tail window and marks the paint partial; a transcript whose tail covers every block lays a full paint; a drain finishes the paint in fixed-size chunks of blocks with no clock; every gesture that addresses rows finishes the paint first; a nil cache always paints in full (the test oracle is unchanged); a partial paint's rows are identical to the same rows of a full paint; the scroll bar is an estimate until the paint is complete; a detached view keeps the full walk; ADR 0011's fresh-slice rule holds.
