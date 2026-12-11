@@ -1,11 +1,13 @@
 ---
 title: "Positioning the transcript view goes through a full repaint (architecture review 2026-12-10 #4)"
-status: open
+status: done
 type: task
 priority: 3
 labels: [architecture, tui]
 plan: 2026-12-11 - 00 - repaint-speed-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-11T14:14:09Z
+reason: Closed as not worth the reading-position refactor (ratified design call); item 1 folded refreshViewportAnchored into parkAt — repaint-speed-plan (2026-12-11 - 00), archived at 3eacfc626
 ---
 
 Found by docs/reviews/architecture-review-2026-12-10.html (card 4; the 2026-12-01 review's "where the reader stands" note, promoted on grown evidence), read at c0b391cd1, not built or run.
