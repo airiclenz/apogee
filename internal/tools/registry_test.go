@@ -592,6 +592,7 @@ func TestHostToolsOfFillsEveryHostField(t *testing.T) {
 		Profile:           domain.ModelProfile{Tools: domain.ToolRosterDelta{Enabled: []string{"console_open"}}},
 		SecretEnvVars:     []string{"SOME_PROVIDER_KEY"},
 		SecretEnv:         domain.NewSecretEnv([]string{"SOME_PROVIDER_KEY"}),
+		SecretValues:      domain.NewSecretValues(),
 		ReadMounts: ReadMounts{
 			Roots:   func() []string { return []string{t.TempDir()} },
 			Scratch: func() string { return t.TempDir() },
@@ -685,6 +686,45 @@ func TestHostToolsCarriesSecretEnvVars(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestHostToolsOfCarriesTheRedactValues pins the seam through which the tools receive the engine's
+// secret value set. The feed is bound AFTER the HostTools is composed — the order the engine runs
+// in, since the tools are assembled before the Agent that owns the set — and rebound after a first
+// read, so the rows prove HostToolsOf carries the feed's live read rather than a value taken at
+// composition. A Config with no feed composes a nil func: no values, and nothing to check.
+func TestHostToolsOfCarriesTheRedactValues(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a bound feed reaches the tools and is read per use", func(t *testing.T) {
+		t.Parallel()
+
+		feed := domain.NewSecretValues()
+		host := HostToolsOf(domain.Config{SecretValues: feed}, false, false, false)
+		if host.SecretValues == nil {
+			t.Fatal("HostToolsOf().SecretValues = nil for a Config carrying a feed")
+		}
+		if got := host.SecretValues(); got != nil {
+			t.Errorf("SecretValues() before the Agent binds the feed = %q, want none", got)
+		}
+
+		feed.Bind(func() []string { return []string{"sk-first-value"} })
+		if got := host.SecretValues(); !slices.Equal(got, []string{"sk-first-value"}) {
+			t.Errorf("SecretValues() after the bind = %q, want the bound set", got)
+		}
+		feed.Bind(func() []string { return []string{"sk-second-value"} })
+		if got := host.SecretValues(); !slices.Equal(got, []string{"sk-second-value"}) {
+			t.Errorf("SecretValues() after a rebind = %q, want the set read now", got)
+		}
+	})
+
+	t.Run("no feed yields no values", func(t *testing.T) {
+		t.Parallel()
+
+		if host := HostToolsOf(domain.Config{}, false, false, false); host.SecretValues != nil {
+			t.Errorf("HostToolsOf().SecretValues = %v for a Config with no feed, want nil", host.SecretValues())
+		}
+	})
 }
 
 // TestHostToolsBuildsTheURLGuardFromTheConfiguredHosts covers the network half of that

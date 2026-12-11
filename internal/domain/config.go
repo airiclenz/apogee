@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -499,6 +500,16 @@ type Config struct {
 	// the host seeds it with the list it would have put in SecretEnvVars. nil ⇒ SecretEnvVars,
 	// fixed for the Agent's life — every embedder that never sets it keeps exactly that.
 	SecretEnv *SecretEnv
+
+	// SecretValues is the feed through which the DEFAULT tools read the engine's secret value set —
+	// the resolved values output redaction replaces with "[redacted]" — at each call, so a scrub
+	// widened or a key rebound mid-session reaches the next call with no rebuild. The Agent FILLS
+	// it: a top-level Agent binds it to its own live set at construction, creating one first when
+	// the host left this nil, so the roster the engine composes reads it; a host that assembles its
+	// own tools through tools.HostToolsOf seeds one here before it constructs the Agent, and its
+	// tools then read the set the Agent binds. A delegate never rebinds it. nil ⇒ the tools read no
+	// values and check nothing.
+	SecretValues *SecretValues
 
 	// Profile describes how apogee equips and speaks to the configured model (CONTEXT: Model
 	// profile) — its tool-call format, its inline thinking-channel style, and the tool roster it
@@ -1688,3 +1699,44 @@ const (
 	// StatusCancelled: ctx was cancelled; state is serializable, resume is valid.
 	StatusCancelled StepStatus = "cancelled"
 )
+
+// SecretValues is a late-bound feed of the engine's secret value set (Config.SecretValues): a
+// holder the tool assembly reads through and the Agent binds once it exists, because the tools are
+// composed before the Agent that owns the set is built. The set is built at each Values call,
+// never cached, so what it answers is what the Agent holds now.
+//
+// The zero value and nil both answer no values. It is safe for concurrent use.
+type SecretValues struct {
+	mu     sync.RWMutex
+	values func() []string
+}
+
+// NewSecretValues is an unbound feed: it answers no values until an Agent binds it.
+func NewSecretValues() *SecretValues {
+	return &SecretValues{}
+}
+
+// Bind makes values the feed's source, replacing any earlier one. A nil holder ignores the call.
+func (s *SecretValues) Bind(values func() []string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.values = values
+}
+
+// Values is the secret value set the bound source builds now; nil for a nil or unbound holder.
+// Callers must not modify it.
+func (s *SecretValues) Values() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	values := s.values
+	s.mu.RUnlock()
+	if values == nil {
+		return nil
+	}
+	return values()
+}

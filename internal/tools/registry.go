@@ -93,6 +93,13 @@ type HostTools struct {
 	// SecretEnvVars, fixed for the tools' life.
 	SecretEnv *domain.SecretEnv
 
+	// SecretValues reads the engine's secret value set — the resolved values output redaction
+	// replaces with "[redacted]" — and is called per use, never once at assembly, so a value the
+	// session gained after the tools were built is in the next call's set. It is the host's
+	// domain.Config.SecretValues feed (HostToolsOf), which the Agent binds after this struct is
+	// composed. nil ⇒ no values: a tool that checks its text against the set checks nothing.
+	SecretValues func() []string
+
 	// SubAgentSeatChoice offers the model the `run_on` argument on sub_agent, and on fan_out where a
 	// roster lifts it (ADR 0087 D9) — the host's `sub-agents-choice: model` gate (ADR 0069). False
 	// is the default and the whole of `sub-agents-choice: fixed`: the plain variant is registered
@@ -188,6 +195,8 @@ func NewDefaultRegistryWithHost(root string, host HostTools) *domain.ToolRegistr
 // 0057); reporting an unknown name or a same-scope conflict is the host's job (KnownToolNames,
 // RosterConflicts), never a refusal to build. SecretEnvVars is the caller-named half of the
 // execution tools' credential scrub (`api-key-env:`, ADR 0047); empty ⇒ apogee's own alone.
+// SecretValues is Config.SecretValues' read, carried as a func and never called here, so the set
+// the tools see is the one the Agent binds later and builds per use; no feed ⇒ nil.
 //
 // seatChoice, subAgentContext and offersBackground are the three Driver policies this composer takes
 // from its caller rather than from cfg: `sub-agents-choice:` shapes the sub_agent and fan_out schemas
@@ -210,6 +219,7 @@ func HostToolsOf(cfg domain.Config, seatChoice, subAgentContext, offersBackgroun
 		ReadMounts:         cfg.ReadMounts,
 		SecretEnvVars:      cfg.SecretEnvVars,
 		SecretEnv:          cfg.SecretEnv,
+		SecretValues:       secretValuesFeed(cfg.SecretValues),
 		SubAgentSeatChoice: seatChoice,
 		SubAgentContext:    subAgentContext,
 		OffersBackground:   offersBackground,
@@ -424,6 +434,15 @@ func (h HostTools) rosterDeltas() RosterDeltas {
 		Global:  domain.ToolRosterDelta{Disabled: h.Disabled, Enabled: h.Enabled},
 		Profile: h.ProfileRoster,
 	}
+}
+
+// secretValuesFeed is HostTools.SecretValues for the feed a Config carries: the feed's own read,
+// or nil when the Config carries none, so "no feed" stays a nil func a tool can test for.
+func secretValuesFeed(feed *domain.SecretValues) func() []string {
+	if feed == nil {
+		return nil
+	}
+	return feed.Values
 }
 
 // secretEnv is the scrub holder the execution tools read per call: the live SecretEnv when the

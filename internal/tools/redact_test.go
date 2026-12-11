@@ -1,88 +1,79 @@
 package tools
 
-import (
-	"os"
-	"testing"
-)
+import "testing"
 
 // TestRedactSecretsReplacesEveryConfiguredValue pins the output-side half of the credential
-// scrub. The rows that matter are the ones a naive implementation gets wrong: a secret that is a
-// PREFIX of another must not be replaced first — that would leave the longer value's tail in the
-// clear, which is worse than not redacting at all because the text now looks scrubbed — and an
-// unset or empty-valued name must contribute nothing, since an empty needle matches at every
-// position and would turn the whole text into markers.
+// scrub over resolved values. The rows that matter are the ones a naive implementation gets wrong:
+// a secret that is a PREFIX of another must not be replaced first — that would leave the longer
+// value's tail in the clear, which is worse than not redacting at all because the text now looks
+// scrubbed — whatever order the caller handed the values in, and an empty value must contribute
+// nothing, since an empty needle matches at every position and would turn the whole text into
+// markers. Which values make the set (unset, blank or short sources) is the set builder's
+// question, pinned in internal/agent.
 func TestRedactSecretsReplacesEveryConfiguredValue(t *testing.T) {
-	// Not parallel: t.Setenv.
-	t.Setenv("APOGEE_TEST_REDACT_TOKEN", "sk-live-42")
-	t.Setenv("APOGEE_TEST_REDACT_TOKEN_LONG", "sk-live-42-extended")
-	t.Setenv("APOGEE_TEST_REDACT_BLANK", "")
-	// t.Setenv first so the cleanup restores whatever the developer's environment held, then
-	// unset: the row needs a name that is reliably absent, not merely unlikely.
-	t.Setenv("APOGEE_TEST_REDACT_ABSENT", "placeholder")
-	if err := os.Unsetenv("APOGEE_TEST_REDACT_ABSENT"); err != nil {
-		t.Fatalf("unset the absent-name fixture: %v", err)
-	}
+	t.Parallel()
 
-	// A blank and an empty entry ride along in every row: a blank name in somebody's
-	// configuration is never permission to redact everything.
-	configured := []string{
-		"APOGEE_TEST_REDACT_TOKEN",
-		"APOGEE_TEST_REDACT_TOKEN_LONG",
-		"APOGEE_TEST_REDACT_BLANK",
-		"APOGEE_TEST_REDACT_ABSENT",
-		"   ",
-		"",
-	}
+	// The shorter value first, so the row proves the function orders the set itself, and an empty
+	// value rides along: an empty entry is never permission to redact everything.
+	values := []string{"sk-live-42", "sk-live-42-extended", ""}
 
 	tests := []struct {
-		name      string
-		secretEnv []string
-		in        string
-		want      string
+		name   string
+		values []string
+		in     string
+		want   string
 	}{
 		{
-			name:      "the longer value is replaced whole rather than left as a tail",
-			secretEnv: configured,
-			in:        "Authorization: Bearer sk-live-42-extended",
-			want:      "Authorization: Bearer [redacted]",
+			name:   "the longer value is replaced whole rather than left as a tail",
+			values: values,
+			in:     "Authorization: Bearer sk-live-42-extended",
+			want:   "Authorization: Bearer [redacted]",
 		},
 		{
-			name:      "both configured values are replaced where both appear",
-			secretEnv: configured,
-			in:        "short sk-live-42 then long sk-live-42-extended",
-			want:      "short [redacted] then long [redacted]",
+			name:   "both values are replaced where both appear",
+			values: values,
+			in:     "short sk-live-42 then long sk-live-42-extended",
+			want:   "short [redacted] then long [redacted]",
 		},
 		{
-			name:      "a name nothing exported redacts nothing",
-			secretEnv: []string{"APOGEE_TEST_REDACT_ABSENT"},
-			in:        "APOGEE_TEST_REDACT_ABSENT is not exported here",
-			want:      "APOGEE_TEST_REDACT_ABSENT is not exported here",
+			name:   "an empty value never matches",
+			values: []string{""},
+			in:     "an ordinary line of tool output",
+			want:   "an ordinary line of tool output",
 		},
 		{
-			name:      "a name exported empty never matches",
-			secretEnv: []string{"APOGEE_TEST_REDACT_BLANK"},
-			in:        "an ordinary line of tool output",
-			want:      "an ordinary line of tool output",
+			name:   "text carrying no secret is returned unchanged",
+			values: values,
+			in:     "plain output with no credential in it",
+			want:   "plain output with no credential in it",
 		},
 		{
-			name:      "text carrying no secret is returned unchanged",
-			secretEnv: configured,
-			in:        "plain output with no credential in it",
-			want:      "plain output with no credential in it",
-		},
-		{
-			name:      "no configured names leaves the text alone",
-			secretEnv: nil,
-			in:        "sk-live-42 is not configured as a secret",
-			want:      "sk-live-42 is not configured as a secret",
+			name:   "no values leaves the text alone",
+			values: nil,
+			in:     "sk-live-42 is not in the set",
+			want:   "sk-live-42 is not in the set",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := RedactSecrets(tc.in, tc.secretEnv); got != tc.want {
+			t.Parallel()
+
+			if got := RedactSecrets(tc.in, tc.values); got != tc.want {
 				t.Errorf("RedactSecrets(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestRedactSecretsLeavesTheCallersSliceAlone pins that ordering the set longest first happens on
+// a copy: the engine's set is shared with whoever built it, and a redaction must not reorder it.
+func TestRedactSecretsLeavesTheCallersSliceAlone(t *testing.T) {
+	t.Parallel()
+
+	values := []string{"sk-live-42", "sk-live-42-extended"}
+	RedactSecrets("sk-live-42-extended", values)
+	if values[0] != "sk-live-42" || values[1] != "sk-live-42-extended" {
+		t.Errorf("values after RedactSecrets = %q, want the caller's order untouched", values)
 	}
 }

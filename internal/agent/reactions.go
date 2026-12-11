@@ -639,7 +639,8 @@ const adviseReplyCap = domain.AdviceCap + 1
 // adviseUser reports it at once, the session lanes at the join (attachSessionAdvice). That is
 // ADR 0076 D7's fail-open shape: a handler that failed, timed out or answered nothing adds nothing.
 //
-// An out-of-process answer is REDACTED before it is anything else. It is the one place a
+// An out-of-process answer is REDACTED before it is anything else, against the secret value set
+// built under cfg (secretValues). It is the one place a
 // configured secret's value can re-enter apogee from a process the scrub kept it out of, or from a
 // server the request carried it to, and the redaction has to land before the text is capped,
 // fenced, booked as a firing's Detail, or written to a transcript. The CAP is not applied here:
@@ -675,7 +676,7 @@ func (a *Agent) callAdvise(
 	if err != nil {
 		return domain.Outcome{}, err
 	}
-	return domain.Outcome{Inject: tools.RedactSecrets(answer, cfg.SecretEnvNames())}, nil
+	return domain.Outcome{Inject: tools.RedactSecrets(answer, a.secretValues(cfg))}, nil
 }
 
 // sessionAdviseCaller builds the adviseCaller the session advise runs one event starts all call

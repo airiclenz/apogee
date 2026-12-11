@@ -225,8 +225,12 @@ func (a *Agent) Rebind(spec RebindSpec) error {
 		return err
 	}
 
-	// Commit — from here on nothing can fail.
+	// Commit — from here on nothing can fail. The Config lands under bindMu all the same: the
+	// tools' feed of the secret value set (liveSecretValues) reads it from whatever goroutine a tool
+	// runs on, a background workflow's included, which this method's idle discipline does not order.
+	a.bindMu.Lock()
 	a.cfg = next
+	a.bindMu.Unlock()
 	// The provider client's configured model WINS over the request's (provider.Client.encode), so the
 	// wire model moves only if the Responder is told. It is an optional interface rather than a
 	// widening of the Responder seam: a fake responder in a test simply does not implement it, and
@@ -238,8 +242,9 @@ func (a *Agent) Rebind(spec RebindSpec) error {
 	// included, which is this server advertising no dial and keeps the historical
 	// `chat_template_kwargs` shape, reproducing the request bytes that predate the dialect seam.
 	// Written here, inside the commit, so a spec that failed a gate above moves it no more than it
-	// moves the bindings beside it; it needs no lock for the reason the a.cfg assignment above
-	// needs none (see this method's doc).
+	// moves the bindings beside it; it needs no lock, since the idle discipline orders it against
+	// every reader (see this method's doc) — the Config alone has a reader that discipline does not
+	// order, the secret feed above.
 	a.effortDialect = spec.EffortDialect
 	a.recalibrate()
 	return nil
@@ -443,8 +448,11 @@ func (a *Agent) SwitchUpstream(spec UpstreamSpec) error {
 	// The projected Config lands whole — the human's words for the box just dialled move WITH it
 	// (ADR 0069: the orientation block's Delegations line describes the session seat from these,
 	// and an empty spec field clears rather than keeps, since the retired server's name describes
-	// a machine this session no longer talks to, exactly like the window and the reply cap).
+	// a machine this session no longer talks to, exactly like the window and the reply cap). Under
+	// bindMu, for the reader Rebind's commit names (liveSecretValues).
+	a.bindMu.Lock()
 	a.cfg = arrived
+	a.bindMu.Unlock()
 	a.recalibrate()
 	return nil
 }

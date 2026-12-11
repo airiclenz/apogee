@@ -406,6 +406,7 @@ func TestHostToolsForFillsEveryHostField(t *testing.T) {
 	cfg.Profile.Tools = domain.ToolRosterDelta{Enabled: []string{"console_open"}}
 	cfg.SecretEnvVars = []string{"SOME_PROVIDER_KEY"}
 	cfg.SecretEnv = apogee.NewSecretEnv([]string{"SOME_PROVIDER_KEY"})
+	cfg.SecretValues = domain.NewSecretValues()
 	cfg.ReadMounts.Roots = func() []string { return []string{t.TempDir()} }
 	cfg.ReadMounts.Scratch = func() string { return t.TempDir() }
 	cfg.ReadMounts.Virtual = func() map[string]fs.FS { return nil }

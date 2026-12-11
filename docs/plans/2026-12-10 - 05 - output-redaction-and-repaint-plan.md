@@ -69,7 +69,20 @@
 - `capcom check`
 **Commit:** `docs(adr): amend ADR 0076 D8 to redact every tool result and gate answer`
 
-## 2. One engine-built secret value set with a minimum length
+## 2. One engine-built secret value set with a minimum length — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): re-derived from the assumption that Rebind and SwitchUpstream write a.cfg under bindMu. Both committed the Config unlocked (idle-only discipline), so the tools' feed (liveSecretValues, readable from a background workflow's goroutine) would race them. Both commits now take bindMu around the `a.cfg =` assignment (internal/agent/rebind.go). TestSecretValuesBuiltWhileARebindRunsAreRaceFree shows DATA RACE without the lock and passes with it.
+NOTES (2026-12-11): re-derived from the assumption that the feed holder could be filled after construction. resolveTools composes the engine's roster inside buildAgent's literal, so buildAgent (internal/agent/construct.go) puts a fresh domain.SecretValues on a top-level cfg before the literal, and seedTopLevel binds it to a.liveSecretValues. A delegate keeps its parent's feed and never rebinds it, because its tools are the parent's instances; delegation.seed copies the new parentSecrets accessor.
+NOTES (2026-12-11): the feed's holder type domain.SecretValues (Bind/Values; nil or unbound answers nil) lives in internal/domain/config.go beside the new Config.SecretValues field. HostTools.SecretValues is a `func() []string` that HostToolsOf fills through secretValuesFeed: nil when the Config carries no feed.
+NOTES (2026-12-11): liveSecretValues copies only APIKey, SecretEnvVars, SecretEnv and Report under bindMu, not the whole Config: applyProfile writes a.cfg.Profile unlocked before Rebind's commit.
+NOTES (2026-12-11): a source's label is the memo key in sharedHandles.shortSecretsWarned: "the value of <NAME>", "the bound API key", "the delegation target's API key". A routed child whose own bound key is short is reported under "the bound API key" even if the parent already reported that value under the delegation-target label, so the same value can be reported twice under two names.
+NOTES (2026-12-11): the minimum length counts characters (utf8.RuneCountInString), not bytes.
+NOTES (2026-12-11): consequential edit — internal/agent/doc.go: made necessary by the new internal/agent/redact.go (TestDocMapNamesEveryFile)
+NOTES (2026-12-11): consequential edit — internal/tools/doc.go: made necessary by RedactSecrets now taking resolved values
+NOTES (2026-12-11): consequential edit — internal/agent/hostcopy_test.go: made necessary by the new Agent.parentSecrets field (TestBackgroundHostCoversEveryAgentField enumerates Agent fields; classed hostZero, since the background host is no delegate)
+NOTES (2026-12-11): consequential edit — cmd/apogee/wire_tools_test.go: made necessary by the new HostTools.SecretValues field (TestHostToolsForFillsEveryHostField enumerates HostTools fields; the fixture Config now carries a feed)
+NOTES (2026-12-11): consequential edit — internal/agent/agent.go (bindMu doc), internal/agent/rebind.go (effortDialect comment): made necessary by the commits now taking bindMu
+NOTES (2026-12-11): the composition root (cmd/apogee wire_config.go → registryWithMCP) builds its tools from a Config with no SecretValues feed, so in the TUI, headless and daemon the host-assembled tools get a nil feed until cmd/apogee seeds Config.SecretValues before agent construction. Seeding one feed from a Config that several Agents are built from (for example the probe agent) would rebind it to whichever Agent was built last.
 
 **What:**
 Recast at the regression check (2026-12-10).

@@ -287,6 +287,13 @@ type Agent struct {
 	// before (its own mode governs).
 	liveMode func() domain.Mode
 
+	// parentSecrets, when non-nil, is a sub-agent's read of its PARENT's secret value set: the
+	// parent's liveSecretValues, captured at spawn, which reads the parent's live Config under the
+	// parent's bindMu and so folds in every ancestor's values in turn. A delegate's own set is that
+	// plus its own bound key (secretValues), so a value the tree above it would redact is redacted
+	// in its output too. nil for a top-level Agent, whose set is its own.
+	parentSecrets func() []string
+
 	// tokens is the structural token accounting behind the Budget view: a chars→token estimator
 	// the loop calibrates against each Turn's server-reported usage (internal/context). It is
 	// per-Session and NOT serialized — a resumed Agent recalibrates from its first UsageEvent,
@@ -453,7 +460,8 @@ type Agent struct {
 	// the exported accessors a Driver calls from its own goroutine while a Step runs (Vision,
 	// VisionRefusal, ThinkingEffort, SetAllowRules, SetReactions). The loop's own cfg reads run on
 	// the goroutine that writes, so they take no lock; every other cfg write is idle-only (ADR 0011)
-	// and needs none either.
+	// and needs none either — except the whole-Config commits of Rebind and SwitchUpstream, which
+	// take it for the tools' secret feed (liveSecretValues), read on whatever goroutine a tool runs.
 	bindMu sync.RWMutex
 
 	// outputPath and outputTarget are the file a delegation was spawned to write — the `output_path`
@@ -596,6 +604,12 @@ type sharedHandles struct {
 	// (restreamHoldoffFor); 0 reads as defaultRestreamHoldoff. Only a test sets it, to skip the
 	// production second. A child inherits it at spawn, so a test's short wait holds across the tree.
 	restreamHoldoff time.Duration
+
+	// shortSecretsWarned is the set of secret sources whose value was too short to redact and has
+	// already been reported (secretValues), so each source is reported once per session however
+	// many sets the tree builds and at whatever depth. The root builds it (seedTopLevel) and every
+	// delegate and background host shares the root's. nil reports every time.
+	shortSecretsWarned *reportedOnce
 }
 
 // stepCapErrFormat is the ErrorEvent text a delegate surfaces when it reaches its step cap — the

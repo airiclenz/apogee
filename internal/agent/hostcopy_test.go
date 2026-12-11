@@ -53,6 +53,7 @@ var backgroundHostFields = map[string]hostField{
 	"seating":       {hostShared, "the session seat inherited whole: the holder by reference, so a rehome reaches the workflow's children and a /server switch leaves them behind (adr-0105-amend-1102b), with its resolver, owning nothing"},
 	"guards":        {hostShared, "the session's guardrails; their breaker state is one"},
 	"liveMode":      {hostShared, "a tighten-only view of the session's live mode, as a delegate holds its parent's"},
+	"parentSecrets": {hostZero, "a delegate's read of its parent's secret set; the host is no delegate, and builds its set from the copied Config and the shared latch"},
 	"prompts":       {hostShared, "the one prompt slot every human gate in the tree queues on"},
 	"tasks":         {hostShared, "the session's checklist, written through the task_list tool"},
 	"tree":          {hostShared, "the tracked-file mutation floor of the one workspace"},

@@ -108,6 +108,13 @@ func buildAgent(cfg domain.Config, seating seatBinding, d *delegation) (*Agent, 
 	// across both kinds and not merely within each (the question can only be the top-level agent's
 	// since 2026-09-15 — plan 2026-09-14 - 03, item 5 — no child holds ask_user).
 	cfg.Approver = queuedApprovals(cfg.Approver)
+	// The tools read the secret value set through a feed on the Config (Config.SecretValues), and
+	// the roster the engine composes below is built from this cfg, so a top-level Agent needs the
+	// feed in place BEFORE the literal; seedTopLevel binds it to this Agent's set. A delegate keeps
+	// the feed its parent's Config carried: its tools are the parent's instances, which read it.
+	if d == nil && cfg.SecretValues == nil {
+		cfg.SecretValues = domain.NewSecretValues()
+	}
 
 	a := &Agent{
 		cfg:                cfg,
@@ -250,6 +257,8 @@ func (a *Agent) seedTopLevel(cfg domain.Config) {
 	a.workflowLive = a.background.isLive                   // the tree's workflow liveness is this root's background set
 	a.now = time.Now                                       // the request-render clock for the system prompt's {{datetime}}
 	a.treeExpiries = &treeSnapshotExpiries{}               // the session's expired-snapshot record, shared by the whole tree (treesnapshot.go)
+	a.shortSecretsWarned = &reportedOnce{}                 // the secret sources already reported too short to redact, shared by the whole tree (secretValues)
+	cfg.SecretValues.Bind(a.liveSecretValues)              // the tools' feed of the secret value set answers this root's live set (buildAgent put it in place)
 	// The tree's Allow rules, seeded HERE and never by a delegate: a child's Config is a copy of the
 	// parent's construction seed, and storing it again would put back rules a SetAllowRules had
 	// since replaced.
@@ -359,6 +368,7 @@ func (d *delegation) seed(a *Agent) {
 	a.effortDialect = d.effortDialect
 	a.guards = d.guards
 	a.liveMode = d.parentLiveMode
+	a.parentSecrets = d.parentSecrets
 	a.sharedHandles = d.handles // whole: the parent's dial seam (so a grandchild's routed dial crosses the one the host injected), its clock and bounds, its context files and the tree's latch, journal, consoles, run-id minter, workflow liveness and expired-snapshot record
 	// The child's other structural bound on runaway context: it folds under budget pressure at
 	// quiescent TURN boundaries, not only at Exchange boundaries (shouldAutoCompact's S2 guard). A

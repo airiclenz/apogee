@@ -2,7 +2,6 @@ package tools
 
 import (
 	"cmp"
-	"os"
 	"slices"
 	"strings"
 )
@@ -13,8 +12,7 @@ import (
 // meets either wants to know which happened.
 const redactedMarker = "[redacted]"
 
-// RedactSecrets returns text with every occurrence of the current value of each variable named in
-// secretEnv replaced by "[redacted]".
+// RedactSecrets returns text with every occurrence of each of values replaced by "[redacted]".
 //
 // It is the OUTPUT-side half of the credential scrub whose input-side half is subprocessEnv
 // (exec_common.go): the scrub keeps a configured `api-key-env:` value (ADR 0047) out of a child's
@@ -23,39 +21,26 @@ const redactedMarker = "[redacted]"
 // hands a model, a reporter or a session record. The two are complementary rather than
 // alternative: neither one makes the other redundant.
 //
-// The names are the configured spellings, whitespace-trimmed; a blank entry, a name nothing
-// exported, and a name exported EMPTY are all skipped, because an empty value would otherwise
-// match at every position and redact the whole of text. Values are replaced longest first, so a
-// secret that is a prefix of another never consumes the longer one and leaves its tail in the
-// clear. Lookup is os.LookupEnv, so the value redacted is whatever the process holds now.
+// values are RESOLVED secrets — the engine's secret value set (internal/agent's secretValues),
+// never variable names: which values count, and how short a value may be before it is left out,
+// is the set builder's question and not this function's. An empty value is skipped all the same,
+// because it would otherwise match at every position and redact the whole of text. Values are
+// replaced longest first, on a copy this function orders itself, so a secret that is a prefix of
+// another never consumes the longer one and leaves its tail in the clear whatever order the caller
+// handed them in.
 //
-// It is a pure function of text, secretEnv and the environment: no I/O beyond the env read, and
-// nothing about the caller — tool, Reaction or subprocess — reaches it.
-func RedactSecrets(text string, secretEnv []string) string {
-	if text == "" || len(secretEnv) == 0 {
+// It is a pure function of text and values: no I/O, and nothing about the caller — tool, Reaction
+// or subprocess — reaches it.
+func RedactSecrets(text string, values []string) string {
+	if text == "" || len(values) == 0 {
 		return text
 	}
-
-	values := make([]string, 0, len(secretEnv))
-	seen := make(map[string]struct{}, len(secretEnv))
-	for _, configuredName := range secretEnv {
-		name := strings.TrimSpace(configuredName)
-		if name == "" {
+	ordered := slices.Clone(values)
+	slices.SortFunc(ordered, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	for _, value := range ordered {
+		if value == "" {
 			continue
 		}
-		value, ok := os.LookupEnv(name)
-		if !ok || value == "" {
-			continue
-		}
-		if _, duplicate := seen[value]; duplicate {
-			continue
-		}
-		seen[value] = struct{}{}
-		values = append(values, value)
-	}
-	slices.SortFunc(values, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
-
-	for _, value := range values {
 		text = strings.ReplaceAll(text, value, redactedMarker)
 	}
 	return text

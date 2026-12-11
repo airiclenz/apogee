@@ -1653,6 +1653,7 @@ type delegation struct {
 	consoleOwner   string             // the engine-minted Console privilege key (console.Registry.MintOwner), never the model-chosen call id
 	guards         security.Guards    // Guards.ForSubAgent: fresh live state over the parent's shared dangerous floor
 	parentLiveMode func() domain.Mode // the parent's effectiveMode accessor — the tighten-only view that composes down the chain (ADR 0013)
+	parentSecrets  func() []string    // the parent's liveSecretValues accessor — its secret value set, read under its bindMu, which the child's own set extends
 	// handles are the parent's shared handles, copied whole (sharedHandles): its Dialer (the seam a
 	// routed grandchild's client is dialled through), its clock (a pinned parent pins the child's time
 	// bound), its cancel-fold bound and re-stream hold-off, its context-file cache verbatim (a sub-agent
@@ -1928,6 +1929,12 @@ func (a *Agent) newChildAgentOn(seat delegationSeat, spawnCallID, runID, task, n
 		// Capturing an accessor (not the raw field/mutex) keeps every read modeMu-guarded at the agent
 		// that owns the field, so the child reads race-free but has no seam to mutate anything.
 		parentLiveMode: a.effectiveMode,
+		// The parent's secret value set, read per use through the same accessor shape: the child's
+		// own set is this plus its own bound key, so a value any ancestor redacts — a key the child
+		// was never bound to, an env token the parent's scrub widened to after this spawn — is
+		// redacted in the child's output too. The accessor reads under the parent's bindMu, so a
+		// rehome the parent lands meanwhile is never read half-written.
+		parentSecrets: a.liveSecretValues,
 		// The tree's shared handles, copied whole. Among them the Delegation-target latch is shared by
 		// HANDLE, not copied (ADR 0045): the child holds the parent's holder, so a target the host
 		// pushes after this spawn is the one the child's OWN delegations read, and routing reaches
