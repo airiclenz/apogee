@@ -96,11 +96,22 @@ func TestE2EStreamIntoALongSessionMatchesAColdRender(t *testing.T) {
 	drv.Resize(spliceAwayWidth, e2eSize.H)
 	steadyTranscriptRows(t, drv, spliceAwayWidth, "the narrow frame")
 	drv.Resize(e2eSize.W, e2eSize.H)
-	full := steadyTranscriptRows(t, drv, e2eSize.W, "the full repaint after the resize back")
 
-	if !slices.Equal(spliced, full) {
-		t.Errorf("the spliced frame differs from the full repaint of the same reply:\n--- spliced ---\n%s\n--- full ---\n%s",
-			strings.Join(spliced, "\n"), strings.Join(full, "\n"))
+	// The repaint after the resize back lays the transcript's tail first, its scroll-bar thumb drawn
+	// from an estimated total, and the drain completes it a few messages later (internal/tui,
+	// paintdrain.go). The token flood can hold that partial frame still for two reads, so the
+	// steady read alone may be it: the comparison waits for the frame the completed paint draws.
+	expired := testtime.Expiry(tuitest.DefaultTimeout)
+	for {
+		full := steadyTranscriptRows(t, drv, e2eSize.W, "the full repaint after the resize back")
+		if slices.Equal(spliced, full) {
+			break
+		}
+		if expired() {
+			t.Fatalf("the spliced frame differs from the full repaint of the same reply:\n--- spliced ---\n%s\n--- full ---\n%s",
+				strings.Join(spliced, "\n"), strings.Join(full, "\n"))
+		}
+		time.Sleep(testtime.Fixed(20 * time.Millisecond))
 	}
 
 	// Both frames are of a reply still streaming: the blank deltas were still arriving, so what

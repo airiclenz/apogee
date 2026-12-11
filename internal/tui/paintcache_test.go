@@ -1005,6 +1005,7 @@ func liveStarModel(t *testing.T, tools int) Model {
 		t.Fatal("fixture: the open call leaves no header live")
 	}
 	_ = m.spin.arm(m.opts.UI.Spinner)
+	m.completePaint()
 	return m
 }
 
@@ -2110,6 +2111,7 @@ var tailResize = tea.WindowSizeMsg{Width: 72, Height: 24}
 func tailPaintModel(t *testing.T) Model {
 	t.Helper()
 	m := newTestModel(t)
+	m.canTailPaint = false // the full paint is the fixture's reference: a case sets the switch itself
 	m.transcript.reset()
 	for turn := range 12 {
 		m.transcript.addUser(fmt.Sprintf("question %d: what changed?", turn), nil)
@@ -2276,6 +2278,7 @@ func addGestureTurns(tr *transcript) {
 // to, and m itself with the tail paint of its own window stashed and the tail-paint switch set.
 func gesturePair(t *testing.T, m Model) (partial, full Model) {
 	t.Helper()
+	m.canTailPaint = false // the full paint first: partialModel lays the tail paint itself
 	m.refreshViewport()
 	if m.paintPartial || m.detached {
 		t.Fatalf("setup: partial = %t, detached = %t; want a full paint following the tail", m.paintPartial, m.detached)

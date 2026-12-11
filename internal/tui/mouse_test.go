@@ -1369,6 +1369,7 @@ func TestTranscriptToggleKeepsTheClickedHeaderRow(t *testing.T) {
 				m.transcript.commitAssistant(fmt.Sprintf("later line %02d", i), runRef{})
 			}
 			m.refreshViewport()
+			m.completePaint() // the offset set below is a row of the full paint
 			m.detached = true
 			m.viewport.SetYOffset(markedLine(t, m, targetHeader) - 5) // park the header five rows down
 			if m.viewport.AtBottom() {
@@ -1424,6 +1425,7 @@ func TestTranscriptBodyClickKeepsTheAnchorRow(t *testing.T) {
 		m.transcript.commitAssistant(fmt.Sprintf("later line %02d", i), runRef{})
 	}
 	m.refreshViewport()
+	m.completePaint() // the offset set below is a row of the full paint
 	m.detached = true
 	m.viewport.SetYOffset(markedLine(t, m, targetHeader) - 5) // park the header five rows down
 
@@ -2549,6 +2551,7 @@ func TestTranscriptSelectionOnStickyHeaderRow(t *testing.T) {
 			m.transcript.commitAssistant("reply "+strings.Repeat("x", 5), runRef{})
 		}
 		m.refreshViewport()
+		m.completePaint() // the offset set below is a row of the full paint
 		return m
 	}
 	cases := []struct {
@@ -7522,8 +7525,10 @@ func dragScrollModel(t *testing.T, withPrompt bool) Model {
 	return m
 }
 
-// parkAtTop scrolls the view to the top of the transcript, detached, the way a wheel would.
+// parkAtTop scrolls the view to the top of the transcript, detached, the way a wheel would: a wheel
+// completes a partial paint first ([Model.scrollViewport]), and so does this.
 func parkAtTop(m Model) Model {
+	m.completePaint() // offset 0 is the top of the full paint, not of the tail paint
 	m.viewport.SetYOffset(0)
 	m.detached = true
 	return m
@@ -7660,6 +7665,7 @@ func TestDragScrollStaleTickIgnored(t *testing.T) {
 func TestDragScrollBottomResumesFollowing(t *testing.T) {
 	t.Parallel()
 	m := dragScrollModel(t, false)
+	m.completePaint() // the offsets below are rows of the full paint, not of the tail paint
 	bottom := m.viewport.YOffset()
 	m.viewport.SetYOffset(bottom - 2)
 	m.detached = true

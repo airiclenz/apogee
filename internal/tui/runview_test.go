@@ -398,6 +398,7 @@ func TestRunViewEscGoesOneLevelUp(t *testing.T) {
 			m.transcript.addUser("and again", nil)
 		}
 		m.refreshViewport()
+		m.completePaint() // the offset below is a row of the full paint, not of the tail paint
 		header := markedLine(t, m, targetHeader)
 		// Parked on the prompt block above the delegation, its ▄ half row at the top, so the
 		// sticky overlay is that block's own rows and the header row below it is clicked as drawn.
@@ -462,6 +463,7 @@ func TestRunViewEscGoesOneLevelUp(t *testing.T) {
 			m.transcript.addUser("and again", nil)
 		}
 		m.refreshViewport()
+		m.completePaint() // the offset below is a row of the full paint, not of the tail paint
 		below := len(m.lines)
 		header := markedLine(t, m, targetHeader)
 		// Parked on the prompt block above the delegation, its ▄ half row at the top, so the

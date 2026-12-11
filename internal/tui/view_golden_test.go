@@ -24,8 +24,18 @@ var updateFrames = flag.Bool("update", false, "rewrite the golden frames under t
 // ends in VARIATION SELECTOR-16 glyphs (one painted cell, two to the widget — the reserve's case), a
 // line of wide CJK graphemes, styled markdown (SGR runs), and an expanded tool result whose output
 // carries tabs. A second prompt follows so the scrollback holds more than one user block for the sticky
-// header to hand over between.
+// header to hand over between. Its paint is complete: the partial tail paint a cold repaint that
+// follows the tail lays is goldenScrollback's, pinned by the tail-partial frame.
 func goldenTranscript(t *testing.T, m Model) Model {
+	t.Helper()
+	m = goldenScrollback(t, m)
+	m.completePaint()
+	return m
+}
+
+// goldenScrollback is goldenTranscript's scrollback as the cold repaint lays it: the tail paint
+// alone where the tail paint applies ([Model.tailPaintApplies]), not yet completed.
+func goldenScrollback(t *testing.T, m Model) Model {
 	t.Helper()
 	m.transcript.reset()
 	m.transcript.addUser("go", nil)
@@ -77,6 +87,17 @@ func TestViewFrameGolden(t *testing.T) {
 		}},
 		{"tail-scrollbar-off", func(t *testing.T) Model {
 			return goldenTranscript(t, sized(t, 80, 24, func(o *Options) { o.UI.ShowScrollbar = false }))
+		}},
+		// side-panel-off's frame as the cold repaint lays it: the same rows, but the scroll bar's
+		// thumb sized and placed from the estimated total (Model.renderScrollbar), flush with the
+		// track's bottom. The 140×40 window is what makes the estimated thumb differ from the exact.
+		{"tail-partial", func(t *testing.T) Model {
+			m := goldenScrollback(t, sized(t, 140, 40, nil))
+			if !m.paintPartial || m.paintUnlaidRows == 0 {
+				t.Fatalf("setup: partial = %t with %d unlaid rows; want the tail paint and its estimate",
+					m.paintPartial, m.paintUnlaidRows)
+			}
+			return m
 		}},
 		{"detached", func(t *testing.T) Model {
 			m := goldenTranscript(t, sized(t, 80, 24, nil))

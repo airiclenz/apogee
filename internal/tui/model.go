@@ -595,7 +595,8 @@ type Model struct {
 	paintUnlaidRows int
 	// canTailPaint lets a cold repaint that follows the tail lay the tail paint alone
 	// ([Model.tailPaintApplies], [transcript.tailView]) and finish the rest later
-	// ([Model.completePaint]). Nothing in the shipped Model sets it yet: the tests set it directly.
+	// ([Model.completePaint], paintdrain.go). newModel sets it beside the paint cache; a test or a
+	// benchmark clears it to hold the full paint as its reference.
 	canTailPaint bool
 	// drain is the chain draining a partial paint into the paint cache a chunk of blocks per message
 	// (paintdrain.go): the stash it serves and its sequence number. Update's tail arms it for a
@@ -890,6 +891,9 @@ func newModel(parent context.Context, eng Engine, opts Options, notify func(tea.
 	// behind a pointer for the same reason ws is set before the first fold: every by-value copy of
 	// the Model has to reach the same one (ADR 0011), and a cache rebuilt per copy would never hit.
 	m.transcript.paints = newPaintCache()
+	// With the cache standing, a cold repaint that follows the tail may lay the tail paint alone
+	// and finish the rest off the critical path (tailPaintApplies, paintdrain.go).
+	m.canTailPaint = true
 
 	// And the /thinking pane its wrap memo (thinkingpane.go), for the same reason and built the
 	// same once: every copy of the Model has to reach the one memo, or no render would ever hit it.

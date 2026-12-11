@@ -6916,6 +6916,7 @@ func TestDetachedRepaintHoldsPosition(t *testing.T) {
 		m.transcript.commitAssistant("reply paragraph "+strings.Repeat("x", 10), runRef{})
 	}
 	m.refreshViewport()
+	m.completePaint() // the offset set below is a row of the full paint
 
 	m.detached = true
 	m.viewport.SetYOffset(5) // up in the history, well off the bottom
@@ -6942,6 +6943,7 @@ func TestShrinkingContentReattachesFollow(t *testing.T) {
 		m.transcript.commitAssistant("reply paragraph "+strings.Repeat("x", 10), runRef{})
 	}
 	m.refreshViewport()
+	m.completePaint() // the offset set below is a row of the full paint
 	m.detached = true
 	m.viewport.SetYOffset(20)
 	if m.viewport.AtBottom() {
@@ -6969,6 +6971,7 @@ func TestSubmitReattachesFollow(t *testing.T) {
 		m.transcript.commitAssistant("reply paragraph "+strings.Repeat("x", 10), runRef{})
 	}
 	m.refreshViewport()
+	m.completePaint() // the offset set below is a row of the full paint
 	m.detached = true
 	m.viewport.SetYOffset(3)
 
@@ -7841,6 +7844,8 @@ func TestStickyHeaderHandoffOnScroll(t *testing.T) {
 		m.transcript.commitAssistant("two reply "+strings.Repeat("y", 10), runRef{})
 	}
 	m.refreshViewport()
+	m.completePaint() // the offsets set below are rows of the full paint
+
 	one := m.userBlocks[0]                   // section one's user-block range (below the seeded start-up box)
 	two := m.userBlocks[len(m.userBlocks)-1] // section two's user-block range in the stashed lines
 
@@ -7880,6 +7885,7 @@ func TestStickyHeaderShowsTheCollapsedPromptShape(t *testing.T) {
 		m.transcript.commitAssistant(fmt.Sprintf("reply line %02d", i), runRef{})
 	}
 	m.refreshViewport()
+	m.completePaint() // the offset set below is a row of the full paint
 
 	// Scrolled into the reply, so the prompt is above the top row and is drawn as the header.
 	block := m.userBlocks[len(m.userBlocks)-1]
@@ -7932,6 +7938,7 @@ func TestStickyHeaderShortScreenDropsPadRows(t *testing.T) {
 		m.transcript.commitAssistant(fmt.Sprintf("reply line %02d", i), runRef{})
 	}
 	m.refreshViewport()
+	m.completePaint() // the offset set below is a row of the full paint
 	block := m.userBlocks[len(m.userBlocks)-1]
 	if block.count < m.viewport.Height() {
 		t.Fatalf("setup: the prompt block is %d rows on a %d-row viewport; want one at least as tall",

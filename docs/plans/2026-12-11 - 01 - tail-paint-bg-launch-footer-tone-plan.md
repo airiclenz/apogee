@@ -231,7 +231,19 @@ NOTES (2026-12-11): for item 11 — with the switch forced on for a quick trial 
 - `go test -race -count=1 -run 'TestE2E.*Resize|TestE2EStreamIntoALongSession' ./cmd/apogee/`
 **Commit:** `perf(tui): drain the rest of a partial paint in chunks of blocks`
 
-## 11. Turn on the tail paint for a cold repaint that follows the tail
+## 11. Turn on the tail paint for a cold repaint that follows the tail — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the switch is set in `newModel`, next to the paint cache it depends on (`m.canTailPaint = true`), not by a write inside `refreshViewport`. refreshViewport reads it through `tailPaintApplies` on every repaint, so the behaviour is the one the Goal states. Setting it inside refreshViewport would overwrite every test's own setting, and the field would mean nothing. Kept as a field, so a test or benchmark can clear it to hold the full paint as its reference (item 12's measurements can use that).
+
+NOTES (2026-12-11): the new golden is `tail-partial`, at 140×40 (the `side-panel-off` fixture's size), built by a new helper `goldenScrollback` (goldenTranscript's seeding without the completion). `goldenTranscript` now calls `goldenScrollback` then `completePaint`. At 80×24 the estimated thumb rounds to the same one row as the exact thumb, so that golden would be byte-equal to `tail-scrollbar-on` and pin nothing. At 140×40 the frame equals `side-panel-off` except the scroll-bar column, where the thumb is shorter and flush with the bottom of the track. The fixture asserts `paintPartial` and a non-zero estimate. Every existing golden is byte-equal.
+
+NOTES (2026-12-11): two fixtures from item 8/9, `tailPaintModel` and `gesturePair` (paintcache_test.go), relied on the switch defaulting off for their "full paint first" setup. They now clear it before that paint, and each case still sets it itself. That fixed the TestPartial*/TestDrain*/TestRelayBase*/TestScrollbarEstimates*/TestSplice* failures. Their contract is unchanged.
+
+NOTES (2026-12-11): sites that set the viewport offset directly now call `completePaint` first: `parkAtTop`, TestDragScrollBottomResumesFollowing, TestTranscriptToggleKeepsTheClickedHeaderRow, TestTranscriptBodyClickKeepsTheAnchorRow and TestTranscriptSelectionOnStickyHeaderRow (mouse_test.go); TestTickRepaintReachesADetachedViewport (spinner_test.go); TestDetachedRepaintHoldsPosition, TestShrinkingContentReattachesFollow, TestSubmitReattachesFollow and the three TestStickyHeader* fixtures (model_test.go). Only TestRunViewEscGoesOneLevelUp failed outright; the rest passed either way and are fixed by the plan's rule. blockcursor_test.go and panes_test.go needed no edit: their fixtures go through `paModel`, or through gestures that are already gated.
+
+NOTES (2026-12-11): consequential edit — internal/tui/runview_test.go: made necessary by switching the tail paint on. TestRunViewEscGoesOneLevelUp's two conversation-level fixtures set the offset to a row of the full paint (`markedLine(...) - 3`) right after a following repaint of a tall transcript, so they call `completePaint` first. Without it, "esc returns to the level below…" failed, because the click never opened the delegation.
+
+NOTES (2026-12-11): cmd/apogee/e2e_stream_splice_test.go (not on the Files line; named by the dispatch CONTEXT): TestE2EStreamIntoALongSessionMatchesAColdRender now re-reads the frame after the resize back until it equals the spliced frame, within `tuitest.DefaultTimeout`, the way TestE2EResizeALongSessionMatchesAColdRender already does. The steady check alone could accept the brief partial frame. Passed 5 times under -race.
 
 **What:** Depends on items 9 and 10.
 **Goal:** `refreshViewport` sets the tail-paint switch, so a cold repaint that follows the tail with a non-nil cache lays `tailView` under item 8's conditions, with item 9's gesture gates and item 10's drain already in place; every existing golden stays byte-equal, and one new golden pins the estimated thumb of a partial paint.

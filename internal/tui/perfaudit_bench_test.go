@@ -86,13 +86,14 @@ func paSession(tb testing.TB, tools int) []byte {
 }
 
 // paModel is a model resumed (opts.Resumed → resumedSeed, the --resume path) onto a session with
-// `tools` tool blocks, sized to paWidth×paHeight.
+// `tools` tool blocks, sized to paWidth×paHeight, its paint complete.
 func paModel(tb testing.TB, tools int) Model {
 	opts := testOpts
 	opts.Resumed = &ResumedSession{Transcript: paSession(tb, tools), Title: "perf audit"}
 	m := newModel(context.Background(), &fakeEngine{}, opts, nil)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: paWidth, Height: paHeight})
 	m = next.(Model)
+	m.completePaint() // the drain the resize armed is never run here: lay the full paint it would end in
 	_ = m.View()
 	if tools > 0 && len(m.lines) < tools {
 		tb.Fatalf("the resumed session painted %d lines for %d tool blocks", len(m.lines), tools)

@@ -841,6 +841,7 @@ func TestTickRepaintReachesADetachedViewport(t *testing.T) {
 		m.transcript.commitAssistant("reply paragraph "+strings.Repeat("x", 10), runRef{})
 	}
 	m.refreshViewport()
+	m.completePaint() // the offset set below is a row of the full paint
 	m.detached = true
 	m.viewport.SetYOffset(0) // scrolled back up to the live block
 	if m.viewport.AtBottom() {
