@@ -361,6 +361,11 @@ type paintCache struct {
 	// so a repaint of an unchanged scrollback allocates its index once rather than regrowing it
 	// segment by segment. A capacity hint and nothing more: no paint reads it for its rows.
 	segments int
+	// laidRows is how many rows the last paint through this cache laid: the size the next paint's row
+	// slices — lines, targets, cells, pads, padSeps — are allocated at ([paintCache.rowCap]), so a
+	// repaint of an unchanged scrollback allocates each once rather than regrowing it row by row.
+	// A capacity hint like segments, and nothing more.
+	laidRows int
 	// cuts counts every [paintCache.clear] and [paintCache.dropFrom] — each says the rows a head
 	// index named can no longer be trusted for it — and not renderView's own prune, which drops only
 	// rows past the end of the list (adr-0040-amend-1210). A paint stashes the count it was laid at
@@ -465,11 +470,22 @@ func (c *paintCache) indexCap() int {
 	return c.segments + 2
 }
 
-// laid records how many segments a paint laid into its index, for the next paint's
-// [paintCache.indexCap], and counts the walk that laid them.
-func (c *paintCache) laid(segments int) {
+// rowCap is the capacity a paint's row slices are allocated at: the rows the last paint laid, and
+// 0 — let the slices grow — for a nil cache or a cache no paint has gone through. A paint that
+// outgrows it, a new block or a longer preview, grows each slice once by append.
+func (c *paintCache) rowCap() int {
+	if c == nil {
+		return 0
+	}
+	return c.laidRows
+}
+
+// laid records how many segments a paint laid into its index and how many rows it laid, for the
+// next paint's [paintCache.indexCap] and [paintCache.rowCap], and counts the walk that laid them.
+func (c *paintCache) laid(segments, rows int) {
 	if c != nil {
 		c.segments = segments
+		c.laidRows = rows
 		c.walks++
 	}
 }

@@ -113,7 +113,7 @@ func guardRefuses(th theme, tv toolView, room int, marker string) bool {
 // target outright rather than the outcome — what happened is the half worth keeping, and a row with
 // nothing left to give still says it.
 //
-// expanded reaches the TONES (detailTone, summaryStyle) and, through what the caller hands as
+// expanded reaches the TONES (detailSpan, summaryStyle) and, through what the caller hands as
 // remainder, the count in the slot. It never reaches the GEOMETRY: the row is one row in both
 // states, which is what lets the same click that opened a member close it without the row moving
 // out from under the pointer. What an open row loses is the count itself — it hides nothing to
@@ -133,7 +133,7 @@ func leaderRow(th theme, tv toolView, marker string, room int, expanded bool, re
 // styled row it was just handed (leaderRowInCells).
 func leaderRowCells(th theme, tv toolView, marker string, room int, expanded bool,
 	remainder string) (string, int) {
-	tone := detailTone(th, expanded)
+	tone := detailSpan(th, expanded)
 	left, paint := expandTabs(tv.Target), func(s string) string { return tone.Render(s) }
 	if tv.finished && left != "" {
 		// The mark rides the row's LEFT text so the leader arithmetic measures it exactly as it

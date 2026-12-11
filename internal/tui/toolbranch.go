@@ -356,9 +356,9 @@ const subAgentOpenMarker = glyphRailCorner + "─" + glyphRailTee + " "
 // escapes in it is a width waiting to be got wrong.
 func paintRowMarker(th theme, marker string, expanded bool) string {
 	if rest, ok := strings.CutPrefix(marker, glyphRailCorner); ok {
-		return th.subRail.Render(glyphRailCorner) + detailTone(th, expanded).Render(rest)
+		return th.spans.subRail.Render(glyphRailCorner) + detailSpan(th, expanded).Render(rest)
 	}
-	return detailTone(th, expanded).Render(marker)
+	return detailSpan(th, expanded).Render(marker)
 }
 
 // renderSubDetails lays a call's body out beneath its branch line, indented to the branch marker's
@@ -499,4 +499,15 @@ func detailTone(th theme, expanded bool) lipgloss.Style {
 		return th.toolDetailBright
 	}
 	return th.toolDetail
+}
+
+// detailSpan is detailTone as a span painter ([toolSpans]): the same tone for the same state, for
+// the sites that paint a short span of a row — the leader row's target and marker — rather than band
+// a whole one, and so need no lipgloss render per row. It hands back the theme's own painter rather
+// than a copy of it, since a painter carries its whole lipgloss.Style.
+func detailSpan(th theme, expanded bool) *spanPainter {
+	if expanded {
+		return &th.spans.toolDetailBright
+	}
+	return &th.spans.toolDetail
 }

@@ -362,13 +362,16 @@ func (t *transcript) paintView(th theme, width int, blink bool, backHint string,
 	// ([paintRoot]). Everything below reads the answer instead of the root itself, so the bounds the
 	// walk keeps and the depth its rows are rebased by cannot come to disagree.
 	root := t.paintRoot()
-	var lines []string
-	var targets []lineTarget
+	// The row slices, sized at the rows the last paint laid ([paintCache.rowCap]) so a repaint
+	// allocates each once rather than regrowing it as the walk appends.
+	rowCap := t.paints.rowCap()
+	lines := make([]string, 0, rowCap)
+	targets := make([]lineTarget, 0, rowCap)
 	// the widget widths the painted blocks stored, -1 where none did (renderedTranscript.cells)
-	var cells []int
-	var pads []bool // the prompt blocks' half rows (renderedTranscript.pads)
+	cells := make([]int, 0, rowCap)
+	pads := make([]bool, 0, rowCap) // the prompt blocks' half rows (renderedTranscript.pads)
 	// the depth of the separator each half row stands in for, -1 elsewhere (renderedTranscript.padSeps)
-	var padSeps []int
+	padSeps := make([]int, 0, rowCap)
 	var userBlocks []userBlock
 	var header userBlock
 	var index []paintedSegment // the block-to-row index (renderedTranscript.index)
@@ -576,7 +579,7 @@ func (t *transcript) paintView(th theme, width int, blink bool, backHint string,
 		t.paintStage(th, width, blink, root, func(depth, head int, block blockPaint) {
 			appendJoined(paintedSegment{kind: segmentStage, head: head, depth: depth}, false, block, nil)
 		})
-		t.paints.laid(len(index))
+		t.paints.laid(len(index), len(lines))
 		return renderedTranscript{
 			lines: lines, userBlocks: userBlocks, targets: targets, header: header, cells: cells,
 			pads: pads, padSeps: padSeps, index: index,
@@ -648,7 +651,7 @@ func (t *transcript) paintView(th theme, width int, blink bool, backHint string,
 	if previewAt >= 0 {
 		paintPreview(root.last)
 	}
-	t.paints.laid(len(index))
+	t.paints.laid(len(index), len(lines))
 	return renderedTranscript{
 		lines: lines, userBlocks: userBlocks, targets: targets, header: header, cells: cells,
 		pads: pads, padSeps: padSeps, index: index,

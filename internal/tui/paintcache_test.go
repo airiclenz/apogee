@@ -136,6 +136,42 @@ func TestPaintCacheServesAnUnchangedTranscript(t *testing.T) {
 	}
 }
 
+// A repaint sizes its row slices at the rows the paint before it laid ([paintCache.rowCap]): an
+// unchanged scrollback fills each exactly, so none was regrown on the way, and the rows are the
+// ones a cold render paints.
+func TestPaintCacheSizesTheRowSlicesAtTheLastPaint(t *testing.T) {
+	t.Parallel()
+
+	th := newTheme(scheme.Default())
+	tr := warmed(allHitFlatFixture())
+	if got := tr.paints.rowCap(); got != 0 {
+		t.Fatalf("rowCap before any paint = %d, want 0", got)
+	}
+	first := tr.renderView(th, 80, false, breadcrumbHint)
+	if got, want := tr.paints.rowCap(), len(first.lines); got != want {
+		t.Fatalf("rowCap after the first paint = %d, want the %d rows it laid", got, want)
+	}
+
+	second := tr.renderView(th, 80, false, breadcrumbHint)
+	sameRender(t, "the sized repaint", second, coldRender(tr, th, 80, false))
+	rows := len(second.lines)
+	for _, slice := range []struct {
+		name     string
+		len, cap int
+	}{
+		{"lines", len(second.lines), cap(second.lines)},
+		{"targets", len(second.targets), cap(second.targets)},
+		{"cells", len(second.cells), cap(second.cells)},
+		{"pads", len(second.pads), cap(second.pads)},
+		{"padSeps", len(second.padSeps), cap(second.padSeps)},
+	} {
+		if slice.len != rows || slice.cap != rows {
+			t.Errorf("%s: len %d cap %d, want both %d — the slice was not allocated at the last paint's "+
+				"size", slice.name, slice.len, slice.cap, rows)
+		}
+	}
+}
+
 // The key's inputs each force a fresh paint that matches a cold render: a toggled block, a new
 // width, and a blink flip over a LIVE block. This is the hit/miss case in both directions — the
 // changed block misses, and what it paints is still right.

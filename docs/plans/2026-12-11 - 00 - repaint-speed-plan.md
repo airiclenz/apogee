@@ -70,7 +70,11 @@ NOTES (2026-12-11): pre-existing gap in the test oracle, not fixed: coldRender (
 - `go test -run '^$' -bench 'BenchmarkPerfAuditBlocks|BenchmarkPerfAuditFold' -benchmem ./internal/tui/`
 **Commit:** `perf(tui): resolve a tool group's shape once per block`
 
-## 2. Size the paint slices and paint detail tones through the span painter
+## 2. Size the paint slices and paint detail tones through the span painter — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): benchmarks, before → after (-count=1, no -race, Pi 5; a -cpuprofile of the resize run each): BenchmarkPerfAuditBlocks repaint N=48 1.72 → 1.68 ms/op (303 → 239 KB/op), N=300 2.94 → 2.60 ms/op (1336 → 665 KB/op), N=900 5.63 → 4.72 ms/op (3792 → 1656 KB/op, 8354 → 8273 allocs); resize N=48 8.19 → 8.18 ms/op, N=300 38.4 → 35.4 ms/op (70957 → 66730 allocs), N=900 109.5 → 101.7 ms/op (15.6 → 13.6 MB/op, 202644 → 190086 allocs); view unchanged (~1.39 ms/op). Detail-tone share of the resize profile: leaderRowCells' paint closure 3.21% + paintRowMarker 3.16% = 6.4% before, 0.31% + 0.06% after; leaderRowCells cumulative 12.3% → 6.3%.
+NOTES (2026-12-11): the row count lives in a new paintCache field `laidRows` (the plan's assumed `rows` name is taken by the cache's row map); `laid` now takes `(segments, rows)` and `rowCap()` returns the exact previous row count with no headroom (a paint that outgrows it grows each slice once by append). New test TestPaintCacheSizesTheRowSlicesAtTheLastPaint pins len == cap on all five slices of an unchanged repaint, plus byte-identity with a cold render.
+NOTES (2026-12-11): `detailSpan` returns `*spanPainter` (the theme's own painter, not a copy of its lipgloss.Style). TestSpanPainterMatchesLipgloss now runs per shipped scheme (scheme.Discover("")), its roles checked in one subtest per scheme rather than one per role.
 
 Depends on item 1.
 

@@ -488,7 +488,9 @@ func (p spanPainter) Render(text string) string {
 
 // toolSpans is the bare roles a tool row paints its segments in — the leader row (leaderRowIn), its
 // right-edge indicator (indicatorRow) and the headers above them (renderToolBlock, umbrellaHeader,
-// renderSuperGroup's type rows) — each as a spanPainter over the [themeStyles] role it names.
+// renderSuperGroup's type rows) — each as a spanPainter over the [themeStyles] role it names. The
+// detail tones and the rail's gold are here for the leader row's target and marker (detailSpan,
+// paintRowMarker); a detail line that bands a whole row keeps its lipgloss.Style (detailStyle).
 type toolSpans struct {
 	toolStar         spanPainter
 	toolLabel        spanPainter
@@ -497,6 +499,9 @@ type toolSpans struct {
 	toolLeader       spanPainter
 	toolMarker       spanPainter
 	toolMarkerBright spanPainter
+	toolDetail       spanPainter
+	toolDetailBright spanPainter
+	subRail          spanPainter
 	errorText        spanPainter
 	successMark      spanPainter
 }
@@ -511,6 +516,9 @@ func newToolSpans(styles *themeStyles) *toolSpans {
 		toolLeader:       newSpanPainter(styles.toolLeader),
 		toolMarker:       newSpanPainter(styles.toolMarker),
 		toolMarkerBright: newSpanPainter(styles.toolMarkerBright),
+		toolDetail:       newSpanPainter(styles.toolDetail),
+		toolDetailBright: newSpanPainter(styles.toolDetailBright),
+		subRail:          newSpanPainter(styles.subRail),
 		errorText:        newSpanPainter(styles.errorText),
 		successMark:      newSpanPainter(styles.successMark),
 	}
