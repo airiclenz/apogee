@@ -728,9 +728,9 @@ func (a *Agent) stopAllBackground() {
 }
 
 // backgroundHost is the snapshot of this top-level Agent a background workflow runs off (see the file
-// comment): a detached Agent that nothing mutates once it is returned. The idle-only fields — the
-// Config, the Upstream, the tool set, the profile's parsers and the effort dialect — are copied as
-// they stand, the Upstream as the seat this Agent is on, inherited
+// comment): a detached Agent that nothing mutates once it is returned. The Config, the Upstream,
+// the tool set, the profile's parsers and the effort dialect are copied from the one locked copy
+// described below (boundSnapshot), the Upstream as the seat this Agent is on, inherited
 // whole (seatBinding.inherit): the HOLDER this Agent read it through at the copy (sharedupstream.go), so a later server switch, which installs a fresh holder on this Agent,
 // leaves the workflow on the client it started with, while a Server fallback rehome, which moves the
 // holder itself, reaches the workflow's children too (followUpstream, from the copied appliedGen).
