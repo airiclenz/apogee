@@ -91,7 +91,12 @@ Depends on item 1.
 - `go test -run '^$' -bench 'BenchmarkPerfAuditBlocks' -benchmem ./internal/tui/`
 **Commit:** `perf(tui): size paint slices and paint detail tones without lipgloss`
 
-## 3. Measure a key in a long draft, View included
+## 3. Measure a key in a long draft, View included — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the per-memo counter is `rowCountMemo.wraps`, fed by a new `wrapInputContent(value, width) (rows, wrapped int)` in editorgeometry.go that `inputContentRows` now delegates to; a nil memo tallies nothing. BenchmarkPromptKeyLongDraft became two sub-benchmarks, `update` (the old body) and `view`, both seeded through `editDraft(draftTo(...), draftRederive)` via a shared `longDraftModel()` helper.
+NOTES (2026-12-11): before (Pi 5, no -race; old seed via m.input.SetValue): BenchmarkPromptKeyLongDraft 21.5 ms/op, 2.96 MB/op, 30139 allocs/op; BenchmarkInputContentRows 8.65 ms/op, 277 KB/op, 11 allocs/op.
+NOTES (2026-12-11): baseline with the new benchmarks: PromptKeyLongDraft/update 21.4 ms/op, 2.95 MB/op, 29829 allocs/op; /view 37.3 ms/op, 5.05 MB/op, 56661 allocs/op; InputContentRows 8.66 ms/op. TestPromptKeyLongDraftWrapCount: one key + View at 400 lines wraps 800 logical lines through the row-count memo (2 recounts: full width and bar width).
+NOTES (2026-12-11): CPU profile of /view (-focus on the view sub-benchmark, 2.11 s cum): Model.Update 58 % (editDraft 37 %, the textarea's own Update 33 %), Model.View 40 % (inputView 36 %, textarea View 30 %); the bubbles textarea's (*Model).view, reached from both, is 55 % (memoizedWrap 14 %, repositionView 6 %), apogee's own row-count recounts (rowCountMemo.rows -> wrapInputContent -> wrapRowStarts) 16 %, split between inputInnerWidth/inputScrollbarShown (13 %) and inputRows; growingWidth.extend 12 %.
 
 **What:**
 Recast at the regression check (2026-12-11).

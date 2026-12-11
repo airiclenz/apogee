@@ -198,15 +198,23 @@ func (g *growingWidth) extend(line []rune, end int) {
 // measure would size it to something the widget never draws. The same rule governs the caret
 // mirrors beside it in this file.
 func inputContentRows(value string, innerWidth int) int {
+	rows, _ := wrapInputContent(value, innerWidth)
+	return rows
+}
+
+// wrapInputContent is [inputContentRows] that also reports how many logical lines it wrapped to
+// reach the count — one [wrapRowStarts] call each — so the row-count memo can tally the wrapping a
+// recount cost (rowCountMemo.wraps).
+func wrapInputContent(value string, innerWidth int) (rows, wrapped int) {
 	if innerWidth < 1 {
 		innerWidth = 1
 	}
-	total := 0
 	// ReplaceAll returns value untouched when it holds no CR, so the frame path pays nothing.
 	for _, line := range strings.Split(strings.ReplaceAll(value, "\r", "\n"), "\n") {
-		total += len(wrapRowStarts([]rune(line), innerWidth))
+		rows += len(wrapRowStarts([]rune(line), innerWidth))
+		wrapped++
 	}
-	return total
+	return rows, wrapped
 }
 
 // runesWidth is the display width of a rune run measured the way the textarea measures its own

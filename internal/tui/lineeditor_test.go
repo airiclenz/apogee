@@ -423,20 +423,69 @@ func lastRunes(s string, n int) string {
 	return string(r[max(0, len(r)-n):])
 }
 
-// BenchmarkPromptKeyLongDraft is one printable key typed through Model.Update at the end of a
-// 400-line draft — the whole prompt path a keystroke takes, not the widget alone.
-func BenchmarkPromptKeyLongDraft(b *testing.B) {
-	const draftLines = 400
+// longDraftKeyLines is the draft length the long-draft keystroke is measured at.
+const longDraftKeyLines = 400
+
+// longDraftModel is an 80×24 Model holding a longDraftKeyLines-line draft, caret at its end, seeded
+// through Model.editDraft — the edit path a typed or pasted draft takes, so the wrap memo is fitted
+// to the draft and the overlay re-derived as they would be — rather than straight into the widget.
+func longDraftModel() Model {
 	m := newModel(context.Background(), &fakeEngine{}, testOpts, nil)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m = next.(Model)
-	m.input.SetValue(longDraft(draftLines))
-	b.ResetTimer()
+	m.editDraft(draftTo(longDraft(longDraftKeyLines)), draftRederive)
+	return m
+}
 
-	for range b.N {
-		next, _ = m.Update(keyRune('x'))
-		m = next.(Model)
+// BenchmarkPromptKeyLongDraft is one printable key typed at the end of a 400-line draft — the whole
+// prompt path a keystroke takes, not the widget alone: "update" is Model.Update by itself, "view"
+// adds the frame the key paints, which is where the box's height and the accents measure the draft.
+func BenchmarkPromptKeyLongDraft(b *testing.B) {
+	b.Run("update", func(b *testing.B) {
+		m := longDraftModel()
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			next, _ := m.Update(keyRune('x'))
+			m = next.(Model)
+		}
+	})
+	b.Run("view", func(b *testing.B) {
+		m := longDraftModel()
+		_ = m.View()
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			next, _ := m.Update(keyRune('x'))
+			m = next.(Model)
+			_ = m.View()
+		}
+	})
+}
+
+// TestPromptKeyLongDraftWrapCount logs how many logical lines the prompt's row-count memo wraps for
+// one key and the frame it paints at the end of a 400-line draft: the baseline the long-draft wrap
+// work is measured against, not yet a ceiling. The counter is the memo's own, so wraps the accent
+// pass and the caret mirror take outside it (inputCellSpans, lineEditor.caretVisualRow) are not in it.
+func TestPromptKeyLongDraftWrapCount(t *testing.T) {
+	t.Parallel()
+	m := longDraftModel()
+	_ = m.View()
+	memo := m.promptEditor.rowCount
+	memo.wraps, memo.misses = 0, 0
+
+	next, _ := m.Update(keyRune('x'))
+	m = next.(Model)
+	_ = m.View()
+
+	if !strings.HasSuffix(m.input.Value(), "tailx") {
+		t.Fatalf("draft ends %q; want the key typed at its end — test premise broken", lastRunes(m.input.Value(), 8))
 	}
+	if memo.wraps == 0 {
+		t.Fatal("one key and its frame wrapped no lines through the row-count memo — the counter is not wired")
+	}
+	t.Logf("one key + View at %d lines: the row-count memo wrapped %d logical lines (%d recounts)",
+		longDraftKeyLines, memo.wraps, memo.misses)
 }
 
 // Caret seating (lineEditor.seatCaret) as a function of the draft. The seat used to walk every

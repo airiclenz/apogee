@@ -474,6 +474,7 @@ type rowCountMemo struct {
 	slots  [rowCountSlots]rowCountSlot
 	last   int // index of the slot hit or filled most recently; the other is the eviction choice
 	misses int // recounts taken; read by the tests that pin one measure per width per frame
+	wraps  int // logical lines wrapped by those recounts; read by the tests that measure a key's wrapping
 }
 
 // rowCountSlots is how many widths the memo keeps a count for: the box's full text width and the
@@ -491,7 +492,8 @@ type rowCountSlot struct {
 // rows reports inputContentRows(value, width), recounting only when neither slot holds the pair. A
 // recount evicts an empty slot first, then one holding another draft, and otherwise the slot not
 // hit last — so after a resize the stale pair of one draft gives way to the new full and narrow
-// widths in turn instead of the two new widths evicting each other. A nil memo recounts every time.
+// widths in turn instead of the two new widths evicting each other. A nil memo recounts every time
+// and tallies nothing.
 func (c *rowCountMemo) rows(value string, width int) int {
 	if c == nil {
 		return inputContentRows(value, width)
@@ -503,9 +505,11 @@ func (c *rowCountMemo) rows(value string, width int) int {
 		}
 	}
 	victim := c.victim(value)
-	c.slots[victim] = rowCountSlot{value: value, width: width, count: inputContentRows(value, width), valid: true}
+	count, wrapped := wrapInputContent(value, width)
+	c.slots[victim] = rowCountSlot{value: value, width: width, count: count, valid: true}
 	c.last = victim
 	c.misses++
+	c.wraps += wrapped
 	return c.slots[victim].count
 }
 
