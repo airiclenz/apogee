@@ -573,6 +573,11 @@ func (a *Agent) runCall(ctx context.Context, turn int, slot *dispatchSlot) {
 // reaction can run under the cancelled context. The audit record a child that ran earns is still
 // booked (ADR 0088 D2).
 func (a *Agent) commitCall(ctx context.Context, turn int, slot *dispatchSlot) {
+	// Output redaction, once more, before anything below reads the result (adr-0076-amend-1210):
+	// a leaf's result was redacted as it ran (executeToolDemotable), but a delegation's and a
+	// workflow call's reach here straight from their runs, so the audit record, the
+	// post-tool-result Reactions, the model and the session record all read the redacted text.
+	slot.result = redactResult(slot.result, a.liveSecretValues())
 	room := a.requestRoom()
 	a.turns.commitRoom = &room
 	defer func() { a.turns.commitRoom = nil }()
@@ -1668,19 +1673,29 @@ func (a *Agent) executeTool(ctx context.Context, turn int, tool domain.Tool, cal
 // executeToolDemotable is executeTool, also returning the tool's ErrConfinementUnavailable error
 // when the outcome is dispatchConfinementUnavailable (nil on every other outcome), so the demote
 // fallback can read a domain.ConfineDemoteError's own Approval reason and remedy off it.
+//
+// Output redaction (adr-0076-amend-1210) starts here, on the one leaf path every executed call
+// runs through: the result it returns — on every outcome, the recovered panic's included — has
+// each value of the secret value set replaced by "[redacted]" (redactResult), and so does the
+// text of the tool-error and panic ErrorEvents it emits, which a Driver shows and the record
+// keeps. The set is built once per call (liveSecretValues), so a key rebound or a scrub widened
+// mid-session is in the next call's set. It is structural — every mode, Bypass included, no
+// config key — because a secret a command printed is not the model's to read in any mode.
 func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.Tool, call domain.ToolCall, box *domain.ConfinementBox) (result domain.ToolResult, outcome dispatchOutcome, demoteErr error) {
 	outcome = dispatchDone
+	secrets := a.liveSecretValues()
 	defer func() {
 		if r := recover(); r != nil {
 			a.cfg.Events.Emit(domain.ErrorEvent{
 				EventBase: a.base(turn),
 				Source:    call.Tool,
-				Err:       fmt.Sprintf("panic: %v", r),
+				Err:       tools.RedactSecrets(fmt.Sprintf("panic: %v", r), secrets),
 			})
 			result = errorToolResult(call.ID, fmt.Sprintf("tool %q panicked", call.Tool))
 			outcome = dispatchDone
 			demoteErr = nil
 		}
+		result = redactResult(result, secrets)
 	}()
 
 	// A cancel that landed before the call started — between two calls, or while an earlier one
@@ -1841,7 +1856,7 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 		if box != nil && errors.Is(err, domain.ErrConfinementUnavailable) {
 			return domain.ToolResult{CallID: call.ID, Content: err.Error()}, dispatchConfinementUnavailable, err
 		}
-		a.cfg.Events.Emit(domain.ErrorEvent{EventBase: a.base(turn), Source: call.Tool, Err: err.Error()})
+		a.cfg.Events.Emit(domain.ErrorEvent{EventBase: a.base(turn), Source: call.Tool, Err: tools.RedactSecrets(err.Error(), secrets)})
 		errResult := errorToolResult(call.ID, err.Error())
 		if watchTree {
 			// The error result carries the warning too: a command that failed may
@@ -1867,6 +1882,48 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 		appendTreeMutationWarning(&res, warning)
 	}
 	return res, dispatchDone, nil
+}
+
+// redactResult returns result with each of values — the secret value set (secretValues) — replaced
+// by "[redacted]" wherever a tool's output reaches a reader: its Content, which the model, the
+// post-tool-result Reactions and the session record read, and the lines of an EditRegions summary,
+// which the transcript paints and the record keeps (session.EditRegion). Every other summary
+// carries counts, states and the call's own arguments, not output, so it passes unchanged. The
+// regions are rebuilt rather than rewritten in place, since their slices are the tool's own.
+//
+// A result is redacted at each place it changes hands (executeToolDemotable, the delegation's
+// finished phase, commitCall); a later pass over a result an earlier one redacted finds nothing
+// more to replace.
+func redactResult(result domain.ToolResult, values []string) domain.ToolResult {
+	if len(values) == 0 {
+		return result
+	}
+	result.Content = tools.RedactSecrets(result.Content, values)
+	if edits, ok := result.Summary.(domain.EditRegions); ok {
+		regions := make([]domain.EditRegion, len(edits.Regions))
+		for i, region := range edits.Regions {
+			region.Leading = redactLines(region.Leading, values)
+			region.Removed = redactLines(region.Removed, values)
+			region.Inserted = redactLines(region.Inserted, values)
+			region.Trailing = redactLines(region.Trailing, values)
+			regions[i] = region
+		}
+		result.Summary = domain.EditRegions{Regions: regions}
+	}
+	return result
+}
+
+// redactLines is lines with each of values replaced by "[redacted]", as a new slice; nil stays nil,
+// so a pure insertion's empty Removed still reads as none.
+func redactLines(lines, values []string) []string {
+	if lines == nil {
+		return nil
+	}
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = tools.RedactSecrets(line, values)
+	}
+	return out
 }
 
 // noteTreeSnapshotExpiry counts one tracked-file mutation snapshot whose backstop fired toward the

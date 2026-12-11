@@ -42,8 +42,9 @@ type secretSource struct {
 //
 // It is built per use and never cached: the scrub widens and the upstream rebinds mid-session, and
 // a cached set would redact the departed key and miss the arrived one. cfg is never the live a.cfg
-// read off another goroutine: callAdvise passes the Config its route holds, and the tools reach
-// the set through liveSecretValues, which copies what it needs under bindMu.
+// read off another goroutine: callAdvise passes the Config its route holds, and the tools and the
+// dispatch's output redaction (redactResult) reach the set through liveSecretValues, which copies
+// what it needs under bindMu.
 func (a *Agent) secretValues(cfg *domain.Config) []string {
 	var sources []secretSource
 	for _, configured := range cfg.SecretEnvNames() {
@@ -93,10 +94,11 @@ func (a *Agent) reportShortSecret(cfg *domain.Config, source string) {
 }
 
 // liveSecretValues is the secret value set over this Agent's live Config: what the tools' feed
-// (Config.SecretValues) answers for a top-level Agent and what a delegate reads as its parent's
-// set (parentSecrets). A tool may run on any goroutine — a fan-out child's, a background
-// workflow's — so the cells the set needs are copied under bindMu, the lock every Config commit
-// takes (Rebind, SwitchUpstream, applyRehome), and the set is built from the copy.
+// (Config.SecretValues) answers for a top-level Agent, what a delegate reads as its parent's
+// set (parentSecrets), and what the dispatch redacts every tool result with (redactResult). A
+// tool may run on any goroutine — a fan-out child's, a background workflow's — so the cells the
+// set needs are copied under bindMu, the lock every Config commit takes (Rebind, SwitchUpstream,
+// applyRehome), and the set is built from the copy.
 func (a *Agent) liveSecretValues() []string {
 	a.bindMu.RLock()
 	cfg := domain.Config{

@@ -523,6 +523,98 @@ func TestOnceDeniesAnEscalationNoRuleCovers(t *testing.T) {
 	}
 }
 
+// toolResultSink keeps every ToolResultEvent a run emitted, from whichever goroutine emitted it.
+type toolResultSink struct {
+	mu      sync.Mutex
+	results []domain.ToolResult
+}
+
+// Emit keeps the tool results and discards everything else.
+func (s *toolResultSink) Emit(e domain.Event) {
+	if ev, ok := e.(domain.ToolResultEvent); ok {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.results = append(s.results, ev.Result)
+	}
+}
+
+// TestOnceRedactsASecretATerminalCommandPrints is output redaction end to end
+// (adr-0076-amend-1210): a confined Auto Firing whose `terminal` call cats a workspace file holding
+// the value of a configured secret variable. The credential scrub keeps that value out of the
+// command's environment, but not out of a file the command reads, so it is the output side that
+// must catch it: the tool message the model is sent, the ToolResultEvent and the saved record all
+// carry "[redacted]" and never the value.
+//
+// POSIX only: on Windows `terminal` hands its line to cmd.exe, which has no `cat`. Not parallel:
+// t.Setenv.
+func TestOnceRedactsASecretATerminalCommandPrints(t *testing.T) {
+	skipWithoutPOSIXShell(t)
+	const secret = "sk-terminal-printed-0001"
+	t.Setenv("APOGEE_TEST_TERMINAL_SECRET", secret)
+
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "creds.env"), []byte("TOKEN="+secret+"\n"), 0o600); err != nil {
+		t.Fatalf("plant the file: %v", err)
+	}
+	up := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{
+		{When: &stubllm.Match{ToolResult: "terminal"}, Text: "done"},
+		{ToolCalls: []stubllm.ToolCall{{ID: "call_1", Name: "terminal", Arguments: `{"command":"cat creds.env"}`}}},
+	}})
+	sink := &toolResultSink{}
+	store := session.NewStore(t.TempDir())
+	spec := planSpec(up.URL, "show me the credentials")
+	spec.Config.Mode = domain.ModeAuto
+	spec.Config.Unconfined = false // confined: the zero value, named for the reader
+	spec.Config.Confiner = stubConfiner{}
+	spec.Config.WorkspaceDir = ws
+	spec.Config.SecretEnvVars = []string{"APOGEE_TEST_TERMINAL_SECRET"}
+	spec.Config.Events = sink
+	spec.Store = store
+
+	ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(30*time.Second))
+	defer cancel()
+	res, err := Once(ctx, spec)
+	if err != nil {
+		t.Fatalf("Once: %v", err)
+	}
+
+	var sent string
+	for _, request := range up.Requests() {
+		for _, msg := range request.Messages {
+			if msg.Role == "tool" && msg.ToolCallID == "call_1" {
+				sent = msg.Content
+			}
+		}
+	}
+	sink.mu.Lock()
+	results := slices.Clone(sink.results)
+	sink.mu.Unlock()
+	if len(results) != 1 {
+		t.Fatalf("saw %d ToolResultEvents, want the terminal call's one", len(results))
+	}
+	rec, err := store.Load(res.SessionID)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	record, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatalf("marshal the record: %v", err)
+	}
+
+	for where, text := range map[string]string{
+		"the tool message the model was sent": sent,
+		"the ToolResultEvent":                 results[0].Content,
+		"the saved record":                    string(record),
+	} {
+		if strings.Contains(text, secret) {
+			t.Errorf("%s holds the secret: %q", where, text)
+		}
+		if !strings.Contains(text, "TOKEN=[redacted]") {
+			t.Errorf("%s = %q, want the marker where the secret stood", where, text)
+		}
+	}
+}
+
 // TestOnceArmsTheSpecsSyncLaneBeforeTheFirstStep pins the ONE route a `reactions:` file's advise
 // and gate entries take into an unattended run (ADR 0076 A8). A Firing holds no Agent the Driver
 // can reach — Once constructs it — so the lane rides the Spec's Generation and Once seeds it into the

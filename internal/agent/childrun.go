@@ -29,6 +29,7 @@ import (
 	"fmt"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/tools"
 )
 
 // childRun is one child run's lifecycle inputs. The child must already hold its task (Submit
@@ -180,7 +181,8 @@ func (b *childBracket) neverStarted(unstarted childEnding) domain.ToolResult {
 // read. Whatever way body leaves — returned or panicked — the bracket closes in this order:
 //
 //  1. a panic is recovered and reported (an ErrorEvent naming it), and onPanic gives the result
-//     the path answers a panicked delegation with — each path keeps its own text;
+//     the path answers a panicked delegation with — each path keeps its own text — and the
+//     result, whichever way it came, is redacted (redactResult);
 //  2. the ending is decided (settle) — a delegation whose child never ran reads as refused;
 //  3. the row is booked;
 //  4. what the child's mailbox still held is reported undelivered, under the ending's reason;
@@ -195,14 +197,18 @@ func (b *childBracket) run(started domain.SubAgentPhaseEvent, onPanic func(recov
 	defer func() {
 		recovered := recover()
 		isPanicked := recovered != nil
+		secrets := b.host.liveSecretValues()
 		if isPanicked {
 			b.host.cfg.Events.Emit(domain.ErrorEvent{
 				EventBase: b.host.base(b.turn),
 				Source:    b.call.Tool,
-				Err:       fmt.Sprintf("panic: %v", recovered),
+				Err:       tools.RedactSecrets(fmt.Sprintf("panic: %v", recovered), secrets),
 			})
 			result = onPanic(recovered)
 		}
+		// Output redaction (adr-0076-amend-1210) before the row books the result's head line as a
+		// cause and the caller commits it: a child's report is tool output to the parent.
+		result = redactResult(result, secrets)
 		ending = b.settle(ending, isPanicked)
 		b.bookRow(ending, result.Content)
 		if b.reportLeftover != nil {
@@ -289,10 +295,13 @@ func (b *childBracket) bookRow(ending childEnding, resultContent string) {
 
 // emitFinished emits the finished phase carrying result, under the delegation's run id as it
 // stands — "" for a delegation that never started and never had one. A phase-less bracket emits
-// none.
+// none. The result is redacted on its way out (redactResult, adr-0076-amend-1210): the phase is a
+// second copy of the delegation's result, which a Driver shows and the record keeps, so it must
+// say no more than the committed tool result does.
 func (b *childBracket) emitFinished(result domain.ToolResult) {
 	if b.isPhaseless {
 		return
 	}
+	result = redactResult(result, b.host.liveSecretValues())
 	b.host.emitSubAgentPhase(b.turn, b.call, *b.runID, domain.SubAgentPhaseEvent{Phase: domain.SubAgentFinished, Result: result})
 }

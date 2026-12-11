@@ -60,7 +60,9 @@
 // see only (stdout, err). redact.go is the one secret value set output redaction replaces —
 // secretValues builds it per use from the scrub's env values, the bound key, the Delegation
 // target's key and a delegate's parent set, leaving out (and reporting once) any value under eight
-// characters, and liveSecretValues is the read the tools' feed (Config.SecretValues) answers.
+// characters, and liveSecretValues is the read the tools' feed (Config.SecretValues) answers and
+// the dispatch redacts every tool result, delegation report and tool-error text with (dispatch.go's
+// redactResult).
 // sessionadvise.go is the session-start and compaction advise lanes (ADR
 // 0076 D6): the advise runs a Session boundary or a fold starts in the background and the join that
 // fences their answers ahead of the next user-role message's text — the next Exchange opening, or a

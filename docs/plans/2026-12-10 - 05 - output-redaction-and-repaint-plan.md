@@ -102,7 +102,15 @@ internal/agent/syncexec_test.go — TestSyncLaneReadsTheReloadedScrub
 - `go test -race -count=1 -run 'Redact|Advise|SyncLane' ./internal/agent/`
 **Commit:** `feat(agent): build one secret value set for redaction, skipping short values`
 
-## 3. Redact every tool result before reactions, the model and the record
+## 3. Redact every tool result before reactions, the model and the record — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the set is built per call through liveSecretValues (reads the live Config under bindMu), since executeToolDemotable and the child bracket run on pool goroutines too; redactResult and redactLines live in dispatch.go. executeToolDemotable redacts its result in its deferred function, so every outcome is covered, the recovered panic's included.
+NOTES (2026-12-11): childBracket.run also redacts the result before bookRow, beside emitFinished's own pass, because the delegate ledger row books the result's head line as a refusal or fault cause. It redacts the bracket's own recovered-panic ErrorEvent text too.
+NOTES (2026-12-11): the short-value warning (item 2) now fires on a session's first dispatched tool call, not only on an advise answer, whenever the bound key or a tracked variable's value is under 8 characters. This is the ratified once-per-source-per-session warning reaching its intended trigger.
+NOTES (2026-12-11): not redacted: a ConfineDemoteError's own Approval reason and remedy (the tool's own wording, not output) and the demote fallback's toolErr text before commitCall. That text reaches the model and the record only through commitCall, which redacts it.
+NOTES (2026-12-11): consequential edit — internal/agent/redact.go: made necessary by dispatch.go now reading liveSecretValues (its doc named only the tools' feed and the parent set)
+NOTES (2026-12-11): consequential edit — internal/agent/doc.go: made necessary by dispatch.go now reading liveSecretValues (the file map named only the tools' feed)
+NOTES (2026-12-11): consequential edit — internal/tools/doc.go: made necessary by internal/agent's dispatch now calling RedactSecrets (the map named only a sync Reaction's stdout as its outside caller)
 
 Depends on item 2.
 

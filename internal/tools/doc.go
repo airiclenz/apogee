@@ -432,7 +432,8 @@
 // prefix never leaves the longer one's tail behind.
 // It is the sibling of security's ScrubURLError (urlscrub.go) — that one keeps a request URL out
 // of an error string, this one keeps an `api-key-env:` value out of any text apogee passes on — and it
-// registers nothing, so a caller outside this package (a sync Reaction's stdout) reaches it as a
+// registers nothing, so a caller outside this package (a sync Reaction's stdout, and every tool
+// result, delegation report and tool-error text internal/agent's dispatch hands on) reaches it as a
 // plain function.
 // ignoredargs.go is NoteIgnoredArguments, the one line a built-in's result gains when its call
 // carried a top-level argument key the schema does not declare — the key decodeArgs' stdlib
