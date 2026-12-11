@@ -495,9 +495,11 @@ func looksLikeBashism(output string) bool {
 // domain.ProcessEnding (processEndingOf) beside the prose, so a host — the TUI's slot, a recipe's
 // script code — reads the ending off the value rather than parsing the marker back.
 //
-// Any other error result that reads as a login git could not make inside the box (gitLoginFailed)
-// carries gitLoginLabel on that same line above the exit-code line (confinementFailureLabel picks
-// the one label). ranGitNetworkVerb says whether the model's own line ran a git network verb
+// Any other error result that reads as a login git could not make inside the box carries
+// gitLoginLabel on that same line above the exit-code line (confinementFailureLabel picks the one
+// label). The verdict is gitlogin.Login.Blocked's (gitLoginFailed hands it what the run's login
+// env applied, res.GitLogin, and the run's outcome); this package owns only the label wording.
+// ranGitNetworkVerb says whether the model's own line ran a git network verb
 // (security.RunsGitNetworkVerb): Terminal.Execute reads it off the command line, and a tool whose
 // input is no shell line (python_exec) passes false, so only git's login text can label its run.
 // escalationOffered says whether the calling Agent offers escalation (domain.EscalationOffered):

@@ -87,7 +87,10 @@ Depends on item 1.
 - `grep -rn OverrideApplied --include=*.go .` prints nothing
 **Commit:** `refactor(gitlogin): decide a box-blocked login in gitlogin, not in tools`
 
-## 3. Record the login module in the docs
+## 3. Record the login module in the docs — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the contract's 2026-12-03 and 2026-12-10 blockquotes were corrected in place (OverrideApplied -> SubprocessResult.GitLogin / PromptOff; askpassReset now in internal/gitlogin/env.go; GIT_TERMINAL_PROMPT=0 attributed to gitlogin.ConfinedEnv, not CredentialManagerOverride), and a new "Amended 2026-12-11" blockquote names internal/gitlogin as owner of the env and the verdict.
+NOTES (2026-12-11): the other code comments the guard grep covers (subprocess.go, credentialoverride.go, gitconfigkeys doc/credhelper, exec_common.go) were already correct after items 1 and 2; only the subprocessToolResult doc comment in terminal.go needed a change. docs/manual/configuration.md states behaviour only and is unchanged.
 
 Depends on item 2.
 

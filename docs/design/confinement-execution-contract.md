@@ -1460,12 +1460,14 @@ handed.
 > name starts `git-credential-manager`) appends command-scope config
 > (`GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, built by
 > `gitconfigkeys.CredentialManagerOverride`) that empties every listed helper key and replays
-> every other helper in order, plus `GIT_TERMINAL_PROMPT=0`. Every other helper is kept, and
-> `GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` are left untouched, so an inherited askpass can
-> still answer. With no Git Credential Manager configured, or a read that failed, nothing is
-> appended. The scratch seed stays last on `cmd.Env`. The run records whether the override was
-> applied (`SubprocessResult.OverrideApplied`); when it was and the run reads as a login git could
-> not make, the tool result carries, above its exit-code line, the label
+> every other helper in order, and with it `GIT_TERMINAL_PROMPT=0` (which the override builder
+> does not set: `gitlogin.ConfinedEnv` adds it, per the 2026-12-11 note below). Every other
+> helper is kept, and `GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` are left untouched, so an
+> inherited askpass can still answer. With no Git Credential Manager configured, or a read that
+> failed, nothing is appended. The scratch seed stays last on `cmd.Env`. The run records whether
+> the override was applied (`SubprocessResult.GitLogin`, whose `PromptOff` is true exactly then);
+> when it was and the run reads as a login git could not make, the tool result carries, above its
+> exit-code line, the label
 > `[git could not log in to the remote: workspace confinement skips Git Credential Manager, which
 > must write outside the workspace, so a push, pull or fetch that needs a login cannot succeed in a
 > confined call; ask the user to run it outside confinement]` (`tools.gitLoginLabel`). The `Confine`
@@ -1475,7 +1477,7 @@ handed.
 > change. **Askpass.** "`GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` are left untouched" is
 > superseded: every **confined** spawn — the funnel `run` and `console_open`'s confined branch, both
 > through `subprocess.ConfinementHandoff` — now appends `GIT_ASKPASS=` and `SSH_ASKPASS=` (set,
-> empty; `askpassReset`, `internal/subprocess/credentialoverride.go`), whether or not Git Credential
+> empty; `askpassReset`, `internal/gitlogin/env.go`), whether or not Git Credential
 > Manager is configured, after `Confine` and ahead of the override and the scratch seed, so they win
 > over an inherited askpass. git reads a set-but-empty `GIT_ASKPASS` as "no askpass program" and so
 > skips `core.askPass` and `SSH_ASKPASS` as well, and falls through to its terminal prompt, which a
@@ -1484,11 +1486,11 @@ handed.
 > bare `mktemp` ignores `TMPDIR` on macOS) until the timeout. The cost: a confined ssh no longer asks
 > a desktop askpass for a key passphrase. `GIT_TERMINAL_PROMPT=0` stays with the Git Credential
 > Manager override alone, because a confined Console can answer git's own prompt, and
-> `SubprocessResult.OverrideApplied` still records the override only. An unconfined run's
+> `SubprocessResult.GitLogin.PromptOff` still records the override only. An unconfined run's
 > environment is still byte-identical to the host's. **The label.** It fires for any confined
 > failed call whose output carries git's own login text (`could not read Username`,
 > `terminal prompts disabled`), override or not; the verb-only arm (a git network verb whose output
-> names no other failure) still needs `OverrideApplied`, since without `GIT_TERMINAL_PROMPT=0` it
+> names no other failure) still needs `PromptOff`, since without `GIT_TERMINAL_PROMPT=0` it
 > would also match a failed test or a merge conflict after `git pull`. It no longer blames Git
 > Credential Manager alone, and its close depends on whether the calling Agent offers escalation
 > (`tools.gitLoginLabel(escalationOffered)`): offered, it reads
@@ -1496,6 +1498,23 @@ handed.
 > pull or fetch that needs a login cannot succeed in a confined call; to run it outside confinement,
 > call terminal again with unconfined: true and a justification — the user is asked to approve]`;
 > not offered, the same opening ends `; ask the user to run it outside confinement]`.
+>
+> **Amended 2026-12-11 (confined-git-login-scattered; ADR 0056, `adr-0056-amend-1211`).** The
+> confined git login is one module, `internal/gitlogin`, a leaf that imports only the standard
+> library and `internal/gitconfigkeys`. It owns the login env: `gitlogin.ConfinedEnv` takes the
+> operator's credential helpers and the child's inherited environment and returns the entries the
+> notes above describe — the empty askpass entries on every confined spawn, then, only when a
+> helper names Git Credential Manager, the override's config pairs
+> (`gitconfigkeys.CredentialManagerOverride`, which builds those pairs and nothing else) and
+> `GIT_TERMINAL_PROMPT=0` — and a `gitlogin.Login` whose `PromptOff` says whether that prompt-off
+> was applied. `subprocess.ConfinementHandoff`'s prepare hook still reads the helpers host-side
+> (`internal/subprocess/credentialoverride.go`), appends what `ConfinedEnv` returns and hands the
+> `Login` back; the funnel `run` stores it on `SubprocessResult.GitLogin`. It owns the verdict too:
+> whether a failed run was a login the box blocked is `gitlogin.Login.Blocked`, given a
+> `gitlogin.Outcome` of the run (exit code, confined, timed out, output, and whether the model's
+> line ran a git network verb, which `internal/tools` reads with `security.RunsGitNetworkVerb`).
+> `internal/tools` keeps only the label wording (`gitLoginLabel`, `confinementFailureLabel`). What
+> a confined child's environment holds, and the label the model reads, are unchanged.
 
 ---
 
