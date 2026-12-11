@@ -275,7 +275,10 @@ NOTES (2026-12-11): the AST check of the three callers is a subtest ("every move
 - `go test -count=1 -run 'TestServerMoveClassifiesEveryHeartbeatField' ./internal/tui/`, then the same single-test form for each existing test named above
 **Commit:** `refactor(tui): route every server move through one heartbeat leave transition`
 
-## 12. A fallback takes the fallback server's state
+## 12. A fallback takes the fallback server's state — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): leave(moveFallback) also drops models, effort, reported and reportedState rather than keeping them for followFallback to overwrite; followFallback restates the offering and effort tell from the result and reports up (then clears reported), as foldServerSwitch does. The item 11 fate table's fallback column records all of these, with wanted, failures, offline, loading and lastFailure, as dropped.
+NOTES (2026-12-11): the offering test also checks `/model other-model` (a model only the server left advertised) is refused as unknown after the fallback, covering the Goal's "/model <id>" half.
 
 Depends on item 11.
 

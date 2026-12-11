@@ -56,7 +56,8 @@ type heartbeatState struct {
 	// [Model.resolvePendingSend] in the same fold.
 	sendDue bool
 	// failures counts consecutive failed IDLE beats since the last success — the offline debounce's
-	// evidence. A landed beat resets it; a failure while an Exchange runs leaves it where it was.
+	// evidence. A landed beat resets it, and so does every server move ([heartbeatState.leave]); a
+	// failure while an Exchange runs leaves it where it was.
 	failures int
 	// offline is what the footer says and what a submit is refused against.
 	offline bool
@@ -78,14 +79,16 @@ type heartbeatState struct {
 	// reported records that a beat State has been published through [Options.ReportUpstream] since
 	// this heartbeat state was made, and reportedState is that State. The flag is what says "nothing
 	// published yet" — never reportedState's zero value, which is heartbeat.Absent — so the first
-	// idle-folded beat of a launch, or of a `/server` move (which [heartbeatState.leave] clears both on),
-	// always publishes, and a session nothing has observed never reads as absent.
+	// idle-folded beat of a launch, or of a server move (whose caller reports up and clears the flag
+	// again, [Model.foldServerSwitch], [Model.followFallback]), always publishes, and a session nothing
+	// has observed never reads as absent.
 	reported      bool
 	reportedState heartbeat.State
 	// lastFailure is the most recent failure's words, quoted in the offline note and in the
 	// refusal of a send. "" once a beat lands.
 	lastFailure string
-	// models is what the server last advertised — the /model picker's rows, derived from it at
+	// models is what the server last advertised — set by a landed beat, or by a followed fallback from
+	// the beat it was found by ([Model.followFallback]) — the /model picker's rows, derived from it at
 	// render time (picker.go) so a beat landing under an open overlay refreshes the offering in
 	// place rather than leaving the human choosing from a list the server has moved on from.
 	models []heartbeat.ModelSummary
@@ -99,7 +102,8 @@ type heartbeatState struct {
 	// beat of its own is built from: a `/model` pick re-states the binding, and re-stating it with a
 	// zero dialect would silently un-dial a session the heartbeat had already dialled.
 	observedDialect domain.EffortDialect
-	// effort is what the last landed beat reported about the ACTIVE model's thinking-effort dial
+	// effort is what the last landed beat — or, after a followed fallback, the beat the fallback was
+	// found by ([Model.followFallback]) — reported about the ACTIVE model's thinking-effort dial
 	// (ADR 0060): whether one exists at all, the wire dialect that reaches it on this server, the
 	// level vocabulary the model named for itself and the level it defaults to. It is HOST state —
 	// the command menu, the footer segment, the picker and the clear-on-switch are what read it,
@@ -162,9 +166,12 @@ const (
 //   - moveSwitch keeps nothing else and sets switched: nothing has been observed of the new server,
 //     so its offering empties and the offline debounce returns to its cold-start posture
 //     ([Model.foldServerSwitch]).
-//   - moveFallback keeps the liveness, the offering, the effort tell, the deferred rebind and the
-//     first-contact lines, and drops the observation baseline and the failed-rebind mark, which its
-//     caller restates from the fallback's own beat ([Model.followFallback]).
+//   - moveFallback keeps the beat in flight, everOnline (so the offline debounce goes on applying on
+//     the fallback), switched, the deferred rebind and the first-contact lines. It drops what
+//     describes the server left: its failures, failure words, offline and loading flags and wanted
+//     request, its offering and effort tell, the State published about it, the observation baseline
+//     and the failed-rebind mark. Its caller restates the offering, the effort tell, the baseline
+//     and the published State from the fallback's own landing beat ([Model.followFallback]).
 //   - moveBind keeps everything else: a pre-bound session has observed nothing to clear
 //     ([Model.foldServerBind]).
 //
@@ -177,17 +184,18 @@ func (hb heartbeatState) leave(move serverMove) heartbeatState {
 		next.switched = true
 		return next
 	}
-	next.inFlight, next.wanted = hb.inFlight, hb.wanted
+	next.inFlight, next.everOnline, next.switched = hb.inFlight, hb.everOnline, hb.switched
+	next.pendingRebind, next.firstContactLines = hb.pendingRebind, hb.firstContactLines
+	if move == moveFallback {
+		return next
+	}
+	next.wanted = hb.wanted
 	next.failures, next.offline, next.loading = hb.failures, hb.offline, hb.loading
-	next.everOnline, next.switched = hb.everOnline, hb.switched
 	next.reported, next.reportedState = hb.reported, hb.reportedState
 	next.lastFailure, next.models, next.effort = hb.lastFailure, hb.models, hb.effort
-	next.pendingRebind, next.firstContactLines = hb.pendingRebind, hb.firstContactLines
-	if move == moveBind {
-		next.observedModel, next.observedWindow = hb.observedModel, hb.observedWindow
-		next.observedDialect = hb.observedDialect
-		next.lastRebindFailed = hb.lastRebindFailed
-	}
+	next.observedModel, next.observedWindow = hb.observedModel, hb.observedWindow
+	next.observedDialect = hb.observedDialect
+	next.lastRebindFailed = hb.lastRebindFailed
 	return next
 }
 
@@ -290,8 +298,8 @@ func (m Model) observesUpstream() bool { return m.serverActs().CanObserve }
 // nothing captures a change and nothing claims a binding moved.
 func (m Model) appliesRebinds() bool { return m.serverActs().CanRebind }
 
-// effortSupport reports what the last landed beat saw of the bound model's thinking-effort dial
-// (ADR 0060) — the one seam the host-side readers ask, so the menu, the footer, the picker and the
+// effortSupport reports what the last landed beat — or the beat a followed fallback was found by —
+// saw of the bound model's thinking-effort dial (ADR 0060) — the one seam the host-side readers ask, so the menu, the footer, the picker and the
 // clear-on-switch all answer from the same observation rather than reaching into the state
 // themselves. Before any beat lands it is the zero value: no dial, which is the quiet answer.
 func (m Model) effortSupport() domain.EffortSupport { return m.hb.effort }
@@ -579,7 +587,8 @@ func (m Model) landingContact() contact {
 // published (heartbeatState.reported). The sites that call it are the publish rule:
 //
 //   - the crossings — offline ([Model.foldBeatFailure]), loading ([Model.foldBeatLoading]), back up
-//     ([Model.foldBeat], mid-actuation included) and the `/server` reset ([Model.foldServerSwitch]);
+//     ([Model.foldBeat], mid-actuation included) and the two server moves that reset the verdict, the
+//     `/server` switch ([Model.foldServerSwitch]) and a followed fallback ([Model.followFallback]);
 //   - an idle-folded beat whose State differs from the last one published while the footer stays
 //     offline (Rejected → Absent, Absent → Rejected), so the latch never goes stale under a footer
 //     that has not moved;
@@ -984,6 +993,13 @@ func (m Model) foldServerSwitch(from string, result ServerSwitchResult, record c
 // a `/server` back to it is a move rather than "already on". A fresh tick chain is armed, so a beat
 // still in flight against the server left lands inert ([Model.heartbeatLive]).
 //
+// The display takes the fallback's own state the way a landed beat would set it: the `/model` picker
+// lists what the fallback advertised and the footer and `/effort` read its effort tell, both from the
+// beat it was found by; the left server's failures, failure words and offline and loading flags are
+// gone, and the server is reported up as the `/server` reset reports it, so a latched absent verdict
+// about the server left refuses no `/schedule` Firing on the fallback. everOnline is kept, so a
+// single failure on the fallback is debounced rather than believed at once.
+//
 // What the engine's mid-Turn rehome could NOT do is settle the fallback's profile: the roster swap
 // refuses mid-Exchange, and the effort clear and the profile and hint notices are this host's own
 // (ADR 0060 D8/D9). So the same rebind a `/server` move ends in is run for the fallback at the
@@ -1010,10 +1026,21 @@ func (m Model) followFallback(e domain.UpstreamSwitchedEvent) (Model, tea.Cmd) {
 	m.opts.Model = result.Model
 	m.opts.ContextWindow = result.ContextWindow
 	// The fallback is a server move: what the state keeps of the server left is [heartbeatState.leave]'s
-	// to say, and the observation baseline it drops is restated from the fallback's own beat.
+	// to say, and what it drops of that server is restated from the fallback's own landing beat — the
+	// observation baseline, the offering the /model picker lists and the effort tell the footer and
+	// /effort read.
 	m.hb = m.hb.leave(moveFallback)
 	m.hb.observedModel, m.hb.observedWindow = result.Model, result.ObservedWindow
 	m.hb.observedDialect = result.ObservedDialect
+	m.hb.models, m.hb.effort = result.ObservedModels, result.ObservedEffort
+	// A shorter offering must not leave an open picker highlighting a row that no longer exists.
+	m.picker.clampSelection(m.pickerCount())
+	// The fallback answered the beat it was found by, so the move is reported up, as the `/server`
+	// reset is ([Model.foldServerSwitch]): a listener holding an absent verdict about the server left
+	// drops it. The tracker is cleared again, so the fallback's first idle-folded beat publishes
+	// whatever it finds.
+	m.reportUpstream(heartbeat.Up, "")
+	m.hb.reported = false
 	// The box's facts were frozen when it was seeded; restate it so the top of the scrollback names
 	// the server this session is now on ([Model.foldServerSwitch]'s reason).
 	m.restateBox()

@@ -112,11 +112,11 @@ type scheduleWiring struct {
 	// TUI last published it through [tui.Options.ReportUpstream] (upstreamLatch, below) — the State
 	// and failure a Firing's beat carries so raise can refuse one up front while the server is
 	// absent. It is the renderer's OWN debounced verdict and never a probe of this side's: the fold
-	// rules that decide it (a failed beat during a busy Exchange ignored, a `/server` switch
-	// resetting to cold) live in internal/tui/heartbeat.go, and a re-derivation from raw beats here
-	// would latch absent through a `/load` restart while the footer says online. nil, or a latch
-	// nothing has reported to yet, is "no observation" and reads Up — the Firing proceeds, exactly
-	// as every Firing did before the gate.
+	// rules that decide it (a failed beat during a busy Exchange ignored, a server move resetting it —
+	// a `/server` switch to cold, a followed fallback to up) live in internal/tui/heartbeat.go, and a
+	// re-derivation from raw beats here would latch absent through a `/load` restart while the footer
+	// says online. nil, or a latch nothing has reported to yet, is "no observation" and reads Up —
+	// the Firing proceeds, exactly as every Firing did before the gate.
 	upstream *upstreamLatch
 
 	// stats is the session's per-server stats recorder (ADR 0085), shared so a Firing's upstream
@@ -347,8 +347,9 @@ func (g *idleGate) wait(ctx context.Context) error {
 // each idle-folded State change while the footer stays offline — and a due Firing reads the latched
 // State here to hand raise the beat it refuses on. It holds the State rather than deriving one
 // because the verdict IS the footer's — debounced over offlineFailureThreshold idle beats, deaf to a
-// failure during a busy Exchange, reset to cold by a `/server` switch — and any re-derivation on this
-// side from raw beats would disagree with what the human is looking at.
+// failure during a busy Exchange, reset by a server move (a `/server` switch to cold, a followed
+// fallback to up) — and any re-derivation on this side from raw beats would disagree with what the
+// human is looking at.
 //
 // It starts with NO observation, which reads as heartbeat.Up: a session that has not heard from its
 // monitor has nothing to refuse on, and a Firing proceeds exactly as every Firing did before the

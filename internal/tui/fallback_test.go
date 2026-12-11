@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/heartbeat"
 )
 
 // The TUI half of a Server fallback (ADR 0105): the engine already rehomed a seat onto a fallback
@@ -371,5 +372,134 @@ func TestFallbackNoteNamesAServerWithNoModelAlone(t *testing.T) {
 	want := "server fallback: test-host failed (status 503); continuing on remote (remote-model) after waiting 2s"
 	if got != want {
 		t.Errorf("fallbackNote = %q, want %q", got, want)
+	}
+}
+
+// The tests below read the display after a fallback is followed and before the beat followFallback
+// arms has landed: an Up beat off the fallback would set the offering, the effort tell and the
+// published State itself (foldBeat), so only that window shows what the follow alone takes.
+
+// fallbackFooter is the footer's plain text, wide enough to hold every segment.
+func fallbackFooter(m Model) string {
+	return ansiPattern.ReplaceAllString(m.footerContent(120), "")
+}
+
+// After a fallback the `/model` picker offers the fallback's advertised models, not the server
+// left's, and `/model <id>` names a model against that same offering.
+func TestFallbackShowsTheFallbacksOffering(t *testing.T) {
+	t.Parallel()
+	follow := &fakeFollow{tweak: func(r *ServerFallbackResult) {
+		r.ObservedModels = []heartbeat.ModelSummary{
+			{ID: "remote-model", ContextWindow: fallbackWindow},
+			{ID: "remote-coder", ContextWindow: 16384},
+		}
+	}}
+	m, _, _ := seededFallback(t, follow)
+
+	m = step(t, m, eventMsg{Event: sessionSwitch(0)})
+	m, _ = typeCommand(t, m, "/model other-model")
+
+	want := `unknown model "other-model" — /model with no argument lists what the server serves`
+	if notes := noteTexts(m); len(notes) == 0 || notes[len(notes)-1] != want {
+		t.Errorf("notes = %q, want the server left's model refused last: %q", notes, want)
+	}
+
+	m, _ = typeCommand(t, m, "/model")
+
+	if !m.picker.open || m.picker.kind != pickerModel {
+		t.Fatalf("picker = {open:%v kind:%v}, want an open model picker", m.picker.open, m.picker.kind)
+	}
+	rows := m.pickerRows()
+	if len(rows) != 1 || rows[0][0] != "remote-coder" {
+		t.Errorf("rows = %v, want only the fallback's other model remote-coder", rows)
+	}
+}
+
+// After a fallback the footer states the fallback model's effort tell, which the server left never
+// reported.
+func TestFallbackFooterShowsTheFallbacksEffort(t *testing.T) {
+	t.Parallel()
+	effort := domain.EffortSupport{
+		Supported: true, Dialect: domain.EffortDialectReasoning, Efforts: []string{"low", "medium"}, Default: "medium",
+	}
+	follow := &fakeFollow{tweak: func(r *ServerFallbackResult) {
+		r.ObservedDialect = effort.Dialect
+		r.ObservedEffort = effort
+	}}
+	m, _, _ := seededFallback(t, follow)
+	if footer := fallbackFooter(m); strings.Contains(footer, "medium") {
+		t.Fatalf("footer = %q before the fallback, want no effort word — the test would prove nothing", footer)
+	}
+
+	m = step(t, m, eventMsg{Event: sessionSwitch(0)})
+
+	if footer, want := fallbackFooter(m), "remote ✦ remote-model ✦ medium"; !strings.Contains(footer, want) {
+		t.Errorf("footer = %q, want the run %q — the fallback's effort tell", footer, want)
+	}
+	if got := m.effortSupport(); !reflect.DeepEqual(got, effort) {
+		t.Errorf("effortSupport = %+v, want the fallback's %+v", got, effort)
+	}
+}
+
+// A fallback drops the failure the server left had piled up but keeps everOnline, so the offline
+// debounce starts over on the fallback: one idle failure there is absorbed rather than believed at
+// once, and does not join the one seeded on the server left to cross the threshold.
+func TestFallbackRestartsTheOfflineDebounce(t *testing.T) {
+	t.Parallel()
+	follow := &fakeFollow{}
+	m, _, _ := seededFallback(t, follow)
+	m = foldBeatMsg(t, m, downBeat("timeout")) // one idle failure on test-host: debounced
+	if m.hb.offline || m.hb.failures != 1 {
+		t.Fatalf("hb = {offline:%v failures:%d}, want one debounced failure seeded", m.hb.offline, m.hb.failures)
+	}
+
+	m = step(t, m, eventMsg{Event: sessionSwitch(0)})
+
+	if m.hb.failures != 0 || m.hb.lastFailure != "" || !m.hb.everOnline {
+		t.Errorf("hb = {failures:%d lastFailure:%q everOnline:%v}, want the left server's failure dropped "+
+			"and everOnline kept", m.hb.failures, m.hb.lastFailure, m.hb.everOnline)
+	}
+
+	m = foldBeatMsg(t, m, downBeat("connection refused")) // one idle failure on remote
+
+	if m.hb.offline {
+		t.Errorf("footer = %q, want online — one failure on the fallback is debounced", fallbackFooter(m))
+	}
+}
+
+// A fallback off a server the footer called offline reports the server up, as the `/server` reset
+// does, so a latched absent verdict about the server left refuses no Firing on the fallback; the
+// footer stops saying offline, and the fallback's first idle-folded beat publishes whatever it finds.
+func TestFallbackReportsTheServerUp(t *testing.T) {
+	t.Parallel()
+	var reports []upstreamReport
+	follow := &fakeFollow{}
+	opts := testOpts
+	recordUpstream(&opts, &reports)
+	seams := serverSeams(&opts)
+	seams.list, seams.switchTo, seams.follow = staticServers(twoServers), (&fakeSwitch{}).switchTo, follow.follow
+	m, _ := seededPicker(t, opts)
+	m = foldBeatMsg(t, m, downBeat("timeout"))
+	m = foldBeatMsg(t, m, downBeat("timeout")) // the second idle failure: the offline crossing
+	if !m.hb.offline {
+		t.Fatal("the footer never crossed offline; the test would prove nothing")
+	}
+
+	m = step(t, m, eventMsg{Event: sessionSwitch(0)})
+
+	want := []upstreamReport{
+		{state: heartbeat.Up},
+		{state: heartbeat.Absent, failure: "timeout"},
+		{state: heartbeat.Up},
+	}
+	if !reflect.DeepEqual(reports, want) {
+		t.Errorf("reports = %+v, want %+v — the first contact, the offline crossing and the fallback's "+
+			"report up", reports, want)
+	}
+	if footer := fallbackFooter(m); m.hb.offline || m.hb.loading || strings.Contains(footer, offlineLabel) {
+		t.Errorf("footer = %q, want the fallback shown online", footer)
+	}
+	if m.hb.reported {
+		t.Error("hb.reported is set after the fallback, want it cleared so the fallback's first beat publishes")
 	}
 }

@@ -1852,6 +1852,11 @@ type ServerFallbackResult struct {
 	// so an override the fallback model does not offer is cleared there (D8). The zero value is "no
 	// dial reported", which clears nothing.
 	ObservedEffort domain.EffortSupport
+	// ObservedModels is what that same beat found the fallback advertising: the /model picker's
+	// offering once the display follows, so `/model` lists and accepts the fallback's models rather
+	// than the server left's. nil is an offering the beat did not name, which leaves the picker
+	// empty until the next landed beat.
+	ObservedModels []heartbeat.ModelSummary
 }
 
 // PreboundReason names why a session started with NO upstream bound — the three answers ADR 0036

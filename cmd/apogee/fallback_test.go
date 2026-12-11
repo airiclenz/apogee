@@ -616,6 +616,18 @@ func TestTUIFallbackFalloverRunsTheHeartbeatTail(t *testing.T) {
 		t.Errorf("observed window %d answered, %d recorded; want the one beat's reading in both",
 			result.ObservedWindow, seat.live.observed())
 	}
+	if ids := modelIDs(result.ObservedModels); !slices.Equal(ids, []string{"backup-model"}) {
+		t.Errorf("observed models = %v, want backup's advertised [backup-model] — the /model offering on it", ids)
+	}
+}
+
+// modelIDs is the ids of an advertised model list, in order.
+func modelIDs(models []heartbeat.ModelSummary) []string {
+	ids := make([]string, 0, len(models))
+	for _, model := range models {
+		ids = append(ids, model.ID)
+	}
+	return ids
 }
 
 // TestTUIFallbackLandsWithOptionsEditedAfterTheResolverWasBuilt: a walk lands on the configuration

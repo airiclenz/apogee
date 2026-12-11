@@ -379,8 +379,9 @@ func (m sessionMover) arrive(entry config.ServerEntry, dial upstreamBinding, mod
 // edit re-states the fallback's window and dial rather than the primary's.
 //
 // It answers what the display adopts — the endpoint, the alias, the model and the window the engine
-// was handed, and the window, dial and effort tell the fallback's beat reported (the settle the
-// display runs at the Turn boundary judges a live effort override against that tell, ADR 0060 D8)
+// was handed, and the window, dial, effort tell and advertised models the fallback's beat reported
+// (the settle the display runs at the Turn boundary judges a live effort override against that tell,
+// ADR 0060 D8; the models are the /model picker's offering on the fallback)
 // — beside the entry it arrived on, so the arrival tail it is the step of (rootWiring.followFallback,
 // arrive) reads the very landing this one did; and an error when the seat never landed on that name,
 // which leaves everything where it was.
@@ -406,6 +407,7 @@ func (m sessionMover) fallover(name string) (tui.ServerFallbackResult, config.Se
 		ObservedWindow:  landing.observed.ContextWindow,
 		ObservedDialect: dialect,
 		ObservedEffort:  landing.observed.EffortSupport,
+		ObservedModels:  landing.observed.AvailableModels,
 	}, landing.entry, nil
 }
 
