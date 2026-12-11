@@ -3,6 +3,7 @@ title: Tool output and gate answers are not redacted of secret values
 status: open
 type: task
 priority: 3
+plan: 2026-12-10 - 05 - output-redaction-and-repaint-plan.md
 created: 2026-12-05T09:23:51Z
 ---
 
