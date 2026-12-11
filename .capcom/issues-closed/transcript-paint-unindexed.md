@@ -1,11 +1,13 @@
 ---
 title: "The transcript paint keeps no index of which rows each block drew (architecture review 2026-12-10 #8)"
-status: open
+status: done
 type: task
 priority: 3
 labels: [architecture, tui]
 plan: 2026-12-10 - 05 - output-redaction-and-repaint-plan.md
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-11T07:24:10Z
+reason: "Resolved by output-redaction-and-repaint-plan (archived 7a8a00403) items 9-10: decided and pursued; a block-to-row index beside the painted lines and an incremental re-lay of only the blocks whose key moved (TestFoldToggleLaysOnlyTheToggledBlock)."
 ---
 
 Found by docs/reviews/architecture-review-2026-12-10.html (card 8), read at c0b391cd1, not built or run.

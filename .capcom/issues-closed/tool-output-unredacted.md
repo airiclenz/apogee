@@ -1,10 +1,12 @@
 ---
 title: Tool output and gate answers are not redacted of secret values
-status: open
+status: done
 type: task
 priority: 3
 plan: 2026-12-10 - 05 - output-redaction-and-repaint-plan.md
 created: 2026-12-05T09:23:51Z
+closed: 2026-12-11T07:24:10Z
+reason: "Resolved by output-redaction-and-repaint-plan (archived 7a8a00403): ADR 0076 D8 amended (adr-0076-amend-1210), every tool result and gate answer redacted in dispatch from the Agent's live secret set (TestOnceRedactsASecretATerminalCommandPrints), SECURITY.md and reactions.md updated. The marker-write refusal not reaching the TUI/headless/daemon Drivers is tracked separately in composition-secret-feed-unseeded."
 ---
 
 Today apogee hides secret values in exactly one place: an `advise:` reaction's answer. `tools.RedactSecrets` (`internal/tools/redact.go`) has a single caller, `internal/agent/reactions.go:678`. It replaces the values of the env vars named by `api-key-env:`, `headers-env:` and `client-secret-env:` with `[redacted]`.
