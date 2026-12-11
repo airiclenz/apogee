@@ -2,7 +2,7 @@
 title: The user is asked to approve a terminal call whose workdir the tool then refuses
 status: open
 type: bug
-priority: 3
+priority: 2
 created: 2026-12-11T21:40:06Z
 ---
 

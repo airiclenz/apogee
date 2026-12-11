@@ -2,7 +2,7 @@
 title: terminal's workdir stays fenced to the workspace with confinement off, and its refusal names no remedy
 status: open
 type: bug
-priority: 3
+priority: 2
 deps: [escalated-git-sibling-repo]
 created: 2026-12-11T21:40:06Z
 ---

@@ -2,7 +2,7 @@
 title: An escalated git call cannot run in a repository outside the workspace, and the guard's remedy is refused too
 status: open
 type: bug
-priority: 2
+priority: 1
 labels: [security]
 created: 2026-12-11T21:40:06Z
 ---
@@ -19,6 +19,8 @@ Seen in a real session: the user asked the agent to commit one issue file in a s
 ## Why
 
 ADR 0113 adds escalation so that one approved call can do what the box withholds. Working in a second, related repo next to the workspace is common (a library and its consumer). Today the user can approve the edits there but not the commit, and the refusal text sends the model in a circle.
+
+This counts as a regression under [ADR 0101](.capcom/knowledge/decisions/adr-0101.md) decision 1: the guard tells the model to set `workdir` to a directory that the `terminal` tool then refuses. So it is fixed next and must not wait in the backlog.
 
 ## Acceptance
 
