@@ -1078,6 +1078,19 @@ func TestMarkdownSegmentsMatchTheWholeBody(t *testing.T) {
 		}
 	})
 
+	// A one-column table fits at these widths with its header alone but not with the fence-shaped
+	// row below its delimiter, so the whole walk reads no table and opens a fence on that row: a
+	// cut after the delimiter row would render the header and delimiter as a table on their own.
+	t.Run("no cut after a delimiter row", func(t *testing.T) {
+		t.Parallel()
+		const text = "| a |\n---\n```wide wide|x\nmore"
+		for w := 1; w <= 3; w++ {
+			for n := 0; n <= len(text); n++ {
+				sameMarkdownBody(t, th, "one-column table over a fence-shaped row", text[:n], w)
+			}
+		}
+	})
+
 	t.Run("segments partition the body and cut it", func(t *testing.T) {
 		t.Parallel()
 		for _, fx := range markdownSegmentFixtures {
