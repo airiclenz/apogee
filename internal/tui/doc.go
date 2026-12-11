@@ -984,7 +984,10 @@
 // ([frameSpans], read by every pane rectangle), the status line and the footer; footerfit.go the
 // footer's FIT beside it — the pure composer ([footerFit]) that spends a window on the row's seven
 // facts in priority order, so the painter and the pointer that addresses the mode marker, the git
-// segment and the model segment read one layout rather than two arithmetics; sessionsave.go the record-write cluster lifted out of
+// segment and the model segment read one layout rather than two arithmetics; footercontrols.go
+// those three as rows of one control table ([footerControls]) — the click handler and the pointer
+// shape both ask [Model.footerControlAt], and the gate the controls share is stated once
+// ([Model.footerControlsOpen]); sessionsave.go the record-write cluster lifted out of
 // model.go (ADR 0043) — the assembled [savePayload], the per-Turn and idle saves, and the
 // single-flight queue that orders every Save, Rename, Delete, Rotate and Activate against one
 // another (the Model still owns the three fields it latches on); approval.go the approval-decision
@@ -1192,8 +1195,8 @@
 // so a pane is one row and the framePane order is the one order the frame both gives way and stacks in;
 // pointershape.go the pointer-shape classifier — [Model.pointerShapeAt], which answers default, text or
 // pointer for a frame point by walking the click chain's own order and asking each region the hit
-// predicate its click handler decides by (a pane's hover, [Model.footerModeHit],
-// [Model.footerGitHit], [Model.footerModelHit], the prompt's
+// predicate its click handler decides by (a pane's hover, the footer controls' [Model.footerControlAt],
+// the prompt's
 // [Model.inputEditable] and [Model.pointInputRow], the transcript's [Model.pointTranscriptRow] and
 // [Model.blockTargetAt]), never restating one; pointerprobe.go the OSC 22 capability probe — the
 // query and its DA1 sentinel, the one verdict a session keeps — and the gate it opens with

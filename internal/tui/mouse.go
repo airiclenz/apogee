@@ -384,10 +384,10 @@ func promptPointerClick(m, pre Model, msg tea.MouseClickMsg) (Model, tea.Cmd, bo
 // region: a click on the side panel's column belongs to the column, asked before every other
 // region ([Model.handleSidePanelClick]); a click on the open /settings pane's row list belongs to
 // the pane (selecting a row, or
-// seating the caret in the row being typed into); a click on the footer's mode marker opens the mode
-// picker ([Model.handleFooterModeClick]), one on its git segment the git actions picker
-// ([Model.handleFooterGitClick]) and one on its model segment what bare /model opens
-// ([Model.handleFooterModelClick]), and none of them selects anything; a click in the prompt's editable text area
+// seating the caret in the row being typed into); a click on one of the footer's controls
+// ([footerControls]: the mode marker opens the mode picker, the git segment the git actions picker,
+// the model segment what bare /model opens) acts through [Model.handleFooterControlClick] and
+// selects nothing; a click in the prompt's editable text area
 // positions the caret and arms a prompt selection there; otherwise a click in the transcript viewport
 // arms a transcript selection at that rendered cell; a click in none of them clears all three. Starting
 // one selection clears the others, so no two coexist. Non-left buttons are ignored.
@@ -484,20 +484,13 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		}
 		m = next
 	}
-	// The footer's mode marker, its git segment and its model segment are the frame's three CHROME
-	// controls ([Model.handleFooterModeClick], [Model.handleFooterGitClick],
-	// [Model.handleFooterModelClick]): a click on the marker opens the mode picker, one on the git
-	// segment the git actions picker, one on the model what bare /model opens. They are asked after
-	// the panes that draw OVER the transcript — they can cover any row, the footer's included, and a
-	// click on a pane belongs to the pane — and before the prompt and transcript rects, which own the
-	// rows above them. The three never overlap: each answers only for its own cells.
-	if footer, cmd, claimed := m.handleFooterModeClick(pre, msg); claimed {
-		return footer, cmd
-	}
-	if footer, cmd, claimed := m.handleFooterGitClick(pre, msg); claimed {
-		return footer, cmd
-	}
-	if footer, cmd, claimed := m.handleFooterModelClick(pre, msg); claimed {
+	// The footer's controls ([footerControls]: the mode marker, the git segment, the model segment)
+	// are the frame's CHROME controls, answered through one handler ([Model.handleFooterControlClick]).
+	// They are asked after the panes that draw OVER the transcript — they can cover any row, the
+	// footer's included, and a click on a pane belongs to the pane — and before the prompt and
+	// transcript rects, which own the rows above them. The controls never overlap: each answers only
+	// for its own cells.
+	if footer, cmd, claimed := m.handleFooterControlClick(pre, msg); claimed {
 		return footer, cmd
 	}
 	if m.inputEditable() {
@@ -529,134 +522,6 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 // omitted one is exactly the off-by-one that puts the rect on the hairline.
 func (m Model) footerRowY(row int) int {
 	return m.height - bottomRuleHeight - m.footerRows() + row
-}
-
-// handleFooterModeClick gives the footer's mode marker its pointer: a click anywhere on it opens
-// the four-rung mode picker (pickerMode, picker.go), whose accept takes the rung through the same
-// SetMode path shift+tab does. It is a second ROUTE to the ladder and never a cycle — the human
-// sees the four rungs and names one. Whether a click lands on the marker, and whether the picker may
-// open there, is [Model.footerModeHit]'s to say — the one predicate the pointer-shape classifier asks
-// as well (pointershape.go), so the marker never shows a pointer a click there would not honour.
-// During a watch the click is answered there and opens nothing: it raises [Model.watchRefusal]'s
-// flash, as the git and model segments' clicks do, rather than a picker that could only refuse at
-// accept.
-func (m Model) handleFooterModeClick(pre Model, msg tea.MouseClickMsg) (Model, tea.Cmd, bool) {
-	if !m.footerModeHit(pre, msg.X, msg.Y) {
-		return m, nil, false
-	}
-	if flash, refused := m.watchRefusal(); refused {
-		return m, m.showFlash(flash), true
-	}
-	m.picker = picker{open: true, kind: pickerMode}
-	return m, nil, true
-}
-
-// footerModeHit reports whether a click at (x, y) on the frame pre was aimed at is a click on the
-// footer's mode marker that may open the mode picker: the footer-click handler's whole decision,
-// geometry and state gate together, so the click and the pointer shape over the marker are one
-// answer ([Model.handleFooterModeClick], [Model.pointerShapeAt]). The gate is read off the live m
-// and the geometry off pre, handleMouseClick's rule.
-//
-// The rect is the footer row naming `mode` ([Model.footerModeRow]) — never another footer row — and
-// the columns [Model.footerModeSpan] reports for pre — the same
-// value the painter drew from, so the pointer can never address a column the painter did not paint,
-// and the narrow branch that drops the marker whole (ok false) leaves the footer naming nothing. The
-// WHOLE marker is the hit area, Auto's blast-radius word included: that word is a FACT about the mode
-// rather than a second control, so every cell of the marker acts on the mode. The confinement word
-// stays display-only in the sense that matters — clicking it opens the mode picker, not a confinement
-// one.
-//
-// The gate is the PICKER's OWN entitlement rather than !m.picker.open alone. renderPicker paints on
-// m.picker.open by itself, while the picker rung claims keys only under m.state.live() &&
-// m.picker.open and the two higher modal rungs — the /sessions browser and the /settings pane — claim
-// before it (keyClaimOrder, model.go). Opening the overlay from underneath one of those, or while a
-// Turn is awaiting approval, would put up a modal the human can neither answer nor close, which is the
-// very thing that rung's comment forbids. shift+tab stays the every-state route to the ladder.
-func (m Model) footerModeHit(pre Model, x, y int) bool {
-	if !m.state.live() || m.picker.open || m.sessionBrowser.open || m.settingsOwnsInput() {
-		return false
-	}
-	text, col, ok := pre.footerModeSpan(pre.width)
-	if !ok || y != pre.footerRowY(pre.footerModeRow()) {
-		return false
-	}
-	return x >= col && x < col+pre.th.measure.Width(text)
-}
-
-// handleFooterGitClick gives the footer's git segment its pointer: a click anywhere on it opens the
-// git actions picker (pickerGitActions, gitactions.go) through the one opener /git uses
-// ([Model.openGitActions]) — so a click while a Turn runs, a decision is pending or a git action is
-// still running answers with the same note /git would, a click during a watch with the
-// watch-refused flash, and none of them opens anything. Whether a click lands on
-// the segment is [Model.footerGitHit]'s to say, the predicate the pointer shape asks as well.
-func (m Model) handleFooterGitClick(pre Model, msg tea.MouseClickMsg) (Model, tea.Cmd, bool) {
-	if !m.footerGitHit(pre, msg.X, msg.Y) {
-		return m, nil, false
-	}
-	next, cmd := m.openGitActions()
-	return next, cmd, true
-}
-
-// footerGitHit reports whether a click at (x, y) on the frame pre was aimed at is a click on the
-// footer's git segment that the git actions opener answers: geometry off pre, gate off the live m,
-// handleMouseClick's rule. The rect is the row the segment stands on and the cells
-// [Model.footerGitSpan] reports for pre — the span table the painter drew from — so a branch the
-// fit elided is still clickable on every cell it shows, and a footer that shows no git segment
-// names nothing.
-//
-// The gate is narrower than the opener's: with no actions host wired there is nothing to open and
-// no pointer to promise; in the errored state, under the /sessions browser or the /settings pane,
-// or with a picker already up, the click would put up a modal nobody can answer
-// ([Model.footerModeHit]'s reason). A Turn running or a decision pending does NOT close the gate:
-// the click is answered there, with the note that git actions wait for the Turn to end.
-func (m Model) footerGitHit(pre Model, x, y int) bool {
-	if m.opts.GitActions == nil || m.state == stateErrored || m.picker.open || m.sessionBrowser.open ||
-		m.settingsOwnsInput() {
-		return false
-	}
-	row, col, cells, ok := pre.footerGitSpan(pre.width)
-	if !ok || y != pre.footerRowY(row) {
-		return false
-	}
-	return x >= col && x < col+cells
-}
-
-// handleFooterModelClick gives the footer's model segment its pointer: a click anywhere on it opens
-// what bare /model opens — the launcher's profiles where a launcher is wired, else the models the
-// server advertises — or says what /model would say instead, through the one opener
-// ([Model.openModelPicker]). A click while apogee is busy notes that switching model waits until it
-// is idle, during a watch it raises the watch-refused flash, and with a profile load in flight it
-// names that load; none of them opens anything. Whether a click lands on the segment is
-// [Model.footerModelHit]'s to say, the predicate the pointer shape asks as well.
-func (m Model) handleFooterModelClick(pre Model, msg tea.MouseClickMsg) (Model, tea.Cmd, bool) {
-	if !m.footerModelHit(pre, msg.X, msg.Y) {
-		return m, nil, false
-	}
-	next, cmd := m.openModelPicker()
-	return next, cmd, true
-}
-
-// footerModelHit reports whether a click at (x, y) on the frame pre was aimed at is a click on the
-// footer's model segment that the model opener answers: geometry off pre, gate off the live m,
-// handleMouseClick's rule. The rect is the row the model stands on and the cells
-// [Model.footerModelSpan] reports for pre — the span table the painter drew from — so a model the
-// fit truncated is still clickable on every cell it shows, and a footer that shows no model names
-// nothing.
-//
-// The gate is [Model.footerGitHit]'s without the actions host: in the errored state, under the
-// /sessions browser or the /settings pane, or with a picker already up, the click would put up a
-// modal nobody can answer ([Model.footerModeHit]'s reason). A busy apogee, a pending decision, a
-// watch or a load in flight do NOT close the gate: the click is answered there, with the opener's
-// note or flash.
-func (m Model) footerModelHit(pre Model, x, y int) bool {
-	if m.state == stateErrored || m.picker.open || m.sessionBrowser.open || m.settingsOwnsInput() {
-		return false
-	}
-	row, col, cells, ok := pre.footerModelSpan(pre.width)
-	if !ok || y != pre.footerRowY(row) {
-		return false
-	}
-	return x >= col && x < col+cells
 }
 
 // handleMouseMotion extends whichever selection is live as the mouse drags with the left button

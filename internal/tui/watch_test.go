@@ -744,7 +744,7 @@ func TestWatchFooterNamesTheWatchedWorkspace(t *testing.T) {
 				t.Errorf("footer names %q while watching an unknown workspace:\n%s", other, footer)
 			}
 		}
-		if _, _, _, ok := m.footerGitSpan(m.width); ok {
+		if _, _, _, ok := m.footerSegmentSpan(footerSegGit, m.width); ok {
 			t.Error("a git segment shows while watching an unknown workspace")
 		}
 	})

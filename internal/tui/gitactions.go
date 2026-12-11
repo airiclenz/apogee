@@ -142,9 +142,9 @@ func (m Model) gitActionsRefusal() (string, bool) {
 
 // openGitActions opens the git actions picker, or notes why it does not open
 // ([Model.gitActionsRefusal]). It is the one opener of /git and of a click on the footer's git
-// segment ([Model.handleFooterGitClick]). While a watch is active it never opens: the footer shows
-// another session's run, the actions would act on apogee's own workspace, and the opener answers
-// with the flash every refused act raises ([Model.watchRefusal]).
+// segment (the git row of [footerControls], which drives /git). While a watch is active it never
+// opens: the footer shows another session's run, the actions would act on apogee's own workspace,
+// and the opener answers with the flash every refused act raises ([Model.watchRefusal]).
 func (m Model) openGitActions() (Model, tea.Cmd) {
 	if flash, refused := m.watchRefusal(); refused {
 		cmd := m.showFlash(flash)

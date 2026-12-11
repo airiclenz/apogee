@@ -302,7 +302,11 @@ The fallover is tested in cmd/apogee/fallback_test.go: `TestTUIFallbackFalloverR
 **Closes:** server-move-resets-scattered
 **Commit:** `fix(tui): take the fallback server's models, effort and health on a fallback`
 
-## 13. One table of footer click controls
+## 13. One table of footer click controls — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the mode row's opener is named footerOpenModePicker, because picker_test.go already declares a test helper openModePicker in the same package.
+NOTES (2026-12-11): the shared gate is footerControlsOpen (state != stateErrored, and no modal paneSpecs row open but panePrompt). This replaces the old per-control checks (picker.open || sessionBrowser.open || settingsOwnsInput()). It now also counts the /workflows view and reads settings.open instead of settingsOwnsInput. Clicks behave the same: a click or hover outside the open workflows view is already claimed by that pane (hitDismiss), and the idle-only /settings pane is never open outside idle.
+NOTES (2026-12-11): the git row's waitNote is gitActionsBusyNote. commandRunnable("git") is always true, because /git is whileRunning, so a click mid-Turn still gets openGitActions' own busy note through runCommand. The model row now reaches the actuation-in-flight note through runCommand's actuation gate (/model is touchesServer), in place of openModelPicker's explicit check.
 
 **What:**
 **Goal:** the clickable footer controls (mode marker, git segment, model segment) are rows of one `footerControls` table in `internal/tui/footercontrols.go`; click dispatch and hover pointer shape both read it; the shared gate is stated once (`state != stateErrored` and `!modalPaneOpen()` ignoring the prompt pane), plus a per-row live-state flag set for mode only and a per-row wired check (git: `GitActions != nil`). Clicks behave as before in every state.

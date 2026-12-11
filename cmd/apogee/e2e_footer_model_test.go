@@ -2,8 +2,8 @@ package main
 
 // A click on the footer's model segment opens what bare `/model` opens.
 //
-// The segment is a chrome control beside the git segment (internal/tui/mouse.go's
-// handleFooterModelClick): on a host with a launcher wired the click lists its Launch profiles, on
+// The segment is a chrome control beside the git segment (the model row of internal/tui's
+// footerControls, footercontrols.go): on a host with a launcher wired the click lists its Launch profiles, on
 // any other it lists the models the server advertises, and while a Turn holds the Agent it opens
 // nothing and says why. The unit tests in internal/tui pin each gate against a seeded Model; these
 // drive the composed binary, so the click is a real mouse press on a real frame and the rows the

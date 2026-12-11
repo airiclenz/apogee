@@ -6938,7 +6938,7 @@ func TestClickWhereAClosedDropdownWouldStandDismissesNothing(t *testing.T) {
 }
 
 // ----------------------------------------------------------------------------
-// The footer's mode marker as a pointer target (handleFooterModeClick, mouse.go)
+// The footer's mode marker as a pointer target (its footerControls row, footercontrols.go)
 // ----------------------------------------------------------------------------
 
 // footerMarkerCells reports the footer row the mode marker stands on and the first, middle and last
@@ -7121,15 +7121,15 @@ func TestClickOnTheFooterModeMarkerFlashesTheWatchRefusalWhileWatching(t *testin
 }
 
 // ----------------------------------------------------------------------------
-// The footer's git segment as a pointer target (handleFooterGitClick, mouse.go)
+// The footer's git segment as a pointer target (its footerControls row, footercontrols.go)
 // ----------------------------------------------------------------------------
 
 // footerGitCells reports the footer row the git segment stands on and the first and last column it
-// is painted on in m's frame. It asks footerGitSpan — the row's span table, the ONE value the
+// is painted on in m's frame. It asks footerSegmentSpan — the row's span table, the ONE value the
 // painter draws from — rather than restating the arithmetic, footerMarkerCells' rule.
 func footerGitCells(t *testing.T, m Model) (y, first, last int) {
 	t.Helper()
-	row, col, cells, ok := m.footerGitSpan(m.width)
+	row, col, cells, ok := m.footerSegmentSpan(footerSegGit, m.width)
 	if !ok {
 		t.Fatalf("the git segment is not drawn in a %dx%d window; these cases need it shown", m.width, m.height)
 	}
@@ -7211,14 +7211,14 @@ func TestClickOnTheFooterGitSegmentNeedsAnActionsHost(t *testing.T) {
 }
 
 // ----------------------------------------------------------------------------
-// The footer's model segment as a pointer target (handleFooterModelClick, mouse.go)
+// The footer's model segment as a pointer target (its footerControls row, footercontrols.go)
 // ----------------------------------------------------------------------------
 
 // footerModelCells reports the footer row the model segment stands on and the first and last column
-// it is painted on in m's frame, off footerModelSpan — the row's span table — footerGitCells' rule.
+// it is painted on in m's frame, off footerSegmentSpan — the row's span table — footerGitCells' rule.
 func footerModelCells(t *testing.T, m Model) (y, first, last int) {
 	t.Helper()
-	row, col, cells, ok := m.footerModelSpan(m.width)
+	row, col, cells, ok := m.footerSegmentSpan(footerSegModel, m.width)
 	if !ok {
 		t.Fatalf("the model segment is not drawn in a %dx%d window; these cases need it shown", m.width, m.height)
 	}
@@ -7305,7 +7305,7 @@ func TestClickOnACutFooterModelStillOpens(t *testing.T) {
 	cut := false
 	for w := base.width; w > 8 && !cut; w-- {
 		base = step(t, base, tea.WindowSizeMsg{Width: w, Height: base.height})
-		row, _, _, ok := base.footerModelSpan(base.width)
+		row, _, _, ok := base.footerSegmentSpan(footerSegModel, base.width)
 		if !ok {
 			break
 		}
@@ -7329,14 +7329,14 @@ func TestClickOnACutFooterModelStillOpens(t *testing.T) {
 func TestClickOnTheFooterWithNoModelSegmentNamesNothing(t *testing.T) {
 	t.Parallel()
 	base, _ := seededPicker(t, footerModelOpts("[[host, effort, mode], [workdir, git, spend]]"))
-	if _, _, _, ok := base.footerModelSpan(base.width); ok {
+	if _, _, _, ok := base.footerSegmentSpan(footerSegModel, base.width); ok {
 		t.Fatal("a layout naming no model still placed a model span")
 	}
 	pre := base.withFrameSpans()
 	top := base.height - bottomRuleHeight - base.footerRows()
 	for row := range base.footerRows() {
 		for x := range base.width {
-			if base.footerModelHit(pre, x, top+row) {
+			if control, ok := base.footerControlAt(pre, x, top+row); ok && control.verb == "model" {
 				t.Fatalf("cell (%d, %d) is a model hit with no model segment shown", x, top+row)
 			}
 		}
