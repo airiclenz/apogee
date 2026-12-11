@@ -1,9 +1,11 @@
 ---
 title: Repaints stay linear in session length
-status: open
+status: done
 type: task
 priority: 3
 created: 2026-11-27T18:35:35Z
+closed: 2026-12-11T20:33:59Z
+reason: "Resolved by plan tail-paint-bg-launch-footer-tone-plan (items 5-12), archived at a78c3a7bc: a cold repaint following the tail draws only the visible tail (first frame 5.3 ms vs 104 ms at N=900, numbers logged); head walks stay linear per the owner's ratified closing criterion."
 ---
 
 An all-hit repaint is ~7.6 ms and a cold repaint ~111 ms at 900 blocks (results doc §What stays

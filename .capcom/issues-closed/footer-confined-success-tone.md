@@ -1,10 +1,12 @@
 ---
 title: Paint the footer's "confined" word in the success tone
-status: open
+status: done
 type: task
 priority: 3
 labels: [tui]
 created: 2026-12-10T15:02:15Z
+closed: 2026-12-11T20:33:59Z
+reason: "Resolved by plan tail-paint-bg-launch-footer-tone-plan (item 1), archived at a78c3a7bc: the confined word renders in footerSuccess under every scheme, unconfined stays error-toned, gated keeps the mode colour, marker cells unchanged and pinned by tests."
 ---
 
 In Auto, the footer's mode marker carries a second word about Auto's blast radius (`confinementWord`, internal/tui/model.go:4892): "confined", "unconfined" or "gated". Today "unconfined" is split off and painted in the error tone (`m.th.errorFg`, model.go:4411-4414), while "confined" and "gated" ride the mode's own colour inside the marker's single Render (the comment at model.go:4400-4406 explains why).
