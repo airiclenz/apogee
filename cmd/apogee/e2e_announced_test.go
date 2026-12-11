@@ -31,6 +31,7 @@ import (
 
 	"github.com/airiclenz/apogee"
 	"github.com/airiclenz/apogee/internal/platform"
+	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/stubllm"
 	"github.com/airiclenz/apogee/internal/testtime"
 	"github.com/airiclenz/apogee/internal/tuitest"
@@ -262,8 +263,11 @@ func TestE2EAnnouncedToolchainRootsAreReadable(t *testing.T) {
 }
 
 // probedGOROOT is the toolchain root this test expects on the line: `go env GOROOT` asked the way
-// the host asks it (local toolchain, no go.work), resolved to its real path. It skips the test when
-// there is no `go` to ask — the probe then announces nothing, which the unit tests cover.
+// the host asks it (local toolchain, no go.work), resolved to its real path by the resolver the
+// probe itself uses (security.EvalRealPath). filepath.EvalSymlinks is not that resolver: on Windows
+// it leaves a junction in place, and a GOROOT that setup-go linked from C: to D: would then be
+// expected under one drive and announced under the other. It skips the test when there is no `go`
+// to ask — the probe then announces nothing, which the unit tests cover.
 func probedGOROOT(t *testing.T) string {
 	t.Helper()
 
@@ -276,11 +280,7 @@ func probedGOROOT(t *testing.T) string {
 	if err != nil {
 		t.Skipf("go env GOROOT failed: %v", err)
 	}
-	goroot, err := filepath.EvalSymlinks(strings.TrimSpace(string(out)))
-	if err != nil {
-		t.Fatalf("resolve GOROOT: %v", err)
-	}
-	return goroot
+	return security.EvalRealPath(strings.TrimSpace(string(out)))
 }
 
 // withAnnouncedToolchainRoot anchors the fixture's `goroot` capture on the directory the test
