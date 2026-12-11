@@ -205,7 +205,7 @@ func TestTitleGeneratorRequestExtraFollowsTheHoldersBinding(t *testing.T) {
 	second := stubllm.New(t, stubllm.Script{Model: "model-b", Turns: []stubllm.Turn{{Repeat: true, Text: "rename the rows"}}})
 
 	holder := newUpstreamHolder()
-	holder.Bind(upstreamBinding{Endpoint: first.URL, Model: "model-a", RequestExtra: sessionExtra}, nil)
+	holder.Bind(upstreamBinding{Dial: apogee.Dial{Endpoint: first.URL, RequestExtra: sessionExtra}, Model: "model-a"}, nil)
 	wiring := newTitleWiring(holder.Binding, noDialect, "/home/dev/apogee")
 
 	if _, err := wiring.generate(context.Background(), []string{"the parser test fails"}); err != nil {
@@ -213,7 +213,7 @@ func TestTitleGeneratorRequestExtraFollowsTheHoldersBinding(t *testing.T) {
 	}
 	assertEveryWitness(t, first, "first", sessionWitness)
 
-	holder.Swap(upstreamBinding{Endpoint: second.URL}, nil)
+	holder.Swap(upstreamBinding{Dial: apogee.Dial{Endpoint: second.URL}}, nil)
 	if _, err := wiring.generate(context.Background(), []string{"the rows are unreadable"}); err != nil {
 		t.Fatalf("generate after the swap: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestDelegationWiringRecordsTheTargetsRequestExtraForNaming(t *testing.T) {
 		t.Errorf("routedBinding.RequestExtra = %q; want the landed target's %q", binding.RequestExtra, targetExtra)
 	}
 
-	namer := namerOn(constUpstream(upstreamBinding{Endpoint: "http://127.0.0.1:1"}, provider.EffortDialectNone), wiring.routedBinding)
+	namer := namerOn(constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: "http://127.0.0.1:1"}}, provider.EffortDialectNone), wiring.routedBinding)
 	if _, err := namer.NameDelegation(context.Background(),
 		domain.DelegationNaming{Task: "search every config key", Routed: true}); err != nil {
 		t.Fatalf("NameDelegation for a routed child: %v", err)

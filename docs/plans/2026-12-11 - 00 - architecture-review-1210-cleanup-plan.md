@@ -234,7 +234,11 @@ Depends on item 8.
 - `grep -nE '(Endpoint|APIKey|Wire|RequestExtra|APIPrefix) +\*string' internal/agent/serverbinding.go` prints nothing
 **Commit:** `refactor(agent): state a server binding's dial as one value`
 
-## 10. upstreamBinding embeds domain.Dial
+## 10. upstreamBinding embeds domain.Dial — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the RequestExtra and APIPrefix field docs on upstreamBinding were folded into one doc comment on the embedded `domain.Dial` field (keeping the binding-specific facts: canonical JSON, the unresolved prefix spelling, comparability); the embedded field sits first, Model follows it.
+NOTES (2026-12-11): bindingOfTarget and bindingOfConfig copy the source's Dial whole (`Dial: target.Dial`, `Dial: cfg.Dial`) as well as the three projections; bindingOfEntry spells `Dial: domain.Dial{…}` field by field since a config.ServerEntry is no Dial.
+NOTES (2026-12-11): the dial.go file comment's "a new Client-side entry key is the binding's field and a line in this file" now names a domain.Dial field, alongside the two `new dial key` comments in upstream.go; serverstats_test.go spells its literal `domain.Dial{…}` because it does not import the root package (the other test files use `apogee.Dial{…}`).
 
 Depends on item 9.
 

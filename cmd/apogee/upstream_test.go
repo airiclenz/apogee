@@ -50,7 +50,7 @@ func TestUpstreamHolderBeatFollowsTheSwap(t *testing.T) {
 	second := upstreamServer(t, "model-b", 8192)
 
 	holder := newUpstreamHolder()
-	holder.Bind(upstreamBinding{Endpoint: first.URL, APIKey: "key-a", Model: "model-a"}, heartbeat.NewMonitor(first.URL, "", ""))
+	holder.Bind(upstreamBinding{Dial: apogee.Dial{Endpoint: first.URL, APIKey: "key-a"}, Model: "model-a"}, heartbeat.NewMonitor(first.URL, "", ""))
 
 	if beat := holder.Beat(context.Background()); beat.State != heartbeat.Up || beat.ActiveModel != "model-a" {
 		t.Fatalf("first beat = %+v; want a reachable model-a from the seeded Monitor", beat)
@@ -60,12 +60,12 @@ func TestUpstreamHolderBeatFollowsTheSwap(t *testing.T) {
 	}
 	// The launch-time binding an out-of-band call (the session naming completion) would be built
 	// from: the endpoint, the entry's own `model` hint, and the resolved key.
-	want := upstreamBinding{Endpoint: first.URL, Model: "model-a", APIKey: "key-a"}
+	want := upstreamBinding{Dial: apogee.Dial{Endpoint: first.URL, APIKey: "key-a"}, Model: "model-a"}
 	if got := holder.Binding(); got != want {
 		t.Errorf("Binding before the swap = %+v; want the seeded %+v", got, want)
 	}
 
-	holder.Swap(upstreamBinding{Endpoint: second.URL, APIKey: "key-b"}, heartbeat.NewMonitor(second.URL, "", ""))
+	holder.Swap(upstreamBinding{Dial: apogee.Dial{Endpoint: second.URL, APIKey: "key-b"}}, heartbeat.NewMonitor(second.URL, "", ""))
 
 	if beat := holder.Beat(context.Background()); beat.State != heartbeat.Up || beat.ActiveModel != "model-b" {
 		t.Errorf("beat after Swap = %+v; want a reachable model-b — the holder still observes the old server", beat)
@@ -78,7 +78,7 @@ func TestUpstreamHolderBeatFollowsTheSwap(t *testing.T) {
 	// The key follows the server, and the bound model is CLEARED: a switch unbinds the model, so a
 	// call built from this binding names none until the new server's first beat rebinds one — the
 	// same clearing the session record's stamped model takes.
-	want = upstreamBinding{Endpoint: second.URL, Model: "", APIKey: "key-b"}
+	want = upstreamBinding{Dial: apogee.Dial{Endpoint: second.URL, APIKey: "key-b"}, Model: ""}
 	if got := holder.Binding(); got != want {
 		t.Errorf("Binding after the swap = %+v; want %+v", got, want)
 	}
@@ -1142,7 +1142,7 @@ func TestMoveCarriesTheEntrysWireToTheEngineAndTheBinding(t *testing.T) {
 	t.Parallel()
 
 	holder := newUpstreamHolder()
-	holder.Bind(upstreamBinding{Endpoint: "http://old.invalid:1111", APIKey: "old-key", Model: "old-model", Wire: "anthropic"},
+	holder.Bind(upstreamBinding{Dial: apogee.Dial{Endpoint: "http://old.invalid:1111", APIKey: "old-key", Wire: "anthropic"}, Model: "old-model"},
 		heartbeat.NewMonitor("http://old.invalid:1111", "old-model", "old-key"))
 	if got := holder.Binding().Wire; got != "anthropic" {
 		t.Fatalf("Binding().Wire after the bind = %q; want the bound entry's %q", got, "anthropic")
@@ -1166,7 +1166,7 @@ func TestMoveCarriesTheEntrysWireToTheEngineAndTheBinding(t *testing.T) {
 		t.Errorf("UpstreamSpec = {Endpoint:%q APIKey:%q Wire:%q}; want the entry's endpoint, its resolved key and its wire %q together",
 			spec.Endpoint, spec.APIKey, spec.Wire, "anthropic")
 	}
-	want := upstreamBinding{Endpoint: entry.Endpoint, APIKey: "sk-claude", Wire: "anthropic"}
+	want := upstreamBinding{Dial: apogee.Dial{Endpoint: entry.Endpoint, APIKey: "sk-claude", Wire: "anthropic"}}
 	if got := holder.Binding(); got != want {
 		t.Errorf("Binding() after the move = %+v; want %+v — the wire moves with the endpoint and key, the model unbound", got, want)
 	}
@@ -1193,7 +1193,7 @@ func TestMoveCarriesTheEphemeralFlag(t *testing.T) {
 	t.Parallel()
 
 	holder := newUpstreamHolder()
-	holder.Bind(upstreamBinding{Endpoint: "http://rented.invalid:8080"},
+	holder.Bind(upstreamBinding{Dial: apogee.Dial{Endpoint: "http://rented.invalid:8080"}},
 		heartbeat.NewMonitor("http://rented.invalid:8080", "", ""))
 	switcher := &fakeSwitcher{}
 	mover := sessionMover{
@@ -1238,7 +1238,7 @@ func TestMoveReFollowsTheParallelAgentsCap(t *testing.T) {
 	spy := &parallelAgentsSpy{}
 	caps := newParallelAgentsCap(spy)
 	holder := newUpstreamHolder()
-	holder.Bind(upstreamBinding{Endpoint: "http://old.invalid:1111", APIKey: "old-key", Model: "old-model"},
+	holder.Bind(upstreamBinding{Dial: apogee.Dial{Endpoint: "http://old.invalid:1111", APIKey: "old-key"}, Model: "old-model"},
 		heartbeat.NewMonitor("http://old.invalid:1111", "old-model", "old-key"))
 	mover := sessionMover{
 		agent: &fakeSwitcher{}, holder: holder, host: &fakeStamper{},

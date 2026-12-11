@@ -868,7 +868,7 @@ func TestFiringInSessionOrientationCarriesTheEntrysDescription(t *testing.T) {
 	}, config.ProjectOffer{})
 	// firingBinding clears the entry's key, so the key rides on the binding as schedule.go's fire
 	// hands it over.
-	binding := upstreamBinding{Endpoint: session.URL, Model: session.Model, APIKey: "sk-test"}
+	binding := upstreamBinding{Dial: apogee.Dial{Endpoint: session.URL, APIKey: "sk-test"}, Model: session.Model}
 	opts, entry := live.firingBinding(binding)
 
 	cfg, routing, _, err := firingConfig(context.Background(), firingInputs{

@@ -44,8 +44,8 @@ func TestDelegationNamerBuildsTheCallOnTheChildsUpstream(t *testing.T) {
 	sessionSrv, sessionGot := titleServer(t, "read the parser tests")
 	targetSrv, targetGot := titleServer(t, "grep the config keys")
 	namer := namerOn(
-		constUpstream(upstreamBinding{Endpoint: sessionSrv.URL, Model: "smart-70b", APIKey: "sk-session"}, provider.EffortDialectNone),
-		constUpstream(upstreamBinding{Endpoint: targetSrv.URL, Model: "cheap-7b", APIKey: "sk-target"}, provider.EffortDialectNone))
+		constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: sessionSrv.URL, APIKey: "sk-session"}, Model: "smart-70b"}, provider.EffortDialectNone),
+		constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: targetSrv.URL, APIKey: "sk-target"}, Model: "cheap-7b"}, provider.EffortDialectNone))
 
 	got, err := namer.NameDelegation(context.Background(), domain.DelegationNaming{
 		Task: "search the config package for every editable key", Routed: true})
@@ -136,8 +136,8 @@ func TestNamingCallSpeaksTheBindingsWire(t *testing.T) {
 	targetSrv, target := anthropicTitleServer(t, "grep the config keys")
 	sessionSrv, sessionGot := titleServer(t, "read the parser tests")
 	namer := namerOn(
-		constUpstream(upstreamBinding{Endpoint: sessionSrv.URL, Model: "smart-70b", APIKey: "sk-session"}, provider.EffortDialectNone),
-		constUpstream(upstreamBinding{Endpoint: targetSrv.URL, Model: "claude-grunt", APIKey: "sk-target", Wire: "anthropic"}, provider.EffortDialectNone))
+		constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: sessionSrv.URL, APIKey: "sk-session"}, Model: "smart-70b"}, provider.EffortDialectNone),
+		constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: targetSrv.URL, APIKey: "sk-target", Wire: "anthropic"}, Model: "claude-grunt"}, provider.EffortDialectNone))
 
 	got, err := namer.NameDelegation(context.Background(), domain.DelegationNaming{
 		Task: "search the config package for every editable key", Routed: true})
@@ -180,7 +180,7 @@ func TestDelegationNamerFallsBackToTheSessionWhenNoTargetLanded(t *testing.T) {
 			t.Parallel()
 			srv, got := titleServer(t, "scout the config keys")
 			namer := namerOn(
-				constUpstream(upstreamBinding{Endpoint: srv.URL, Model: "smart-70b"}, provider.EffortDialectNone),
+				constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "smart-70b"}, provider.EffortDialectNone),
 				tc.routed)
 
 			name, err := namer.NameDelegation(context.Background(),
@@ -209,8 +209,8 @@ func TestDelegationNamerStatesTheDialectOfTheServerItDials(t *testing.T) {
 	sessionSrv, sessionBodies := scriptedTitleServer(t, reply)
 	targetSrv, targetBodies := scriptedTitleServer(t, reply)
 	namer := namerOn(
-		constUpstream(upstreamBinding{Endpoint: sessionSrv.URL, Model: "smart-70b"}, provider.EffortDialectKwargs),
-		constUpstream(upstreamBinding{Endpoint: targetSrv.URL, Model: "cheap-7b"}, provider.EffortDialectReasoning))
+		constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: sessionSrv.URL}, Model: "smart-70b"}, provider.EffortDialectKwargs),
+		constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: targetSrv.URL}, Model: "cheap-7b"}, provider.EffortDialectReasoning))
 
 	for _, routed := range []bool{true, false} {
 		if _, err := namer.NameDelegation(context.Background(),
@@ -244,7 +244,7 @@ func TestDelegationNamerMakesNoRequestWhileTheGateIsOff(t *testing.T) {
 	t.Parallel()
 
 	srv, got := titleServer(t, "scout the config keys")
-	session := constUpstream(upstreamBinding{Endpoint: srv.URL, Model: "smart-70b"}, provider.EffortDialectNone)
+	session := constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "smart-70b"}, provider.EffortDialectNone)
 	sessionOnly := func() (upstreamBinding, provider.EffortDialect) {
 		binding, dialect, _ := session()
 		return binding, dialect
@@ -285,7 +285,7 @@ func TestDelegationNamerFallsBackWhenTheThinkingAskIsRejected(t *testing.T) {
 		titleAttempt{content: "grep the config keys", finishReason: "stop"},
 	)
 	namer := namerOn(
-		constUpstream(upstreamBinding{Endpoint: srv.URL, Model: "smart-70b"}, provider.EffortDialectKwargs), nil)
+		constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "smart-70b"}, provider.EffortDialectKwargs), nil)
 
 	got, err := namer.NameDelegation(context.Background(),
 		domain.DelegationNaming{Task: "search the config package"})
@@ -313,7 +313,7 @@ func TestDelegationNamerNamesATruncatedReply(t *testing.T) {
 
 	srv, _ := scriptedTitleServer(t, titleAttempt{content: "  ", finishReason: "length"})
 	namer := namerOn(
-		constUpstream(upstreamBinding{Endpoint: srv.URL, Model: "smart-70b"}, provider.EffortDialectNone), nil)
+		constUpstream(upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "smart-70b"}, provider.EffortDialectNone), nil)
 
 	got, err := namer.NameDelegation(context.Background(), domain.DelegationNaming{Task: "search the config package"})
 	if !errors.Is(err, title.ErrTruncated) {
@@ -349,7 +349,7 @@ func TestDelegationWiringRecordsTheTargetsBindingForNaming(t *testing.T) {
 	if !ok {
 		t.Fatal("routedBinding reports no target after a landing; a routed child would be named on the wrong box")
 	}
-	want := upstreamBinding{Endpoint: "http://127.0.0.1:2222/v1", Model: "cheap-7b", APIKey: "sk-grunt", Wire: "anthropic"}
+	want := upstreamBinding{Dial: apogee.Dial{Endpoint: "http://127.0.0.1:2222/v1", APIKey: "sk-grunt", Wire: "anthropic"}, Model: "cheap-7b"}
 	if binding != want {
 		t.Errorf("routedBinding = %+v; want the landed target's own dial facts %+v", binding, want)
 	}
@@ -449,7 +449,7 @@ func TestRunRootWiresTheAutoTitleHookToTheNamer(t *testing.T) {
 	srv, got := titleServer(t, "scout the config keys")
 	namer := w.namer
 	namer.session = func() (upstreamBinding, provider.EffortDialect) {
-		return upstreamBinding{Endpoint: srv.URL, Model: "smart-70b"}, provider.EffortDialectNone
+		return upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "smart-70b"}, provider.EffortDialectNone
 	}
 
 	rendered.OnAutoTitle(false)
@@ -628,7 +628,7 @@ func TestFiringNamerFollowsTheLatchedSubAgentsTarget(t *testing.T) {
 	primary := &apogee.DelegationTarget{Dial: apogee.Dial{Endpoint: "http://grunt"}, Model: "grunt-model"}
 	fallback := &apogee.DelegationTarget{Dial: apogee.Dial{Endpoint: "http://backup"}, Model: "backup-model",
 		EffortDialect: provider.EffortDialectKwargs}
-	session := upstreamBinding{Endpoint: "http://session", Model: "session-model"}
+	session := upstreamBinding{Dial: apogee.Dial{Endpoint: "http://session"}, Model: "session-model"}
 
 	landed := func(target *apogee.DelegationTarget) *seatResolver {
 		seat := &seatResolver{kind: subAgentsSeat}

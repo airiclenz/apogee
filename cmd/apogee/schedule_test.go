@@ -109,9 +109,11 @@ func TestScheduleFiringRunsAgainstTheCurrentBinding(t *testing.T) {
 		live:  newLiveSettings(launchOpts, config.ProjectOffer{}),
 		// The binding the session has MOVED to since launch (a /server switch, a rebind). The Firing
 		// must follow it rather than the launch values the holder was seeded with.
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: up.URL, Model: "bound-model"} },
-		width:   func() int { return 1 },
-		store:   store,
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: up.URL}, Model: "bound-model"}
+		},
+		width: func() int { return 1 },
+		store: store,
 	}
 
 	out, err := w.fire(context.Background(), schedule.Firing{
@@ -183,7 +185,7 @@ func TestScheduleFiringReportsAPerModelResolutionFailure(t *testing.T) {
 		roots: roots,
 		live:  newLiveSettings(launchOpts, config.ProjectOffer{}),
 		binding: func() upstreamBinding {
-			return upstreamBinding{Endpoint: "http://unused.invalid", Model: "bound-model"}
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://unused.invalid"}, Model: "bound-model"}
 		},
 		width: func() int { return 1 },
 	}
@@ -211,11 +213,13 @@ func TestScheduleFiringCarriesTheParallelAgentsWidth(t *testing.T) {
 	stub := &stubRunner{}
 
 	w := scheduleWiring{
-		runner:  stub.once,
-		roots:   roots,
-		live:    newLiveSettings(config.Options{}, config.ProjectOffer{}),
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-		width:   func() int { return 6 },
+		runner: stub.once,
+		roots:  roots,
+		live:   newLiveSettings(config.Options{}, config.ProjectOffer{}),
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+		},
+		width: func() int { return 6 },
 	}
 
 	if _, err := w.fire(context.Background(), schedule.Firing{Prompt: "check the build", Mode: domain.ModePlan}); err != nil {
@@ -253,11 +257,13 @@ func TestScheduleFiringReportsWhatTheRunCost(t *testing.T) {
 	}}
 
 	w := scheduleWiring{
-		runner:  stub.once,
-		roots:   roots,
-		live:    newLiveSettings(config.Options{}, config.ProjectOffer{}),
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-		width:   func() int { return 1 },
+		runner: stub.once,
+		roots:  roots,
+		live:   newLiveSettings(config.Options{}, config.ProjectOffer{}),
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+		},
+		width: func() int { return 1 },
 	}
 
 	out, err := w.fire(context.Background(), schedule.Firing{Prompt: "check the build", Mode: domain.ModePlan})
@@ -285,11 +291,13 @@ func TestScheduleFiringReportsNoSpendWhenThereWasNone(t *testing.T) {
 	stub := &stubRunner{}
 
 	w := scheduleWiring{
-		runner:  stub.once,
-		roots:   roots,
-		live:    newLiveSettings(config.Options{}, config.ProjectOffer{}),
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-		width:   func() int { return 1 },
+		runner: stub.once,
+		roots:  roots,
+		live:   newLiveSettings(config.Options{}, config.ProjectOffer{}),
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+		},
+		width: func() int { return 1 },
 	}
 
 	out, err := w.fire(context.Background(), schedule.Firing{Prompt: "check the build", Mode: domain.ModePlan})
@@ -337,11 +345,13 @@ func TestScheduleFiringReportsTheContextFilesItCouldNotRead(t *testing.T) {
 		stub := &stubRunner{res: res}
 
 		w := scheduleWiring{
-			runner:  stub.once,
-			roots:   roots,
-			live:    newLiveSettings(config.Options{}, config.ProjectOffer{}),
-			binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-			width:   func() int { return 1 },
+			runner: stub.once,
+			roots:  roots,
+			live:   newLiveSettings(config.Options{}, config.ProjectOffer{}),
+			binding: func() upstreamBinding {
+				return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+			},
+			width: func() int { return 1 },
 		}
 		out, err := w.fire(context.Background(), schedule.Firing{Prompt: "check the build", Mode: domain.ModePlan})
 		if err != nil {
@@ -412,11 +422,13 @@ func TestScheduleFiringGetsItsOwnScratchDir(t *testing.T) {
 	}
 
 	w := scheduleWiring{
-		runner:  stub.once,
-		roots:   roots,
-		live:    newLiveSettings(config.Options{}, config.ProjectOffer{}),
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-		width:   func() int { return 1 },
+		runner: stub.once,
+		roots:  roots,
+		live:   newLiveSettings(config.Options{}, config.ProjectOffer{}),
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+		},
+		width: func() int { return 1 },
 	}
 
 	if _, err := w.fire(context.Background(), schedule.Firing{Prompt: "check the build", Mode: domain.ModePlan}); err != nil {
@@ -498,7 +510,7 @@ func TestScheduleFiringIsBoundedByTheEntryTheSessionMovedOnto(t *testing.T) {
 				roots:  roots,
 				live:   live,
 				binding: func() upstreamBinding {
-					return upstreamBinding{Endpoint: "http://moved.invalid", Model: "bound-model"}
+					return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://moved.invalid"}, Model: "bound-model"}
 				},
 				width: func() int { return 1 },
 			}
@@ -582,7 +594,7 @@ func TestScheduleFiringSplitsTheWindowTheEntryTheSessionMovedOntoStates(t *testi
 				roots:  roots,
 				live:   live,
 				binding: func() upstreamBinding {
-					return upstreamBinding{Endpoint: "http://moved.invalid", Model: "bound-model"}
+					return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://moved.invalid"}, Model: "bound-model"}
 				},
 				width: func() int { return 1 },
 			}
@@ -668,11 +680,13 @@ func TestScheduleFiringFollowsLiveSettingsEdits(t *testing.T) {
 	}
 
 	w := scheduleWiring{
-		runner:  stub.once,
-		roots:   roots,
-		live:    live,
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-		width:   func() int { return 1 },
+		runner: stub.once,
+		roots:  roots,
+		live:   live,
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+		},
+		width: func() int { return 1 },
 	}
 
 	if _, err := w.fire(context.Background(), schedule.Firing{Prompt: "check the build", Mode: domain.ModePlan}); err != nil {
@@ -735,11 +749,13 @@ func TestScheduleFiringKeepsTheBootFenceAfterConfineOff(t *testing.T) {
 	}
 
 	w := scheduleWiring{
-		runner:  stub.once,
-		roots:   roots,
-		live:    live,
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-		width:   func() int { return 1 },
+		runner: stub.once,
+		roots:  roots,
+		live:   live,
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+		},
+		width: func() int { return 1 },
 	}
 
 	if _, err := w.fire(context.Background(), schedule.Firing{Prompt: "check the build", Mode: domain.ModePlan}); err != nil {
@@ -778,12 +794,14 @@ func TestScheduleFiringSharesTheSessionsSkillsProvider(t *testing.T) {
 
 	provider := skills.NewProvider(skills.Sources{Home: t.TempDir(), Workspace: t.TempDir()})
 	w := scheduleWiring{
-		runner:  stub.once,
-		roots:   roots,
-		live:    newLiveSettings(config.Options{}, config.ProjectOffer{}),
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-		width:   func() int { return 1 },
-		skills:  provider,
+		runner: stub.once,
+		roots:  roots,
+		live:   newLiveSettings(config.Options{}, config.ProjectOffer{}),
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+		},
+		width:  func() int { return 1 },
+		skills: provider,
 	}
 
 	if _, err := w.fire(context.Background(), schedule.Firing{Prompt: "check the build", Mode: domain.ModePlan}); err != nil {
@@ -875,11 +893,13 @@ func newScheduleHarness(t *testing.T, endpoint string, adjust ...func(*scheduleW
 	}
 	store := session.NewStore(roots.sessions)
 	w := scheduleWiring{
-		roots:   roots,
-		live:    newLiveSettings(config.Options{}, config.ProjectOffer{}),
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: endpoint, Model: "bound-model"} },
-		width:   func() int { return 1 },
-		store:   store,
+		roots: roots,
+		live:  newLiveSettings(config.Options{}, config.ProjectOffer{}),
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: endpoint}, Model: "bound-model"}
+		},
+		width: func() int { return 1 },
+		store: store,
 	}
 	for _, edit := range adjust {
 		edit(&w)
@@ -1259,11 +1279,13 @@ func TestScheduleFiringTakesNoBeatOfItsOwn(t *testing.T) {
 	live := newLiveSettings(config.Options{}, config.ProjectOffer{})
 	live.observe(32768, provider.EffortDialectOpenAI)
 	w := scheduleWiring{
-		runner:  stub.once,
-		roots:   roots,
-		live:    live,
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-		width:   func() int { return 6 },
+		runner: stub.once,
+		roots:  roots,
+		live:   live,
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+		},
+		width: func() int { return 6 },
 	}
 
 	if _, err := w.fire(context.Background(), schedule.Firing{Prompt: "check the build", Mode: domain.ModePlan}); err != nil {
@@ -1315,7 +1337,7 @@ func TestScheduleFiringBindsTheSessionsObservedWindow(t *testing.T) {
 				roots:  roots,
 				live:   live,
 				binding: func() upstreamBinding {
-					return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"}
+					return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
 				},
 				width: func() int { return 1 },
 			}
@@ -1412,10 +1434,12 @@ func TestScheduleFiringRefusesWhenOffline(t *testing.T) {
 			latch := newUpstreamLatch()
 			tc.report(latch)
 			w := scheduleWiring{
-				runner:   stub.once,
-				roots:    roots,
-				live:     newLiveSettings(config.Options{}, config.ProjectOffer{}),
-				binding:  func() upstreamBinding { return upstreamBinding{Endpoint: endpoint, Model: "bound-model"} },
+				runner: stub.once,
+				roots:  roots,
+				live:   newLiveSettings(config.Options{}, config.ProjectOffer{}),
+				binding: func() upstreamBinding {
+					return upstreamBinding{Dial: apogee.Dial{Endpoint: endpoint}, Model: "bound-model"}
+				},
 				width:    func() int { return 1 },
 				upstream: latch,
 			}
@@ -1476,7 +1500,7 @@ func TestScheduleFiringUnboundAnsweredRefusesNoActiveModel(t *testing.T) {
 				runner:   stub.once,
 				roots:    roots,
 				live:     newLiveSettings(config.Options{}, config.ProjectOffer{}),
-				binding:  func() upstreamBinding { return upstreamBinding{Endpoint: endpoint} },
+				binding:  func() upstreamBinding { return upstreamBinding{Dial: apogee.Dial{Endpoint: endpoint}} },
 				width:    func() int { return 1 },
 				upstream: latch,
 			}
@@ -1534,11 +1558,13 @@ func TestScheduleFiringFiresTheReloadedHookList(t *testing.T) {
 	live.setReactionLanes([]domain.Reaction{recorder("reloaded", reloadedMarker)}, nil)
 
 	w := scheduleWiring{
-		runner:  stub.once,
-		roots:   roots,
-		live:    live,
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-		width:   func() int { return 1 },
+		runner: stub.once,
+		roots:  roots,
+		live:   live,
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+		},
+		width: func() int { return 1 },
 	}
 	if _, err := w.fire(context.Background(), schedule.Firing{
 		ScheduleID:   "sch-1-abcd",
@@ -1598,11 +1624,13 @@ func TestScheduleFiringCarriesTheSessionsSyncLane(t *testing.T) {
 	live.setReactionLanes([]domain.Reaction{observe}, []domain.Reaction{gate})
 
 	w := scheduleWiring{
-		runner:  stub.once,
-		roots:   roots,
-		live:    live,
-		binding: func() upstreamBinding { return upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model"} },
-		width:   func() int { return 1 },
+		runner: stub.once,
+		roots:  roots,
+		live:   live,
+		binding: func() upstreamBinding {
+			return upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid"}, Model: "bound-model"}
+		},
+		width: func() int { return 1 },
 	}
 	if _, err := w.fire(context.Background(), schedule.Firing{
 		ScheduleID:   "sch-1-abcd",

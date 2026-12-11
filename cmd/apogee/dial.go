@@ -5,7 +5,7 @@ package main
 //
 // An entry reaches the wire through two host-built values: the Client a request is sent on and
 // the heartbeat Monitor that observes the server. Both are built HERE, from one upstreamBinding,
-// so the options each needs are spelled once — a new Client-side entry key is the binding's
+// so the options each needs are spelled once — a new Client-side entry key is a domain.Dial
 // field and a line in this file, not an edit at every site that dials. The engine's own dial
 // fields — on the Config it is built from, the UpstreamSpec a move switches it with, the
 // DelegationTarget a routed child dials — and the probe's are projected from the same binding
@@ -56,12 +56,14 @@ import (
 // needs none.
 func bindingOfEntry(entry config.ServerEntry, apiKey string) upstreamBinding {
 	return upstreamBinding{
-		Endpoint:      entry.Endpoint,
+		Dial: domain.Dial{
+			Endpoint:     entry.Endpoint,
+			APIKey:       apiKey,
+			Wire:         entry.Wire,
+			RequestExtra: string(entry.RequestExtra),
+			APIPrefix:    entry.APIPrefix,
+		},
 		Model:         entry.Model,
-		APIKey:        apiKey,
-		Wire:          entry.Wire,
-		RequestExtra:  string(entry.RequestExtra),
-		APIPrefix:     entry.APIPrefix,
 		EffortDialect: entry.EffortDialect,
 		Price:         priceOfEntry(entry.Price),
 		Vision:        entry.Vision,
@@ -93,14 +95,10 @@ func priceOfEntry(price config.Price) domain.ServerPrice {
 // target that states none.
 func bindingOfTarget(target *apogee.DelegationTarget) upstreamBinding {
 	binding := upstreamBinding{
-		Endpoint:     target.Endpoint,
-		Model:        target.Model,
-		APIKey:       target.APIKey,
-		Wire:         target.Wire,
-		RequestExtra: target.RequestExtra,
-		APIPrefix:    target.APIPrefix,
-		Price:        target.Price,
-		Vision:       target.Vision,
+		Dial:   target.Dial,
+		Model:  target.Model,
+		Price:  target.Price,
+		Vision: target.Vision,
 	}
 	if target.StreamIdleTimeout != nil {
 		binding.StreamIdleTimeout = *target.StreamIdleTimeout
@@ -113,12 +111,8 @@ func bindingOfTarget(target *apogee.DelegationTarget) upstreamBinding {
 // forced spelling.
 func bindingOfConfig(cfg apogee.Config) upstreamBinding {
 	return upstreamBinding{
-		Endpoint:          cfg.Endpoint,
+		Dial:              cfg.Dial,
 		Model:             cfg.Model,
-		APIKey:            cfg.APIKey,
-		Wire:              cfg.Wire,
-		RequestExtra:      cfg.RequestExtra,
-		APIPrefix:         cfg.APIPrefix,
 		StreamIdleTimeout: cfg.StreamIdleTimeout,
 		Price:             cfg.Price,
 		Vision:            cfg.Vision,
@@ -158,18 +152,15 @@ func (b upstreamBinding) monitorOptions() []provider.Option {
 	}
 }
 
-// fillDial sets cfg's dial fields from the binding — the endpoint, the key, the wire, the API
-// prefix, the request-extra passthrough and the stream-idle window, written as the binding holds
-// it, 0 (the cut off) included, so the caller resolves the window first — and the server's price
-// and vision opt-in beside them, and nothing else. Model stays the caller's (a bind pins the
-// entry's own, a Firing the one its spec resolved), and so does EffortDialect: the Config carries
-// the RANKED dialect, which the caller resolves against an observation, never the forced spelling.
+// fillDial sets cfg's dial fields from the binding — the whole Dial (the endpoint, the key, the
+// wire, the API prefix and the request-extra passthrough) and the stream-idle window, written as
+// the binding holds it, 0 (the cut off) included, so the caller resolves the window first — and the
+// server's price and vision opt-in beside them, and nothing else. Model stays the caller's (a bind
+// pins the entry's own, a Firing the one its spec resolved), and so does EffortDialect: the Config
+// carries the RANKED dialect, which the caller resolves against an observation, never the forced
+// spelling.
 func (b upstreamBinding) fillDial(cfg *apogee.Config) {
-	cfg.Endpoint = b.Endpoint
-	cfg.APIKey = b.APIKey
-	cfg.Wire = b.Wire
-	cfg.RequestExtra = b.RequestExtra
-	cfg.APIPrefix = b.APIPrefix
+	cfg.Dial = b.Dial
 	cfg.StreamIdleTimeout = b.StreamIdleTimeout
 	cfg.Price = b.Price
 	cfg.Vision = b.Vision
@@ -184,13 +175,7 @@ func (b upstreamBinding) fillDial(cfg *apogee.Config) {
 func (b upstreamBinding) upstreamSpec() apogee.UpstreamSpec {
 	window := b.StreamIdleTimeout
 	return apogee.UpstreamSpec{
-		Dial: apogee.Dial{
-			Endpoint:     b.Endpoint,
-			APIKey:       b.APIKey,
-			Wire:         b.Wire,
-			RequestExtra: b.RequestExtra,
-			APIPrefix:    b.APIPrefix,
-		},
+		Dial:              b.Dial,
 		StreamIdleTimeout: &window,
 		Price:             b.Price,
 		Vision:            b.Vision,
@@ -205,13 +190,7 @@ func (b upstreamBinding) upstreamSpec() apogee.UpstreamSpec {
 func (b upstreamBinding) delegationTarget() apogee.DelegationTarget {
 	window := b.StreamIdleTimeout
 	return apogee.DelegationTarget{
-		Dial: apogee.Dial{
-			Endpoint:     b.Endpoint,
-			APIKey:       b.APIKey,
-			Wire:         b.Wire,
-			RequestExtra: b.RequestExtra,
-			APIPrefix:    b.APIPrefix,
-		},
+		Dial:              b.Dial,
 		StreamIdleTimeout: &window,
 		Price:             b.Price,
 		Vision:            b.Vision,

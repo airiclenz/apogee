@@ -1746,7 +1746,7 @@ func TestRebindInputsCarriesTheToggledToolRoster(t *testing.T) {
 	if _, err := apply("tools.disabled", "[grep, view_diff]"); err != nil {
 		t.Fatalf("apply tools.disabled: %v", err)
 	}
-	bound := upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model", APIKey: "bound-key"}
+	bound := upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid", APIKey: "bound-key"}, Model: "bound-model"}
 	base, _, _ := live.rebindInputs(bound)
 
 	if want := []string{"grep", "view_diff"}; !slices.Equal(base.ToolsDisabled, want) {
@@ -4011,7 +4011,7 @@ func TestFiringBindingHandsOverTheHeldEntry(t *testing.T) {
 	live := newLiveSettings(config.Options{
 		Servers: []config.ServerEntry{launch, moved}, StartupEntry: launch, HostAlias: launch.Name,
 	}, config.ProjectOffer{})
-	bound := upstreamBinding{Endpoint: "http://127.0.0.1:2222", Model: "picked-model"}
+	bound := upstreamBinding{Dial: apogee.Dial{Endpoint: "http://127.0.0.1:2222"}, Model: "picked-model"}
 
 	if _, entry := live.firingBinding(bound); entry.Name != "launch" || entry.ContextWindow != 1_000 {
 		t.Fatalf("firingBinding at launch hands over %+v; want the startup entry", entry)

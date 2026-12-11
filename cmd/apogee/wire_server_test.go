@@ -262,7 +262,7 @@ func TestRebindInputsOverlayTheBoundUpstream(t *testing.T) {
 	t.Parallel()
 	launchOpts := config.Options{Endpoint: "http://launch.invalid", APIKey: "launch-key"}
 	live := newLiveSettings(launchOpts, config.ProjectOffer{})
-	bound := upstreamBinding{Endpoint: "http://bound.invalid", Model: "bound-model", APIKey: "bound-key"}
+	bound := upstreamBinding{Dial: apogee.Dial{Endpoint: "http://bound.invalid", APIKey: "bound-key"}, Model: "bound-model"}
 
 	base, _, _ := live.rebindInputs(bound)
 
@@ -516,7 +516,7 @@ func launcherWiringFixture(t *testing.T, ops launcherOps, endpoint string) (
 	agent := &fakeSwitcher{}
 	host := &fakeStamper{}
 	holder := newUpstreamHolder()
-	holder.Bind(upstreamBinding{Endpoint: endpoint}, heartbeat.NewMonitor(endpoint, "", ""))
+	holder.Bind(upstreamBinding{Dial: apogee.Dial{Endpoint: endpoint}}, heartbeat.NewMonitor(endpoint, "", ""))
 	widths := &parallelAgentsSpy{}
 	wiring := launcherWiring{
 		sessionMover: sessionMover{
@@ -1479,7 +1479,7 @@ func TestMoveCarriesTheEntrysWindowAndReplyCap(t *testing.T) {
 	agent := &fakeSwitcher{}
 	host := &fakeStamper{}
 	holder := newUpstreamHolder()
-	holder.Bind(upstreamBinding{Endpoint: "http://old.invalid:1111", APIKey: "old-key", Model: "old-model"},
+	holder.Bind(upstreamBinding{Dial: apogee.Dial{Endpoint: "http://old.invalid:1111", APIKey: "old-key"}, Model: "old-model"},
 		heartbeat.NewMonitor("http://old.invalid:1111", "old-model", "old-key"))
 	live := newLiveSettings(
 		config.Options{ContextWindow: 16384, StreamIdleTimeout: fixtureIdleRoot}, config.ProjectOffer{})
@@ -1571,7 +1571,7 @@ func TestMoveCarriesTheEntrysResponseReserveShare(t *testing.T) {
 
 	agent := &fakeSwitcher{}
 	holder := newUpstreamHolder()
-	holder.Bind(upstreamBinding{Endpoint: "http://old.invalid:1111", APIKey: "old-key", Model: "old-model"},
+	holder.Bind(upstreamBinding{Dial: apogee.Dial{Endpoint: "http://old.invalid:1111", APIKey: "old-key"}, Model: "old-model"},
 		heartbeat.NewMonitor("http://old.invalid:1111", "old-model", "old-key"))
 	live := newLiveSettings(config.Options{ContextWindow: 16384, ResponseReserve: 0.2}, config.ProjectOffer{})
 	mover := sessionMover{
@@ -2140,7 +2140,7 @@ func TestMoveStreamIdleWindowFollowsTheEntry(t *testing.T) {
 
 	agent := &fakeSwitcher{}
 	holder := newUpstreamHolder()
-	holder.Bind(upstreamBinding{Endpoint: "http://old.invalid:1111"},
+	holder.Bind(upstreamBinding{Dial: apogee.Dial{Endpoint: "http://old.invalid:1111"}},
 		heartbeat.NewMonitor("http://old.invalid:1111", "", ""))
 	live := newLiveSettings(config.Options{StreamIdleTimeout: fixtureIdleRoot}, config.ProjectOffer{})
 	mover := sessionMover{

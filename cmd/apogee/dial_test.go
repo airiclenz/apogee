@@ -44,8 +44,11 @@ func TestDial_ClientCarriesKeyWireAndRequestExtra(t *testing.T) {
 	stub := stubllm.New(t, stubllm.Script{Model: "dial-model", Turns: []stubllm.Turn{{Repeat: true, Text: "ok"}}},
 		stubllm.WithAPIKey(dialKey))
 	binding := upstreamBinding{
-		Endpoint: stub.URL, Model: "dial-model", APIKey: dialKey, Wire: string(provider.WireAnthropic),
-		RequestExtra: `{"witness":"dial"}`,
+		Dial: apogee.Dial{
+			Endpoint: stub.URL, APIKey: dialKey, Wire: string(provider.WireAnthropic),
+			RequestExtra: `{"witness":"dial"}`,
+		},
+		Model: "dial-model",
 	}
 
 	_, err := binding.Client(provider.WithMaxRetries(0)).Respond(context.Background(), provider.Request{
@@ -76,7 +79,7 @@ func TestDial_MonitorCarriesTheForcedDialect(t *testing.T) {
 
 	stub := upstreamServerWithKey(t)
 	forced := upstreamBinding{
-		Endpoint: stub.URL, APIKey: dialKey, EffortDialect: string(provider.EffortDialectReasoning),
+		Dial: apogee.Dial{Endpoint: stub.URL, APIKey: dialKey}, EffortDialect: string(provider.EffortDialectReasoning),
 	}
 
 	beat := forced.Monitor().Beat(context.Background())
@@ -95,7 +98,7 @@ func TestDial_MonitorCarriesTheForcedDialect(t *testing.T) {
 	}
 
 	anthropic := upstreamServerWithKey(t)
-	onMessages := upstreamBinding{Endpoint: anthropic.URL, APIKey: dialKey, Wire: string(provider.WireAnthropic)}
+	onMessages := upstreamBinding{Dial: apogee.Dial{Endpoint: anthropic.URL, APIKey: dialKey, Wire: string(provider.WireAnthropic)}}
 	if beat := onMessages.Monitor().Beat(context.Background()); beat.State != heartbeat.Up {
 		t.Fatalf("the Messages-wire beat was unreachable: %s", beat.Failure)
 	}
@@ -131,7 +134,7 @@ func TestDial_ClientAndMonitorCarryTheAPIPrefix(t *testing.T) {
 				Model: "dial-model", Turns: []stubllm.Turn{{Repeat: true, Text: "ok"}},
 				Discovery: stubllm.Discovery{Models: []stubllm.DiscoveredModel{{ID: "dial-model", ContextLength: 4096}}},
 			}, stubllm.WithAPIKey(dialKey), stubllm.WithAPIPrefix(tc.prefix))
-			binding := upstreamBinding{Endpoint: stub.URL, Model: "dial-model", APIKey: dialKey, APIPrefix: tc.prefix}
+			binding := upstreamBinding{Dial: apogee.Dial{Endpoint: stub.URL, APIKey: dialKey, APIPrefix: tc.prefix}, Model: "dial-model"}
 
 			_, err := binding.Client(provider.WithMaxRetries(0)).Respond(context.Background(), provider.Request{
 				Messages: []provider.Message{{Role: "user", Content: "say ok"}},
@@ -182,8 +185,11 @@ func TestDial_BindingsOfEachSource(t *testing.T) {
 				RequestExtra: `{"witness":"entry"}`, EffortDialect: "kwargs", Vision: true, APIPrefix: "/",
 			}, dialKey),
 			want: upstreamBinding{
-				Endpoint: "http://box:8080", Model: "pinned", APIKey: dialKey, Wire: "anthropic",
-				RequestExtra: `{"witness":"entry"}`, EffortDialect: "kwargs", Vision: true, APIPrefix: "/",
+				Dial: apogee.Dial{
+					Endpoint: "http://box:8080", APIKey: dialKey, Wire: "anthropic",
+					RequestExtra: `{"witness":"entry"}`, APIPrefix: "/",
+				},
+				Model: "pinned", EffortDialect: "kwargs", Vision: true,
 			},
 		},
 		{
@@ -198,8 +204,11 @@ func TestDial_BindingsOfEachSource(t *testing.T) {
 				StreamIdleTimeout: idleWindow(projectedIdle),
 			}),
 			want: upstreamBinding{
-				Endpoint: "http://grunt:8080", Model: "cheap-7b", APIKey: dialKey, Wire: "openai",
-				RequestExtra: `{"witness":"grunt"}`, StreamIdleTimeout: projectedIdle, APIPrefix: projectedPrefix,
+				Dial: apogee.Dial{
+					Endpoint: "http://grunt:8080", APIKey: dialKey, Wire: "openai",
+					RequestExtra: `{"witness":"grunt"}`, APIPrefix: projectedPrefix,
+				},
+				Model: "cheap-7b", StreamIdleTimeout: projectedIdle,
 			},
 		},
 		{
@@ -214,8 +223,11 @@ func TestDial_BindingsOfEachSource(t *testing.T) {
 				StreamIdleTimeout: projectedIdle,
 			}),
 			want: upstreamBinding{
-				Endpoint: "http://box:8080", Model: "bound", APIKey: dialKey, Wire: "openai",
-				RequestExtra: `{"witness":"config"}`, StreamIdleTimeout: projectedIdle, APIPrefix: projectedPrefix,
+				Dial: apogee.Dial{
+					Endpoint: "http://box:8080", APIKey: dialKey, Wire: "openai",
+					RequestExtra: `{"witness":"config"}`, APIPrefix: projectedPrefix,
+				},
+				Model: "bound", StreamIdleTimeout: projectedIdle,
 			},
 		},
 	}
@@ -233,9 +245,11 @@ func TestDial_BindingsOfEachSource(t *testing.T) {
 // value no caller-owned field could be confused with, and a forced dialect no projection may carry.
 func projectedBinding() upstreamBinding {
 	return upstreamBinding{
-		Endpoint: "http://box:8080", Model: "entry-pin", APIKey: dialKey, Wire: "anthropic",
-		RequestExtra: `{"witness":"dial"}`, EffortDialect: "kwargs", Vision: true,
-		StreamIdleTimeout: projectedIdle, APIPrefix: projectedPrefix,
+		Dial: apogee.Dial{
+			Endpoint: "http://box:8080", APIKey: dialKey, Wire: "anthropic",
+			RequestExtra: `{"witness":"dial"}`, APIPrefix: projectedPrefix,
+		},
+		Model: "entry-pin", EffortDialect: "kwargs", Vision: true, StreamIdleTimeout: projectedIdle,
 	}
 }
 
@@ -298,6 +312,41 @@ func TestDial_DelegationTargetCarriesTheDialFields(t *testing.T) {
 	if target.Model != "" || target.ServerName != "" || target.EffortDialect != "" {
 		t.Errorf("model %q server name %q effort dialect %q; want all three left to the caller",
 			target.Model, target.ServerName, target.EffortDialect)
+	}
+}
+
+// Every engine projection copies the binding's Dial whole: a binding with all five facts filled
+// lands each of them, unchanged, on the Config, the UpstreamSpec and the DelegationTarget alike.
+func TestDial_ProjectionsCarryTheWholeDial(t *testing.T) {
+	t.Parallel()
+
+	binding := projectedBinding()
+	want := apogee.Dial{
+		Endpoint: "http://box:8080", APIKey: dialKey, Wire: "anthropic",
+		RequestExtra: `{"witness":"dial"}`, APIPrefix: projectedPrefix,
+	}
+	if binding.Dial != want {
+		t.Fatalf("projectedBinding().Dial = %+v; want every fact filled as %+v", binding.Dial, want)
+	}
+
+	var cfg apogee.Config
+	binding.fillDial(&cfg)
+
+	tests := []struct {
+		name string
+		got  apogee.Dial
+	}{
+		{name: "config", got: cfg.Dial},
+		{name: "upstream spec", got: binding.upstreamSpec().Dial},
+		{name: "delegation target", got: binding.delegationTarget().Dial},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if tc.got != want {
+				t.Errorf("projected dial = %+v; want %+v", tc.got, want)
+			}
+		})
 	}
 }
 

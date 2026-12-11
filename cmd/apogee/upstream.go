@@ -46,7 +46,7 @@ import (
 type upstreamHolder struct {
 	mu sync.Mutex
 	// binding is the bound entry's dial facts, held as the one value they are (ADR 0083 §4 as
-	// amended 2026-09-30), so a new dial key reaches the holder through upstreamBinding alone.
+	// amended 2026-09-30), so a new dial key reaches the holder through domain.Dial alone.
 	binding upstreamBinding
 	monitor *heartbeat.Monitor
 }
@@ -69,21 +69,17 @@ type upstreamHolder struct {
 //
 // The binding is an entry's DIAL FACTS (ADR 0083 §4 as amended 2026-09-30): the facts a connection
 // to the server is dialled from, none of them observed. It builds the Client and the heartbeat
-// Monitor itself (dial.go), so a new dial key is this struct's field plus that file.
+// Monitor itself (dial.go), so a new dial key is a domain.Dial field plus that file.
 type upstreamBinding struct {
-	Endpoint string
-	Model    string
-	APIKey   string
-	Wire     string
-	// RequestExtra is the entry's `request-extra:` passthrough as canonical JSON (ADR 0085), ""
-	// for an entry that names none; an out-of-band call built from the binding carries it the way
-	// the engine's own Client does. A string, so the binding stays comparable.
-	RequestExtra string
-	// APIPrefix is the entry's `api-prefix:` — the path its standard API hangs off
-	// (domain.Config.APIPrefix): "" for the default `/v1` and `/` for none, never resolved here, so
-	// the zero binding dials `/v1` as it always has. It is a dial fact of every Client and Monitor
-	// built from the binding and of every engine projection (dial.go).
-	APIPrefix string
+	// Dial is the entry's five dial facts — endpoint, key, wire, `request-extra:` and
+	// `api-prefix:` — as the engine spells them (domain.Dial, whose fields say what each means).
+	// Every Client and Monitor built from the binding dials from them and every engine projection
+	// copies them whole (dial.go). Here RequestExtra is the entry's passthrough as canonical JSON
+	// (ADR 0085), "" for an entry that names none, and APIPrefix is the entry's own spelling, never
+	// resolved: "" for the default `/v1` and `/` for none, so the zero binding dials `/v1` as it
+	// always has. All strings, so the binding stays comparable.
+	domain.Dial
+	Model string
 	// StreamIdleTimeout is how long a stream from this server may sit silent before the engine's
 	// Client cuts it (domain.Config.StreamIdleTimeout): the entry's own `stream-idle-timeout:` over
 	// the root key, RESOLVED — a plain value, 0 being the cut turned off. bindingOfEntry leaves it 0

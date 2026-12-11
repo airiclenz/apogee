@@ -137,7 +137,7 @@ func TestTitleGeneratorFollowsTheCurrentBinding(t *testing.T) {
 	first, firstReq := titleServer(t, "fix the flaky parser test")
 	second, secondReq := titleServer(t, "rename the session browser rows")
 
-	binding := upstreamBinding{Endpoint: first.URL, Model: "model-a", APIKey: "key-a"}
+	binding := upstreamBinding{Dial: apogee.Dial{Endpoint: first.URL, APIKey: "key-a"}, Model: "model-a"}
 	wiring := newTitleWiring(func() upstreamBinding { return binding }, noDialect, "/home/dev/apogee")
 
 	got, err := wiring.generate(context.Background(), []string{"the parser test fails every other run"})
@@ -162,7 +162,7 @@ func TestTitleGeneratorFollowsTheCurrentBinding(t *testing.T) {
 		t.Errorf("user message = %q; want the workspace basename and the first prompt", user)
 	}
 
-	binding = upstreamBinding{Endpoint: second.URL, Model: "model-b", APIKey: "key-b"}
+	binding = upstreamBinding{Dial: apogee.Dial{Endpoint: second.URL, APIKey: "key-b"}, Model: "model-b"}
 
 	got, err = wiring.generate(context.Background(), []string{"the browser rows are unreadable"})
 	if err != nil {
@@ -189,7 +189,7 @@ func TestTitleGeneratorFollowsTheObservedDialect(t *testing.T) {
 	reply := titleAttempt{content: "fix the flaky parser test", finishReason: "stop"}
 	srv, bodies := scriptedTitleServer(t, reply, reply, reply)
 
-	binding := upstreamBinding{Endpoint: srv.URL, Model: "model-a"}
+	binding := upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "model-a"}
 	observed := provider.EffortDialectNone
 	wiring := newTitleWiring(
 		func() upstreamBinding { return binding },
@@ -253,7 +253,7 @@ func TestTitleGeneratorSurfacesADeadline(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	binding := func() upstreamBinding { return upstreamBinding{Endpoint: srv.URL, Model: "model-a"} }
+	binding := func() upstreamBinding { return upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "model-a"} }
 
 	t.Run("the caller's context", func(t *testing.T) {
 		t.Parallel()
@@ -296,7 +296,7 @@ func TestTitleGeneratorDoesNotRetry(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	binding := upstreamBinding{Endpoint: srv.URL, Model: "model-a"}
+	binding := upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "model-a"}
 	wiring := newTitleWiring(func() upstreamBinding { return binding }, noDialect, "/home/dev/apogee")
 
 	got, err := wiring.generate(context.Background(), []string{"name this session"})
@@ -335,7 +335,7 @@ func TestTitleGeneratorNamesATruncatedReply(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			srv, _ := scriptedTitleServer(t, titleAttempt{content: tc.content, finishReason: tc.finishReason})
-			binding := upstreamBinding{Endpoint: srv.URL, Model: "model-a"}
+			binding := upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "model-a"}
 			wiring := newTitleWiring(func() upstreamBinding { return binding }, noDialect, "/home/dev/apogee")
 
 			got, err := wiring.generate(context.Background(), []string{"name this session"})
@@ -362,7 +362,7 @@ func TestTitleGeneratorFallsBackWhenTheThinkingKwargIsRejected(t *testing.T) {
 		titleAttempt{status: http.StatusBadRequest, errBody: `{"error":"unknown field: chat_template_kwargs"}`},
 		titleAttempt{content: "fix the flaky parser test", finishReason: "stop"},
 	)
-	binding := upstreamBinding{Endpoint: srv.URL, Model: "model-a"}
+	binding := upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "model-a"}
 	wiring := newTitleWiring(func() upstreamBinding { return binding }, noDialect, "/home/dev/apogee")
 
 	got, err := wiring.generate(context.Background(), []string{"the parser test fails every other run"})
@@ -502,7 +502,7 @@ func TestTitleGeneratorFallsBackAtMostOnce(t *testing.T) {
 			titleAttempt{status: http.StatusBadRequest, errBody: "bad request"},
 			titleAttempt{status: http.StatusBadRequest, errBody: "bad request"},
 		)
-		binding := upstreamBinding{Endpoint: srv.URL, Model: "model-a"}
+		binding := upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "model-a"}
 		wiring := newTitleWiring(func() upstreamBinding { return binding }, noDialect, "/home/dev/apogee")
 
 		got, err := wiring.generate(context.Background(), []string{"name this session"})
@@ -519,7 +519,7 @@ func TestTitleGeneratorFallsBackAtMostOnce(t *testing.T) {
 		srv, bodies := scriptedTitleServer(t,
 			titleAttempt{status: http.StatusBadRequest, errBody: `{"error":"maximum context length exceeded"}`},
 		)
-		binding := upstreamBinding{Endpoint: srv.URL, Model: "model-a"}
+		binding := upstreamBinding{Dial: apogee.Dial{Endpoint: srv.URL}, Model: "model-a"}
 		wiring := newTitleWiring(func() upstreamBinding { return binding }, noDialect, "/home/dev/apogee")
 
 		got, err := wiring.generate(context.Background(), []string{"name this session"})
@@ -632,7 +632,7 @@ func TestLiveGenerateTitle(t *testing.T) {
 		t.Skip("set APOGEE_LIVE_ENDPOINT (and optionally APOGEE_LIVE_MODEL) to run the live title generation")
 	}
 
-	binding := upstreamBinding{Endpoint: endpoint, Model: os.Getenv("APOGEE_LIVE_MODEL")}
+	binding := upstreamBinding{Dial: apogee.Dial{Endpoint: endpoint}, Model: os.Getenv("APOGEE_LIVE_MODEL")}
 	wiring := newTitleWiring(func() upstreamBinding { return binding }, noDialect, "/home/dev/apogee")
 
 	ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(titleRequestTimeout))
