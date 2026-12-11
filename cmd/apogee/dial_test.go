@@ -290,21 +290,53 @@ func TestDial_DelegationTargetCarriesTheDialFields(t *testing.T) {
 	}
 }
 
-// probeDial sets the probe's four dial fields, the wire folded the way the Monitor folds it, and
-// leaves the host facts the caller filled in.
+// probeDial sets the probe's endpoint and key and hands it the Monitor's options as its dial: a
+// client built on them speaks the binding's wire, folded the way the Monitor folds it, and asks the
+// models probe under the binding's prefix. The host facts the caller filled in are left alone.
 func TestDial_ProbeDialCarriesTheDialFields(t *testing.T) {
 	t.Parallel()
 
 	in := probe.Inputs{Workspace: "/ws", ConfineToWorkspace: true}
 	projectedBinding().probeDial(&in)
 
-	if in.Endpoint != "http://box:8080" || in.APIKey != dialKey || in.Wire != provider.WireAnthropic ||
-		in.APIPrefix != projectedPrefix {
-		t.Errorf("probe dial = endpoint %q key %q wire %q prefix %q; want the binding's, on the anthropic wire",
-			in.Endpoint, in.APIKey, in.Wire, in.APIPrefix)
+	if in.Endpoint != "http://box:8080" || in.APIKey != dialKey {
+		t.Errorf("probe dial = endpoint %q key %q; want the binding's", in.Endpoint, in.APIKey)
+	}
+	client := provider.NewClient(in.Endpoint, "", in.Dial...)
+	if got := client.Wire(); got != provider.WireAnthropic {
+		t.Errorf("a client on the probe dial speaks wire %q; want %q", got, provider.WireAnthropic)
+	}
+	if got, want := client.ModelsPath(), projectedPrefix+"/models"; got != want {
+		t.Errorf("a client on the probe dial asks %q; want %q", got, want)
 	}
 	if in.Workspace != "/ws" || !in.ConfineToWorkspace {
 		t.Errorf("probeDial changed host facts: workspace %q confine %v", in.Workspace, in.ConfineToWorkspace)
+	}
+}
+
+// labelDiscovery keeps every fact of a fully filled binding and clears only Model and RequestExtra.
+// The binding is checked filled field by field first, so a field added to upstreamBinding later
+// fails here until this test fills it — and then proves the label discovery carries it.
+func TestDial_LabelDiscoveryKeepsEveryDialFact(t *testing.T) {
+	t.Parallel()
+
+	full := projectedBinding()
+	full.Price = domain.ServerPrice{Rate: domain.Price{Input: 1, Output: 2, CachedInput: 0.5}, IsStated: true}
+	fields := reflect.ValueOf(full)
+	for i := range fields.NumField() {
+		if fields.Field(i).IsZero() {
+			t.Fatalf("the binding leaves %s unfilled; fill it so the projection is tested for it",
+				fields.Type().Field(i).Name)
+		}
+	}
+
+	got := full.labelDiscovery()
+
+	want := full
+	want.Model = ""
+	want.RequestExtra = ""
+	if got != want {
+		t.Errorf("labelDiscovery = %+v; want %+v (only Model and RequestExtra cleared)", got, want)
 	}
 }
 

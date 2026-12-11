@@ -20,7 +20,7 @@ func TestDiscoverSendsAPIKey(t *testing.T) {
 		stubllm.Script{Discovery: stubllm.Discovery{Models: openAIModels, Props: llamaCppProps}},
 		stubllm.WithAPIKey("tok"))
 
-	d := probe.Discover(context.Background(), srv.URL, "tok", provider.WireOpenAI, "")
+	d := probe.Discover(context.Background(), srv.URL, "tok", provider.WithWire(provider.WireOpenAI))
 
 	if !d.Reached {
 		t.Fatalf("Reached = false against a keyed server (Failure = %q)", d.Failure)
@@ -42,7 +42,7 @@ func TestDiscoverWithoutAPIKeySendsNoAuthHeader(t *testing.T) {
 	t.Parallel()
 	srv := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{Models: openAIModels, Props: llamaCppProps}})
 
-	if d := probe.Discover(context.Background(), srv.URL, "", provider.WireOpenAI, ""); !d.Reached {
+	if d := probe.Discover(context.Background(), srv.URL, "", provider.WithWire(provider.WireOpenAI)); !d.Reached {
 		t.Fatalf("Reached = false (Failure = %q)", d.Failure)
 	}
 	probes := srv.Probes()
@@ -72,7 +72,7 @@ func TestDiscoverOnTheAnthropicWireCarriesItsHeadersAndSkipsProps(t *testing.T) 
 		stubllm.WithAPIKey("tok"))
 
 	host := probe.GatherHost(context.Background(), probe.Inputs{
-		Endpoint: srv.URL, APIKey: "tok", Wire: provider.WireAnthropic,
+		Endpoint: srv.URL, APIKey: "tok", Dial: []provider.Option{provider.WithWire(provider.WireAnthropic)},
 	})
 
 	d := host.Discovery
@@ -112,7 +112,8 @@ func TestDiscoverAsksUnderTheAPIPrefix(t *testing.T) {
 		stubllm.Script{Discovery: stubllm.Discovery{Models: openAIModels, Props: llamaCppProps}},
 		stubllm.WithAPIPrefix("/"))
 
-	d := probe.Discover(context.Background(), srv.URL, "", provider.WireOpenAI, "/")
+	d := probe.Discover(context.Background(), srv.URL, "",
+		provider.WithWire(provider.WireOpenAI), provider.WithAPIPrefix("/"))
 
 	if !d.Reached || d.ModelsPath != "/models" || d.RuntimeContextWindow != llamaCppProps.NCtx {
 		t.Fatalf("Discovery = %+v, want reached on /models with the /props window", d)
@@ -134,7 +135,7 @@ func TestDiscoverDefaultsToTheV1Prefix(t *testing.T) {
 	t.Parallel()
 	srv := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{Models: openAIModels}})
 
-	d := probe.Discover(context.Background(), srv.URL, "", provider.WireOpenAI, "")
+	d := probe.Discover(context.Background(), srv.URL, "", provider.WithWire(provider.WireOpenAI))
 
 	if !d.Reached || d.ModelsPath != "/v1/models" {
 		t.Fatalf("Discovery = %+v, want reached on /v1/models", d)

@@ -9,8 +9,8 @@ package main
 // field and a line in this file, not an edit at every site that dials. The engine's own dial
 // fields — on the Config it is built from, the UpstreamSpec a move switches it with, the
 // DelegationTarget a routed child dials — and the probe's are projected from the same binding
-// here too (fillDial, upstreamSpec, delegationTarget, probeDial): each sets dial fields only and
-// never the model, which stays the caller's.
+// here too (fillDial, upstreamSpec, delegationTarget, probeDial, labelDiscovery): each sets dial
+// fields only and never the model, which stays the caller's.
 //
 // The split between the two is the facts' own. The Client carries the key, the wire and the
 // `request-extra:` passthrough, because every body it sends must; the forced dialect does not
@@ -144,10 +144,18 @@ func (b upstreamBinding) Client(opts ...provider.Option) *provider.Client {
 // discovery hint: the key, the wire, the API prefix and the forced effort dialect. It never
 // carries request-extra, nor the stream-idle window — a discovery probe streams nothing.
 func (b upstreamBinding) Monitor() *heartbeat.Monitor {
-	return heartbeat.NewMonitor(b.Endpoint, b.Model, b.APIKey,
+	return heartbeat.NewMonitor(b.Endpoint, b.Model, b.APIKey, b.monitorOptions()...)
+}
+
+// monitorOptions is the dial a discovery is built on besides its endpoint, model hint and key: the
+// forced effort dialect, the wire and the API prefix. The Monitor and `apogee probe`'s discovery
+// (probeDial) both take it, so a discovery dial fact is a line here and reaches both.
+func (b upstreamBinding) monitorOptions() []provider.Option {
+	return []provider.Option{
 		provider.WithEffortDialect(provider.EffortDialectFor(b.EffortDialect)),
 		provider.WithWire(provider.WireFor(b.Wire)),
-		provider.WithAPIPrefix(b.APIPrefix))
+		provider.WithAPIPrefix(b.APIPrefix),
+	}
 }
 
 // fillDial sets cfg's dial fields from the binding — the endpoint, the key, the wire, the API
@@ -206,12 +214,22 @@ func (b upstreamBinding) delegationTarget() apogee.DelegationTarget {
 	}
 }
 
-// probeDial sets the dial fields `apogee probe` discovers with: the endpoint, the key, the wire,
-// folded the way the Monitor folds it, and the API prefix the models probe asks under. A probe
-// sends no body, so request-extra has no field here.
+// probeDial sets the dial fields `apogee probe` discovers with: the endpoint, the key and the
+// Monitor's own options (monitorOptions) — the wire, folded the way the Monitor folds it, the API
+// prefix the models probe asks under and the forced dialect — so the probe dials the server exactly
+// as a session's Monitor does. A probe sends no body, so request-extra is not among them.
 func (b upstreamBinding) probeDial(in *probe.Inputs) {
 	in.Endpoint = b.Endpoint
 	in.APIKey = b.APIKey
-	in.Wire = provider.WireFor(b.Wire)
-	in.APIPrefix = b.APIPrefix
+	in.Dial = b.monitorOptions()
+}
+
+// labelDiscovery is the binding `apogee probe model` asks for the server's active model with: every
+// dial fact kept, Model cleared because the label is what the call is asking for, and RequestExtra
+// cleared because a discovery GET sends no body to merge it into. It copies the binding rather than
+// naming the fields it keeps, so a dial fact added later reaches the label discovery by default.
+func (b upstreamBinding) labelDiscovery() upstreamBinding {
+	b.Model = ""
+	b.RequestExtra = ""
+	return b
 }

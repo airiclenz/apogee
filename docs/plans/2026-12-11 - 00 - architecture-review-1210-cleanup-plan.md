@@ -130,7 +130,10 @@ NOTES (2026-12-11): TestFiringConfigBeatsTheSubAgentServerOnItsOwnEndpoint's pri
 - `grep -n 'Amended 2026-12-11' .capcom/knowledge/decisions/adr-0083/adr-0083-part-4.md && grep -n '2026-12-11' .capcom/knowledge/decisions/adr-0083.md`
 **Commit:** `refactor(firing): pass the Firing beat seam the whole upstream binding`
 
-## 5. Probe takes the dial; label discovery is a dial.go projection
+## 5. Probe takes the dial; label discovery is a dial.go projection — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): `apogee probe`'s discovery now also carries the entry's forced `effort-dialect:` (monitorOptions, as the plan's approach names); provider discovery only overrides the returned EffortSupport with it, which the probe report never reads, so the report is unchanged.
+NOTES (2026-12-11): TestDial_LabelDiscoveryKeepsEveryDialFact first fails if any upstreamBinding field is left zero in its fixture (it fills Price on top of projectedBinding), so a field added later must be filled there and is then proven carried by labelDiscovery.
 
 Depends on item 4.
 

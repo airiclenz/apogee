@@ -8,6 +8,7 @@ import (
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/probe"
+	"github.com/airiclenz/apogee/internal/provider"
 	"github.com/airiclenz/apogee/internal/stubllm"
 )
 
@@ -151,12 +152,16 @@ func TestReportNamesTheModelsPathItAsked(t *testing.T) {
 	}{
 		{
 			name: "a prefix-less entry that answered",
-			host: probe.GatherHost(context.Background(), probe.Inputs{Endpoint: prefixed.URL, APIPrefix: "/"}),
+			host: probe.GatherHost(context.Background(), probe.Inputs{
+				Endpoint: prefixed.URL, Dial: []provider.Option{provider.WithAPIPrefix("/")},
+			}),
 			want: "reachable:     yes — GET /models answered\n",
 		},
 		{
 			name: "a prefix-less entry that did not answer",
-			host: probe.GatherHost(context.Background(), probe.Inputs{Endpoint: closedURL, APIPrefix: "/"}),
+			host: probe.GatherHost(context.Background(), probe.Inputs{
+				Endpoint: closedURL, Dial: []provider.Option{provider.WithAPIPrefix("/")},
+			}),
 			want: "reachable:     NO — GET /models did not complete: ",
 		},
 		{

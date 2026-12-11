@@ -17,8 +17,8 @@ import (
 type Discovery struct {
 	// Endpoint is the resolved Upstream URL the probes were sent to ("" when none is set).
 	Endpoint string
-	// Wire is the protocol the probes spoke (ADR 0078) — the startup entry's `wire:`, folded
-	// by provider.WireFor. The report reads it to say which probes a wire makes: the anthropic
+	// Wire is the protocol the probes spoke (ADR 0078) — the startup entry's `wire:`, as the
+	// provider client dialled with it reports it (Client.Wire). The report reads it to say which probes a wire makes: the anthropic
 	// wire has no /props to ask.
 	Wire provider.Wire
 	// Attempted reports whether an endpoint was configured at all, distinguishing "nothing to
@@ -63,21 +63,21 @@ type Discovery struct {
 // binary itself would never have hit. The value is used and never kept — Discovery has no
 // field for it; only the host report's presence line says it exists.
 //
-// wire is the entry's protocol, and it decides the probes as well as the headers: the client
-// is dialled with it exactly as a session's Monitor is, so the report cannot describe a
-// discovery the binary would not perform — an anthropic entry is asked under its own headers
-// and never for a /props.
-//
-// apiPrefix is the entry's `api-prefix:` (provider.WithAPIPrefix's rule: "" is /v1, "/" is none):
-// the models probe asks under it, /props stays at the root, and Discovery.ModelsPath names the
-// path asked so the report states the request that was made.
-func Discover(ctx context.Context, endpoint, apiKey string, wire provider.Wire, apiPrefix string) Discovery {
+// dial is the rest of the entry's dial facts as provider options — its wire, its API prefix and
+// whatever else a session's Monitor is dialled with — applied after the key, so the report cannot
+// describe a discovery the binary would not perform: an anthropic entry is asked under its own
+// headers and never for a /props, and the models probe asks under the entry's `api-prefix:`
+// (provider.WithAPIPrefix's rule: "" is /v1, "/" is none) while /props stays at the root. The
+// client is built with an empty model hint, as the startup discovery is; Discovery.Wire and
+// Discovery.ModelsPath are read back from it, so the report names the wire spoken and the path
+// asked rather than re-deriving them from the options. A new dial fact therefore reaches the
+// probe as one more option, never as a new parameter here.
+func Discover(ctx context.Context, endpoint, apiKey string, dial ...provider.Option) Discovery {
 	if endpoint == "" {
 		return Discovery{}
 	}
-	client := provider.NewClient(endpoint, "",
-		provider.WithAPIKey(apiKey), provider.WithWire(wire), provider.WithAPIPrefix(apiPrefix))
-	d := Discovery{Endpoint: endpoint, Wire: wire, Attempted: true, ModelsPath: client.ModelsPath()}
+	client := provider.NewClient(endpoint, "", append([]provider.Option{provider.WithAPIKey(apiKey)}, dial...)...)
+	d := Discovery{Endpoint: endpoint, Wire: client.Wire(), Attempted: true, ModelsPath: client.ModelsPath()}
 
 	info, err := client.Discover(ctx)
 	if err != nil {

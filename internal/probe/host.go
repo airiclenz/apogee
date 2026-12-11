@@ -29,14 +29,13 @@ type Inputs struct {
 	// report states only THAT a key exists, because "is my key even loaded?" is the first
 	// question behind a 401 and the answer must not print the secret to a terminal.
 	APIKey string
-	// Wire is the startup entry's protocol (ADR 0078), already folded by provider.WireFor. The
-	// discovery is dialled with it, as a session's Monitor is, and the report names the header
-	// the key travelled in and which probes that wire makes.
-	Wire provider.Wire
-	// APIPrefix is the startup entry's `api-prefix:` as configured ("" is the default /v1, "/"
-	// is no prefix). The models probe asks under it, as a session's Monitor does, and the report
-	// names the path it asked.
-	APIPrefix string
+	// Dial is the startup entry's dial facts as provider options — its wire (ADR 0078), its
+	// `api-prefix:` and the rest a session's Monitor is dialled with — handed to Discover whole.
+	// The discovery is dialled with them as that Monitor is, so the models probe asks under the
+	// entry's prefix and on its wire, and the report names the header the key travelled in, which
+	// probes that wire makes and the path it asked. The key is not among them: APIKey above
+	// carries it, because the report states its presence.
+	Dial []provider.Option
 	// Residue is the backend's outstanding disk mutation, "" when there is none — today
 	// only the Windows token backend has one to report (mandatory labels a killed run did
 	// not revert; ADR 0020 §2). It is injected like every other fact here: the report
@@ -92,7 +91,7 @@ func GatherHost(ctx context.Context, in Inputs) Host {
 		ConfigHome:         in.ConfigHome,
 		Residue:            in.Residue,
 		APIKeyConfigured:   in.APIKey != "",
-		Discovery:          Discover(ctx, in.Endpoint, in.APIKey, in.Wire, in.APIPrefix),
+		Discovery:          Discover(ctx, in.Endpoint, in.APIKey, in.Dial...),
 	}
 }
 
