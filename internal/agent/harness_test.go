@@ -185,9 +185,9 @@ func panickingReaction(id string) domain.Reaction {
 
 func baseConfig(sink domain.EventSink) domain.Config {
 	return domain.Config{
-		Endpoint: "http://localhost:0",
-		Model:    testModel,
-		Events:   sink,
+		Dial:   domain.Dial{Endpoint: "http://localhost:0"},
+		Model:  testModel,
+		Events: sink,
 	}
 }
 

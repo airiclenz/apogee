@@ -251,8 +251,7 @@ func TestLiveDelegateCapAndWorkingWindow(t *testing.T) {
 	}
 
 	cfg := domain.Config{
-		Endpoint:     endpoint,
-		APIKey:       apiKey,
+		Dial:         domain.Dial{Endpoint: endpoint, APIKey: apiKey},
 		Model:        info.ActiveModel,
 		Mode:         domain.ModePlan,
 		WorkspaceDir: root,

@@ -172,9 +172,8 @@ func terminalResult(msg tea.Msg) domain.StepResult {
 func newE2EEngine(t *testing.T, endpoint, model, apiKey, workspace string, sink domain.EventSink, approver domain.Approver) *agent.Agent {
 	t.Helper()
 	eng, err := agent.New(domain.Config{
-		Endpoint:     endpoint,
+		Dial:         domain.Dial{Endpoint: endpoint, APIKey: apiKey},
 		Model:        model,
-		APIKey:       apiKey,
 		Mode:         domain.ModeAskBefore,
 		Events:       sink,
 		Approver:     approver,
@@ -448,7 +447,7 @@ func TestE2ESnapshotResumeContinues(t *testing.T) {
 	h2 := newUIHarness()
 	bridge2.Bind(h2)
 	eng2, err := agent.Resume(domain.Config{
-		Endpoint:     srv.URL,
+		Dial:         domain.Dial{Endpoint: srv.URL},
 		Model:        "test-model",
 		Mode:         domain.ModeAskBefore,
 		Events:       bridge2.Sink(),

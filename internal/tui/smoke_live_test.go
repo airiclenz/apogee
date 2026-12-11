@@ -248,9 +248,8 @@ func smokeCheckBToolCall(t *testing.T, endpoint, model string, profile domain.Mo
 func newSmokeEngine(t *testing.T, endpoint, model, workspace string, sink domain.EventSink, approver domain.Approver, profile domain.ModelProfile) *agent.Agent {
 	t.Helper()
 	eng, err := agent.New(domain.Config{
-		Endpoint:     endpoint,
+		Dial:         domain.Dial{Endpoint: endpoint, APIKey: liveAPIKey()},
 		Model:        model,
-		APIKey:       liveAPIKey(),
 		Mode:         domain.ModeAskBefore,
 		Events:       sink,
 		Approver:     approver,

@@ -76,7 +76,7 @@ func cancelWhen(t *testing.T, up *stubllm.Server, cancel context.CancelFunc, wan
 // deliberately left nil so every test also exercises the discard path Once installs.
 func planSpec(endpoint, prompt string) Spec {
 	return Spec{
-		Config: domain.Config{Endpoint: endpoint, Model: "test-model", Mode: domain.ModePlan},
+		Config: domain.Config{Dial: domain.Dial{Endpoint: endpoint}, Model: "test-model", Mode: domain.ModePlan},
 		Prompt: prompt,
 	}
 }

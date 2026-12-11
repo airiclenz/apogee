@@ -14,20 +14,14 @@ import (
 // Construction surface (ADR 0001)
 // ----------------------------------------------------------------------------
 
-// Config is the full construction surface. It carries the Upstream target, the
-// autonomy posture, the host-supplied delegates, the extension registries, and the
-// injected state roots. A zero Config is not valid; Endpoint and Events are the
-// minimum. A struct (not functional options) because every field is a
-// deliberate, reviewable seam and ADR 0001 speaks of state "injected via Config".
-type Config struct {
+// Dial is the set of facts the engine dials an Upstream with: the endpoint, the bearer key, the
+// wire, the request-extra passthrough and the API prefix. It is one plain value so a surface that
+// carries a server binding states the five facts once, by embedding it, rather than field by
+// field. The field docs below speak of Config, where the facts were first stated; they hold for
+// every embedder.
+type Dial struct {
 	// Upstream — the local OpenAI-compatible LLM server (CONTEXT: Upstream).
 	Endpoint string
-
-	// Model is the model id sent on the wire. It MAY be empty at construction when the host
-	// late-binds it — a host that starts before its Upstream is reachable constructs model-less
-	// and binds the model it observes through Agent.Rebind (ADR 0024). Submit refuses until
-	// something is bound, so an empty Model delays requests rather than allowing anonymous ones.
-	Model string
 
 	// APIKey is the bearer token sent as `Authorization: Bearer <key>` on every upstream
 	// request. Empty — the local-server default — sends no auth header, so a keyless server
@@ -36,6 +30,50 @@ type Config struct {
 	// key per session, because a session has exactly one Upstream (ADR 0024) — a different
 	// server is a different invocation.
 	APIKey string
+
+	// Wire names the outbound protocol family the client at Endpoint speaks (CONTEXT: Wire; ADR
+	// 0078): "openai" — chat-completions, the historical default — or "anthropic", the Messages
+	// API. It is the bound `servers:` entry's `wire:` key, a per-server fact like Config.EffortDialect
+	// and stated on the same construction surface for the same reason: a Driver that never
+	// rebinds still dials with the wire its entry names (ADR 0031's Driver parity). The zero value
+	// folds to "openai" at the dial (provider.WireFor), so a caller that names no wire opens
+	// exactly the connection it opened before this field existed. Spelled as a string rather than
+	// as provider.Wire because this package holds no provider import (ADR 0010); the conversion
+	// happens once, at the dial seam.
+	Wire string
+
+	// RequestExtra is the bound `servers:` entry's `request-extra:` passthrough (ADR 0085): the
+	// canonical JSON of an object the provider Client merges over every request body it encodes, or
+	// "" when the entry names none. It is opaque here — the engine never reads inside it — and it is
+	// a string rather than a map so Config stays comparable. The zero value sends exactly the bytes
+	// sent before this field existed.
+	RequestExtra string
+
+	// APIPrefix is the bound `servers:` entry's `api-prefix:` — the path the server's standard API
+	// hangs off, between Endpoint and `chat/completions`, `models` or `messages`. It rides the server
+	// binding like Wire and RequestExtra (the bind, a `/server` switch, a routed delegation) and is
+	// read at exactly one point: the dial, which hands it to the provider Client as written. "" is
+	// `/v1`, the path every entry was dialled on before the key existed, and `/` means no prefix at
+	// all; the two are never collapsed into one spelling here, the Client resolves them.
+	APIPrefix string
+}
+
+// Config is the full construction surface. It carries the Upstream target, the
+// autonomy posture, the host-supplied delegates, the extension registries, and the
+// injected state roots. A zero Config is not valid; Endpoint and Events are the
+// minimum. A struct (not functional options) because every field is a
+// deliberate, reviewable seam and ADR 0001 speaks of state "injected via Config".
+type Config struct {
+	// Dial is the Upstream's dial facts — where it is, the key, the wire, the request
+	// passthrough and the API prefix (Dial's own fields carry the contract). Embedded, so a read
+	// spells cfg.Endpoint through promotion and a literal spells Dial: Dial{…}.
+	Dial
+
+	// Model is the model id sent on the wire. It MAY be empty at construction when the host
+	// late-binds it — a host that starts before its Upstream is reachable constructs model-less
+	// and binds the model it observes through Agent.Rebind (ADR 0024). Submit refuses until
+	// something is bound, so an empty Model delays requests rather than allowing anonymous ones.
+	Model string
 
 	// StreamIdleTimeout bounds how long a streamed reply may stay SILENT — waiting for its
 	// headers, or between two chunks — before the provider client cuts it and the loop re-streams
@@ -94,32 +132,6 @@ type Config struct {
 	// (EffortDialectNone) is the wire anchor: it keeps the historical chat_template_kwargs shape,
 	// so a caller that names no dialect sends exactly the bytes it sent before this field existed.
 	EffortDialect EffortDialect
-
-	// Wire names the outbound protocol family the client at Endpoint speaks (CONTEXT: Wire; ADR
-	// 0078): "openai" — chat-completions, the historical default — or "anthropic", the Messages
-	// API. It is the bound `servers:` entry's `wire:` key, a per-server fact like EffortDialect
-	// above and stated on the same construction surface for the same reason: a Driver that never
-	// rebinds still dials with the wire its entry names (ADR 0031's Driver parity). The zero value
-	// folds to "openai" at the dial (provider.WireFor), so a caller that names no wire opens
-	// exactly the connection it opened before this field existed. Spelled as a string rather than
-	// as provider.Wire because this package holds no provider import (ADR 0010); the conversion
-	// happens once, at the dial seam.
-	Wire string
-
-	// RequestExtra is the bound `servers:` entry's `request-extra:` passthrough (ADR 0085): the
-	// canonical JSON of an object the provider Client merges over every request body it encodes, or
-	// "" when the entry names none. It is opaque here — the engine never reads inside it — and it is
-	// a string rather than a map so Config stays comparable. The zero value sends exactly the bytes
-	// sent before this field existed.
-	RequestExtra string
-
-	// APIPrefix is the bound `servers:` entry's `api-prefix:` — the path the server's standard API
-	// hangs off, between Endpoint and `chat/completions`, `models` or `messages`. It rides the server
-	// binding like Wire and RequestExtra (the bind, a `/server` switch, a routed delegation) and is
-	// read at exactly one point: the dial, which hands it to the provider Client as written. "" is
-	// `/v1`, the path every entry was dialled on before the key existed, and `/` means no prefix at
-	// all; the two are never collapsed into one spelling here, the Client resolves them.
-	APIPrefix string
 
 	// Price is the bound `servers:` entry's `price:` (ADR 0093 decision 3): what a call to the
 	// server this Agent is on costs, with whether the entry states one at all. It rides the server

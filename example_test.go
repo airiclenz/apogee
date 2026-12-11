@@ -356,7 +356,7 @@ func Example_armReaction() {
 	sink := &reactionSink{watch: reactionID}
 
 	ag, err := apogee.New(apogee.Config{
-		Endpoint: upstream.URL,
+		Dial:     apogee.Dial{Endpoint: upstream.URL},
 		Model:    benchModelName,
 		Mode:     apogee.ModeAskBefore,
 		Approver: allowAll{},

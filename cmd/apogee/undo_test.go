@@ -497,7 +497,7 @@ func TestUndoVerbRefusesAFiringInFlight(t *testing.T) {
 	up := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{{Text: "done", Await: "answer"}}})
 
 	spec := run.Spec{
-		Config:   domain.Config{Endpoint: up.URL, Model: "test-model", Mode: domain.ModePlan},
+		Config:   domain.Config{Dial: domain.Dial{Endpoint: up.URL}, Model: "test-model", Mode: domain.ModePlan},
 		Prompt:   "run while undo knocks",
 		Store:    session.NewStore(filepath.Join(home, "sessions")),
 		RecordID: id,

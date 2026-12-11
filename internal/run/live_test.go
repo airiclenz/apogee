@@ -49,9 +49,8 @@ func TestRunOnceLive(t *testing.T) {
 	store := session.NewStore(t.TempDir())
 	spec := Spec{
 		Config: domain.Config{
-			Endpoint:     endpoint,
+			Dial:         domain.Dial{Endpoint: endpoint, APIKey: apiKey},
 			Model:        model,
-			APIKey:       apiKey,
 			Mode:         domain.ModePlan,
 			WorkspaceDir: t.TempDir(),
 		},

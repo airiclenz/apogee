@@ -248,6 +248,11 @@ const TaskListFence = agent.TaskListFence
 // registries, injected state roots). See domain.Config for the field contract.
 type Config = domain.Config
 
+// Dial is the Upstream's dial facts (endpoint, API key, wire, request-extra passthrough, API
+// prefix), embedded in Config: a literal spells them apogee.Config{Dial: apogee.Dial{…}}. See
+// domain.Dial for the field contract.
+type Dial = domain.Dial
+
 // ReadMounts are the read-only trees (extra disk roots, the session's scratch dir, virtual
 // mounts) the built-in read tools may reach beside the workspace — Config.ReadMounts. See
 // domain.ReadMounts for the contract the three share.

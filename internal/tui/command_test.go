@@ -1061,7 +1061,7 @@ func TestBgMissingInputIsRefusedNotAsked(t *testing.T) {
 	bridge := NewBridge()
 	bridge.Bind(newUIHarness())
 	eng, err := agent.New(domain.Config{
-		Endpoint:     srv.URL,
+		Dial:         domain.Dial{Endpoint: srv.URL},
 		Model:        "test-model",
 		Mode:         domain.ModeAskBefore,
 		Events:       bridge.Sink(),

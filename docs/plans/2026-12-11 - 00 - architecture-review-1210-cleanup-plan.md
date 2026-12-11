@@ -155,7 +155,9 @@ Depends on item 4.
 **Closes:** discovery-seams-split-binding
 **Commit:** `refactor(probe): take the dial as provider options and project the label discovery`
 
-## 6. domain.Dial, embedded in Config
+## 6. domain.Dial, embedded in Config — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the five fields' doc comments moved onto the fields of the new `domain.Dial` type (where godoc shows them for every later embedder) rather than onto Config's embedded-field comment, which gets a short pointer to them instead; the Wire doc's "like EffortDialect above" now reads "like Config.EffortDialect", since that field no longer sits above it.
 
 Depends on item 5.
 

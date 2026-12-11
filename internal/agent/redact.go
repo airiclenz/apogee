@@ -102,7 +102,7 @@ func (a *Agent) reportShortSecret(cfg *domain.Config, source string) {
 func (a *Agent) liveSecretValues() []string {
 	a.bindMu.RLock()
 	cfg := domain.Config{
-		APIKey:        a.cfg.APIKey,
+		Dial:          domain.Dial{APIKey: a.cfg.APIKey},
 		SecretEnvVars: a.cfg.SecretEnvVars,
 		SecretEnv:     a.cfg.SecretEnv,
 		Report:        a.cfg.Report,

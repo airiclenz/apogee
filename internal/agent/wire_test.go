@@ -193,7 +193,7 @@ func TestProviderRequestReplaysSignedThinkingOnlyToItsModel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			a := &Agent{cfg: domain.Config{Model: tc.model, Wire: tc.wire}}
+			a := &Agent{cfg: domain.Config{Model: tc.model, Dial: domain.Dial{Wire: tc.wire}}}
 			req := domain.NewRequest(tc.model, msgs, nil, domain.Budget{}, 0)
 
 			got := a.toProviderRequest(req)

@@ -478,7 +478,7 @@ func (f *fakeStamper) SetModel(model string, window int) {
 func validCfg(t *testing.T) apogee.Config {
 	t.Helper()
 	return apogee.Config{
-		Endpoint:     "http://127.0.0.1:1111",
+		Dial:         apogee.Dial{Endpoint: "http://127.0.0.1:1111"},
 		Model:        "fake",
 		Mode:         apogee.ModeAskBefore,
 		Events:       tui.NewBridge().Sink(),

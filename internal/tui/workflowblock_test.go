@@ -1586,7 +1586,7 @@ func TestE2ERecipeMissingInputOpensTheAskPane(t *testing.T) {
 	h := newUIHarness()
 	bridge.Bind(h)
 	eng, err := agent.New(domain.Config{
-		Endpoint:     srv.URL,
+		Dial:         domain.Dial{Endpoint: srv.URL},
 		Model:        "test-model",
 		Mode:         domain.ModeAskBefore,
 		Events:       bridge.Sink(),

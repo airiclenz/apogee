@@ -47,13 +47,15 @@ func cellsOf(cfg domain.Config) bindingCells {
 // survives a projection is visibly the PARENT's and a cell that moves is visibly the spec's.
 func bindingParent() domain.Config {
 	cfg := domain.Config{
-		Endpoint:          "http://session.local:9999",
-		APIKey:            "session-key",
-		Wire:              "openai",
+		Dial: domain.Dial{
+			Endpoint:     "http://session.local:9999",
+			APIKey:       "session-key",
+			Wire:         "openai",
+			RequestExtra: `{"provider":{"order":["session"]}}`,
+			APIPrefix:    "/api/session",
+		},
 		ServerName:        "session",
 		ServerDescription: "the orchestrator's box",
-		RequestExtra:      `{"provider":{"order":["session"]}}`,
-		APIPrefix:         "/api/session",
 		Model:             "smart-70b",
 		SystemPrompt:      "parent prompt",
 		Profile: domain.ModelProfile{Thinking: domain.ThinkingProfile{

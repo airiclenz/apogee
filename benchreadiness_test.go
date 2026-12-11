@@ -347,7 +347,7 @@ func TestBenchReadinessContract(t *testing.T) {
 	armedSink := &recSink{}
 	armedReactions, armedProbe := armProbe()
 	reactionArm, err := apogee.New(apogee.Config{
-		Endpoint:     srv.URL,
+		Dial:         apogee.Dial{Endpoint: srv.URL},
 		Model:        benchModelName,
 		Mode:         apogee.ModeAskBefore,
 		Approver:     allowAll{},
@@ -366,7 +366,7 @@ func TestBenchReadinessContract(t *testing.T) {
 	bypassSink := &recSink{}
 	bypassReactions, bypassProbe := armProbe()
 	bypassArm, err := apogee.New(apogee.Config{
-		Endpoint:     srv.URL,
+		Dial:         apogee.Dial{Endpoint: srv.URL},
 		Model:        benchModelName,
 		Mode:         apogee.ModeAskBefore,
 		Bypass:       true,
@@ -485,7 +485,7 @@ func resumeFork(t *testing.T, endpoint string, snap apogee.Session, token string
 	roots := newRoots(t)
 	sink := &recSink{}
 	fork, err := apogee.Resume(apogee.Config{
-		Endpoint:     endpoint,
+		Dial:         apogee.Dial{Endpoint: endpoint},
 		Model:        benchModelName,
 		Mode:         apogee.ModeAskBefore,
 		Approver:     allowAll{},
@@ -514,7 +514,7 @@ func resumeFork(t *testing.T, endpoint string, snap apogee.Session, token string
 func hermeticArm(t *testing.T, reactions []apogee.Reaction) (*apogee.Agent, error) {
 	t.Helper()
 	return apogee.New(apogee.Config{
-		Endpoint:     "http://localhost:11434",
+		Dial:         apogee.Dial{Endpoint: "http://localhost:11434"},
 		Model:        benchModelName,
 		Mode:         apogee.ModeAskBefore,
 		Approver:     allowAll{},
@@ -658,7 +658,7 @@ func TestBenchConfigDialsTheProductsPromptAndShape(t *testing.T) {
 	}
 
 	ag, err := apogee.New(apogee.Config{
-		Endpoint:     "http://localhost:11434",
+		Dial:         apogee.Dial{Endpoint: "http://localhost:11434"},
 		Model:        model,
 		Mode:         apogee.ModeAskBefore,
 		Approver:     allowAll{},
@@ -797,7 +797,7 @@ func workflowArm(t *testing.T, endpoint string, sink apogee.EventSink) *apogee.A
 		t.Fatalf("register fan_out: %v", err)
 	}
 	a, err := apogee.New(apogee.Config{
-		Endpoint:     endpoint,
+		Dial:         apogee.Dial{Endpoint: endpoint},
 		Model:        benchModelName,
 		Mode:         apogee.ModeAskBefore,
 		Approver:     allowAll{},

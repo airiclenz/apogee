@@ -254,7 +254,7 @@ func TestE2EAutoDegradationJourneyOnAnIncapableHost(t *testing.T) {
 func newIncapableHostAgent(t *testing.T, endpoint, workspace string, confiner apogee.Confiner, approver apogee.Approver, sink apogee.EventSink) tui.Engine {
 	t.Helper()
 	agent, err := apogee.New(apogee.Config{
-		Endpoint:     endpoint,
+		Dial:         apogee.Dial{Endpoint: endpoint},
 		Model:        "fake",
 		Mode:         domain.ModeAuto,
 		Events:       sink,

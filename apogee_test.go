@@ -27,7 +27,7 @@ type nopSink struct{}
 func (nopSink) Emit(apogee.Event) {}
 
 func validConfig() apogee.Config {
-	return apogee.Config{Endpoint: "http://localhost:0", Model: "test-model", Events: nopSink{}}
+	return apogee.Config{Dial: apogee.Dial{Endpoint: "http://localhost:0"}, Model: "test-model", Events: nopSink{}}
 }
 
 // ---------------------------------------------------------------------------
@@ -261,7 +261,7 @@ func TestNew_BackgroundOptInPublishesTheWorkflowTool(t *testing.T) {
 
 			srv := stubllm.New(t, stubllm.Script{Model: benchModelName, Turns: []stubllm.Turn{{Repeat: true, Text: "done"}}})
 			ag, err := apogee.New(apogee.Config{
-				Endpoint:         srv.URL,
+				Dial:             apogee.Dial{Endpoint: srv.URL},
 				Model:            benchModelName,
 				Mode:             apogee.ModeAskBefore,
 				Approver:         allowAll{},

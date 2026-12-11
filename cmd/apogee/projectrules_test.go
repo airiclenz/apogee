@@ -64,7 +64,7 @@ func projectRuleWiring(t *testing.T, endpoint string, approver apogee.Approver, 
 	}
 	t.Cleanup(func() { _ = w.engine.Close() })
 	err := w.engine.Bind(apogee.Config{
-		Endpoint:     endpoint,
+		Dial:         apogee.Dial{Endpoint: endpoint},
 		Model:        "fake",
 		Mode:         domain.ModeAskBefore,
 		Events:       sink,

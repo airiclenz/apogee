@@ -201,9 +201,13 @@ func TestDial_BindingsOfEachSource(t *testing.T) {
 		{
 			name: "engine config",
 			got: bindingOfConfig(apogee.Config{
-				Endpoint: "http://box:8080", Model: "bound", APIKey: dialKey, Wire: "openai",
-				RequestExtra: `{"witness":"config"}`, EffortDialect: domain.EffortDialectKwargs,
-				StreamIdleTimeout: projectedIdle, APIPrefix: projectedPrefix,
+				Dial: apogee.Dial{
+					Endpoint: "http://box:8080", APIKey: dialKey, Wire: "openai",
+					RequestExtra: `{"witness":"config"}`, APIPrefix: projectedPrefix,
+				},
+				Model:             "bound",
+				EffortDialect:     domain.EffortDialectKwargs,
+				StreamIdleTimeout: projectedIdle,
 			}),
 			want: upstreamBinding{
 				Endpoint: "http://box:8080", Model: "bound", APIKey: dialKey, Wire: "openai",
