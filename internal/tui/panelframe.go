@@ -291,11 +291,12 @@ func (m Model) panelFrameAs(isOverlaid bool) panelFrame {
 	return m.newPanelFrame(geometry, m.frameSpans().slotBottom)
 }
 
-// panelMemo is the side panel's paint memo: the changed-files, tasks and MCP sections as one frame
-// painted them, and the last parse of each of the two section settings, so a frame whose inputs did
-// not move walks no write log ([sidepanel.State.ChangedFiles]) and repaints no file, task or server
-// row. The sub-agents and usage sections are painted every frame: a clock, a spinner frame or a
-// gauge moves them.
+// panelMemo is the side panel's paint memo: every section's body as one frame painted it — changed
+// files, tasks, MCP, sub-agents and usage — and the last parse of each of the two section settings,
+// so a frame whose inputs did not move walks no write log ([sidepanel.State.ChangedFiles]) and
+// repaints no row. A clock tick, a spinner frame or a gauge move repaints the sub-agents or usage
+// section only where it changes what the section shows: a sub-agent row's elapsed time as displayed,
+// a running row's spinner frame, the usage section's fill.
 //
 // It is built ONCE, in newModel, and lives behind a pointer on the Model (ADR 0011): every by-value
 // copy reaches the one memo, or no frame would ever hit it. What it hands out — painted rows, file
@@ -305,21 +306,25 @@ func (m Model) panelFrameAs(isOverlaid bool) panelFrame {
 //
 // Invalidation: the changed-files paint is keyed on every input it reads ([panelFilesKey]) except
 // the palette, which no key names; the tasks and MCP paints on their section's derived View, compared
-// by value, and the paint inputs every body row reads ([panelPaintKey]) — again all but the palette.
-// A scheme switch and a glyph-set switch clear all three ([Model.applyColorScheme], [tellGlyphs]) as
-// they clear the block-paint cache. A parse is keyed on its source string.
+// by value, and the paint inputs every body row reads ([panelPaintKey]) — again all but the palette;
+// the sub-agents paint likewise on its rows as they are shown ([panelSubAgentShown]), and the usage
+// paint on its View and currency ([panelUsageKey]). A scheme switch and a glyph-set switch clear
+// them all ([Model.applyColorScheme], [tellGlyphs]) as they clear the block-paint cache. A parse is
+// keyed on its source string.
 //
-// walks counts the changed-files sections painted afresh over the memo's life, and each rows paint
-// its own ([panelRowsPaint]) — diagnostics the tests pin the reuse on. Nothing in production reads
-// them.
+// walks counts the changed-files sections painted afresh over the memo's life, and each other
+// section's paint its own ([panelRowsPaint], [panelUsagePaint]) — diagnostics the tests pin the
+// reuse on. Nothing in production reads them.
 type panelMemo struct {
-	files    panelFilesPaint
-	hasFiles bool
-	tasks    panelRowsPaint[sidepanel.TaskRow]
-	mcp      panelRowsPaint[sidepanel.MCPServerRow]
-	sections panelParse[[]domain.SidePanelEntry]
-	folded   panelParse[[]domain.SidePanelSection]
-	walks    int
+	files     panelFilesPaint
+	hasFiles  bool
+	tasks     panelRowsPaint[sidepanel.TaskRow]
+	mcp       panelRowsPaint[sidepanel.MCPServerRow]
+	subAgents panelRowsPaint[panelSubAgentShown]
+	usage     panelUsagePaint
+	sections  panelParse[[]domain.SidePanelEntry]
+	folded    panelParse[[]domain.SidePanelSection]
+	walks     int
 }
 
 // panelPaintKey is the paint inputs every section's body rows read beside the rows themselves, the
@@ -364,7 +369,7 @@ type panelFilesPaint struct {
 }
 
 // panelRowsPaint is one memoised paint of a section whose body is its derived View's rows, one
-// painted row each (tasks, MCP): the View and the paint inputs it was painted under, the section,
+// painted row each (tasks, MCP, sub-agents as shown — [panelSubAgentShown]): the View and the paint inputs it was painted under, the section,
 // and how many times it was painted afresh. The View is compared by value — rows, summary and live
 // rule — so a fold that derives the same rows again hits, and its rows are never written after the
 // View is built, so holding them is safe.
@@ -396,6 +401,58 @@ func (c *panelRowsPaint[R]) forget() {
 // the same summary and the same live rule.
 func sameView[R comparable](a, b sidepanel.View[R]) bool {
 	return a.Summary == b.Summary && a.IsLive == b.IsLive && slices.Equal(a.Rows, b.Rows)
+}
+
+// panelSubAgentShown is one sub-agent row as its painted row shows it ([Model.paintPanelSubAgent]):
+// the row reduced to what reaches the paint, so the sub-agents memo compares what the reader sees,
+// never the clock. elapsed is the displayed time ([panelElapsed]) — a frame inside the same second
+// shows the same string and hits, a second boundary repaints — and fill the displayed percentage.
+// isViewed marks the run Run view shows. spinner is the tinted spinner frame the glyph cell draws,
+// set only on a running row that is not waiting, so a spinner frame moves the key only while a row
+// runs.
+type panelSubAgentShown struct {
+	name      string
+	phase     sidepanel.Phase
+	isWaiting bool
+	elapsed   string
+	fill      int
+	isViewed  bool
+	spinner   string
+}
+
+// panelUsageKey is everything the usage section's paint reads ([Model.panelUsageRows]) but the
+// palette: the View compared by value — its fill, its system / tools / history split, its totals,
+// summary and live rule, since a cost report moves the split with the fill unchanged — the
+// currency its spend is spelled in, and the paint inputs.
+type panelUsageKey struct {
+	paint    panelPaintKey
+	view     sidepanel.UsageView
+	currency string
+}
+
+// panelUsagePaint is one memoised usage paint: its key, the section, and how many times it was
+// painted afresh.
+type panelUsagePaint struct {
+	key     panelUsageKey
+	section panelSection
+	isSet   bool
+	paints  int
+}
+
+// resolve returns the section painted under key: the stored paint when key is the one it was
+// painted under, a fresh one from paint — stored — otherwise.
+func (c *panelUsagePaint) resolve(key panelUsageKey, paint func() panelSection) panelSection {
+	if c.isSet && c.key == key {
+		return c.section
+	}
+	c.key, c.section, c.isSet = key, paint(), true
+	c.paints++
+	return c.section
+}
+
+// forget drops the stored paint and keeps the count of fresh paints.
+func (c *panelUsagePaint) forget() {
+	*c = panelUsagePaint{paints: c.paints}
 }
 
 // panelParse is one memoised parse of a section setting: the source string and what it resolved to.
@@ -441,8 +498,25 @@ func (p *panelMemo) mcpSection(key panelPaintKey, view sidepanel.View[sidepanel.
 	return p.mcp.resolve(key, view, paint)
 }
 
-// clear drops the changed-files, tasks and MCP paints, for a change no key names: the palette or the
-// glyph set.
+// subAgentsSection returns the sub-agents section for view — its rows as shown — painted under
+// key, as [panelMemo.tasksSection] does the tasks section.
+func (p *panelMemo) subAgentsSection(key panelPaintKey, view sidepanel.View[panelSubAgentShown], paint func() panelSection) panelSection {
+	if p == nil {
+		return paint()
+	}
+	return p.subAgents.resolve(key, view, paint)
+}
+
+// usageSection returns the usage section painted under key: the stored paint when key is the one
+// it was painted under ([panelUsageKey]), a fresh one from paint — stored — otherwise.
+func (p *panelMemo) usageSection(key panelUsageKey, paint func() panelSection) panelSection {
+	if p == nil {
+		return paint()
+	}
+	return p.usage.resolve(key, paint)
+}
+
+// clear drops every section's paint, for a change no key names: the palette or the glyph set.
 func (p *panelMemo) clear() {
 	if p == nil {
 		return
@@ -450,6 +524,8 @@ func (p *panelMemo) clear() {
 	p.files, p.hasFiles = panelFilesPaint{}, false
 	p.tasks.forget()
 	p.mcp.forget()
+	p.subAgents.forget()
+	p.usage.forget()
 }
 
 // sectionEntries returns `ui.side-panel.sections` source resolved by parse: the stored result when

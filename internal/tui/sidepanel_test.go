@@ -5042,3 +5042,216 @@ func TestPanelMemoTasksAndMCPFollowChanges(t *testing.T) {
 		})
 	}
 }
+
+// pricedUsageReading is [panelUsageReading] with a priced spend in its totals, so the usage section
+// paints its cost row.
+func pricedUsageReading(used int) domain.UsageEvent {
+	reading := panelUsageReading(used)
+	reading.Cumulative.PricedCalls, reading.Cumulative.CostMicros = 2, 12_340
+	return reading
+}
+
+// liveRowsMemoModel is a ready 160×40 model as [rowsMemoModel] builds it, but on a clock the test
+// moves, after a sub-agent started a minute ago and still running, a top-level reading past the
+// usage section's live rule with a priced spend, and a context-cost split — and one View, so the
+// panel's memo holds the sub-agents and usage sections.
+func liveRowsMemoModel(t *testing.T) (Model, *time.Time) {
+	t.Helper()
+
+	opts := colorSchemeOpts(nil, []string{"dark", "light"},
+		func(string) (scheme.Scheme, []string) { return lightScheme(t), nil }, nil)
+	opts.UI.SidePanelShow = domain.SidePanelShowAuto
+	opts.UI.SidePanelSections = domain.DefaultSidePanelSections
+	opts.UI.Spinner = SpinnerClassic
+	opts.UI.Glyphs = domain.GlyphsUnicode
+	m := newModel(context.Background(), &fakeEngine{}, opts, nil)
+	m = step(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
+	clock := new(time.Time)
+	*clock = panelNow
+	m.panel = sidepanel.New(func() time.Time { return *clock })
+	for _, e := range []domain.Event{
+		panelDelegationCall(t, "r1", "alpha"),
+		delegationPhase("r1", domain.SubAgentStarted, testtime.Fixed(time.Minute)),
+		pricedUsageReading(panelUsed),
+		standingCost(3000, 5000),
+	} {
+		m = m.foldEvent(e)
+	}
+	_ = m.View()
+	return m, clock
+}
+
+// sectionPaint is section's summary and painted rows as m paints them, live or not: through its
+// memo, or cold — no memo — where isCold.
+func sectionPaint(m Model, section domain.SidePanelSection, isCold bool) []string {
+	if isCold {
+		m.panelMemo = nil
+	}
+	painted, _ := m.panelSection(section)
+	return append([]string{painted.summary}, painted.body...)
+}
+
+// assertColdFrame fails t unless m's frame equals the frame m paints with no memo.
+func assertColdFrame(t *testing.T, m Model) {
+	t.Helper()
+	got := m.View().Content
+	cold := m
+	cold.panelMemo = nil
+	if want := cold.View().Content; got != want {
+		t.Errorf("the memoised frame differs from a cold one:\n%s\n--- cold ---\n%s", got, want)
+	}
+}
+
+// TestPanelMemoSubAgentsAndUsageHitWithinAShownSecond pins the sub-agents and usage memo's point: a
+// frame that moves nothing either section shows — the clock inside the displayed second of a
+// running row, or a spinner frame while no row runs — paints neither afresh, and the frame it paints
+// is a cold one's. It counts the paints on its own model's memo, so it runs in parallel.
+func TestPanelMemoSubAgentsAndUsageHitWithinAShownSecond(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, m Model) Model
+		tick  func(m Model, clock *time.Time) Model
+	}{
+		{"a sub-second tick beside a running row", nil, func(m Model, clock *time.Time) Model {
+			*clock = clock.Add(testtime.Fixed(300 * time.Millisecond))
+			return m
+		}},
+		{"a spinner frame with no running row", func(t *testing.T, m Model) Model {
+			return m.foldEvent(delegationPhase("r1", domain.SubAgentFinished, 0))
+		}, func(m Model, _ *time.Time) Model {
+			m.spin.frame++
+			return m
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, clock := liveRowsMemoModel(t)
+			if tc.setup != nil {
+				m = tc.setup(t, m)
+				_ = m.View()
+			}
+			subAgents, usage := m.panelMemo.subAgents.paints, m.panelMemo.usage.paints
+			if subAgents == 0 || usage == 0 {
+				t.Fatalf("setup: the Views painted sub-agents %d and usage %d times, want both", subAgents, usage)
+			}
+
+			m = tc.tick(m, clock)
+			first, second := m.View().Content, m.View().Content
+
+			if got := m.panelMemo.subAgents.paints - subAgents; got != 0 {
+				t.Errorf("two Views showing the same rows painted the sub-agents section %d times, want none", got)
+			}
+			if got := m.panelMemo.usage.paints - usage; got != 0 {
+				t.Errorf("two Views showing the same fill painted the usage section %d times, want none", got)
+			}
+			if first != second {
+				t.Error("two unchanged Views painted different frames")
+			}
+			assertColdFrame(t, m)
+		})
+	}
+}
+
+// TestPanelMemoSubAgentsAndUsageFollowChanges pins the sub-agents and usage memo against a cold paint
+// after each input it is keyed on, or cleared by, moves: a sub-agent starting, its clock crossing a
+// second, the spinner frame turning beside it, the sub-agent finishing, its linger running out and
+// its run opening in Run view; the fill moving, the reading turning stale under an estimate of the
+// same size, a context-cost report moving the split with the fill unchanged, and the currency; and,
+// for both, a live `ui.spinner` switch to a two-cell spinner while no row runs (the lead width,
+// [Model.panelLeadWidth]) and a colour-scheme switch. Each change repaints its section — its paint
+// differs from the warm one before it, but for the linger, which moves the live rule alone — and the
+// memoised paint and the frame equal a cold one's.
+func TestPanelMemoSubAgentsAndUsageFollowChanges(t *testing.T) {
+	t.Parallel()
+	subAgents, usage := []domain.SidePanelSection{domain.SidePanelSubAgents}, []domain.SidePanelSection{domain.SidePanelUsage}
+	both := []domain.SidePanelSection{domain.SidePanelSubAgents, domain.SidePanelUsage}
+	finish := func(t *testing.T, m Model) Model {
+		return m.foldEvent(delegationPhase("r1", domain.SubAgentFinished, 0))
+	}
+	cases := []struct {
+		name     string
+		sections []domain.SidePanelSection
+		setup    func(t *testing.T, m Model) Model
+		change   func(t *testing.T, m Model, clock *time.Time) Model
+		isSame   bool
+	}{
+		{"a sub-agent starts", subAgents, nil, func(t *testing.T, m Model, _ *time.Time) Model {
+			m = m.foldEvent(panelDelegationCall(t, "r2", "beta"))
+			return m.foldEvent(delegationPhase("r2", domain.SubAgentStarted, testtime.Fixed(5*time.Second)))
+		}, false},
+		{"a second ticks", subAgents, nil, func(_ *testing.T, m Model, clock *time.Time) Model {
+			*clock = clock.Add(testtime.Fixed(time.Second))
+			return m
+		}, false},
+		{"the spinner frame turns beside a running row", subAgents, nil, func(_ *testing.T, m Model, _ *time.Time) Model {
+			m.spin.frame++
+			return m
+		}, false},
+		{"the sub-agent finishes", subAgents, nil, func(t *testing.T, m Model, _ *time.Time) Model {
+			return finish(t, m)
+		}, false},
+		{"the linger runs out", subAgents, finish, func(_ *testing.T, m Model, clock *time.Time) Model {
+			*clock = clock.Add(testtime.Fixed(time.Hour))
+			return m
+		}, true},
+		{"the sub-agent's run opens in Run view", both, nil, func(t *testing.T, m Model, _ *time.Time) Model {
+			return openViewOf(t, m, delegationBase("r1"))
+		}, false},
+		{"the fill moves", usage, nil, func(_ *testing.T, m Model, _ *time.Time) Model {
+			return m.foldEvent(pricedUsageReading(panelUsed + 2048))
+		}, false},
+		{"the reading turns stale under an estimate of the same size", usage, nil, func(_ *testing.T, m Model, _ *time.Time) Model {
+			return m.foldEvent(domain.ContextEstimateEvent{Tokens: panelUsed})
+		}, false},
+		{"a context-cost report moves the split", usage, nil, func(_ *testing.T, m Model, _ *time.Time) Model {
+			return m.foldEvent(standingCost(2000, 6000))
+		}, false},
+		{"the currency changes", usage, nil, func(_ *testing.T, m Model, _ *time.Time) Model {
+			m.sessionCurrency = "EUR"
+			return m
+		}, false},
+		{"the spinner style switches while no row runs", both, func(t *testing.T, m Model) Model {
+			return finish(t, m).foldEvent(panelDelegationCall(t, "r2", "beta"))
+		}, func(_ *testing.T, m Model, _ *time.Time) Model {
+			m.opts.UI.Spinner = SpinnerSnake
+			return m
+		}, false},
+		{"the colour scheme switches", both, nil, func(t *testing.T, m Model, _ *time.Time) Model {
+			if _, _, err := m.applyColorScheme("light"); err != nil {
+				t.Fatalf("applyColorScheme: %v", err)
+			}
+			return m
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, clock := liveRowsMemoModel(t)
+			if tc.setup != nil {
+				m = tc.setup(t, m)
+				_ = m.View()
+			}
+			warm := make([][]string, len(tc.sections))
+			for i, section := range tc.sections {
+				warm[i] = sectionPaint(m, section, false)
+			}
+
+			m = tc.change(t, m, clock)
+
+			for i, section := range tc.sections {
+				got := sectionPaint(m, section, false)
+				if isSame := slices.Equal(got, warm[i]); isSame != tc.isSame {
+					t.Fatalf("setup: the change left the %s section as it was = %v, want %v:\n%s",
+						section, isSame, tc.isSame, strings.Join(got, "\n"))
+				}
+				if want := sectionPaint(m, section, true); !slices.Equal(got, want) {
+					t.Errorf("the memoised %s paint differs from a cold one:\n%s\n--- cold ---\n%s",
+						section, strings.Join(got, "\n"), strings.Join(want, "\n"))
+				}
+			}
+			assertColdFrame(t, m)
+		})
+	}
+}

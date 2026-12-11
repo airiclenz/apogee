@@ -484,8 +484,8 @@ type Model struct {
 	// and before the auto ones; folding one drops it. Session-only — never written to config — and
 	// replaced, never written in place ([withPanelOpened]), so it rides the value-copied Model (ADR 0011).
 	panelOpened []domain.SidePanelSection
-	// panelMemo is the side panel's paint memo (panelframe.go): the changed-files, tasks and MCP
-	// sections as a frame last painted them and the last parse of each section setting. A pointer built once in newModel,
+	// panelMemo is the side panel's paint memo (panelframe.go): every section's body as a frame last
+	// painted it and the last parse of each section setting. A pointer built once in newModel,
 	// so every by-value copy reaches the one memo (ADR 0011); nil in a bare literal, which paints cold.
 	panelMemo *panelMemo
 	// seals is the frame's memo of its sealed rows (boxdraw.go): the last frame's row-edge seal of

@@ -682,21 +682,16 @@ func (m Model) panelSection(section domain.SidePanelSection) (panelSection, bool
 // the top-level run outside Run view — and the usage section measures that run's fill as the
 // status-line gauge states it ([Model.viewedFill]). Sub-agents lists every run and marks the viewed
 // one (ADR 0110 decision 12); mcp reads the process's MCP fold ([sessionView.mcpServers]), which no
-// run owns, and is live while any server is not connected (ADR 0111 decision 10). The tasks and mcp
-// bodies are the memo's paint while neither their derived View nor its paint inputs moved
-// ([panelMemo.tasksSection], [panelMemo.mcpSection]), and changed files' likewise
-// ([Model.panelFilesSectionIn]); sub-agents and usage are painted afresh.
+// run owns, and is live while any server is not connected (ADR 0111 decision 10). Every body is the
+// memo's paint while neither what it shows nor its paint inputs moved: the tasks and mcp Views
+// ([panelMemo.tasksSection], [panelMemo.mcpSection]), the sub-agent rows as shown
+// ([Model.panelSubAgentsSectionIn]), the usage View and currency ([panelMemo.usageSection]), and
+// changed files' own key ([Model.panelFilesSectionIn]).
 func (m Model) panelSectionIn(geometry panelGeometry, section domain.SidePanelSection) (panelSection, bool) {
 	scope := panelRunKey(m.viewedRun())
 	switch section {
 	case domain.SidePanelSubAgents:
-		view := m.panel.SubAgents()
-		paint := func(row sidepanel.SubAgentRow) string {
-			return m.panelSubAgentRowIn(geometry, row, m.inRunView() && row.Run == scope)
-		}
-		return panelSection{
-			title: "Sub-agents", summary: view.Summary, body: paintPanelRows(view.Rows, paint), subAgents: view.Rows,
-		}, view.IsLive
+		return m.panelSubAgentsSectionIn(geometry, scope)
 	case domain.SidePanelTasks:
 		view := m.panel.Tasks(scope)
 		section := m.panelMemo.tasksSection(m.panelPaintKeyIn(geometry), view, func() panelSection {
@@ -708,7 +703,11 @@ func (m Model) panelSectionIn(geometry panelGeometry, section domain.SidePanelSe
 		return m.panelFilesSectionIn(geometry, scope)
 	case domain.SidePanelUsage:
 		view := m.panel.Usage(scope).WithFill(m.panelFill())
-		return panelSection{title: "Usage", summary: view.Summary, body: m.panelUsageRows(geometry, view)}, view.IsLive
+		key := panelUsageKey{paint: m.panelPaintKeyIn(geometry), view: view, currency: m.currency()}
+		section := m.panelMemo.usageSection(key, func() panelSection {
+			return panelSection{title: "Usage", summary: view.Summary, body: m.panelUsageRows(geometry, view)}
+		})
+		return section, view.IsLive
 	case domain.SidePanelMCP:
 		view := sidepanel.View[sidepanel.MCPServerRow]{Rows: m.mcpServers.Rows(), IsLive: m.mcpServers.IsLive()}
 		section := m.panelMemo.mcpSection(m.panelPaintKeyIn(geometry), view, func() panelSection {
@@ -719,6 +718,32 @@ func (m Model) panelSectionIn(geometry panelGeometry, section domain.SidePanelSe
 	default:
 		return panelSection{}, false
 	}
+}
+
+// panelSubAgentsSectionIn is the sub-agents section painted at geometry's content width, and whether
+// its live rule holds. Its rows are reduced to what they show ([panelSubAgentShown]) — the viewed
+// run marked against scope, the spinner frame tinted once for every running row — and the memo's
+// paint is reused while those, the summary, the live rule and the paint inputs hold
+// ([panelMemo.subAgentsSection]). The section's own rows, which a click resolves its run from
+// ([Model.panelStops]), are always this frame's.
+func (m Model) panelSubAgentsSectionIn(geometry panelGeometry, scope sidepanel.RunKey) (panelSection, bool) {
+	view := m.panel.SubAgents()
+	isRunView, spinner := m.inRunView(), ""
+	shown := sidepanel.View[panelSubAgentShown]{
+		Rows: make([]panelSubAgentShown, 0, len(view.Rows)), Summary: view.Summary, IsLive: view.IsLive,
+	}
+	for _, row := range view.Rows {
+		if spinner == "" && showsPanelSpinner(row) {
+			spinner = m.spin.tinted(m.th, m.opts.UI.Spinner, m.opts.UI.SpinnerColor)
+		}
+		shown.Rows = append(shown.Rows, panelSubAgentShownOf(row, isRunView && row.Run == scope, spinner))
+	}
+	section := m.panelMemo.subAgentsSection(m.panelPaintKeyIn(geometry), shown, func() panelSection {
+		paint := func(row panelSubAgentShown) string { return m.paintPanelSubAgent(geometry, row) }
+		return panelSection{title: "Sub-agents", summary: shown.Summary, body: paintPanelRows(shown.Rows, paint)}
+	})
+	section.subAgents = view.Rows
+	return section, view.IsLive
 }
 
 // panelFilesSectionIn is the changed-files section for scope painted at geometry's content width, and
@@ -887,37 +912,65 @@ func (m Model) panelSubAgentRow(row sidepanel.SubAgentRow, isViewed bool) string
 
 // panelSubAgentRowIn is the delegation row [Model.panelSubAgentRow] describes, painted at geometry.
 func (m Model) panelSubAgentRowIn(geometry panelGeometry, row sidepanel.SubAgentRow, isViewed bool) string {
+	spinner := ""
+	if showsPanelSpinner(row) {
+		spinner = m.spin.tinted(m.th, m.opts.UI.Spinner, m.opts.UI.SpinnerColor)
+	}
+	return m.paintPanelSubAgent(geometry, panelSubAgentShownOf(row, isViewed, spinner))
+}
+
+// showsPanelSpinner reports whether row's glyph cell draws the spinner frame: a running row that is
+// not waiting on an approval.
+func showsPanelSpinner(row sidepanel.SubAgentRow) bool {
+	return row.Phase == sidepanel.PhaseRunning && !row.Waiting
+}
+
+// panelSubAgentShownOf is row as its painted row shows it ([panelSubAgentShown]), isViewed where it
+// is the run Run view shows; spinner is the tinted frame, kept only where row draws it
+// ([showsPanelSpinner]).
+func panelSubAgentShownOf(row sidepanel.SubAgentRow, isViewed bool, spinner string) panelSubAgentShown {
+	shown := panelSubAgentShown{
+		name: row.Name, phase: row.Phase, isWaiting: row.Waiting, fill: row.Fill.Percent(), isViewed: isViewed,
+	}
+	if row.Elapsed > 0 {
+		shown.elapsed = panelElapsed(row.Elapsed)
+	}
+	if showsPanelSpinner(row) {
+		shown.spinner = spinner
+	}
+	return shown
+}
+
+// paintPanelSubAgent paints a delegation row as [Model.panelSubAgentRow] describes it, from what it
+// shows, at geometry.
+func (m Model) paintPanelSubAgent(geometry panelGeometry, row panelSubAgentShown) string {
 	var glyph, phase string
 	tone := m.th.statusFaint
 	switch {
-	case row.Waiting:
+	case row.isWaiting:
 		glyph, phase = m.th.panelWaiting.Render(m.th.glyphs.waiting), "waiting"
-	case row.Phase == sidepanel.PhaseQueued:
+	case row.phase == sidepanel.PhaseQueued:
 		glyph, phase = m.th.statusFaint.Render(m.th.glyphs.panelOpen), "queued"
-	case row.Phase == sidepanel.PhaseRunning:
-		glyph, phase = m.spin.tinted(m.th, m.opts.UI.Spinner, m.opts.UI.SpinnerColor), "running"
-	case row.Phase == sidepanel.PhaseDone:
+	case row.phase == sidepanel.PhaseRunning:
+		glyph, phase = row.spinner, "running"
+	case row.phase == sidepanel.PhaseDone:
 		glyph, phase, tone = m.th.successMark.Render(m.th.glyphs.done), "done", m.th.successMark
 	default:
 		glyph, phase, tone = m.th.errorText.Render(m.th.glyphs.failure), "failed", m.th.errorText
 	}
-	elapsed := ""
-	if row.Elapsed > 0 {
-		elapsed = panelElapsed(row.Elapsed)
-	}
 	fill := ""
-	if percent := row.Fill.Percent(); percent > 0 {
-		fill = strconv.Itoa(percent) + "%"
+	if row.fill > 0 {
+		fill = strconv.Itoa(row.fill) + "%"
 	}
 	// The phase word leads the fixed-width facts, so its tone ends where the word does and the
 	// padding, elapsed time and fill after it stay faint.
-	laidOut := fmt.Sprintf(subAgentFactsFormat, phase, elapsed, fill)
+	laidOut := fmt.Sprintf(subAgentFactsFormat, phase, row.elapsed, fill)
 	facts := tone.Render(phase) + m.th.statusFaint.Render(laidOut[len(phase):])
 	marker, style := "", lipgloss.NewStyle()
-	if isViewed {
+	if row.isViewed {
 		marker, style = m.th.panelCurrent.Render(m.th.glyphs.panelCurrent), m.th.panelCurrent
 	}
-	return m.panelRow(geometry, m.panelBodyLeadIn(geometry, marker, glyph), row.Name, style, facts)
+	return m.panelRow(geometry, m.panelBodyLeadIn(geometry, marker, glyph), row.name, style, facts)
 }
 
 // panelLeadWidth is the width of every body row's lead cell, in every section: the widest of the

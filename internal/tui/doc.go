@@ -1107,7 +1107,9 @@
 // layout and the stops over it, which the paint and the cursor's row both read, and the column's one
 // hit-test ([Model.panelHitAt], [panelFrame.at]) — cell, grip, pin and target — which the click and
 // the hover ask off the gesture's snapshot, and the panel's paint memo ([panelMemo]) — the
-// changed-files, tasks and MCP sections, each repainted only when its rows or its paint inputs move,
+// changed-files, tasks, MCP, sub-agents and usage sections, each repainted only when what it shows
+// (a sub-agent's elapsed time as displayed, a running row's spinner frame, the usage fill) or its
+// paint inputs move,
 // and the two section settings' parses, held across frames; panelstops.go the column's stops ([Model.panelStops]) —
 // the rows a click acts on, in paint order, each with its row span, its target and an identity
 // (header, run, path, task card, usage, mcp) — through which the pointer resolves a body row and which
