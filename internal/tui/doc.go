@@ -458,10 +458,11 @@
 // the catalog reaches the model either way — a skill is prompt text only when the human invokes it
 // with a token. The row is scheduled on the edit path beside the overlay (recomputeAutocomplete
 // folds it in) and re-ranked by a debounce tick once the draft has been still for skillHintDelay —
-// a one-shot tick per edit, not a chain: each edit and each send opens a generation
-// (Model.skillHintGen) and a skillHintTickMsg from an older one lands inert, the ctrlCResetMsg /
-// flashClearMsg shape. It says nothing while a "/" or "@" menu is open, while the
-// `ui.skill-suggestions` key is off, or at any state past the live pair — an approval, an ask or an
+// one pending tick per keystroke burst: an edit moves the rank's due time (Model.skillHintDue)
+// and arms a tick only when none is pending, the pending tick re-arms for the remainder while the
+// burst runs on, a send drops the rank still owed, and a skillHintTickMsg from any arm but the
+// pending one lands inert, the ctrlCResetMsg / flashClearMsg shape. It says nothing while a "/"
+// or "@" menu is open, while the `ui.skill-suggestions` key is off, or at any state past the live pair — an approval, an ask or an
 // error never crosses that edit path, so the row would be the last pause's — and it shares the
 // staged band's row plan (bandShape) because it shares that band's block on the screen: it takes
 // the group's lower framing row rather than adding a row of its own, and it is the first thing the

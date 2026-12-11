@@ -49,40 +49,65 @@ const (
 // skillHintDelay is how long the draft must stand still before the band re-ranks it. The rank is
 // the matcher's walk of the whole catalog corpus — cheap once, but not per keystroke on a long
 // draft being typed or a paste landing — so a burst of edits ranks ONCE, this long after the last
-// of them (ADR 0061, 2026-09-23 amendment). It is short enough that a human who pauses sees the row
-// settle before they have finished reading their own sentence.
+// of them (ADR 0061, 2026-09-23 amendment), on one pending tick per burst (2026-12-10 amendment).
+// It is short enough that a human who pauses sees the row settle before they have finished
+// reading their own sentence.
 const skillHintDelay = 150 * time.Millisecond
 
-// skillHintTickMsg is the debounce tick an edit arms ([Model.scheduleSkillHints]). gen is the edit
-// that armed it (Model.skillHintGen); a tick for an edit since superseded — or for a draft since
-// spent by a send — is a no-op, exactly as ctrlCResetMsg and flashClearMsg are.
+// skillHintTickMsg is the band's debounce tick ([Model.scheduleSkillHints]). gen is the arm that
+// sent it (Model.skillHintGen); only the tick of the arm still pending lands live, and any other —
+// one from an arm that has already landed — is a no-op, exactly as ctrlCResetMsg and flashClearMsg
+// are.
 type skillHintTickMsg struct{ gen int }
 
 // scheduleSkillHints is the band's half of the EDIT path: [Model.recomputeAutocomplete] folds it
 // in, so every edit — a typed key, a paste, a splice, an undo, a withdrawn interjection put back in
-// the box — reaches it. It does NOT rank. It opens a new generation, which retires any tick still
-// in flight, and arms one fresh tick carrying it; the rank runs when that tick lands with its
-// generation still current ([Model.foldSkillHintTick]), so a burst of edits costs one Suggest, not
-// one per edit.
+// the box — reaches it. It does NOT rank. It moves the rank's due time to [skillHintDelay] past this
+// edit (Model.skillHintDue) and arms a tick only when none is pending: a burst of edits keeps ONE
+// tick in flight, and when that tick lands early — the burst ran on past it — it re-arms for the
+// remainder ([Model.foldSkillHintTick]). So a burst costs one Suggest and at most one tick per
+// skillHintDelay of typing, not a tick per keystroke, and the band still ranks skillHintDelay after
+// the last key.
 //
 // What must not wait for the tick happens here, at once. Where the band would say nothing anyway —
 // the knob is off, no catalog is wired, a "/" or "@" overlay is open, or the draft is empty — the
-// row is cleared and no tick is armed, so typing with the band switched off schedules nothing at
-// all. And every id the draft already invokes as a "/token" is dropped from the row as it stands
-// (ADR 0061 §3: a skill already invoked in the draft is never suggested at all), which is what
-// takes a Tab-accepted skill off the band the moment it is written into the box rather than one
-// pause later.
+// row is cleared, the rank still owed is dropped and no tick is armed, so typing with the band
+// switched off schedules nothing at all. And every id the draft already invokes as a "/token" is
+// dropped from the row as it stands (ADR 0061 §3: a skill already invoked in the draft is never
+// suggested at all), which is what takes a Tab-accepted skill off the band the moment it is written
+// into the box rather than one pause later.
 func (m Model) scheduleSkillHints(value string) (Model, tea.Cmd) {
-	m.skillHintGen++
 	if !m.skillHintsWanted() || strings.TrimSpace(value) == "" {
 		m.skillHints = nil
+		m.skillHintDue = time.Time{}
 		return m, nil
 	}
 	m.skillHints = withoutInvoked(m.skillHints, refs.SkillRefs(value, m.knownSkillID))
+	m.skillHintDue = m.wallNow().Add(skillHintDelay)
+	if m.skillHintArmed {
+		return m, nil // the pending tick re-arms for the moved due time when it lands
+	}
+	return m.armSkillHintTick(skillHintDelay)
+}
+
+// armSkillHintTick sends the band's one pending tick, d from now, under a fresh arm number: the
+// number is what tells this tick from one already landed ([Model.foldSkillHintTick]).
+func (m Model) armSkillHintTick(d time.Duration) (Model, tea.Cmd) {
+	m.skillHintGen++
+	m.skillHintArmed = true
 	gen := m.skillHintGen
-	return m, tea.Tick(skillHintDelay, func(time.Time) tea.Msg {
+	return m, tea.Tick(d, func(time.Time) tea.Msg {
 		return skillHintTickMsg{gen: gen}
 	})
+}
+
+// wallNow is the Model's wall clock, read nil-safe as [Model.sessionNow] reads it: Model.now when
+// set (a test stubs it), time.Now otherwise.
+func (m Model) wallNow() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
 }
 
 // skillHintsWanted is the recompute's own guard, named once so the edit path arms a tick exactly
@@ -110,22 +135,35 @@ func withoutInvoked(hints []skills.Suggestion, invoked []string) []skills.Sugges
 	return kept
 }
 
-// foldSkillHintTick lands the debounce tick: a tick whose generation is still current means the
-// draft has stood still for [skillHintDelay], and the band is re-ranked over it. A stale tick
-// changes nothing — a later edit armed its own, or a send spent the row and retired the chain — so
-// it neither ranks nor moves the frame.
+// foldSkillHintTick lands the band's tick. Only the pending tick counts: one whose arm has already
+// landed changes nothing, neither ranking nor moving the frame. The pending one always clears the
+// pending arm, and then does one of three things. Where no rank is owed — a send spent the row, or
+// the edit path cleared it, since the last edit that moved the due time — it stops there. Where a
+// rank is owed but the burst ran on past the arm, the due time ([Model.skillHintDue]) still lies
+// ahead, and it re-arms for the remainder, so the next edit after a spend re-arms only when that
+// edit itself owes a rank. Otherwise the draft has stood still for [skillHintDelay] and the band is
+// re-ranked over it.
 //
-// A current tick that lands while an overlay is open changes nothing either. The edit path already
+// A pending tick that lands while an overlay is open ranks nothing either. The edit path already
 // cleared the row for a "/" or "@" menu it opened, so an overlay here is the one tab opened over
 // the band's own rows (openSuggestMenu), and those rows are what the band should come back with
 // when the menu closes. The fold lays nothing out itself: a row that appears or leaves is all the
 // band changes about the frame's row allocation ([Model.frameRowPlan]), and the height that leaves
 // stale is the repaint tail's to re-lay ([Model.settle]).
-func (m Model) foldSkillHintTick(msg skillHintTickMsg) Model {
-	if msg.gen != m.skillHintGen || m.autocomplete.active {
-		return m
+func (m Model) foldSkillHintTick(msg skillHintTickMsg) (Model, tea.Cmd) {
+	if !m.skillHintArmed || msg.gen != m.skillHintGen {
+		return m, nil
 	}
-	return m.recomputeSkillHints(m.input.Value())
+	m.skillHintArmed = false
+	if m.skillHintDue.IsZero() || m.autocomplete.active {
+		m.skillHintDue = time.Time{}
+		return m, nil
+	}
+	if left := m.skillHintDue.Sub(m.wallNow()); left > 0 {
+		return m.armSkillHintTick(left)
+	}
+	m.skillHintDue = time.Time{}
+	return m.recomputeSkillHints(m.input.Value()), nil
 }
 
 // recomputeSkillHints re-derives what the band shows from the draft as it now stands. It runs when
@@ -200,8 +238,10 @@ func hintDraft(value string, known func(id string) bool) string {
 // and a "/command" line are not sends, and advice the human was given no chance to act on must still
 // be given the next time it fits.
 //
-// Spending also retires any pending debounce tick (Model.skillHintGen): a tick armed by the last
-// keystroke before the send would otherwise land after it and rank a draft that is no longer there.
+// Spending also drops the rank still owed (Model.skillHintDue): the tick the last keystroke before
+// the send armed stays pending and lands after it, but it finds nothing owed and ranks nothing — it
+// would otherwise rank a draft that is no longer there. An edit after the send owes a fresh rank,
+// which that pending tick re-arms for ([Model.foldSkillHintTick]).
 //
 // Spending at SEND rather than at first sight is what makes the rule honest in both directions. The
 // draft is a moving thing and so is the row above it, so a suggestion that came and went while the
@@ -221,7 +261,7 @@ func (m *Model) spendSkillHints() {
 		m.spentSkills[h.ID] = true
 	}
 	m.skillHints = nil
-	m.skillHintGen++
+	m.skillHintDue = time.Time{}
 }
 
 // hasSkillHints is the ONE answer to "is there a suggestion row on this frame", and both readers of

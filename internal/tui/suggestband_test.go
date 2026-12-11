@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
@@ -93,11 +94,32 @@ func typeDraft(t *testing.T, m Model, text string) Model {
 	return settleBand(t, m)
 }
 
-// settleBand is the pause after a burst of edits: the debounce tick the last edit armed, delivered
-// through Update at the generation that edit opened.
+// settleBand is the pause after a burst of edits: the Model's clock moves to the due time the last
+// edit set, and the band's pending tick lands through Update at that time — so it ranks rather than
+// re-arming for a remainder the test never waits out.
 func settleBand(t *testing.T, m Model) Model {
 	t.Helper()
+	if due := m.skillHintDue; !due.IsZero() {
+		m.now = func() time.Time { return due }
+	}
 	return step(t, m, skillHintTickMsg{gen: m.skillHintGen})
+}
+
+// bandClock is a stub wall clock a test moves by hand: the Model reads it through Model.now, so
+// the band's due times and the instants its ticks land at are the test's to choose.
+type bandClock struct{ at time.Time }
+
+func (c *bandClock) now() time.Time { return c.at }
+
+// landPendingTick moves the clock to fire — the instant the band's pending tick is due to land —
+// and delivers that tick through Update.
+func landPendingTick(t *testing.T, m Model, clock *bandClock, fire time.Time) (Model, tea.Cmd) {
+	t.Helper()
+	if !m.skillHintArmed {
+		t.Fatal("no skill-hint tick is pending")
+	}
+	clock.at = fire
+	return stepCmd(t, m, skillHintTickMsg{gen: m.skillHintGen})
 }
 
 // TestSkillHintsTrackTheDraft is the band's whole lifecycle in one property: it appears when the
@@ -666,7 +688,8 @@ func TestBandRanksOncePerPaste(t *testing.T) {
 	}
 }
 
-// A tick armed by an edit since superseded ranks nothing, changes nothing and owes nothing.
+// A tick that is not the pending one — its arm has already landed — ranks nothing, changes nothing
+// and owes nothing.
 func TestStaleBandTickIsInert(t *testing.T) {
 	t.Parallel()
 
@@ -715,6 +738,106 @@ func TestSendBeforeTheTickSpendsWhatIsShown(t *testing.T) {
 	}
 	if len(m.skillHints) != 0 {
 		t.Errorf("band shows %d hints after the send, want none", len(m.skillHints))
+	}
+}
+
+// A burst of keystrokes arms ONE pending tick, not one per key, and the band still ranks
+// skillHintDelay after the LAST key: the tick lands while the burst is still within the window of
+// its last key, re-arms once for the remainder, and ranks when that lands.
+func TestKeystrokeBurstArmsOneSkillHintTick(t *testing.T) {
+	t.Parallel()
+
+	var rec suggestCall
+	m := modelWithOverlayRoom(t, 24, bandOpts(gatedSuggest(&rec)))
+	clock := &bandClock{at: time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)}
+	m.now = clock.now
+	const keys, gap = 20, 5 * time.Millisecond
+
+	start, arms := clock.at, 0
+	for i, r := range "audit the parser now" {
+		clock.at = start.Add(time.Duration(i) * gap)
+		gen := m.skillHintGen
+		m = step(t, m, keyRune(r))
+		if m.skillHintGen != gen {
+			arms++
+		}
+	}
+	lastKey := clock.at
+	if arms != 1 {
+		t.Fatalf("a %d-key burst armed %d skill-hint ticks, want 1", keys, arms)
+	}
+
+	deliveries, fire := 0, start.Add(skillHintDelay)
+	for m.skillHintArmed {
+		due := m.skillHintDue
+		var cmd tea.Cmd
+		m, cmd = landPendingTick(t, m, clock, fire)
+		deliveries++
+		if m.skillHintArmed != (cmd != nil) {
+			t.Fatalf("delivery %d: pending = %v but Cmd = %v", deliveries, m.skillHintArmed, cmd != nil)
+		}
+		if m.skillHintArmed && rec.calls != 0 {
+			t.Fatalf("delivery %d ranked at %v, before the due time %v", deliveries, clock.at, due)
+		}
+		fire = due
+		if deliveries > keys {
+			t.Fatal("the band's tick never stopped re-arming")
+		}
+	}
+
+	if deliveries != 2 {
+		t.Errorf("a %d-key burst delivered %d skill-hint ticks, want 2 (one arm, one re-arm)", keys, deliveries)
+	}
+	if rec.calls != 1 {
+		t.Errorf("the burst ranked %d times, want 1", rec.calls)
+	}
+	if want := lastKey.Add(skillHintDelay); !clock.at.Equal(want) {
+		t.Errorf("the band ranked at %v, want %v (skillHintDelay after the last key)", clock.at, want)
+	}
+	if len(m.skillHints) != 3 {
+		t.Errorf("band shows %d hints after the burst, want 3", len(m.skillHints))
+	}
+}
+
+// A send inside the pending tick's window spends the rank it owed, and a fresh edit after the send
+// owes a new one: the still-pending tick re-arms for it instead of a second tick being armed, and
+// the band ranks the new draft once that lands.
+func TestBandRanksAnEditAfterASendInsideTheWindow(t *testing.T) {
+	t.Parallel()
+
+	var rec suggestCall
+	m := typeDraft(t, modelWithOverlayRoom(t, 24, bandOpts(gatedSuggest(&rec))), "audit the parser")
+	clock := &bandClock{at: m.now()}
+	m.now = clock.now
+
+	m = step(t, m, keyRune('s')) // arms the pending tick
+	pending, fire := m.skillHintGen, clock.at.Add(skillHintDelay)
+	clock.at = clock.at.Add(20 * time.Millisecond)
+	m = step(t, m, keyEnter())
+	calls := rec.calls
+
+	for _, r := range "lexer bugs everywhere" {
+		clock.at = clock.at.Add(10 * time.Millisecond)
+		m = step(t, m, keyRune(r))
+	}
+	if m.skillHintGen != pending || !m.skillHintArmed {
+		t.Fatalf("an edit after the send armed a second tick (arm %d, pending %d)", m.skillHintGen, pending)
+	}
+
+	m, cmd := landPendingTick(t, m, clock, fire)
+	if cmd == nil || !m.skillHintArmed {
+		t.Fatal("the pending tick did not re-arm for the edit made after the send")
+	}
+	if rec.calls != calls {
+		t.Fatalf("the pending tick ranked %d times before the new draft's due time", rec.calls-calls)
+	}
+
+	m = settleBand(t, m)
+	if rec.calls != calls+1 {
+		t.Fatalf("the edit after the send ranked %d times, want 1", rec.calls-calls)
+	}
+	if rec.draft != m.input.Value() {
+		t.Errorf("the band ranked %q, want the draft as it stands %q", rec.draft, m.input.Value())
 	}
 }
 
@@ -802,7 +925,8 @@ func TestOpeningAnOverlayClearsTheBandAtOnce(t *testing.T) {
 }
 
 // BenchmarkBandKeystroke is one printable key typed through Model.Update with the band wired — the
-// edit path that used to rank the whole draft on every key and now only arms the debounce tick.
+// edit path that used to rank the whole draft on every key and now only moves the debounce tick's
+// due time, arming a tick only when none is pending.
 func BenchmarkBandKeystroke(b *testing.B) {
 	var rec suggestCall
 	opts := withTestUI(bandOpts(gatedSuggest(&rec)))

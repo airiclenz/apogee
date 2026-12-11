@@ -439,15 +439,21 @@ type Model struct {
 	// too little evidence to name a skill honestly. Each edit drops from it any skill the draft now
 	// invokes, at once, without waiting for the re-rank ([Model.scheduleSkillHints]).
 	//
-	// skillHintGen numbers the edits that arm the band's debounce tick: each edit and each spend
-	// opens a new generation, and a skillHintTickMsg carrying an older one is a no-op (the
-	// ctrlCGen/flashGen pattern).
+	// The band's debounce is ONE pending tick per keystroke burst ([Model.scheduleSkillHints]).
+	// skillHintDue is when the rank is owed — skillHintDelay past the last edit — and zero when no
+	// rank is owed: a spend, or an edit that cleared the row, drops it. skillHintArmed says a tick
+	// is pending, so an edit only moves the due time while one is; skillHintGen numbers the arms,
+	// and a skillHintTickMsg carrying any number but the pending arm's is a no-op (the
+	// ctrlCGen/flashGen pattern). The pending tick survives a spend: it lands, finds nothing owed,
+	// or re-arms for the remainder when an edit after the spend moved the due time on.
 	//
-	// The slice is a plain reference header and the generation a plain int, both safe in the
-	// value-copied Model (ADR 0011). The band's spent set lives in the session view
-	// (sessionView.spentSkills), which a session boundary resets and a watch parks.
-	skillHints   []skills.Suggestion
-	skillHintGen int
+	// The slice is a plain reference header and the rest plain values, all safe in the value-copied
+	// Model (ADR 0011). The band's spent set lives in the session view (sessionView.spentSkills),
+	// which a session boundary resets and a watch parks.
+	skillHints     []skills.Suggestion
+	skillHintGen   int
+	skillHintArmed bool
+	skillHintDue   time.Time
 
 	// The quiet clock the stall guard reads is the session view's (sessionView.lastEvent).
 
@@ -1751,10 +1757,10 @@ func (m Model) fold(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleMouseRelease(msg)
 
 	case skillHintTickMsg:
-		// The draft has stood still for skillHintDelay since the edit that armed this tick: re-rank
-		// the suggestion band over it — unless a later edit or a send has retired this generation
-		// (suggestband.go).
-		return m.foldSkillHintTick(msg), nil
+		// The band's pending tick: re-rank the suggestion band once the draft has stood still for
+		// skillHintDelay since the last edit, re-arm for the remainder while the burst ran on, or do
+		// nothing when a send spent the rank or the tick is not the pending one (suggestband.go).
+		return m.foldSkillHintTick(msg)
 
 	case panelLingerMsg:
 		// The sub-agents section's linger has run out with nothing else to repaint the frame: this

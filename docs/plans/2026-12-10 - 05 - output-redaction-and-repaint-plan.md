@@ -222,7 +222,11 @@ internal/tui/model_test.go — TestTypingDoesNotRepaintTheTranscript; internal/t
 - `go test -race -count=1 -run 'RepaintTheTranscript|TestArmsLeaveLayoutToTail|BlockCursor' ./internal/tui/`
 **Commit:** `perf(tui): park the view on a cursor move without repainting`
 
-## 8. One pending skill-hint tick per keystroke burst
+## 8. One pending skill-hint tick per keystroke burst — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): BenchmarkBandKeystroke before 12.47/12.43/12.50 ms/op, ~1.233 MB/op, 10380 allocs/op; after 12.50/12.45/12.95 ms/op, ~1.232 MB/op, 10373 allocs/op — per-key cost is unchanged within noise (it is dominated by the rest of the edit path); the win is in tick deliveries, pinned by TestKeystrokeBurstArmsOneSkillHintTick (20 keys: 1 arm, 2 deliveries, 1 rank at last key + 150 ms).
+NOTES (2026-12-11): skillHintGen keeps its name but now numbers tick ARMS, not edits; new Model fields skillHintArmed and skillHintDue; foldSkillHintTick now returns (Model, tea.Cmd) so a re-arm rides out of Update. The Model's nil-safe wall clock is read through a new Model.wallNow helper (suggestband.go) mirroring sessionNow's nil check.
+NOTES (2026-12-11): the send-then-edit test is named TestBandRanksAnEditAfterASendInsideTheWindow so the acceptance pattern 'SkillHint|Band' selects it.
 
 **What:**
 **Goal:** a burst of keystrokes arms at most one pending skill-hint tick; the band still ranks 150 ms after the last key; a test counts the `skillHintTickMsg` deliveries over a 20-key burst.
