@@ -202,6 +202,54 @@ func TestServerBindingApplyTo(t *testing.T) {
 			},
 		},
 		{
+			name: "rebind states no dial, so all five dial facts stand",
+			binding: RebindSpec{
+				Model:                   model,
+				SystemPrompt:            "child prompt",
+				MaxContextTokens:        window,
+				MaxOutputTokens:         intPtr(ceiling),
+				ResponseReserveFraction: floatPtr(share),
+				Profile:                 profile,
+				EffortDialect:           provider.EffortDialectOpenAI,
+			}.binding(),
+			want: func(c *bindingCells) {
+				c.Model = model
+				c.SystemPrompt = "child prompt"
+				c.MaxContextTokens = window
+				c.MaxOutputTokens = ceiling
+				c.ResponseReserveFraction = share
+				c.Profile = profile
+				c.EffortDialect = domain.EffortDialectOpenAI
+			},
+		},
+		{
+			name: "switch replaces the dial whole, all five facts and an empty API prefix included",
+			binding: UpstreamSpec{
+				Dial: domain.Dial{
+					Endpoint:     endpoint,
+					APIKey:       key,
+					Wire:         wire,
+					RequestExtra: extra,
+					APIPrefix:    "",
+				},
+			}.binding(),
+			want: func(c *bindingCells) {
+				c.Endpoint = endpoint
+				c.APIKey = key
+				c.Wire = wire
+				c.RequestExtra = extra
+				c.APIPrefix = ""
+				c.ServerName = ""
+				c.ServerDescription = ""
+				c.ServerEphemeral = false
+				c.Model = ""
+				c.MaxContextTokens = 0
+				c.WorkingWindow = 0
+				c.MaxOutputTokens = 0
+				c.ResponseReserveFraction = 0
+			},
+		},
+		{
 			name: "target states the dial facts, its name, the request-extra, the API prefix, a configured server's false ephemeral mark, the model, the window, both inner bounds, the share, the profile, the dialect and the posture",
 			binding: (&DelegationTarget{
 				Dial: domain.Dial{

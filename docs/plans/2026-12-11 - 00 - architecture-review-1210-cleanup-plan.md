@@ -215,7 +215,9 @@ Depends on item 7.
 - `awk '/^type DelegationTarget struct/,/^}/' internal/agent/delegationtarget.go | grep -E '^[[:space:]]+(Endpoint|APIKey|Wire|RequestExtra|APIPrefix)[[:space:]]'` prints nothing
 **Commit:** `refactor(agent): carry DelegationTarget's dial facts as one embedded Dial`
 
-## 9. serverBinding states the dial as one pointer
+## 9. serverBinding states the dial as one pointer — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): UpstreamSpec.binding() points Dial at its value receiver's own copy (&s.Dial); (*DelegationTarget).binding() copies t.Dial first so the binding never aliases the target. The Tests line's "a rebind leaves the dial untouched; a switch replaces all five" landed as two table rows, one per half.
 
 Depends on item 8.
 

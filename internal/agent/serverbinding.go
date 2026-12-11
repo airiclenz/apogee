@@ -26,20 +26,17 @@ import (
 // that binding and whatever the Config holds stands; a non-nil field REPLACES the Config's value as
 // written, the zero included. There is no third state — a "reset" is a present zero (a Model of
 // `""` unbinds the model, a MaxOutputTokens of 0 drops the pin), never a special value, which is
-// ADR 0046's own idiom for RebindSpec.MaxOutputTokens applied to every field alike.
+// ADR 0046's own idiom for RebindSpec.MaxOutputTokens applied to every field alike. The five dial
+// facts share ONE presence: Dial is present or absent as a whole, never fact by fact.
 type serverBinding struct {
-	// The dial facts and the seat's human words (domain.Config's fields of the same name).
-	Endpoint          *string
-	APIKey            *string
-	Wire              *string
+	// Dial is the server's dial facts (domain.Dial: the endpoint, the key, the wire, the
+	// `request-extra:` passthrough of ADR 0085 and the `api-prefix:`) as one value. Present, it
+	// replaces the Config's dial whole — a "" request-extra or API prefix included, so a move to an
+	// entry that names none clears the retired one's; nil leaves the Config's dial exactly as it is.
+	Dial *domain.Dial
+	// The seat's human words (domain.Config's fields of the same name).
 	ServerName        *string
 	ServerDescription *string
-	// RequestExtra is the server's `request-extra:` passthrough (ADR 0085), a dial fact like the
-	// endpoint: the canonical JSON dialOptions hands the Client, "" for an entry that names none.
-	RequestExtra *string
-	// APIPrefix is the server's `api-prefix:` (domain.Config.APIPrefix), a dial fact like the
-	// endpoint: the path dialOptions hands the Client, "" for `/v1` and `/` for none.
-	APIPrefix *string
 	// StreamIdleTimeout is the server's stream-idle window (domain.Config.StreamIdleTimeout), a dial
 	// fact like the endpoint: how long a stream from THIS server may stay silent, which dialOptions
 	// hands the Client and the delegate fold bounds read off the Config. Present 0 turns the cut off.
@@ -78,26 +75,14 @@ type serverBinding struct {
 // validates before committing (Rebind) projects onto a copy and assigns on success, and a caller
 // composing a Config for an Agent that does not exist yet (the routed spawn) projects the same way.
 func (b serverBinding) applyTo(cfg domain.Config) domain.Config {
-	if b.Endpoint != nil {
-		cfg.Endpoint = *b.Endpoint
-	}
-	if b.APIKey != nil {
-		cfg.APIKey = *b.APIKey
-	}
-	if b.Wire != nil {
-		cfg.Wire = *b.Wire
+	if b.Dial != nil {
+		cfg.Dial = *b.Dial
 	}
 	if b.ServerName != nil {
 		cfg.ServerName = *b.ServerName
 	}
 	if b.ServerDescription != nil {
 		cfg.ServerDescription = *b.ServerDescription
-	}
-	if b.RequestExtra != nil {
-		cfg.RequestExtra = *b.RequestExtra
-	}
-	if b.APIPrefix != nil {
-		cfg.APIPrefix = *b.APIPrefix
 	}
 	if b.StreamIdleTimeout != nil {
 		cfg.StreamIdleTimeout = *b.StreamIdleTimeout
@@ -162,7 +147,7 @@ func (s RebindSpec) binding() serverBinding {
 	}
 }
 
-// binding states a server switch as a serverBinding: the dial facts — the request-extra
+// binding states a server switch as a serverBinding: the dial facts as one present Dial — the request-extra
 // passthrough among them, "" included, so a move to an entry that names none clears the retired
 // one's, and the API prefix, "" included, so a move off a `/` server dials `/v1` again — the price (unpriced included, so a move off a priced server never bills the new one at
 // the retired rate), the vision opt-in (false included, so a move off a vision server never sends
@@ -179,13 +164,9 @@ func (s RebindSpec) binding() serverBinding {
 func (s UpstreamSpec) binding() serverBinding {
 	unbound := ""
 	return serverBinding{
-		Endpoint:                &s.Endpoint,
-		APIKey:                  &s.APIKey,
-		Wire:                    &s.Wire,
+		Dial:                    &s.Dial,
 		ServerName:              &s.ServerName,
 		ServerDescription:       &s.ServerDescription,
-		RequestExtra:            &s.RequestExtra,
-		APIPrefix:               &s.APIPrefix,
 		StreamIdleTimeout:       s.StreamIdleTimeout,
 		Price:                   &s.Price,
 		Vision:                  &s.Vision,
@@ -199,7 +180,7 @@ func (s UpstreamSpec) binding() serverBinding {
 }
 
 // binding states a routed delegation's target as a serverBinding, with every field's contract from
-// delegationtarget.go read as presence: the dial facts (the request-extra passthrough and the API
+// delegationtarget.go read as presence: the dial facts as one present Dial (the request-extra passthrough and the API
 // prefix among them, "" included, so a child routed to an entry that names none never keeps the
 // parent's), the
 // target's price (unpriced included, for the passthrough's reason), its vision opt-in (false
@@ -220,13 +201,10 @@ func (s UpstreamSpec) binding() serverBinding {
 // prompt are not a target's to state.
 func (t *DelegationTarget) binding() serverBinding {
 	configured := false
+	dial := t.Dial
 	b := serverBinding{
-		Endpoint:          &t.Endpoint,
-		APIKey:            &t.APIKey,
-		Wire:              &t.Wire,
+		Dial:              &dial,
 		ServerName:        &t.ServerName,
-		RequestExtra:      &t.RequestExtra,
-		APIPrefix:         &t.APIPrefix,
 		Price:             &t.Price,
 		Vision:            &t.Vision,
 		ServerEphemeral:   &configured,
