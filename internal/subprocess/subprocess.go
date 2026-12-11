@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/gitlogin"
 	"github.com/airiclenz/apogee/internal/platform"
 )
 
@@ -474,13 +475,13 @@ func combinedOutput(out *CappedBuffer, spec SubprocessSpec) string {
 //     wrapped, for the same demote), and only then appends the seeded variables, AFTER
 //     cmd.Environ() so they win os/exec's last-wins duplicate resolution and after Confine so the
 //     wrapper the backend interposed inherits them too. Ahead of the seed, so the seed stays last,
-//     it appends the empty askpass entries that make a confined git ask no askpass program for a
-//     login (askpassReset) on every spawn, then the git config override that makes the child's
-//     git skip Git Credential Manager (credentialManagerOverride), read host-side before Confine
-//     from the cmd as the spawner assembled it; prepare reports whether it appended that
-//     override — the askpass entries alone do not count. confined is true and box is the
-//     policy the run executes under, for the spawner's denial labels to name the writable roots
-//     from.
+//     it appends the confined git login env (gitlogin.ConfinedEnv): the empty askpass entries on
+//     every spawn, then — when the operator's credential helpers, read host-side before Confine
+//     from the cmd as the spawner assembled it (credentialManagerOverride), name Git Credential
+//     Manager — the override that makes the child's git skip it and GIT_TERMINAL_PROMPT=0;
+//     prepare reports whether that prompt-off was applied (gitlogin.Login.PromptOff) — the askpass
+//     entries alone do not count. confined is true and box is the policy the run executes under,
+//     for the spawner's denial labels to name the writable roots from.
 //
 // program is the argv[0] the refusal and the seed errors name.
 func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec.Cmd) (overrideApplied bool, err error), confined bool, box *domain.ConfinementBox, err error) {
@@ -505,14 +506,15 @@ func ConfinementHandoff(ctx context.Context, program string) (prepare func(*exec
 				return false, fmt.Errorf("seed scratch env for %s: %w", program, err)
 			}
 		}
-		override := credentialManagerOverride(ctx, handle, cmd)
+		environ := cmd.Environ()
+		helpers := credentialManagerOverride(ctx, handle, cmd.Dir, environ)
+		loginEnv, login := gitlogin.ConfinedEnv(helpers, environ)
 		if err := handle.Confiner.Confine(ctx, handle.Box, cmd); err != nil {
 			return false, fmt.Errorf("confine %s: %w", program, err)
 		}
-		env := append(cmd.Environ(), askpassReset()...)
-		env = append(env, override...)
+		env := append(cmd.Environ(), loginEnv...)
 		cmd.Env = append(env, seed...)
-		return override != nil, nil
+		return login.PromptOff, nil
 	}
 	return prepare, true, &handle.Box, nil
 }

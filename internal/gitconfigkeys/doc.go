@@ -38,7 +38,8 @@
 // One builder rewrites a key's value rather than judging it: [CredentialManagerOverride] turns
 // the credential.*helper entries [CredentialHelperListArgs] lists into the command-scope
 // environment entries that make a git child skip Git Credential Manager and keep every other
-// helper.
+// helper. It returns config pairs only: the rest of a confined git child's login env (the empty
+// askpass entries, GIT_TERMINAL_PROMPT=0) is internal/gitlogin's.
 //
 // The package is a leaf: it imports the standard library and nothing else. internal/gitexec
 // imports internal/security, so neither of them could hold the catalogue for the other.

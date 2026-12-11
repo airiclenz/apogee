@@ -47,7 +47,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 			want: []string{
 				"GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=",
 				"GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=store",
-				"GIT_CONFIG_COUNT=2", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=2",
 			},
 		},
 		{
@@ -60,7 +60,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 				"GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=",
 				"GIT_CONFIG_KEY_1=credential.https://dev.azure.com.helper", "GIT_CONFIG_VALUE_1=",
 				"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=store",
-				"GIT_CONFIG_COUNT=3", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=3",
 			},
 		},
 		{
@@ -75,7 +75,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 				"GIT_CONFIG_KEY_1=" + githubKey, "GIT_CONFIG_VALUE_1=",
 				"GIT_CONFIG_KEY_2=" + githubKey, "GIT_CONFIG_VALUE_2=",
 				"GIT_CONFIG_KEY_3=" + githubKey, "GIT_CONFIG_VALUE_3=" + ghHelper,
-				"GIT_CONFIG_COUNT=4", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=4",
 			},
 		},
 		{
@@ -88,7 +88,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 			want: []string{
 				"GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=",
 				"GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=osxkeychain",
-				"GIT_CONFIG_COUNT=2", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=2",
 			},
 		},
 		{
@@ -105,7 +105,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 				"GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=store",
 				"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=",
 				"GIT_CONFIG_KEY_3=credential.helper", "GIT_CONFIG_VALUE_3=cache",
-				"GIT_CONFIG_COUNT=4", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=4",
 			},
 		},
 		{
@@ -120,7 +120,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 				"GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=",
 				"GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=osxkeychain",
 				"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=",
-				"GIT_CONFIG_COUNT=3", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=3",
 			},
 		},
 		{
@@ -137,7 +137,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 				"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=store",
 				"GIT_CONFIG_KEY_3=credential.helper", "GIT_CONFIG_VALUE_3=",
 				"GIT_CONFIG_KEY_4=" + githubKey, "GIT_CONFIG_VALUE_4=osxkeychain",
-				"GIT_CONFIG_COUNT=5", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=5",
 			},
 		},
 		{
@@ -155,7 +155,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 				"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=osxkeychain",
 				"GIT_CONFIG_KEY_3=" + githubKey, "GIT_CONFIG_VALUE_3=",
 				"GIT_CONFIG_KEY_4=" + githubKey, "GIT_CONFIG_VALUE_4=" + ghHelper,
-				"GIT_CONFIG_COUNT=5", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=5",
 			},
 		},
 		{
@@ -168,7 +168,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 			},
 			want: []string{
 				"GIT_CONFIG_KEY_2=credential.helper", "GIT_CONFIG_VALUE_2=",
-				"GIT_CONFIG_COUNT=3", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=3",
 			},
 		},
 		{
@@ -177,7 +177,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 			environ: []string{"GIT_CONFIG_COUNT=5", "GIT_CONFIG_COUNT=1"},
 			want: []string{
 				"GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=",
-				"GIT_CONFIG_COUNT=2", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=2",
 			},
 		},
 		{
@@ -186,7 +186,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 			environ: []string{"GIT_CONFIG_COUNT="},
 			want: []string{
 				"GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=",
-				"GIT_CONFIG_COUNT=1", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=1",
 			},
 		},
 		{
@@ -206,7 +206,7 @@ func TestCredentialManagerOverride(t *testing.T) {
 			helpers: []gitconfigkeys.CredentialHelper{helper(plainKey, "/usr/local/share/gcm-core/git-credential-manager")},
 			want: []string{
 				"GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=",
-				"GIT_CONFIG_COUNT=1", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_COUNT=1",
 			},
 		},
 		{
@@ -364,7 +364,9 @@ func writeLoggingHelper(t *testing.T, dir, name, logName string) string {
 
 // assertHelpersRunWithOverride writes config as the global git config under dir, builds the
 // override from git's own listing of it, and checks each host's helper log without the override
-// and with it.
+// and with it. Both runs carry GIT_TERMINAL_PROMPT=0 — the override's run the way a confined
+// spawn does (gitlogin.ConfinedEnv) — so a git no helper answers fails at once instead of opening
+// the terminal for a login when the suite runs from one.
 func assertHelpersRunWithOverride(t *testing.T, dir, config string, runs []helperRuns) {
 	t.Helper()
 	log := filepath.Join(dir, "helpers.log")
@@ -382,6 +384,7 @@ func assertHelpersRunWithOverride(t *testing.T, dir, config string, runs []helpe
 			t.Errorf("%s without the override ran %q, want %q", tt.host, got, tt.withGCM)
 		}
 		withOverride := append(slices.Clone(baseEnv), override...)
+		withOverride = append(withOverride, "GIT_TERMINAL_PROMPT=0")
 		if got := helpersRun(t, dir, log, withOverride, tt.host); got != tt.withoutGCM {
 			t.Errorf("%s with the override ran %q, want %q", tt.host, got, tt.withoutGCM)
 		}

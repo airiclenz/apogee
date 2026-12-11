@@ -12,13 +12,11 @@ import (
 // credential.<url>.helper, in the order git reads them across all scopes.
 const CredentialHelperPattern = `^credential\..*helper$`
 
-// The environment variables git reads its command-scope config entries from, and the one that
-// stops it prompting on the terminal.
+// The environment variables git reads its command-scope config entries from.
 const (
-	configCountVariable    = "GIT_CONFIG_COUNT"
-	configKeyPrefix        = "GIT_CONFIG_KEY_"
-	configValuePrefix      = "GIT_CONFIG_VALUE_"
-	terminalPromptVariable = "GIT_TERMINAL_PROMPT"
+	configCountVariable = "GIT_CONFIG_COUNT"
+	configKeyPrefix     = "GIT_CONFIG_KEY_"
+	configValuePrefix   = "GIT_CONFIG_VALUE_"
 )
 
 // credentialManagerProgram is the program-name prefix of Git Credential Manager in every
@@ -74,9 +72,9 @@ func ParseCredentialHelpers(output []byte) []CredentialHelper {
 // stay: with osxkeychain, an empty value and GCM listed, the child keeps osxkeychain rather than
 // ending with no helper at all. The new entries are numbered after the
 // operator's own GIT_CONFIG_COUNT entries, which stay as they are, and the count is raised to
-// cover both. GIT_TERMINAL_PROMPT=0 closes the list, so git fails at once where a login would
-// otherwise prompt. The askpass variables are not this override's: a confined spawn empties them
-// on its own, with or without Git Credential Manager (internal/subprocess, ConfinementHandoff).
+// cover both. The entries are config pairs and nothing else: what else a confined git child's
+// login env carries — the empty askpass entries and GIT_TERMINAL_PROMPT=0 alongside this
+// override — is internal/gitlogin's (ConfinedEnv).
 //
 // An inherited GIT_CONFIG_COUNT git would reject as bogus (not a non-negative decimal) also
 // yields nil: every git the child starts already fails on it, and the override must not hide it.
@@ -92,15 +90,12 @@ func CredentialManagerOverride(helpers []CredentialHelper, environ []string) []s
 		return nil
 	}
 	pairs := overridePairs(helpers)
-	env := make([]string, 0, 2*len(pairs)+2)
+	env := make([]string, 0, 2*len(pairs)+1)
 	for offset, pair := range pairs {
 		index := strconv.Itoa(firstIndex + offset)
 		env = append(env, configKeyPrefix+index+"="+pair.Key, configValuePrefix+index+"="+pair.Value)
 	}
-	return append(env,
-		configCountVariable+"="+strconv.Itoa(firstIndex+len(pairs)),
-		terminalPromptVariable+"=0",
-	)
+	return append(env, configCountVariable+"="+strconv.Itoa(firstIndex+len(pairs)))
 }
 
 // overridePairs is the command-scope entry list: an empty value for each distinct key listed, in

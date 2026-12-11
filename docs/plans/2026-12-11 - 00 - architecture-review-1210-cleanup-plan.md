@@ -38,7 +38,10 @@ This box is a Raspberry Pi: never run `go test -race` or `-cover` over a whole p
 - 13: guard folded
 - 14: guard folded
 
-## 1. gitlogin produces the confined git login env
+## 1. gitlogin produces the confined git login env — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): `subprocess.credentialManagerOverride` keeps its name but now takes `(ctx, handle, dir, environ)` and returns the parsed `[]gitconfigkeys.CredentialHelper` (the host-side read only); `ConfinementHandoff` takes `cmd.Environ()` once before Confine, feeds it to both the read and `gitlogin.ConfinedEnv`, and appends the result after Confine, so the env order (environ, askpass, override, prompt-off, seed) is unchanged; prepare returns `login.PromptOff`.
+NOTES (2026-12-11): `docs/design/confinement-execution-contract.md` (~line 1478) still places `askpassReset` in `internal/subprocess/credentialoverride.go` and the prompt-off in `CredentialManagerOverride`; left for item 3 (Record the login module in the docs), which owns that blockquote.
 
 **What:**
 **Goal:** `internal/gitlogin` owns the confined git child's login env: `ConfinedEnv` returns the askpass reset, then the GCM override pairs when GCM is configured, then `GIT_TERMINAL_PROMPT=0` only with the override, plus a `Login` value saying whether prompt-off was applied. `gitconfigkeys.CredentialManagerOverride` returns config pairs only. A confined spawn's env is byte-for-byte what it was before.
