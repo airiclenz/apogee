@@ -168,6 +168,23 @@ type transcript struct {
 	// conversation state outside the paint — no renderView input, so no write to it touches — and
 	// reset drops it with the entries it was anchored to.
 	wave announcedWave
+	// liveStar memoises [transcript.hasLiveStar] for one generation ([transcript.liveStarAt]): every
+	// field that predicate reads — the entries' kinds, their done bits and a workflow block's end —
+	// is written by a writer that touches, so the answer cannot move while the generation stands.
+	// It is plain values riding the value-copied Model (ADR 0011), written only at a pointer site
+	// ([Model.freshenLiveStar]) and never through [Model.frameKey]'s value receiver, so the memo a
+	// transcript answers with is always its own: a watch's view swaps in a transcript that carries
+	// its own memo, and a stale one is never read — the generation it was taken at no longer stands.
+	liveStar liveStarMemo
+}
+
+// liveStarMemo is the one answer [transcript.hasLiveStar] gave at a generation: known says it was
+// taken at all — a transcript that never filled it answers by scanning — at is the generation it
+// was taken at, and live the answer.
+type liveStarMemo struct {
+	known bool
+	at    uint64
+	live  bool
 }
 
 // announcedWave is the one top-level sub_agent group the engine has announced and the transcript
@@ -2171,7 +2188,11 @@ func (t *transcript) hasOpenToolCall() bool {
 // blink (Model.frameKey) asks it, so the spinner tick that flips the phase under a live header moves
 // the key and Update's tail repaints (Model.settle) — so a header that blinks is never one the
 // viewport forgets to repaint.
+//
+// It walks the entries, so the frame key asks it through the generation's memo instead
+// ([transcript.liveStarAt]); each walk is counted on the paint cache (paintCache.liveStarScans).
 func (t *transcript) hasLiveStar() bool {
+	t.paints.scannedLiveStar()
 	if t.hasOpenToolCall() {
 		return true
 	}
@@ -2181,6 +2202,27 @@ func (t *transcript) hasLiveStar() bool {
 		}
 	}
 	return false
+}
+
+// liveStarAt is [transcript.hasLiveStar] answered once per generation: the memo while it was taken
+// at the generation that stands, and a fresh scan otherwise. It only READS the memo — the frame key
+// asks it through a value receiver, where a write would land on a copy and be lost — so a stale
+// memo costs one scan, never a wrong answer. [transcript.freshenLiveStar] is the memo's writer.
+func (t *transcript) liveStarAt() bool {
+	if t.liveStar.known && t.liveStar.at == t.generation {
+		return t.liveStar.live
+	}
+	return t.hasLiveStar()
+}
+
+// freshenLiveStar takes the memo [transcript.liveStarAt] reads at the generation that stands, where
+// it was taken at another or never. It writes a field of the transcript, so it is called only
+// through a pointer the caller holds ([Model.freshenLiveStar]).
+func (t *transcript) freshenLiveStar() {
+	if t.liveStar.known && t.liveStar.at == t.generation {
+		return
+	}
+	t.liveStar = liveStarMemo{known: true, at: t.generation, live: t.hasLiveStar()}
 }
 
 // setExpanded puts one block into the collapsed or the expanded paint and reports whether it found

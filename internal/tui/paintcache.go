@@ -367,6 +367,18 @@ type paintCache struct {
 	// ([paintOrigin]), and a repaint that finds it moved takes the full walk rather than keeping any
 	// row the paint on screen holds ([transcript.relayView]).
 	cuts uint64
+	// liveStarScans counts the walks [transcript.hasLiveStar] made of the transcript this cache
+	// paints — a diagnostic beside hits and misses, held here because the cache is the one place
+	// every copy of the Model writes through (a count on the transcript itself would be lost with
+	// the copy a value receiver scanned on). Nothing in production reads it.
+	liveStarScans int
+}
+
+// scannedLiveStar counts one walk of [transcript.hasLiveStar]; a nil cache counts nothing.
+func (c *paintCache) scannedLiveStar() {
+	if c != nil {
+		c.liveStarScans++
+	}
 }
 
 // newPaintCache returns a ready cache. Production builds one in newModel and hands it to the
@@ -567,6 +579,10 @@ type frameKey struct {
 	// (transcript.hasLiveStar): a settled transcript paints identically at either phase, so folding
 	// the bare phase in would repaint the scrollback on every flip of an idle session's clock
 	// (spinner.go, foldSpinnerTick — the tick only advances the phase; this field is its repaint).
+	// The predicate is read through its generation memo ([transcript.liveStarAt]), so the ticks of
+	// one generation walk the entries once between them, not once per key read. A flip moves no
+	// layout input, so its repaint is re-laid against the paint on screen ([Model.relayBase]): a
+	// settled block's key omits the phase and keeps its rows, and only the live blocks are laid.
 	blink bool
 	// backHint is the wording a rooted paint's breadcrumb advertises for esc ([Model.backHint]).
 	backHint string
@@ -615,7 +631,7 @@ func (m Model) frameKey() frameKey {
 		width:          m.width,
 		showScrollbar:  m.opts.UI.ShowScrollbar,
 		sidePanelWidth: m.panelWidth(),
-		blink:          m.liveStarBlink() && m.transcript.hasLiveStar(),
+		blink:          m.liveStarBlink() && m.transcript.liveStarAt(),
 		backHint:       m.backHint(),
 	}
 }

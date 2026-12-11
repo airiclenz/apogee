@@ -842,6 +842,139 @@ func TestFoldToggleLaysOnlyTheToggledBlock(t *testing.T) {
 	}
 }
 
+// liveStarModel is paModel's scrollback of tools tool blocks with one call still open beneath it, a
+// Turn running and the spinner armed, so a tick advances the live star's phase.
+func liveStarModel(t *testing.T, tools int) Model {
+	t.Helper()
+	m := paModel(t, tools)
+	m.state = stateRunning
+	m = paStep(m, eventMsg{Event: domain.ToolCallEvent{Call: domain.ToolCall{ID: "live1", Tool: "terminal",
+		Arguments: []byte(`{"command":"go test ./..."}`)}}})
+	if !m.transcript.hasLiveStar() {
+		t.Fatal("fixture: the open call leaves no header live")
+	}
+	_ = m.spin.arm(m.opts.UI.Spinner)
+	return m
+}
+
+// tickToFlip steps m through spinner ticks until one flips the live star's phase, and returns the
+// model after that tick and how many ticks before it left the paint alone.
+func tickToFlip(t *testing.T, m Model) (Model, int) {
+	t.Helper()
+	was := m.liveStarBlink()
+	for still := 0; still <= 2*m.spin.framesPerBlinkHalf(m.opts.UI.Spinner); still++ {
+		next := paStep(m, spinnerTickMsg{gen: m.spin.gen})
+		if next.liveStarBlink() != was {
+			return next, still
+		}
+		m = next
+	}
+	t.Fatal("no spinner tick flipped the live star's phase")
+	return m, 0
+}
+
+// A spinner tick that flips the live star's phase under a 300-block scrollback with one call still
+// open lays that call's block alone: every settled block keeps the rows the paint on screen holds for
+// it — neither a cache hit nor a miss — and the frame is the full repaint's. A tick that flips
+// nothing walks nothing at all.
+func TestBlinkLaysOnlyTheLiveBlocks(t *testing.T) {
+	t.Parallel()
+
+	m := liveStarModel(t, 300)
+	blocks := 0
+	for _, seg := range m.paintIndex {
+		if seg.kind == segmentBlock {
+			blocks++
+		}
+	}
+	if blocks < 300 {
+		t.Fatalf("fixture: the paint holds %d blocks; want at least 300", blocks)
+	}
+
+	for _, what := range []string{"the first flip", "the second flip"} {
+		c := m.transcript.paints
+		consulted, uncached, walks, lines := c.hits+c.misses, c.uncached, c.walks, m.lines
+		var still int
+		m, still = tickToFlip(t, m)
+
+		if walked := c.walks - walks; walked != 1 {
+			t.Errorf("%s: the ticks walked the transcript %d times; want once, on the flip (%d ticks before it)",
+				what, walked, still)
+		}
+		if laid := c.hits + c.misses - consulted; laid != 1 {
+			t.Errorf("%s: the repaint consulted the cache for %d of %d blocks; want the live block alone",
+				what, laid, blocks)
+		}
+		if moved := c.uncached - uncached; moved != 0 {
+			t.Errorf("%s: the repaint laid %d blocks of a kind the cache never stores; want none", what, moved)
+		}
+		if equalLines(lines, m.lines) {
+			t.Errorf("%s: the flip painted nothing new — the live header did not blink", what)
+		}
+		sameAsFullRepaint(t, what, m)
+	}
+}
+
+// The ticks of one generation ask the transcript whether a header is live ONCE between them
+// (transcript.liveStarAt): the frame key reads the memo the Update tail took, however many ticks and
+// flips stand on it. A watch swaps in a transcript that answers for itself — the parked owner's
+// memo, taken live, never answers for a watched transcript with nothing live in it — and leaving the
+// watch hands the owner's answer back.
+func TestLiveStarScansOncePerGeneration(t *testing.T) {
+	t.Parallel()
+
+	m := liveStarModel(t, 48)
+	// A second open call is the generation under test, folded on the blink phase so its own
+	// Update's tail takes the memo.
+	m.spin.frame = m.spin.framesPerBlinkHalf(m.opts.UI.Spinner)
+	if !m.liveStarBlink() {
+		t.Fatal("fixture: the spinner frame is not on the blink phase")
+	}
+	scans := m.transcript.paints.liveStarScans
+	m = paStep(m, eventMsg{Event: domain.ToolCallEvent{Call: domain.ToolCall{ID: "live2", Tool: "terminal",
+		Arguments: []byte(`{"command":"go vet ./..."}`)}}})
+	generation := m.transcript.generation
+	for range 3 {
+		m, _ = tickToFlip(t, m)
+	}
+	if m.transcript.generation != generation {
+		t.Fatalf("fixture: the ticks moved the generation %d → %d", generation, m.transcript.generation)
+	}
+	if got := m.transcript.paints.liveStarScans - scans; got != 1 {
+		t.Errorf("one generation across three flips scanned for a live star %d times; want once", got)
+	}
+	if !m.frameKey().blink && m.liveStarBlink() {
+		t.Error("the owner's frame key does not blink under its open calls")
+	}
+
+	// Into a watch of a session with nothing live, with the watched Turn running: the watched
+	// transcript answers no, whatever the owner's memo held. A watch starts at idle only (canWatch),
+	// so the owner's Turn is set down first; its transcript and memo park as they stand.
+	m.state = stateIdle
+	m, cmd := m.enterWatch(newWatchFixture(t, "watched", nil, 0).src)
+	if !m.watch.isActive || cmd == nil {
+		t.Fatal("setup: enterWatch did not enter watch mode")
+	}
+	m = step(t, m, cmd())
+	m.state = stateRunning
+	m.spin.frame = m.spin.framesPerBlinkHalf(m.opts.UI.Spinner)
+	m.freshenLiveStar()
+	if m.transcript.liveStarAt() || m.frameKey().blink {
+		t.Error("the watched transcript, with no open call, answers live: the parked owner's memo answered for it")
+	}
+	if m.transcript.liveStarAt() != m.transcript.hasLiveStar() {
+		t.Error("the watched transcript's memo disagrees with a scan of it")
+	}
+
+	m, _, _ = m.leaveWatch()
+	m.state = stateRunning
+	m.spin.frame = m.spin.framesPerBlinkHalf(m.opts.UI.Spinner)
+	m.freshenLiveStar()
+	if !m.transcript.liveStarAt() || !m.frameKey().blink {
+		t.Error("back from the watch, the owner's open calls no longer answer live")
+	}
+}
+
 // What no block key names is laid again by rule (adr-0040-amend-1210), and each such change, laid
 // against the paint on screen, is the full repaint's frame: the start-up box restated in place, a
 // note landing in the session log, a rooted view's task folding open, and — a layout input, so the

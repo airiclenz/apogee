@@ -504,3 +504,15 @@ func (m Model) spinning() bool {
 func (m Model) liveStarBlink() bool {
 	return m.state == stateRunning && m.spin.blink(m.opts.UI.Spinner)
 }
+
+// freshenLiveStar takes the transcript's live-star memo ([transcript.freshenLiveStar]) where the
+// frame key is about to read it: Update's tail ([Model.settle]) and the repaint
+// ([Model.refreshViewport]), the pointer sites that keep what they write. It asks only while the
+// key reads the predicate at all — the blink phase while a Turn runs (liveStarBlink) — so a tick of
+// the other phase, or an idle session, walks nothing, and a generation is walked at most once
+// however many ticks and key reads it stands under.
+func (m *Model) freshenLiveStar() {
+	if m.liveStarBlink() {
+		m.transcript.freshenLiveStar()
+	}
+}

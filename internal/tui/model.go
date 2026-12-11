@@ -3132,12 +3132,14 @@ func (m *Model) freshenTranscriptClamp() {
 //
 // Before either question it refreshes the footer's delegate-spend memo where the transcript's
 // generation has moved ([Model.freshenDelegateSpend]), so View reads the sum without walking the
-// transcript per frame.
+// transcript per frame, and the live-star memo the frame key reads ([Model.freshenLiveStar]), so a
+// spinner tick asks the transcript whether a header is live once per generation, not once per tick.
 func (m *Model) settle() {
 	if !m.ready {
 		return
 	}
 	m.freshenDelegateSpend()
+	m.freshenLiveStar()
 	if m.frameKey() != m.painted {
 		m.layout()
 		return
@@ -3404,6 +3406,7 @@ func (m Model) hiddenDraftRows() int {
 // rest lay the whole transcript. Everything after the paint — the selection rule, the restash, the
 // cursor seat — is the same for all three, and stated once, here.
 func (m *Model) refreshViewport() {
+	m.freshenLiveStar() // the frame key below reads the predicate through its memo (spinner.go)
 	rendered, spliced := m.splicedPaint()
 	if !spliced {
 		width, blink, hint := m.transcriptWidth(), m.liveStarBlink(), m.backHint()
