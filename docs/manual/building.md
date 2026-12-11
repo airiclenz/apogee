@@ -6,7 +6,7 @@ up a clone you commit from, running the test suite, and cutting a release with `
 Most people should install a prebuilt binary (see [Install](../../README.md#install)); building
 from source is the shortest path to the tip of `main`.
 
-**Prerequisites:** Go 1.26.11 or later (the toolchain version pinned in `go.mod`).
+**Prerequisites:** Go 1.26.12 or later (the toolchain version pinned in `go.mod`).
 
 ```bash
 git clone https://github.com/airiclenz/apogee.git
