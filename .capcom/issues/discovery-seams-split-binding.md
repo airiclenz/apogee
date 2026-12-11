@@ -4,6 +4,7 @@ status: open
 type: task
 priority: 4
 labels: [architecture]
+plan: 2026-12-11 - 00 - architecture-review-1210-cleanup-plan
 created: 2026-12-10T14:44:07Z
 ---
 

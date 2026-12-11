@@ -5,6 +5,7 @@ type: task
 priority: 3
 labels: [architecture]
 deps: [git-config-reader-duplicated]
+plan: 2026-12-11 - 00 - architecture-review-1210-cleanup-plan
 created: 2026-12-10T14:44:07Z
 ---
 
