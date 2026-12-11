@@ -611,11 +611,11 @@ func columnText(m Model, rows int) []string {
 }
 
 // panelDelegationCall is the parent's sub_agent call spawning run id under name.
-func panelDelegationCall(t *testing.T, id, name string) domain.ToolCallEvent {
-	t.Helper()
+func panelDelegationCall(tb testing.TB, id, name string) domain.ToolCallEvent {
+	tb.Helper()
 	args, err := json.Marshal(map[string]any{"name": name, "task": "do " + name})
 	if err != nil {
-		t.Fatalf("marshal args: %v", err)
+		tb.Fatalf("marshal args: %v", err)
 	}
 	return domain.ToolCallEvent{
 		Call:       domain.ToolCall{ID: "call-" + id, Tool: "sub_agent", Arguments: args},
@@ -1571,10 +1571,10 @@ func alignedPanelModel(
 // everySectionEvents makes every section of the default list live with body rows: a running
 // sub-agent, a task card, a changed file of the top level and one of the sub-agent's, a usage
 // reading with its split, and the MCP servers of [panelMCPEvents].
-func everySectionEvents(t *testing.T) []domain.Event {
-	t.Helper()
+func everySectionEvents(tb testing.TB) []domain.Event {
+	tb.Helper()
 	return panelEvents(panelTaskCard(), []domain.Event{
-		panelDelegationCall(t, "r1", "alpha"),
+		panelDelegationCall(tb, "r1", "alpha"),
 		delegationPhase("r1", domain.SubAgentStarted, time.Minute),
 		landedEdit(domain.EventBase{}, "a.go", 1, 0),
 		landedEdit(delegationBase("r1"), "b.go", 2, 1),
@@ -4696,9 +4696,10 @@ const (
 	panelBenchPaths = 150
 )
 
-// sidePanelBenchModel is a ready 160×40 model under show with the default sections, after
-// panelBenchEdits finished edit calls — each a call, then its landed write with a diffstat — over
-// panelBenchPaths paths, then one View.
+// sidePanelBenchModel is a ready 160×40 model under show with the default sections, its panel on a
+// clock fixed at panelNow, after panelBenchEdits finished edit calls — each a call, then its landed
+// write with a diffstat — over panelBenchPaths paths, then [panelBenchSectionEvents], then one View:
+// every section of the default list is live beside the changed files.
 func sidePanelBenchModel(tb testing.TB, show domain.SidePanelShow) Model {
 	tb.Helper()
 
@@ -4708,6 +4709,7 @@ func sidePanelBenchModel(tb testing.TB, show domain.SidePanelShow) Model {
 	m := newModel(context.Background(), &fakeEngine{}, opts, nil)
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 	m = next.(Model)
+	m.panel = sidepanel.New(func() time.Time { return panelNow })
 	for i := range panelBenchEdits {
 		id, path := "e"+strconv.Itoa(i), fmt.Sprintf("internal/pkg%d/file%d.go", i%panelBenchPaths%10, i%panelBenchPaths)
 		m = m.foldEvent(domain.ToolCallEvent{Call: domain.ToolCall{
@@ -4717,11 +4719,53 @@ func sidePanelBenchModel(tb testing.TB, show domain.SidePanelShow) Model {
 		edit.Tool, edit.Result.CallID = "single_find_and_replace", id
 		m = m.foldEvent(edit)
 	}
+	for _, e := range panelBenchSectionEvents(tb) {
+		m = m.foldEvent(e)
+	}
 	_ = m.View()
 	if show != domain.SidePanelShowOff && m.panelContentWidth() == 0 {
 		tb.Fatal("setup: the side panel is not painted at 160 columns")
 	}
 	return m
+}
+
+// panelBenchSectionEvents makes the sections beside the changed files live in
+// BenchmarkSidePanelView's session: [everySectionEvents] — a running sub-agent, a task card with two
+// tasks unfinished, a fill of 62% and the MCP servers with one failed — and two more sub-agents, one
+// running and one finished inside the section's linger.
+func panelBenchSectionEvents(tb testing.TB) []domain.Event {
+	tb.Helper()
+	return panelEvents(everySectionEvents(tb), []domain.Event{
+		panelDelegationCall(tb, "r2", "beta"),
+		delegationPhase("r2", domain.SubAgentStarted, 30*time.Second),
+		panelDelegationCall(tb, "r3", "gamma"),
+		delegationPhase("r3", domain.SubAgentStarted, 2*time.Minute),
+		delegationPhase("r3", domain.SubAgentFinished, 10*time.Second),
+	})
+}
+
+// TestSidePanelBenchModelShowsEverySection pins BenchmarkSidePanelView's fixture: the frame paints
+// every section of the default list beside the changed files, so the benchmark measures each
+// section's repaint and not the changed files' alone.
+func TestSidePanelBenchModelShowsEverySection(t *testing.T) {
+	t.Parallel()
+	m := sidePanelBenchModel(t, domain.SidePanelShowAuto)
+
+	column := panelText(t, m)
+	var headers []string
+	for _, row := range column {
+		if isPanelHeaderText(row) {
+			headers = append(headers, row)
+		}
+	}
+	for _, title := range []string{"Sub-agents", "Tasks", "Changed files", "Usage", "MCP"} {
+		if !slices.ContainsFunc(headers, func(header string) bool { return strings.Contains(header, " "+title) }) {
+			t.Errorf("the bench fixture paints no %s header; headers:\n%s", title, strings.Join(headers, "\n"))
+		}
+	}
+	if len(headers) != 5 {
+		t.Errorf("the bench fixture paints %d headers, want 5:\n%s", len(headers), strings.Join(column, "\n"))
+	}
 }
 
 // BenchmarkSidePanelView measures View alone over sidePanelBenchModel's session, the panel shown

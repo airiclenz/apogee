@@ -177,7 +177,10 @@ Depends on item 5.
 - `go test -run '^$' -bench 'BenchmarkPromptKeyLongDraft' -benchmem ./internal/tui/`
 **Commit:** `perf(tui): leave an unchanged prompt box un-resized on a keystroke`
 
-## 7. Fill every side-panel section in the panel benchmark
+## 7. Fill every side-panel section in the panel benchmark — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): BenchmarkSidePanelView before the fixture change (changed files only): panel=auto 1.31 ms, 128.8 KB, 3,486 allocs; panel=off 1.41 ms, 125.3 KB, 3,800 allocs. After (every section live — the baseline items 8 and 9 measure against): panel=auto 1.85 ms, 154.7 KB, 4,088 allocs; panel=off 1.46 ms, 126.9 KB, 3,940 allocs (Pi 5, no -race).
+NOTES (2026-12-11): the fixture adds panelBenchSectionEvents (everySectionEvents plus a second running sub-agent and one finished inside the linger) and puts the bench panel on the panelNow clock so the sub-agent rows are deterministic; at 160×40 the Changed files section paints its header but its rows are squeezed out by the other four sections' rows.
 
 **What:**
 **Goal:** `BenchmarkSidePanelView`'s fixture shows sub-agents (some running), unfinished tasks, a context fill of 50% or more and a failed MCP server next to the changed files, and its before numbers are recorded.
