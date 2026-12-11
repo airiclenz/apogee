@@ -324,7 +324,9 @@ NOTES (2026-12-11): the git row's waitNote is gitActionsBusyNote. commandRunnabl
 - `grep -rn 'footerModeHit\|footerGitHit\|footerModelHit\|footerGitSpan\|footerModelSpan\|openModelPicker\|handleFooter\(Mode\|Git\|Model\)Click' internal cmd` prints nothing
 **Commit:** `refactor(tui): drive footer clicks and hover from one controls table`
 
-## 14. Footer click docs and a mode-click driver test
+## 14. Footer click docs and a mode-click driver test — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): layout.md gains one "The footer's click gates" paragraph after "And it is a control."; the model, git, mode and while-you-watch paragraphs and the two pane click table rows now point to it instead of restating the gates. TestE2EFooterModeClickOpensTheModePicker reuses footerModelCell (a generic footer-row text scan) to find the mode marker.
 
 Depends on item 13.
 

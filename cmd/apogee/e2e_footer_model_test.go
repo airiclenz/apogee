@@ -8,6 +8,9 @@ package main
 // nothing and says why. The unit tests in internal/tui pin each gate against a seeded Model; these
 // drive the composed binary, so the click is a real mouse press on a real frame and the rows the
 // picker lists come from the real launcher seam and the real heartbeat.
+//
+// The mode marker, the footer's first control, rides here too: a click on it opens the four-rung
+// mode picker (the mode row of footerControls, an opener rather than a verb).
 
 import (
 	"strings"
@@ -41,6 +44,10 @@ const (
 	// footerModelTitleRequest is how apogee's title request opens; the busy case's stub answers it
 	// off a matched turn of its own so it never takes the held answer (as quitsave.yaml does).
 	footerModelTitleRequest = "The user's first request"
+
+	// footerModePickerTitle is the title of the pane a click on the footer's mode marker opens
+	// (internal/tui/picker.go's modePickerTitle).
+	footerModePickerTitle = "autonomy mode — how much apogee does without asking"
 )
 
 // footerModelIdleTurns is the script of a stub no prompt is ever sent to: a stub needs a turn, and
@@ -137,6 +144,45 @@ func TestE2EFooterModelClickMidTurnLeavesTheBusyNote(t *testing.T) {
 	stub.Release(footerModelBusyGate)
 	drv.WaitText(footerModelBusyReply)
 	waitIdle(drv)
+	if err := sess.Quit(); err != nil {
+		t.Fatalf("the run returned %v; want a clean quit", err)
+	}
+}
+
+// TestE2EFooterModeClickOpensTheModePicker is the mode marker's case: at idle a click on the marker
+// opens the mode picker over the four rungs `⇧⇥` walks, and esc closes it on the rung the session
+// was on. The marker's column is read off the footer row as the model's is, so the click is a real
+// press on the cells the painter drew.
+func TestE2EFooterModeClickOpensTheModePicker(t *testing.T) {
+	t.Parallel()
+
+	stub := stubllm.New(t, stubllm.Script{Model: footerModelID, Turns: footerModelIdleTurns})
+	drv := tuitest.NewDriver(t, liveStateSize)
+	sess := launchTUIConfigured(t, drv, stub, sidePanelOffConfig)
+	waitIdle(drv)
+
+	var x, y int
+	drv.WaitFor(func() bool {
+		var ok bool
+		x, y, ok = footerModelCell(drv.Frame(), askBeforeMarker)
+		return ok
+	}, tuitest.Awaiting("the footer's upstream row to carry the mode marker "+askBeforeMarker))
+	click(drv, x, y)
+
+	drv.WaitText(footerModePickerTitle)
+	drv.WaitQuiet(settled)
+	for _, rung := range []string{planMarker, autoMarker} {
+		if _, _, ok := drv.Frame().Find(rung); !ok {
+			t.Errorf("the picker the click opened does not list the rung %q:\n%s", rung, drv.Frame())
+		}
+	}
+
+	drv.Press(tuitest.Esc)
+	drv.WaitGone(footerModePickerTitle)
+	if _, _, ok := footerModelCell(drv.Frame(), askBeforeMarker); !ok {
+		t.Errorf("closing the picker moved the mode; want the footer still on %q:\n%s",
+			askBeforeMarker, drv.Frame())
+	}
 	if err := sess.Quit(); err != nil {
 		t.Fatalf("the run returned %v; want a clean quit", err)
 	}

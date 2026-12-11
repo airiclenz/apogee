@@ -195,7 +195,7 @@ and whether the click is spent on closing it:
 | `/sessions` browser, `/model` \| `/server` picker | dismisses the pane, and the click is spent on that — these two are modal |
 | `/workflows` view | dismisses the pane, and the click is spent on that — it is modal; while a recipe is being named (the `^s` name row is up) every click, inside the box or out, is claimed and ignored, and the pane and the name typed so far stay |
 | `/` \| `@` dropdown | dismisses the menu, and the click still lands where it was aimed — the menu decides nothing, and the next keystroke re-derives it |
-| approval prompt, ask prompt | leaves the question standing and is not the pane's at all: it seats the caret, starts a transcript drag, opens the mode picker, answers a click on the footer's git segment with the note that git actions wait for the Turn to end and one on its model segment with the note that switching model waits until apogee is idle, exactly as it would with no prompt up |
+| approval prompt, ask prompt | leaves the question standing and is not the pane's at all: it seats the caret and starts a transcript drag exactly as it would with no prompt up, and on the footer it meets the controls' own gates (below, "The footer's click gates"): the mode marker opens nothing while a decision is pending, the git segment notes that git actions wait for the Turn to end and the model segment that switching model waits until apogee is idle |
 
 The last row is why the two decision panes are *soft*-modal to the pointer as they already are to
 the wheel: the prompt stays live under an ask question, and a pane that swallowed every outside
@@ -212,7 +212,7 @@ chain's own order — so the pointer never promises a click the frame would refu
 | Under the pointer | Shape |
 | --- | --- |
 | the input box's text rows while the box is editable; the open `/settings` field's text | `text` (I-beam) |
-| a row a pane's click acts on — a `/settings` key, a session, a picker or `/workflows` row, an approval or ask choice, a `/` \| `@` entry; the footer's mode marker, its git segment and its model segment; a transcript block that hides something, anywhere on it | `pointer` (hand) |
+| a row a pane's click acts on — a `/settings` key, a session, a picker or `/workflows` row, an approval or ask choice, a `/` \| `@` entry; the footer's mode marker, its git segment and its model segment, wherever the footer's click gates let a click there act; a transcript block that hides something, anywhere on it | `pointer` (hand) |
 | any other transcript line — it is drag-selectable | `text` (I-beam) |
 | a pane's chrome and prose, the inside of a report, the outside of a modal list (where a click only dismisses it), and everywhere else, the transcript's rows past its content included | `default` (arrow) |
 
@@ -2145,11 +2145,10 @@ as it does any role it omits. The model segment is a control as well, the footer
 beside the mode marker and the git segment: a click anywhere on it — on every cell the fit leaves it,
 a truncated model's `…` included — opens what bare `/model` opens, the launcher's profiles where a
 launcher is wired, else the models the server advertises, or notes what `/model` would note instead.
-It answers on the git segment's terms (a live state, no picker already open, no `/sessions` browser
-and no `/settings` pane owning input): while apogee is busy — a Turn running, a git action, a `/bg`
-launch — or a decision is pending, the click opens nothing and notes `switching model waits until
-apogee is idle`; with a profile load in flight it names that load; and during a watch it raises the
-watch's read-only flash. Two segments that are not about the upstream can follow the workdir: the workspace's git
+It answers on the footer's click gates (below, "The footer's click gates"): while apogee is busy —
+a Turn running, a git action, a `/bg` launch — or a decision is pending, the click opens nothing and
+notes `switching model waits until apogee is idle`, and with a profile load in flight it names that
+load. Two segments that are not about the upstream can follow the workdir: the workspace's git
 state and the session's spend (both below).
 
 **While you watch.** A read-only watch keeps naming your own host, model and effort, the binding
@@ -2161,9 +2160,8 @@ the watch rather than a fact, so a `workdir` override in `ui.footer.colors` reco
 marker is no segment a layout names; it sits just before the workdir in whichever row names
 `workdir` (a layout without it shows no marker), at the host's priority 1 below the workdir's 2,
 so a narrowing row elides the path, then drops it, and still says `watching`. A watch whose
-session names no workspace shows the marker alone, with no git segment. The git segment's click
-opens nothing while you watch (below, "And the git state is a control too"), and neither does the
-model segment's (above). Leaving the watch
+session names no workspace shows the marker alone, with no git segment. No footer control's click
+opens anything while you watch (below, "The footer's click gates"). Leaving the watch
 puts your own folder and branch back, unmarked. Beyond the footer, the status line's context gauge
 is the watched run's too (see "The status line's right slot"), and the staged band shows none of
 your own queued rows while you watch: they stay parked with your session and come back with it on
@@ -2226,11 +2224,9 @@ its `git refused` marker, like `/git` there, notes the refusal sentence instead 
 picker (and `/git` with no repository at all notes `no git here — …`). An action notes
 `git <verb>…` as it starts and its result as it lands — `git pull: fast-forwarded 1 commit`, or
 `git <verb> failed — ` and git's own message — and asks for a read at once, so the counts show
-what it did. The segment answers a click on the marker's terms (a live state, no picker already
-open, no `/sessions` browser and no `/settings` pane owning input) but for one difference: a Turn running or a decision pending does not close it,
-and the click is answered there with the note `git actions wait for the Turn to end`, because the
-picker opens only at idle. During a watch the click opens nothing either: it raises the watch's
-`read-only — you are watching this session; esc goes back` flash, as `/git` does there. While an action runs, a submitted prompt and a second action wait for it
+what it did. The segment answers on the footer's click gates (below, "The footer's click gates"): a Turn running
+or a decision pending is answered with the note `git actions wait for the Turn to end`, because the
+picker opens only at idle. While an action runs, a submitted prompt and a second action wait for it
 (`git push is still running — git actions wait for it to finish`) and a quit holds its exit until it
 lands; it is bounded only by a generous backstop, never by a deadline a slow box would miss.
 Repository hooks never run on these acts — the hardened runner empties them — so a hook you rely
@@ -2272,15 +2268,28 @@ blast-radius word with them, ONE rect acting on the MODE. A click opens the four
 the same ladder `⇧⇥` walks, taking the rung it lands on through the same seam that chord does. It is
 a picker and never a cycle, because a pointer that advances one rung per click hides the rungs it
 skipped. The confinement word is along for the ride rather than a second control: it is a fact ABOUT
-the mode, so a click on it says exactly what a click on the glyph says. The claim is the PICKER's
-own — the marker answers a click only while the picker could hold the keyboard: a live state with no
-picker already open, no `/sessions` browser and no `/settings` pane owning input, since an overlay
-opened from under a higher modal rung is one the human can neither answer nor close. During a watch
-the click opens nothing: it raises the watch's `read-only — you are watching this session; esc goes
-back` flash, as the git and model segments do there. `⇧⇥` stays the
-every-state route. And in the one case below where the window is too narrow to seat the marker whole
+the mode, so a click on it says exactly what a click on the glyph says. When it answers is
+stated once for all three controls (below, "The footer's click gates"); `⇧⇥` stays the every-state route. And in the one case below where the window is too narrow to seat the marker whole
 — narrower than the ordinary narrow window, which now keeps it rather than the segments beside it —
 nothing is drawn and a click on the footer names nothing.
+
+**The footer's click gates.** The mode marker, the git segment and the model segment are rows of
+one table of controls (`internal/tui/footercontrols.go`), which the click and the pointer shape both
+read, so when each answers is stated once, here. All three share one gate: none answers in the
+errored state, nor while a modal surface owns input — a picker already open, the `/sessions`
+browser, the `/workflows` view or the `/settings` pane — since a surface opened from under a higher
+modal rung is one the human can neither answer nor close; there a click on the footer names nothing
+and the pointer stays an arrow. The approval and ask prompts are not such a surface: they leave the
+footer to each control's own answer. Past the shared gate the controls part. The **mode marker**
+needs a live state — idle or a Turn running — because the picker it opens can hold the keyboard
+only there: with a decision pending (an approval or an ask) a click on it opens nothing and the
+pointer stays an arrow. The **git** and **model** segments answer in every state the shared gate
+admits: a click drives `/git` or bare `/model` through the path a typed line takes, so it meets the
+command's own gates and says what the command would say, and while a Turn runs or a decision is
+pending it opens nothing and notes `git actions wait for the Turn to end` or `switching model waits
+until apogee is idle` — a click is never queued for the next idle the way a typed line is. During a
+watch every control opens nothing: a click raises the watch's `read-only — you are watching this
+session; esc goes back` flash.
 
 **What it is.** Frameless rows below the prompt box, which closes its own `╰─╯` frame — one row
 per row `ui.footer.rows` names (one or two), top to bottom, each carrying the segments its row names

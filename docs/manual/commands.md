@@ -196,16 +196,22 @@ draft rather than the transcript. Clicking the mode
 marker in the footer — the glyph, the word, and on Auto its blast-radius word, all one
 target — opens a picker listing the four rungs, so you can name the one you want instead
 of cycling to it; the picker takes the rung through exactly the path `⇧⇥` does. The
-marker answers a click only when the picker could actually be answered — not while
-another picker, the `/sessions` browser or the `/settings` screen is up, and not while a
-call is awaiting approval or a question from the model is up — and `⇧⇥` stays the route that works in every state. The footer's git segment and its
-model segment are the other click targets there: clicking the git segment opens the
-[git actions](#git-actions--git-and-the-footers-git-segment) picker, as `/git` does, and clicking
-the model segment opens what bare `/model` opens. A switch of model waits for idle, so while a run,
-a git action or a `/bg` launch is under way, or a call awaits approval or a question is up, that
-click opens nothing and notes `switching model waits until apogee is idle`. While a launcher
-command is still restarting the server — `/model <profile>`, `/unload-model` or `/stop-server` — the
-click opens nothing either and names that command instead (`profile load in flight — <profile>`).
+footer's git segment and its model segment are the other click targets there: clicking the
+git segment opens the [git actions](#git-actions--git-and-the-footers-git-segment) picker, as
+`/git` does, and clicking the model segment opens what bare `/model` opens. None of the three
+answers a click while another picker, the `/sessions` browser, the `/workflows` view or the
+`/settings` screen is up, or while a run's error waits for `⏎` to dismiss it, and while you are
+watching another session every one of them opens nothing and flashes
+`read-only — you are watching this session; esc goes back`. Past that, the mode marker
+answers only when its picker could actually be answered: at idle or mid-run, but not while a
+call is awaiting approval or a question from the model is up — and `⇧⇥` stays the route that
+works in every state. The git and model segments do answer there, with a note instead of a
+picker: while a run is under way or a call awaits approval or a question is up, the git click
+notes `git actions wait for the Turn to end` and the model click notes `switching model waits
+until apogee is idle` (a switch of model also waits out a git action or a `/bg` launch). While
+a launcher command is still restarting the server — `/model <profile>`, `/unload-model` or
+`/stop-server` — the model click opens nothing either and names that command instead
+(`profile load in flight — <profile>`).
 When a mode gates a
 call, the approval prompt's decision keys — `a`, `s`, `d`, and the `⏎` that takes the
 highlighted row — take effect a moment after the prompt appears, so a keystroke already
