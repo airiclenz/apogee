@@ -2530,6 +2530,9 @@ func TestFiringMCPGateRefusesEveryCallItGates(t *testing.T) {
 	}})
 	in := raiseInputs(t, &stubRunner{}, heartbeat.Beat{State: heartbeat.Up})
 	in.entry.Endpoint, in.entry.Model = up.URL, "gate-model"
+	// A key of 8+ characters keeps the short-secret redaction notice (adr-0076-amend-1210) off the
+	// report line, which this test reads for the gate's notice alone.
+	in.apiKey = "sk-test-gate-key"
 	notices := &noticeRecorder{}
 	in.report = notices.report
 	in.opts.Reactions = []domain.Reaction{mcpReaction("warden", domain.ClassGate, domain.MomentPreToolExec, "verdict")}
