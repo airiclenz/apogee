@@ -1,11 +1,13 @@
 ---
 title: "Each clickable footer control is five hand-written pieces with its own gates (architecture review 2026-12-10 #7)"
-status: open
+status: done
 type: task
 priority: 3
 labels: [architecture, tui]
 plan: 2026-12-11 - 00 - architecture-review-1210-cleanup-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-11T23:06:50Z
+reason: "Pursued as a plan: items 13-14 drive footer clicks and hover from one controls table, with docs and a mode-click driver test; resolved by plan 2026-12-11 - 00 - architecture-review-1210-cleanup-plan (archived at b9d90620e)"
 ---
 
 Found by docs/reviews/architecture-review-2026-12-10.html (card 7), read at c0b391cd1, not built or run.

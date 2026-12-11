@@ -1,11 +1,13 @@
 ---
 title: "What survives a server move is written three ways in the TUI heartbeat state (architecture review 2026-12-10 #6)"
-status: open
+status: done
 type: task
 priority: 3
 labels: [architecture, tui]
 plan: 2026-12-11 - 00 - architecture-review-1210-cleanup-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-11T23:06:50Z
+reason: "Pursued as a plan: items 11-12 route every server move through one heartbeat leave transition and take the fallback's state; resolved by plan 2026-12-11 - 00 - architecture-review-1210-cleanup-plan (archived at b9d90620e)"
 ---
 
 Found by docs/reviews/architecture-review-2026-12-10.html (card 6), read at c0b391cd1, not built or run.

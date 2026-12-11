@@ -1,11 +1,13 @@
 ---
 title: "The Firing beat and probe discovery seams take dial facts as positional arguments (architecture review 2026-12-10 #9)"
-status: open
+status: done
 type: task
 priority: 4
 labels: [architecture]
 plan: 2026-12-11 - 00 - architecture-review-1210-cleanup-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-11T23:06:50Z
+reason: "ADR 0083 part 4 amended 2026-12-11 and pursued as a plan: items 4-5 make the Firing beat seam and probe.Discover take the dial whole; resolved by plan 2026-12-11 - 00 - architecture-review-1210-cleanup-plan (archived at b9d90620e)"
 ---
 
 Found by docs/reviews/architecture-review-2026-12-10.html (card 9), read at c0b391cd1, not built or run.
