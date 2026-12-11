@@ -465,8 +465,8 @@ func BenchmarkPromptKeyLongDraft(b *testing.B) {
 
 // TestPromptKeyLongDraftWrapCount pins how many logical lines the prompt's row-count memo wraps for
 // one key and the frame it paints at the end of a 400-line draft: the one line the key changed, once
-// per width the frame measures — never the draft. The counter is the memo's own, so wraps the accent
-// pass and the caret mirror take outside it (inputCellSpans, lineEditor.caretVisualRow) are not in it.
+// per width the frame measures — never the draft. The counter is the memo's own; the accent pass and
+// the wheel's caret row read the memo's row-start table, so they wrap nothing it does not count.
 func TestPromptKeyLongDraftWrapCount(t *testing.T) {
 	t.Parallel()
 	m := longDraftModel()

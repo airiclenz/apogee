@@ -428,13 +428,18 @@ func (e *lineEditor) reseatCaret(visRow int) {
 // for up, the bottom one for down — and only then steps delta rows. A caret in the middle of the
 // window would otherwise spend the notch reaching the edge and leave the window where it was. Both
 // halves are the widget's own CursorUp/CursorDown, the very steps ↑/↓ take, stepped from the
-// caret's own visual row ([lineEditor.caretVisualRow]): the seat stays inside the window, so it
-// scrolls nothing, and each further step past the edge scrolls the window one row (bubbles
+// caret's own visual row (rowsAbove, below): the seat stays inside the window, so it scrolls
+// nothing, and each further step past the edge scrolls the window one row (bubbles
 // repositions onto a caret that leaves it). The caret's goal column survives the walk the way it
 // survives a run of ↑ keypresses. A notch therefore costs at most Height()+|delta| steps, never the
 // O(lines²) walk a reseat from the top would ([lineEditor.seatCaret]'s doc). Past the draft's first
 // or last row a step moves nothing, as ↑ there does.
-func (e *lineEditor) wheelRows(delta int) {
+//
+// rowsAbove is the draft's row-start lookup — the visual rows the logical lines above a line wrap
+// to, at the widget's text width — which the caller keeps ([rowCountSlot.rowsAbove], the prompt's
+// row-count memo), so the caret's row is read off it rather than re-wrapping every line above the
+// caret; [lineEditor.caretVisualRow] is the same row worked out cold.
+func (e *lineEditor) wheelRows(delta int, rowsAbove func(line int) int) {
 	e.fitWrapMemo() // the steps reposition through the widget's wrap memo (lineeditor.go)
 	// Re-clamp the window onto the caret first — a no-op SetHeight re-runs the widget's own
 	// repositioning, seatCaret's idiom — because a value set outside the widget's Update (a recalled
@@ -442,20 +447,29 @@ func (e *lineEditor) wheelRows(delta int) {
 	// read off that stale window would walk the caret to the draft's top on the first notch.
 	e.input.SetHeight(e.input.Height())
 	top := e.input.ScrollYOffset()
-	step, seat := e.input.CursorUp, e.caretVisualRow()-top
+	caret := e.caretRowOn(rowsAbove)
+	step, seat := e.input.CursorUp, caret-top
 	if delta > 0 {
-		step, seat = e.input.CursorDown, top+e.input.Height()-1-e.caretVisualRow()
+		step, seat = e.input.CursorDown, top+e.input.Height()-1-caret
 	}
 	for range max(0, seat) + abs(delta) {
 		step()
 	}
 }
 
+// caretRowOn is [lineEditor.caretVisualRow] read off a row-start lookup: the rows rowsAbove reports
+// for the logical lines above the caret's, plus the caret's sub-row within its own line.
+func (e lineEditor) caretRowOn(rowsAbove func(line int) int) int {
+	return rowsAbove(e.input.Line()) + e.input.LineInfo().RowOffset
+}
+
 // caretVisualRow is the caret's row among the draft's wrapped rows, counted from the draft's first
 // row — the same coordinate [textarea.Model.ScrollYOffset] counts the window in. It is the rows the
 // logical lines above the caret's wrap to, mirrored the way [inputCellSpans] counts them
 // (wrapRowStarts at the widget's own text width), plus the caret's sub-row within its own line,
-// which the widget reports itself (LineInfo().RowOffset).
+// which the widget reports itself (LineInfo().RowOffset). It wraps every line above the caret, so
+// the wheel reads the same row off its caller's row-start table instead ([lineEditor.caretRowOn]);
+// this cold form is the oracle that table is held to.
 func (e lineEditor) caretVisualRow() int {
 	width := max(1, e.input.Width())
 	row := e.input.LineInfo().RowOffset

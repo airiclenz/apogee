@@ -2285,7 +2285,7 @@ func (m Model) draftWheel(msg tea.MouseWheelMsg) (Model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	m.dropRecall() // a notch IN the box is acting in it: the arrows go back to the caret
-	m.wheelRows(delta)
+	m.wheelRows(delta, m.promptEditor.rowCount.table(m.input.Value(), m.input.Width()).rowsAbove)
 	var cmd tea.Cmd
 	if m.state.live() {
 		m, cmd = m.recomputeAutocomplete() // the caret moved: re-derive the overlay, as an ↑/↓ keypress does

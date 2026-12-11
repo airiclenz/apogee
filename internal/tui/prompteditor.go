@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/airiclenz/apogee/internal/domain"
@@ -488,15 +490,20 @@ const rowCountSlots = 2
 
 // rowCountSlot is one memoised measure: the draft value and width it was taken at, the value's
 // logical lines ([inputLines]), each line's [wrapRowStarts] at that width, and the rows they add up
-// to. Its slices are handed out read-only — a recount builds fresh ones and never writes into a
+// to. It is also the draft's row-start table: rowBases and lineOffsets say where each logical line
+// begins in visual rows and in bytes, so the caret's row ([rowCountSlot.rowsAbove]) and an accent's
+// rows ([rowCountSlot.cellSpans]) are read off it without splitting or re-wrapping the lines above
+// them. Its slices are handed out read-only — a recount builds fresh ones and never writes into a
 // slot's, so a reader holding one is never changed under.
 type rowCountSlot struct {
-	value      string
-	width      int
-	count      int
-	lines      []string
-	lineStarts [][]int
-	valid      bool
+	value       string
+	width       int
+	count       int
+	lines       []string
+	lineStarts  [][]int
+	rowBases    []int // rowBases[i] is the visual rows lines[:i] wrap to
+	lineOffsets []int // lineOffsets[i] is the byte offset into value lines[i] starts at
+	valid       bool
 }
 
 // rows reports inputContentRows(value, width), served from the memo ([rowCountMemo.measure]). A nil
@@ -506,6 +513,15 @@ func (c *rowCountMemo) rows(value string, width int) int {
 		return inputContentRows(value, width)
 	}
 	return c.measure(value, width).count
+}
+
+// table is the row-start table of value at width: the memo's slot for the pair ([rowCountMemo.measure]),
+// or, from a nil memo, one measured afresh and kept nowhere.
+func (c *rowCountMemo) table(value string, width int) rowCountSlot {
+	if c == nil {
+		return (&rowCountMemo{}).recount(rowCountSlot{}, value, max(width, 1))
+	}
+	return c.measure(value, width)
 }
 
 // measure is the slot for (value, width), recounting only when neither slot holds the pair. A
@@ -536,12 +552,16 @@ func (c *rowCountMemo) measure(value string, width int) rowCountSlot {
 func (c *rowCountMemo) recount(base rowCountSlot, value string, width int) rowCountSlot {
 	lines := inputLines(value)
 	starts := make([][]int, len(lines))
+	bases := make([]int, len(lines))
+	offsets := make([]int, len(lines))
 	prefix, suffix := 0, 0
 	if base.valid && base.width == width {
 		prefix, suffix = sharedEnds(base.lines, lines)
 	}
-	count := 0
+	count, offset := 0, 0
 	for i, line := range lines {
+		bases[i], offsets[i] = count, offset
+		offset += len(line) + 1 // the +1 is the boundary inputLines split on: one byte, '\n' or '\r'
 		switch {
 		case i < prefix:
 			starts[i] = base.lineStarts[i]
@@ -553,7 +573,51 @@ func (c *rowCountMemo) recount(base rowCountSlot, value string, width int) rowCo
 		}
 		count += len(starts[i])
 	}
-	return rowCountSlot{value: value, width: width, count: count, lines: lines, lineStarts: starts, valid: true}
+	return rowCountSlot{
+		value:       value,
+		width:       width,
+		count:       count,
+		lines:       lines,
+		lineStarts:  starts,
+		rowBases:    bases,
+		lineOffsets: offsets,
+		valid:       true,
+	}
+}
+
+// rowsAbove is the visual rows the logical lines above line wrap to — the caret's row less its
+// sub-row within its own line ([lineEditor.wheelRows]). A line past the draft's last counts every row.
+func (s rowCountSlot) rowsAbove(line int) int {
+	if line >= len(s.rowBases) {
+		return s.count
+	}
+	return s.rowBases[max(line, 0)]
+}
+
+// lineAt is the logical line holding byte offset off of the slot's value and the rune column it
+// stands at there, as [offsetToLineCol] answers for the rune offset of the same position: an offset
+// on a line's end belongs to that line, one past the end of the value clamps to its last rune.
+func (s rowCountSlot) lineAt(off int) (line, col int) {
+	off = clampInt(off, 0, len(s.value))
+	line = sort.Search(len(s.lineOffsets), func(i int) bool { return s.lineOffsets[i] > off }) - 1
+	text := s.lines[line]
+	return line, utf8.RuneCountInString(text[:min(off-s.lineOffsets[line], len(text))])
+}
+
+// cellSpans is [inputCellSpans] read off the row-start table: the byte range [start,end) of the
+// slot's value mapped onto the visual rows and display cells the textarea draws it at, at the slot's
+// width. The rows above the range come from rowBases and its own line's wrap from lineStarts, so no
+// line is split or wrapped again; a range crossing a logical line yields nothing, as there.
+func (s rowCountSlot) cellSpans(measure widthAuthority, start, end int) []inputCellSpan {
+	if end <= start {
+		return nil
+	}
+	line, col0 := s.lineAt(start)
+	endLine, col1 := s.lineAt(end)
+	if line != endLine {
+		return nil
+	}
+	return lineCellSpans(measure, []rune(s.lines[line]), s.lineStarts[line], s.rowBases[line], col0, col1)
 }
 
 // sharedEnds is how many leading and trailing lines old and next have in common, the two never

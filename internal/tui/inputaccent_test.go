@@ -2,10 +2,13 @@ package tui
 
 import (
 	"context"
+	"fmt"
+	"math/rand"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
@@ -409,5 +412,128 @@ func BenchmarkInputContentRows(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		inputContentRows(value, 120)
+	}
+}
+
+// The draft's row-start table held to the cold caret and accent geometry over the seeded edit run the
+// row-count memo is held to (seededDraftEdits): at both of the box's widths, the caret's row read off
+// the table (caretRowOn) equals caretVisualRow wherever the caret stands, and a rune range read off it
+// (rowCountSlot.cellSpans) lands on the rows and cells inputCellSpans maps it to. Both run over the
+// widget's own value — sanitised, as every caller hands it — and the table comes from one memo kept
+// across the run, so the lines it reused from an earlier draft are checked with the rest. Every
+// checkEvery-th draft is checked: the cold forms wrap the whole draft, which the run grows past a
+// thousand lines, and the race detector multiplies that.
+func TestDraftRowTableMatchesTheColdCaretAndAccentsOverEdits(t *testing.T) {
+	t.Parallel()
+	memo := &rowCountMemo{}
+	rng := rand.New(rand.NewSource(20261212)) // its own: the edit run's sequence stays the memo test's
+	measure := newWidthAuthority()
+	field := newLineEditor(defaultCursorShape, lipgloss.Color("#000000"), "")
+	const (
+		checkEvery     = 10
+		rangesPerWidth = 4
+	)
+
+	seededDraftEdits(func(step int, edit, draft string, full int) {
+		if step%checkEvery != 0 {
+			return
+		}
+		for _, w := range []int{full, full - 1} {
+			field.input.SetWidth(w)
+			field.setValue(draft)
+			value, width := field.input.Value(), field.input.Width()
+			table := memo.table(value, width)
+			runes := utf8.RuneCountInString(value)
+
+			field.caretToRune(rng.Intn(runes + 1))
+			if got, want := field.caretRowOn(table.rowsAbove), field.caretVisualRow(); got != want {
+				t.Fatalf("step %d (%s): caret (line %d) at width %d: row-start table puts it on row %d, caretVisualRow on %d; draft %q",
+					step, edit, field.input.Line(), width, got, want, value)
+			}
+			for range rangesPerWidth {
+				from := rng.Intn(runes + 1)
+				to := min(runes, from+rng.Intn(30))
+				got := table.cellSpans(measure, byteOffsetOf(value, from), byteOffsetOf(value, to))
+				if want := inputCellSpans(measure, value, width, from, to); !reflect.DeepEqual(got, want) {
+					t.Fatalf("step %d (%s): runes [%d,%d) at width %d: row-start table spans %v, inputCellSpans %v; draft %q",
+						step, edit, from, to, width, got, want, value)
+				}
+			}
+		}
+	})
+}
+
+// accentDraftLines and accentDraftTokens are the long accented draft the accent pass is measured
+// on: a 400-line draft holding 20 resolving skill tokens, the last on its final line.
+const (
+	accentDraftLines  = 400
+	accentDraftTokens = 20
+)
+
+// accentedDraft is lines numbered lines of prose with a resolving "/clean-code" token (skillOpts'
+// catalog) on tokens of them, spread evenly and ending on the last line, so the caret's window at
+// the draft's end shows one.
+func accentedDraft(lines, tokens int) string {
+	every := lines / tokens
+	rows := make([]string, lines)
+	for i := range rows {
+		rows[i] = fmt.Sprintf("%d the quick brown fox jumps over the lazy dog", i)
+		if i%every == every-1 {
+			rows[i] += " /clean-code"
+		}
+	}
+	return strings.Join(rows, "\n")
+}
+
+// A repaint of an unchanged draft wraps none of its lines for the accents, however many it holds:
+// the spans are read off the row-start table the box's height already measured into the row-count
+// memo, so a View of a 400-line draft with 20 resolving tokens recounts nothing and wraps no line.
+func TestAccentViewOfAnUnchangedDraftWrapsNoLine(t *testing.T) {
+	t.Parallel()
+	// Pasted rather than assigned, as TestAccentFollowsTheScrolledTextarea does: the widget's window
+	// only follows the caret to the draft's end along the paths the Update loop drives.
+	m := step(t, accentTestModel(t, 80, "", ""), tea.PasteMsg{Content: accentedDraft(accentDraftLines, accentDraftTokens)})
+	if got := len(m.resolvingTokens()); got != accentDraftTokens {
+		t.Fatalf("draft holds %d resolving tokens, want %d — test premise broken", got, accentDraftTokens)
+	}
+	_ = m.View()
+	memo := m.promptEditor.rowCount
+	memo.misses, memo.wraps = 0, 0
+
+	_ = m.View()
+
+	if memo.misses != 0 || memo.wraps != 0 {
+		t.Fatalf("a View of the unchanged draft recounted its rows %d times and wrapped %d lines; want 0 and 0",
+			memo.misses, memo.wraps)
+	}
+	if rows := rowsWithAccent(m.inputView(), accentOpener(t, m.th.skillToken)); len(rows) == 0 {
+		t.Fatal("no accent painted in the box's window — test premise broken: the pass had nothing to place")
+	}
+}
+
+// Not parallel: testing.AllocsPerRun refuses to run inside a parallel test.
+
+// Placing a token costs nothing per line above it: the accent pass reads a token's rows off the
+// row-start table, where its cold form (inputCellSpans) split the draft and wrapped every line above
+// each token, at an allocation or more apiece. So a repaint of 20 tokens spread down a 400-line draft
+// allocates fewer times than there are lines above those tokens. The memo's counter cannot see that
+// cold wrapping; the allocations can. What the pass does allocate per line is the widget's own
+// (textarea.Value), which the bound leaves room for.
+func TestAccentPassAllocsDoNotScaleWithTheDraft(t *testing.T) {
+	m := step(t, accentTestModel(t, 80, "", ""), tea.PasteMsg{Content: accentedDraft(accentDraftLines, accentDraftTokens)})
+	view := m.input.View()
+	_ = m.accentTokens(view) // the box's height measured the draft already; this pass is the repaint
+	linesAbove := 0
+	for i, line := range strings.Split(m.input.Value(), "\n") {
+		if strings.Contains(line, "/clean-code") {
+			linesAbove += i
+		}
+	}
+
+	allocs := testing.AllocsPerRun(5, func() { _ = m.accentTokens(view) })
+
+	if allocs >= float64(linesAbove) {
+		t.Fatalf("the accent pass over %d tokens took %.0f allocations; want fewer than the %d lines above them",
+			accentDraftTokens, allocs, linesAbove)
 	}
 }

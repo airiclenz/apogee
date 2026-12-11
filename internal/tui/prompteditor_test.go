@@ -1024,6 +1024,41 @@ func TestAcceptingACompletionAtErroredClosesTheMenu(t *testing.T) {
 // Deterministic — a fixed seed, so a failure is reproducible.
 func TestRowCountMemoMatchesInputContentRowsOverEdits(t *testing.T) {
 	t.Parallel()
+	memo := &rowCountMemo{}
+	wholeDraftWraps := 0
+
+	seededDraftEdits(func(step int, edit, value string, full int) {
+		for _, w := range []int{full, full - 1} { // full-1 reaches 0 too: the floor to one column
+			if got, want := memo.rows(value, w), inputContentRows(value, w); got != want {
+				t.Fatalf("step %d (%s): memo rows at width %d = %d, inputContentRows = %d; draft %q",
+					step, edit, w, got, want, value)
+			}
+			lines := inputLines(value)
+			starts := memo.measure(value, w).lineStarts
+			if len(starts) != len(lines) {
+				t.Fatalf("step %d (%s): memo holds %d lines' row starts at width %d; the draft has %d lines",
+					step, edit, len(starts), w, len(lines))
+			}
+			for i, line := range lines {
+				if want := wrapRowStarts([]rune(line), max(w, 1)); !reflect.DeepEqual(starts[i], want) {
+					t.Fatalf("step %d (%s): line %d %q at width %d: memo row starts %v, wrapRowStarts %v",
+						step, edit, i, line, w, starts[i], want)
+				}
+			}
+		}
+		wholeDraftWraps += 2 * len(inputLines(value))
+	})
+	if memo.wraps*4 > wholeDraftWraps {
+		t.Fatalf("the memo wrapped %d lines over the run; recounting whole drafts wraps %d — the kept prefix and suffix are not reused",
+			memo.wraps, wholeDraftWraps)
+	}
+}
+
+// seededDraftEdits runs the fixed-seed edit sequence the draft-geometry property tests share — a rune
+// typed, a newline inserted, two lines joined, a multi-line paste, a run deleted, a resize — and hands
+// visit each step's name, the draft after it, and the box's full text width (the bar leaves one
+// column less).
+func seededDraftEdits(visit func(step int, edit, value string, full int)) {
 	glyphs := []string{"a", "b", " ", " ", "-", "word ", "あ", "⚠️", "\t", "\r"}
 	rng := rand.New(rand.NewSource(20261211))
 	text := func(n int) string {
@@ -1033,10 +1068,8 @@ func TestRowCountMemoMatchesInputContentRowsOverEdits(t *testing.T) {
 		}
 		return b.String()
 	}
-	memo := &rowCountMemo{}
 	draft := []rune(longDraft(12))
-	full := 24 // the box's full text width; the bar leaves one column less
-	wholeDraftWraps := 0
+	full := 24
 
 	for step := range 1500 {
 		at := rng.Intn(len(draft) + 1)
@@ -1063,30 +1096,7 @@ func TestRowCountMemoMatchesInputContentRowsOverEdits(t *testing.T) {
 		default:
 			full = 1 + rng.Intn(60)
 		}
-		value := string(draft)
-		for _, w := range []int{full, full - 1} { // full-1 reaches 0 too: the floor to one column
-			if got, want := memo.rows(value, w), inputContentRows(value, w); got != want {
-				t.Fatalf("step %d (%s): memo rows at width %d = %d, inputContentRows = %d; draft %q",
-					step, edit, w, got, want, value)
-			}
-			lines := inputLines(value)
-			starts := memo.measure(value, w).lineStarts
-			if len(starts) != len(lines) {
-				t.Fatalf("step %d (%s): memo holds %d lines' row starts at width %d; the draft has %d lines",
-					step, edit, len(starts), w, len(lines))
-			}
-			for i, line := range lines {
-				if want := wrapRowStarts([]rune(line), max(w, 1)); !reflect.DeepEqual(starts[i], want) {
-					t.Fatalf("step %d (%s): line %d %q at width %d: memo row starts %v, wrapRowStarts %v",
-						step, edit, i, line, w, starts[i], want)
-				}
-			}
-		}
-		wholeDraftWraps += 2 * len(inputLines(value))
-	}
-	if memo.wraps*4 > wholeDraftWraps {
-		t.Fatalf("the memo wrapped %d lines over the run; recounting whole drafts wraps %d — the kept prefix and suffix are not reused",
-			memo.wraps, wholeDraftWraps)
+		visit(step, edit, string(draft), full)
 	}
 }
 

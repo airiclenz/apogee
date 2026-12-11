@@ -84,9 +84,13 @@ func (m Model) knownWorkspaceFile(path string) bool {
 
 // accentTokens overlays the resolving tokens' accents on the textarea's rendered block, working
 // purely in visual-cell space like [Model.highlightInput]: each token's byte range becomes the
-// row-slices the widget drew it on (inputCellSpans), ScrollYOffset maps those absolute rows onto
-// the visible ones, and shadeCells re-renders exactly those cells under the token's style. Rows
-// scrolled out of view are skipped, so a draft taller than the box costs only the spans it shows.
+// row-slices the widget drew it on ([rowCountSlot.cellSpans]), ScrollYOffset maps those absolute
+// rows onto the visible ones, and shadeCells re-renders exactly those cells under the token's style.
+// Rows scrolled out of view are skipped, so a draft taller than the box costs only the spans it shows.
+//
+// The rows come off the draft's row-start table — the prompt's row-count memo, which the box's
+// height has already measured the draft at this width into — so an unchanged draft is wrapped again
+// by no accent, however many it holds. [inputCellSpans] is the same mapping worked out cold.
 //
 // Overlapping accents cannot occur (the two grammars claim disjoint tokens), and two accents on one
 // row compose: shadeCells slices by display cell through the width authority, which leaves the
@@ -96,8 +100,11 @@ func (m Model) accentTokens(view string) string {
 	if len(spans) == 0 {
 		return view
 	}
-	value := m.input.Value()
 	width := m.input.Width() // the widget's own text width: what it wrapped by, so what to mirror
+	if width < 1 {
+		return view // no text width, no row a token was drawn on (inputCellSpans)
+	}
+	draft := m.promptEditor.rowCount.table(m.input.Value(), width)
 	scroll := m.input.ScrollYOffset()
 	lines := strings.Split(view, "\n")
 	for _, sp := range spans {
@@ -105,8 +112,7 @@ func (m Model) accentTokens(view string) string {
 		if sp.kind == accentFile {
 			style = m.th.fileToken
 		}
-		from, to := runeOffsetOf(value, sp.start), runeOffsetOf(value, sp.end)
-		for _, cs := range inputCellSpans(m.th.measure, value, width, from, to) {
+		for _, cs := range draft.cellSpans(m.th.measure, sp.start, sp.end) {
 			r := cs.row - scroll
 			if r < 0 || r >= len(lines) {
 				continue // above or below the rows the box currently shows
@@ -114,7 +120,7 @@ func (m Model) accentTokens(view string) string {
 			// The clamp, the columns and the cut are all the PAINTER's measure (width.go): the
 			// cells being re-styled are cells the terminal already painted, so a bound or a
 			// slice in any other measure names a different run of cells than the one on screen.
-			// Only the ROW came from the widget's own wrap (inputCellSpans → wrapRowStarts), and
+			// Only the ROW came from the widget's own wrap (the row-start table → wrapRowStarts), and
 			// that split is the whole rule for a widget mirror: WHICH runes the widget put on a
 			// row is the widget's answer, WHERE those runes then land is the painter's.
 			w := m.th.measure.Width(lines[r])
@@ -158,7 +164,13 @@ func inputCellSpans(measure widthAuthority, value string, width, from, to int) [
 		base += len(wrapRowStarts([]rune(lines[i]), width))
 	}
 	runes := []rune(lines[row])
-	starts := wrapRowStarts(runes, width)
+	return lineCellSpans(measure, runes, wrapRowStarts(runes, width), base, col0, col1)
+}
+
+// lineCellSpans is the in-line half of [inputCellSpans] and [rowCountSlot.cellSpans]: the rune
+// columns [col0,col1) of one logical line, wrapped at starts and beginning on visual row base, as one
+// span per row they touch, the columns measured in the painter's cells.
+func lineCellSpans(measure widthAuthority, runes []rune, starts []int, base, col0, col1 int) []inputCellSpan {
 	var out []inputCellSpan
 	for k, s := range starts {
 		e := len(runes)
