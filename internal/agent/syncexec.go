@@ -421,12 +421,17 @@ func syncTimeout(r domain.Reaction) time.Duration {
 // Config.Report drops it. The FIRING is the Event stream's, booked with Action "failed" and the
 // error as its Detail; it is never an ErrorEvent, because a user's command failing is that
 // reaction doing nothing rather than a fault of the engine's, and the Turn carries on regardless.
+//
+// Both halves carry the error with "[redacted]" for each value of the secret value set
+// (adr-0076-amend-1210), a gate's and an advise entry's failures alike: a command's stderr is
+// arbitrary output, and the line reaches the operator's screen and the Detail the session record.
 func (a *Agent) reportReaction(turn int, id string, m domain.Moment, err error) {
 	if err == nil {
 		return
 	}
+	text := tools.RedactSecrets(err.Error(), a.liveSecretValues())
 	if a.cfg.Report != nil {
-		a.cfg.Report(fmt.Sprintf("reaction %s (%s): %v", id, m, err))
+		a.cfg.Report(fmt.Sprintf("reaction %s (%s): %s", id, m, text))
 	}
 	a.cfg.Events.Emit(domain.ReactionFiredEvent{
 		EventBase: a.base(turn),
@@ -434,7 +439,7 @@ func (a *Agent) reportReaction(turn int, id string, m domain.Moment, err error) 
 		Origin:    domain.OriginUser,
 		Moment:    m,
 		Action:    actionFailed,
-		Detail:    err.Error(),
+		Detail:    text,
 	})
 }
 

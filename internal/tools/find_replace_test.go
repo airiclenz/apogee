@@ -764,3 +764,57 @@ func TestMultiFindReplace_FoundTwiceNamesItsLines(t *testing.T) {
 		t.Errorf("Content = %q, want %q", result.Content, want)
 	}
 }
+
+// A single_find_and_replace or multi_find_and_replace whose newText carries "[redacted]" over a
+// file holding a secret is refused and leaves the file byte-identical; with no values feed the
+// same edit lands.
+func TestFindReplace_RefusesARedactionMarkerOverASecret(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		tool func(root string, marker markerGuard) domain.Tool
+		args map[string]any
+	}{
+		{
+			name: "single_find_and_replace",
+			tool: func(root string, marker markerGuard) domain.Tool {
+				tool := NewSingleFindReplace(root)
+				tool.marker = marker
+				return tool
+			},
+			args: map[string]any{"path": ".env", "oldText": "DEBUG=1", "newText": "TOKEN=[redacted]"},
+		},
+		{
+			name: "multi_find_and_replace",
+			tool: func(root string, marker markerGuard) domain.Tool {
+				tool := NewMultiFindReplace(root)
+				tool.marker = marker
+				return tool
+			},
+			args: map[string]any{"path": ".env", "replacements": []map[string]any{
+				{"oldText": "DEBUG=1", "newText": "DEBUG=0"},
+				{"oldText": "DEBUG=0", "newText": "TOKEN=[redacted]"},
+			}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			root := tempRoot(t)
+			path := writeTempFile(t, root, ".env", redactionMarkerEnv)
+			call := callWith(t, "c1", tc.args)
+
+			result, err := tc.tool(root, redactionMarkerGuard(redactionMarkerSecret)).Execute(context.Background(), call)
+			if err != nil {
+				t.Fatalf("Execute returned error: %v", err)
+			}
+			assertRedactionMarkerRefused(t, result, path, redactionMarkerEnv)
+
+			if result, err := tc.tool(root, nil).Execute(context.Background(), call); err != nil || result.IsError {
+				t.Errorf("with no values feed Execute = %+v, %v; want the edit to land", result, err)
+			}
+		})
+	}
+}

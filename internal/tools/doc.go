@@ -434,7 +434,9 @@
 // of an error string, this one keeps an `api-key-env:` value out of any text apogee passes on — and it
 // registers nothing, so a caller outside this package (a sync Reaction's stdout, and every tool
 // result, delegation report and tool-error text internal/agent's dispatch hands on) reaches it as a
-// plain function.
+// plain function. Its write-side half is markerGuard: the four tools that write file content
+// (write_file, edit_existing_file and the two find-and-replace tools) refuse new content carrying
+// "[redacted]" while the file holds a secret value, fed the same set through HostTools.SecretValues.
 // ignoredargs.go is NoteIgnoredArguments, the one line a built-in's result gains when its call
 // carried a top-level argument key the schema does not declare — the key decodeArgs' stdlib
 // unmarshal drops without a word — naming the ignored keys and the declared ones. Its opt-in is

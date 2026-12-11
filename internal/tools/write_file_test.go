@@ -477,3 +477,125 @@ func TestWriteFile_Execute_SyntaxTrailerFollowsTheResolvedTarget(t *testing.T) {
 		t.Errorf("Content = %q, want the trailer on the lines after the disclosure", result.Content)
 	}
 }
+
+// redactionMarkerSecret is the configured secret the redaction-marker tests plant in a file: a
+// value of the engine's secret value set, which a model reading the file saw as "[redacted]".
+const redactionMarkerSecret = "sk-marker-secret-0001"
+
+// redactionMarkerEnv is the `.env` the redaction-marker tests edit: one line holding the secret,
+// one that does not.
+const redactionMarkerEnv = "API_KEY=" + redactionMarkerSecret + "\nDEBUG=1\n"
+
+// redactionMarkerGuard is the guard a host's secret value set feed builds: it answers values.
+func redactionMarkerGuard(values ...string) markerGuard {
+	return func() []string { return values }
+}
+
+// assertRedactionMarkerRefused fails unless result is the marker-write refusal and the file at
+// path still holds want byte for byte: a refused write writes nothing.
+func assertRedactionMarkerRefused(t *testing.T, result domain.ToolResult, path, want string) {
+	t.Helper()
+	if !result.IsError || result.Content != markerWriteRefusal {
+		t.Errorf("result = %+v, want the marker-write refusal", result)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if string(got) != want {
+		t.Errorf("file = %q after a refused write, want it unchanged %q", got, want)
+	}
+}
+
+// A write_file whose content carries "[redacted]" over a file holding a secret is refused and the
+// file is left byte-identical: the marker would otherwise replace the real value on disk.
+func TestWriteFile_RefusesARedactionMarkerOverASecret(t *testing.T) {
+	t.Parallel()
+
+	root := tempRoot(t)
+	path := writeTempFile(t, root, ".env", redactionMarkerEnv)
+	tool := NewWriteFile(root)
+	tool.marker = redactionMarkerGuard(redactionMarkerSecret)
+
+	result, err := tool.Execute(context.Background(),
+		callWith(t, "c1", map[string]any{"path": ".env", "content": "API_KEY=[redacted]\nDEBUG=0\n"}))
+	if err != nil {
+		t.Fatalf("Execute returned error: %v", err)
+	}
+	assertRedactionMarkerRefused(t, result, path, redactionMarkerEnv)
+}
+
+// The guard refuses only the marker over a secret: with no feed the same write lands as it did
+// before the guard existed, and a file holding no secret value takes the marker as ordinary text,
+// as does a create.
+func TestWriteFile_RedactionMarkerWritesWhereNothingIsHidden(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		original string // "" ⇒ no file: a create
+		marker   markerGuard
+	}{
+		{"no values feed", redactionMarkerEnv, nil},
+		{"a file holding no secret", "API_KEY=other\n", redactionMarkerGuard(redactionMarkerSecret)},
+		{"a create", "", redactionMarkerGuard(redactionMarkerSecret)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			root := tempRoot(t)
+			path := filepath.Join(root, ".env")
+			if tc.original != "" {
+				writeTempFile(t, root, ".env", tc.original)
+			}
+			tool := NewWriteFile(root)
+			tool.marker = tc.marker
+			const content = "API_KEY=[redacted]\n"
+
+			result, err := tool.Execute(context.Background(),
+				callWith(t, "c1", map[string]any{"path": ".env", "content": content}))
+			if err != nil || result.IsError {
+				t.Fatalf("Execute = %+v, %v; want the write to land", result, err)
+			}
+			if got, _ := os.ReadFile(path); string(got) != content {
+				t.Errorf("file = %q, want %q", got, content)
+			}
+		})
+	}
+}
+
+// builtinTools hands the host's secret value set feed to every tool that writes file content, so
+// the guard is live in the menu a Driver composes and not only in a test that sets the field. The
+// feed is read per check rather than at build: a value gained after the build counts.
+func TestBuiltinTools_FeedTheRedactionMarkerGuard(t *testing.T) {
+	t.Parallel()
+
+	var values []string
+	host := HostTools{SecretValues: func() []string { return values }}
+	guards := map[string]markerGuard{}
+	for _, tool := range builtinTools(tempRoot(t), host) {
+		switch tool := tool.(type) {
+		case *WriteFile:
+			guards[tool.Name()] = tool.marker
+		case *EditExistingFile:
+			guards[tool.Name()] = tool.marker
+		case *SingleFindReplace:
+			guards[tool.Name()] = tool.marker
+		case *MultiFindReplace:
+			guards[tool.Name()] = tool.marker
+		}
+	}
+	values = []string{redactionMarkerSecret}
+
+	for _, name := range []string{"write_file", "edit_existing_file", "single_find_and_replace", "multi_find_and_replace"} {
+		guard, ok := guards[name]
+		if !ok {
+			t.Errorf("builtinTools built no %s", name)
+			continue
+		}
+		if !guard.refuses(redactionMarkerEnv, "API_KEY=[redacted]\n") {
+			t.Errorf("%s does not refuse a marker over a secret the feed answers", name)
+		}
+	}
+}

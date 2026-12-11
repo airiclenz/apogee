@@ -44,7 +44,8 @@ type writeFileArgs struct {
 // Ask-Before before Execute is called (P1.2).
 type WriteFile struct {
 	toolSpec
-	root string
+	root   string
+	marker markerGuard // refuses a write of "[redacted]" over a secret the file holds; nil checks nothing
 }
 
 // NewWriteFile returns a write_file tool that resolves paths within root.
@@ -140,6 +141,12 @@ func (t *WriteFile) Execute(ctx context.Context, call domain.ToolCall) (domain.T
 	// the write the final name is a plain file whatever it was, and the two surfaces would
 	// part company on exactly the call worth disclosing (writeTarget.note).
 	resolved := target.note()
+
+	// A write that would put the redaction marker over a secret the file holds is refused before
+	// anything lands (markerGuard): the model saw "[redacted]" where that value stands.
+	if t.marker.refuses(string(original), args.Content) {
+		return errorResult(call.ID, markerWriteRefusal), nil
+	}
 
 	// TOCTOU-safe write: the workspace fence is enforced AT WRITE TIME through an
 	// os.Root pinned at t.root, so a path component swapped to an outside-pointing

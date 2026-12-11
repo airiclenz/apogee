@@ -45,3 +45,39 @@ func RedactSecrets(text string, values []string) string {
 	}
 	return text
 }
+
+// markerWriteRefusal is the error a file-writing tool returns when its new content would put the
+// redaction marker where a secret stands (markerGuard). It tells the model why in terms it can act
+// on: the marker is apogee's stand-in for a value the model was never shown, so writing it back
+// would destroy that value, and the edit has to leave the secret's text as the file holds it.
+const markerWriteRefusal = nothingWritten + "the new content carries \"" + redactedMarker +
+	"\", the marker that stands in for a configured secret this file holds; writing it would " +
+	"replace the real value with the marker. Leave the text that shows as \"" + redactedMarker +
+	"\" out of the edit, or ask the user to change that line"
+
+// markerGuard is the write-side half of output redaction (adr-0076-amend-1210): a model that read a
+// file holding a secret read "[redacted]" in its place, and a write built from that reading would
+// put the marker over the real value. write_file, edit_existing_file, single_find_and_replace and
+// multi_find_and_replace — every built-in that writes file content — each hold one and ask it before
+// writing.
+//
+// It is the engine's secret value set feed (HostTools.SecretValues), called per check so a value
+// the session gained after the tools were built counts. A nil guard — a tool built outside
+// builtinToolsWith, or a host with no feed — checks nothing and every write proceeds as before.
+type markerGuard func() []string
+
+// refuses reports whether a write that turns current into updated must be refused: updated
+// carries the marker while current holds a value of the secret set. A file holding no secret is
+// written whatever the new content says — the marker is ordinary text there — and so is a write
+// that carries no marker. Empty values are skipped, as RedactSecrets skips them.
+func (g markerGuard) refuses(current, updated string) bool {
+	if g == nil || !strings.Contains(updated, redactedMarker) {
+		return false
+	}
+	for _, value := range g() {
+		if value != "" && strings.Contains(current, value) {
+			return true
+		}
+	}
+	return false
+}

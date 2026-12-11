@@ -58,7 +58,8 @@ type singleFindReplaceArgs struct {
 // ADR 0012 D1). Ported from the oracle's find-replace-tool.
 type SingleFindReplace struct {
 	toolSpec
-	root string
+	root   string
+	marker markerGuard // refuses a write of "[redacted]" over a secret the file holds; nil checks nothing
 }
 
 // NewSingleFindReplace returns a single_find_and_replace tool that resolves paths within root.
@@ -143,6 +144,9 @@ func (t *SingleFindReplace) Execute(ctx context.Context, call domain.ToolCall) (
 	}
 
 	updated := strings.Replace(string(content), args.OldText, args.NewText, 1)
+	if t.marker.refuses(string(content), updated) {
+		return errorResult(call.ID, markerWriteRefusal), nil
+	}
 	if err := target.write([]byte(updated), 0o644); err != nil {
 		return errorResult(call.ID, err.Error()), nil
 	}
@@ -201,7 +205,8 @@ type multiFindReplaceArgs struct {
 // the workspaceScopedWriter marker. Ported from the oracle's multi-find-replace-tool.
 type MultiFindReplace struct {
 	toolSpec
-	root string
+	root   string
+	marker markerGuard // refuses a write of "[redacted]" over a secret the file holds; nil checks nothing
 }
 
 // NewMultiFindReplace returns a multi_find_and_replace tool that resolves paths within root.
@@ -293,6 +298,10 @@ func (t *MultiFindReplace) Execute(ctx context.Context, call domain.ToolCall) (d
 		}
 	}
 
+	// Judged on the file every replacement produced together, as the write would land it.
+	if t.marker.refuses(string(raw), content) {
+		return errorResult(call.ID, markerWriteRefusal), nil
+	}
 	if err := target.write([]byte(content), 0o644); err != nil {
 		return errorResult(call.ID, err.Error()), nil
 	}

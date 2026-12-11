@@ -130,7 +130,13 @@ internal/run/run_test.go — escalationSpec, TestOnceRunsAnEscalationACoveringRu
 - `go test -race -count=1 -run 'TestOnceRedacts' ./internal/run/`
 **Commit:** `feat(agent): redact configured secrets from every tool result`
 
-## 4. Redact gate answers and refuse writes of the redaction marker
+## 4. Redact gate answers and refuse writes of the redaction marker — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): consequential edit — internal/tools/registry.go: made necessary by the marker check (builtinToolsWith hands HostTools.SecretValues to the four writers as their markerGuard field; constructor signatures unchanged, a tool built elsewhere carries no guard)
+NOTES (2026-12-11): consequential edit — internal/tools/redact.go: made necessary by the marker check (markerGuard and markerWriteRefusal live beside redactedMarker, so the four writers share one check instead of four copies)
+NOTES (2026-12-11): consequential edit — internal/tools/doc.go: made necessary by the markerGuard addition to redact.go (the file-map entry for redact.go names its write-side half)
+NOTES (2026-12-11): a Go (PreToolExecFunc) gate's reason is redacted too, in gateAnswer, so every gate text the prompt and the Detail carry goes through the set — the plan named only the three out-of-process kinds and the error path
+NOTES (2026-12-11): parseGateAnswer and gateReasonText take the secret set as a parameter (redaction inside gateReasonText, before ClampRunes) rather than redacting raw lines in gateAnswer — same order, one site; the verdict line is matched before redaction
 
 Depends on item 2.
 

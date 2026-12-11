@@ -10,6 +10,7 @@ import (
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/sanitize"
+	"github.com/airiclenz/apogee/internal/tools"
 )
 
 // The GATE stage of the Approver (ADR 0076 D2): the user's own answer to "may this call run",
@@ -146,9 +147,12 @@ func (a *Agent) askGate(ctx context.Context, turn int, r domain.Reaction, call d
 		return decision
 	}
 	a.reportSyncFailure(turn, r, domain.MomentPreToolExec, err)
+	// The failure is redacted BEFORE the clamp (adr-0076-amend-1210): a command's stderr can echo a
+	// configured secret, and one straddling the clamp's cut would otherwise leave its prefix behind.
 	return domain.GateDecision{
 		Verdict: domain.GateAsk,
-		Reason:  sanitize.ClampRunes("did not answer ("+err.Error()+")", gateReasonRunes),
+		Reason: sanitize.ClampRunes("did not answer ("+tools.RedactSecrets(err.Error(), a.liveSecretValues())+")",
+			gateReasonRunes),
 	}
 }
 
@@ -160,6 +164,12 @@ func (a *Agent) askGate(ctx context.Context, turn int, r domain.Reaction, call d
 // verdict: a non-2xx is a failure the caller escalates to ask, and a 2xx with no readable first line
 // is exactly the same question. An MCP tool's text answer reads the same way, and its isError is a
 // failure, never a deny.
+//
+// Every reason it returns carries "[redacted]" for a value of the secret value set
+// (adr-0076-amend-1210): the reason is what the Approval prompt shows and what the firing's Detail
+// records, and a gate that echoes the call it was handed — a `.env` write, say — would otherwise put
+// the secret in front of the human and into the session record. The verdict line is read before
+// the redaction and is never touched by it.
 func (a *Agent) gateAnswer(
 	ctx context.Context,
 	turn int,
@@ -172,21 +182,23 @@ func (a *Agent) gateAnswer(
 		if err != nil {
 			return domain.GateDecision{}, err
 		}
-		return parseGateAnswer(stdout)
+		return parseGateAnswer(stdout, a.liveSecretValues())
 	case domain.WebhookHandler:
 		reply, err := a.runSyncWebhook(ctx, &a.cfg, turn, r, gateDocument(call), gateReplyCap)
 		if err != nil {
 			return domain.GateDecision{}, err
 		}
-		return parseGateAnswer(reply)
+		return parseGateAnswer(reply, a.liveSecretValues())
 	case domain.MCPHandler:
 		answer, err := a.runSyncMCP(ctx, &a.cfg, turn, r, gateDocument(call))
 		if err != nil {
 			return domain.GateDecision{}, err
 		}
-		return parseGateAnswer(answer)
+		return parseGateAnswer(answer, a.liveSecretValues())
 	case domain.PreToolExecFunc:
-		return a.callGateFunc(ctx, turn, r, h, call)
+		decision, err := a.callGateFunc(ctx, turn, r, h, call)
+		decision.Reason = tools.RedactSecrets(decision.Reason, a.liveSecretValues())
+		return decision, err
 	default:
 		return domain.GateDecision{}, fmt.Errorf("apogee: reaction %q: a gate cannot be a %T", r.ID, r.Handler)
 	}
@@ -244,8 +256,9 @@ func (a *Agent) callGateFunc(
 // line, trimmed, is exactly `allow`, `deny` or `ask`; everything after it is the reason for the
 // human. Anything else is an error, which the caller turns into an ask — the protocol is one word
 // on one line precisely so that "the script is broken" and "the script said yes" can never be
-// confused.
-func parseGateAnswer(stdout string) (domain.GateDecision, error) {
+// confused. The reason has each of secrets — the secret value set — replaced by "[redacted]"
+// before it is clamped (gateReasonText); the verdict line is matched as written.
+func parseGateAnswer(stdout string, secrets []string) (domain.GateDecision, error) {
 	if strings.TrimSpace(stdout) == "" {
 		return domain.GateDecision{}, errors.New("printed nothing")
 	}
@@ -255,7 +268,7 @@ func parseGateAnswer(stdout string) (domain.GateDecision, error) {
 	case domain.GateAllow, domain.GateDeny, domain.GateAsk:
 		return domain.GateDecision{
 			Verdict: domain.GateVerdict(first),
-			Reason:  gateReasonText(lines[1:]),
+			Reason:  gateReasonText(lines[1:], secrets),
 		}, nil
 	default:
 		return domain.GateDecision{}, fmt.Errorf("answered %q, not allow, deny or ask", first)
@@ -266,14 +279,18 @@ func parseGateAnswer(stdout string) (domain.GateDecision, error) {
 // shows: blank lines dropped, the rest trimmed and joined by a space. A prompt reason is a
 // sentence rather than a document, and a script that wrote its explanation across three lines
 // means one sentence by it.
-func gateReasonText(lines []string) string {
+//
+// The joined line is redacted (tools.RedactSecrets over secrets) before it is clamped, never after:
+// a secret straddling the clamp's cut would otherwise survive as a prefix no full-value match
+// finds. Joining first also means a value is matched as the human reads it.
+func gateReasonText(lines []string, secrets []string) string {
 	kept := make([]string, 0, len(lines))
 	for _, line := range lines {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			kept = append(kept, trimmed)
 		}
 	}
-	return sanitize.ClampRunes(strings.Join(kept, " "), gateReasonRunes)
+	return sanitize.ClampRunes(tools.RedactSecrets(strings.Join(kept, " "), secrets), gateReasonRunes)
 }
 
 // gateRefusal is the verdict a denied call carries: a Refuse whose model-facing reason names the

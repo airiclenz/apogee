@@ -38,7 +38,8 @@ type fileEditArgs struct {
 // refuses a hunk that matches more than one place.
 type EditExistingFile struct {
 	toolSpec
-	root string
+	root   string
+	marker markerGuard // refuses a write of "[redacted]" over a secret the file holds; nil checks nothing
 }
 
 // NewEditExistingFile returns an edit_existing_file tool that resolves paths within root.
@@ -119,6 +120,11 @@ func (t *EditExistingFile) Execute(ctx context.Context, call domain.ToolCall) (d
 		if err != nil {
 			return errorResult(call.ID, err.Error()), nil
 		}
+		// The patch is judged by the file it produces, the same check a full replacement gets
+		// below (markerGuard).
+		if t.marker.refuses(string(original), patched) {
+			return errorResult(call.ID, markerWriteRefusal), nil
+		}
 		if err := target.write([]byte(patched), 0o644); err != nil {
 			return errorResult(call.ID, err.Error()), nil
 		}
@@ -131,6 +137,9 @@ func (t *EditExistingFile) Execute(ctx context.Context, call domain.ToolCall) (d
 		return okEditRegions(call.ID, content, string(original), patched), nil
 	}
 
+	if t.marker.refuses(string(original), args.Content) {
+		return errorResult(call.ID, markerWriteRefusal), nil
+	}
 	if err := target.write([]byte(args.Content), 0o644); err != nil {
 		return errorResult(call.ID, err.Error()), nil
 	}

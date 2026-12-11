@@ -1007,3 +1007,49 @@ func TestEditExistingFile_PatchKeepsCRLFEndings(t *testing.T) {
 		})
 	}
 }
+
+// An edit_existing_file whose result carries "[redacted]" over a file holding a secret is refused
+// in both forms — a full replacement and an applied `*** Begin Patch` — and leaves the file
+// byte-identical; with no values feed the same edits land.
+func TestEditExistingFile_RefusesARedactionMarkerOverASecret(t *testing.T) {
+	t.Parallel()
+
+	patch := strings.Join([]string{
+		"*** Begin Patch",
+		"*** Update File: .env",
+		"@@",
+		"-DEBUG=1",
+		"+DEBUG=0",
+		"+TOKEN=[redacted]",
+		"*** End Patch",
+	}, "\n")
+	cases := []struct {
+		name    string
+		content string
+	}{
+		{"a full replacement", "API_KEY=[redacted]\nDEBUG=0\n"},
+		{"a patch", patch},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			root := tempRoot(t)
+			path := writeTempFile(t, root, ".env", redactionMarkerEnv)
+			tool := NewEditExistingFile(root)
+			tool.marker = redactionMarkerGuard(redactionMarkerSecret)
+			call := callWith(t, "c1", map[string]any{"path": ".env", "content": tc.content})
+
+			result, err := tool.Execute(context.Background(), call)
+			if err != nil {
+				t.Fatalf("Execute returned error: %v", err)
+			}
+			assertRedactionMarkerRefused(t, result, path, redactionMarkerEnv)
+
+			tool.marker = nil
+			if result, err := tool.Execute(context.Background(), call); err != nil || result.IsError {
+				t.Errorf("with no values feed Execute = %+v, %v; want the edit to land", result, err)
+			}
+		})
+	}
+}

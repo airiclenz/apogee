@@ -338,15 +338,27 @@ func builtinToolsWith(root string, host HostTools, h execHost) []domain.Tool {
 	// secrets is the one scrub holder the four tools that hand a child the inherited environment
 	// share, so a widening reaches all of them at once.
 	secrets := host.secretEnv()
+	// The four tools that write file content share the engine's secret value set feed, so each
+	// refuses a write of the redaction marker over a secret the file holds (markerGuard). Their
+	// constructors stay root-only: a tool built anywhere else carries no guard and checks nothing.
+	marker := markerGuard(host.SecretValues)
+	writeFile := NewWriteFile(root)
+	writeFile.marker = marker
+	singleFindReplace := NewSingleFindReplace(root)
+	singleFindReplace.marker = marker
+	multiFindReplace := NewMultiFindReplace(root)
+	multiFindReplace.marker = marker
+	editExistingFile := NewEditExistingFile(root)
+	editExistingFile.marker = marker
 	return []domain.Tool{
 		NewReadFile(root, mounts),
-		NewWriteFile(root),
+		writeFile,
 		NewListDir(root, mounts),
 		NewGrep(root, mounts),
 		NewFindFiles(root, mounts),
-		NewSingleFindReplace(root),
-		NewMultiFindReplace(root),
-		NewEditExistingFile(root),
+		singleFindReplace,
+		multiFindReplace,
+		editExistingFile,
 		NewViewDiff(root),
 		NewCopyFile(root, mounts),
 		newMoveFile(root, h),
