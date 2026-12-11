@@ -2261,7 +2261,9 @@ skipped. The confinement word is along for the ride rather than a second control
 the mode, so a click on it says exactly what a click on the glyph says. The claim is the PICKER's
 own — the marker answers a click only while the picker could hold the keyboard: a live state with no
 picker already open, no `/sessions` browser and no `/settings` pane owning input, since an overlay
-opened from under a higher modal rung is one the human can neither answer nor close. `⇧⇥` stays the
+opened from under a higher modal rung is one the human can neither answer nor close. During a watch
+the click opens nothing: it raises the watch's `read-only — you are watching this session; esc goes
+back` flash, as the git and model segments do there. `⇧⇥` stays the
 every-state route. And in the one case below where the window is too narrow to seat the marker whole
 — narrower than the ordinary narrow window, which now keeps it rather than the segments beside it —
 nothing is drawn and a click on the footer names nothing.

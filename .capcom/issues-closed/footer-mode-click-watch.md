@@ -1,11 +1,13 @@
 ---
 title: A footer mode click while watching opens the picker instead of refusing at the click
-status: open
+status: done
 type: bug
 priority: 4
 labels: [tui]
 plan: 2026-12-10 - 04 - review-defects-sweep-plan
 created: 2026-12-10T14:44:07Z
+closed: 2026-12-11T09:20:20Z
+reason: Code fix landed in review-defects-sweep-plan item 10 (TestClickOnTheFooterMode*); the leftover layout.md gap is closed with layout-mode-click-watch.
 ---
 
 Unconfirmed: found by reading code in the 2026-12-10 architecture review (docs/reviews/architecture-review-2026-12-10.html, suspected defect 9), at c0b391cd1; not reproduced.
