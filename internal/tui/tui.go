@@ -1216,7 +1216,8 @@ type Engine interface {
 	// background workflow under a context the engine's workflow manager owns, and the id it
 	// returns names it. It fails on an unknown or recipe-less id, an input error, and a workflow
 	// already running under the same id; with no model bound it refuses as Submit does. Called
-	// ONLY at idle, with no worker driving the engine, from a tea.Cmd (runBg).
+	// from a tea.Cmd (runBg); the background launch may run beside a Turn the worker drives, since
+	// the engine copies what it reads of a Turn's mid-Turn writes under its bind lock.
 	StartRecipe(context.Context, domain.RecipeLaunch) (string, error)
 	// WorkflowPrompts lists the approvals and questions the session's background workflows wait on
 	// (ADR 0089), oldest first — each reported by a Background WorkflowWaiting event once it is
@@ -1245,8 +1246,9 @@ type Engine interface {
 	// blocked and faulted items run again. A failed workflow — one a stage error ended — is resumed
 	// the same way, its unreached items run too. A live workflow, an unfinished one, a finished one
 	// with nothing blocked and one whose items no longer lead to its folder are refused. Like StartRecipe's
-	// background launch it reads the engine for the launch-time snapshot, so it is called ONLY at
-	// idle, from a tea.Cmd, under the /bg launch latch (the view's ctrl+r, workflows.go).
+	// background launch it reads the engine for the launch-time snapshot under its bind lock, so it
+	// may run beside a Turn the worker drives; it is called from a tea.Cmd, under the /bg launch
+	// latch (the view's ctrl+r, workflows.go).
 	RerunFailed(id string) error
 	// KeepWorkflows makes the next session boundary — the next ClearContext or RestoreSession, and
 	// that one only — keep the background workflows running and their held finish notes for the new

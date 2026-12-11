@@ -629,34 +629,44 @@ func (a *Agent) relatchDelegation(resolver FallbackResolver, answer FallbackAnsw
 // Compaction judge the history against the window, and when the respond phase re-arms a request
 // after a rehome — so the parent and every sibling on the seat speak to the fallback with the
 // fallback's window, model, profile, parsers and effort dialect, never the primary's. A move with no
-// binding (a bare replace) only advances appliedGen.
+// binding (a bare replace) only advances appliedGen. appliedGen is written under bindMu, in the
+// same critical section as the binding it names, so a background launch's copy (boundSnapshot)
+// never pairs one generation with another's Config.
 func (a *Agent) followUpstream() bool {
 	gen, b := a.seating.upstream.binding()
 	if gen == a.seating.appliedGen {
 		return false
 	}
-	a.seating.appliedGen = gen
 	if b == nil {
+		a.bindMu.Lock()
+		a.seating.appliedGen = gen
+		a.bindMu.Unlock()
 		return false
 	}
-	a.applyRehome(b)
+	a.applyRehome(gen, b)
 	return true
 }
 
-// applyRehome commits a rehome binding to this Agent: the Config as the fallback states it, the
-// profile's parse-seam collaborators and tool roster — re-composed when the engine owns the set, or
-// rebuilt by the host's builder when the host injected it with one (hostRoster) — and the server's
-// effort dialect, then the recalibration every move makes. The commit is taken under bindMu, the
-// lock the exported accessors a Driver calls mid-Turn read under. The profile was validated by the Agent that moved the seat
-// (rehome), so the translation cannot fail here; were it to, every binding stands.
-func (a *Agent) applyRehome(b *rehomeBinding) {
+// applyRehome commits a rehome binding, the holder's generation gen, to this Agent: the Config as
+// the fallback states it, the profile's parse-seam collaborators and tool roster — re-composed when
+// the engine owns the set, or rebuilt by the host's builder when the host injected it with one
+// (hostRoster) — the server's effort dialect and gen as the applied generation, then the
+// recalibration every move makes. The commit is taken under bindMu, the lock the exported accessors
+// a Driver calls mid-Turn and a background launch's copy (boundSnapshot) read under. The profile
+// was validated by the Agent that moved the seat (rehome), so the translation cannot fail here;
+// were it to, every binding stands and only the generation advances.
+func (a *Agent) applyRehome(gen uint64, b *rehomeBinding) {
 	next := b.applyTo(a.cfg)
 	textParser, stripper, err := processing.ParserFor(b.rebind.Profile)
 	if err != nil {
+		a.bindMu.Lock()
+		a.seating.appliedGen = gen
+		a.bindMu.Unlock()
 		return
 	}
 	hostSet := a.hostRoster(next)
 	a.bindMu.Lock()
+	a.seating.appliedGen = gen
 	a.cfg = next
 	a.textParser = textParser
 	a.stripper = stripper
@@ -667,6 +677,37 @@ func (a *Agent) applyRehome(b *rehomeBinding) {
 	a.effortDialect = b.rebind.EffortDialect
 	a.bindMu.Unlock()
 	a.recalibrate()
+}
+
+// boundState is a copy of the Agent cells a Server fallback rehome rewrites mid-Turn on the worker
+// goroutine (applyRehome): the Config, the tool set, the profile's parse seam, the effort dialect
+// and the seat with the generation its Config reflects. A background launch may run on a Driver's
+// goroutine beside a Turn, so it reads these through one copy (boundSnapshot) and never off the
+// live Agent.
+type boundState struct {
+	cfg           domain.Config
+	tools         *domain.ToolRegistry
+	textParser    processing.ToolCallParser
+	stripper      processing.ContentStripper
+	effortDialect provider.EffortDialect
+	seating       seatBinding
+}
+
+// boundSnapshot copies the rehome's cells in one short critical section under bindMu's read lock,
+// so the copy is one binding — never a Config of one generation beside the parsers or the applied
+// generation of another. It calls nothing while it holds the lock, so no nested read can wait
+// behind a rehome queued for the write lock.
+func (a *Agent) boundSnapshot() boundState {
+	a.bindMu.RLock()
+	defer a.bindMu.RUnlock()
+	return boundState{
+		cfg:           a.cfg,
+		tools:         a.tools,
+		textParser:    a.textParser,
+		stripper:      a.stripper,
+		effortDialect: a.effortDialect,
+		seating:       a.seating,
+	}
 }
 
 // faultLabel is the short label an UpstreamSwitchedEvent names its triggering fault by: the class,

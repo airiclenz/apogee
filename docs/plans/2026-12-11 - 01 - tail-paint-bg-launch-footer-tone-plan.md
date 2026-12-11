@@ -60,7 +60,12 @@
 - `go vet ./internal/tui/ ./cmd/apogee/`
 **Commit:** `feat(tui): paint the footer's confined word in the success tone`
 
-## 2. A background launch copies the Agent's state under the bind lock
+## 2. A background launch copies the Agent's state under the bind lock — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the locked copy is `boundState` / `Agent.boundSnapshot()` in rebind.go beside its writer `applyRehome`. `buildLaunch` takes it once and threads `bound.cfg` into `launchRunner` / `newLaunchRunner` / the recipe lookup (`recipeIn(recipeSourceOf(cfg), id)`) and `bound` into `backgroundHostOf`. `backgroundHost()`, `workflowContextLimit()` and `recipeSource()` keep their no-argument forms; each takes its own snapshot. StartRecipe's first recipe lookup, before the build, is a separate locked read of `cfg.Skills` through `recipeSource()`: a host port a rehome never changes, so the lookup is race-free, but strictly speaking a launch takes two locked reads, not one.
+NOTES (2026-12-11): `backgroundServer` is unchanged. It is only ever called on the launch-time host, whose Config nothing writes, and a comment now says so. `followUpstream` writes `appliedGen` under `bindMu` on every path: committed inside `applyRehome`'s lock with the Config, and in a short lock of its own on the bare-replace path and the parser-error path. `applyRehome` now takes the generation as a parameter.
+NOTES (2026-12-11): consequential edit — internal/agent/sharedupstream.go: made necessary by moving the `appliedGen` write under bindMu (the field comment said only the driving goroutine reads it).
+NOTES (2026-12-11): the new -race test `TestBackground_ALaunchRacesTheRehomeCleanly` was confirmed red (21 DATA RACE reports) with the source changes stashed, and green 5/5 with them. Plain `go test ./internal/agent/` (no -race) is green as well.
 
 **What:**
 **Goal:** `StartRecipe` with `Background: true` and `RerunFailed` read every Agent field a running Turn can write (`cfg`, `tools`, `textParser`, `stripper`, `effortDialect`, `seating` with its `appliedGen`) from one snapshot taken under `bindMu.RLock`, and the Turn index through `publishedTurn()`, so a launch racing a Server fallback rehome on the worker goroutine is free of data races; the split budget reads the snapshot's cfg through the existing rule — the latched Delegation target's binding applied to cfg when one is latched, else `workingLimit(cfg.Context)` — with no `budget()` and no `a.tokens` read.

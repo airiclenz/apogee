@@ -87,8 +87,14 @@ type builtLaunch struct {
 // launch.call, and its Runner refuses a folder a background run still drives (admitBlocking). The
 // error is a source that cannot be read or resolved, a refusal (launchRefusal), or a folder the
 // Runner cannot open.
+//
+// What it reads of this Agent that a Server fallback rehome writes mid-Turn — the Config, the tool
+// set, the parsers, the effort dialect and the seat — it reads from one copy (boundSnapshot) taken
+// before anything else, since a background launch may run on a Driver's goroutine beside a Turn.
+// The lock is released before the folder is opened and before any accessor that takes it again.
 func (a *Agent) buildLaunch(launch workflowLaunch) (builtLaunch, error) {
-	built, err := a.launchRunner(launch)
+	bound := a.boundSnapshot()
+	built, err := a.launchRunner(launch, bound.cfg)
 	if err != nil {
 		return builtLaunch{}, err
 	}
@@ -111,7 +117,7 @@ func (a *Agent) buildLaunch(launch workflowLaunch) (builtLaunch, error) {
 		if err != nil {
 			return builtLaunch{}, err
 		}
-		built.id, host = status.ID, a.backgroundHost()
+		built.id, host = status.ID, a.backgroundHostOf(bound)
 		call = domain.ToolCall{ID: backgroundCallPrefix + status.ID, Tool: built.tool}
 	}
 	built.host = host
@@ -134,8 +140,9 @@ func (a *Agent) admitBlocking(id string) error {
 
 // launchRunner builds the unwired Runner launch's source runs under: a fan_out's Runner for a plan,
 // a recipe's for a recipe — its inputs completed and bound into its plan unless the plan is read
-// back from a folder — over the folder's own store for a folder source.
-func (a *Agent) launchRunner(launch workflowLaunch) (builtLaunch, error) {
+// back from a folder — over the folder's own store for a folder source. cfg is the launch's copy
+// of the Config (buildLaunch).
+func (a *Agent) launchRunner(launch workflowLaunch, cfg domain.Config) (builtLaunch, error) {
 	built := builtLaunch{plan: launch.plan, tool: tools.FanOutToolName}
 	if launch.folder != nil {
 		plan, err := launch.folder.store.ReadPlan(launch.folder.id)
@@ -145,13 +152,13 @@ func (a *Agent) launchRunner(launch workflowLaunch) (builtLaunch, error) {
 		built.plan = plan
 	}
 	if launch.recipe.SkillID == "" {
-		runner, err := a.newLaunchRunner(launch, nil)
+		runner, err := a.newLaunchRunner(launch, nil, cfg)
 		if err != nil {
 			return builtLaunch{}, err
 		}
 		built.runner = runner
 	} else {
-		recipe, err := a.recipeByID(launch.recipe.SkillID)
+		recipe, err := recipeIn(recipeSourceOf(cfg), launch.recipe.SkillID)
 		if err != nil {
 			return builtLaunch{}, err
 		}
@@ -165,7 +172,7 @@ func (a *Agent) launchRunner(launch workflowLaunch) (builtLaunch, error) {
 			}
 			built.plan = bindPlanInputs(recipe, inputs, nil)
 		}
-		runner, err := a.newLaunchRunner(launch, &recipe)
+		runner, err := a.newLaunchRunner(launch, &recipe, cfg)
 		if err != nil {
 			return builtLaunch{}, err
 		}
@@ -188,17 +195,17 @@ func (a *Agent) launchRunner(launch workflowLaunch) (builtLaunch, error) {
 // folder to key the items (Runner.Prompts), runs its script stages (recipeScripts), asks through
 // the Agent's Asker when a human can be asked, and names the recipe, so the folder's status.json
 // records where a re-run reads those files from (Agent.RerunFailed). The Spawner is left to
-// wireLaunch.
+// wireLaunch. Every Config read is of cfg, the launch's copy (buildLaunch).
 //
 // The error is a session that cannot keep a Workflow — no scratch directory, no workspace, a store
 // that cannot be made — worded per surface: a launchRefusal in the fan_out answer's words for a
 // plan, the bare reason for a recipe, which its launch wraps in its own refusal line.
-func (a *Agent) newLaunchRunner(launch workflowLaunch, recipe *workflow.Recipe) (*workflow.Runner, error) {
+func (a *Agent) newLaunchRunner(launch workflowLaunch, recipe *workflow.Recipe, cfg domain.Config) (*workflow.Runner, error) {
 	scratch := a.ScratchDir()
 	if scratch == "" {
 		return nil, unreadyLaunch(recipe, fanOutNoScratch, launchNoScratch)
 	}
-	if a.cfg.WorkspaceDir == "" {
+	if cfg.WorkspaceDir == "" {
 		return nil, unreadyLaunch(recipe, fanOutNoWorkspace, launchNoWorkspace)
 	}
 	store, err := workflow.NewStore(scratch)
@@ -208,14 +215,14 @@ func (a *Agent) newLaunchRunner(launch workflowLaunch, recipe *workflow.Recipe) 
 		}
 		return nil, err
 	}
-	split := workflow.NewSplitBudget(a.workflowContextLimitOn(launch.seat))
+	split := workflow.NewSplitBudget(a.workflowContextLimitOn(launch.seat, cfg))
 	runner := &workflow.Runner{
 		Store:         store,
-		Workspace:     security.RootFS(a.cfg.WorkspaceDir),
+		Workspace:     security.RootFS(cfg.WorkspaceDir),
 		Split:         split,
 		Width:         a.workflowWidthOn(launch.seat),
-		Retries:       a.cfg.Workflow.ResolvedRetries(),
-		Continuations: a.cfg.Workflow.ResolvedContinuations(),
+		Retries:       cfg.Workflow.ResolvedRetries(),
+		Continuations: cfg.Workflow.ResolvedContinuations(),
 		Now:           a.now,
 	}
 	if recipe == nil {
@@ -224,7 +231,7 @@ func (a *Agent) newLaunchRunner(launch workflowLaunch, recipe *workflow.Recipe) 
 	runner.Prompts = recipe.Files
 	runner.Scripts = &recipeScripts{agent: a, turn: launch.turn, recipe: *recipe, split: split}
 	runner.Recipe = recipe.ID
-	if a.cfg.Asker != nil {
+	if cfg.Asker != nil {
 		runner.Asker = recipeAsker{agent: a, turn: launch.turn}
 	}
 	return runner, nil

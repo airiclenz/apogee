@@ -11,8 +11,10 @@ import (
 type hostCopy int
 
 const (
-	// hostCopied: an idle-only field copied as it stands — backgroundHost runs at an idle boundary
-	// or inside a Step, where nothing mutates it under the copy.
+	// hostCopied: a field copied as it stands. The cells a Server fallback rehome writes mid-Turn
+	// (the Config, the tool set, the parsers, the effort dialect) come from one copy taken under
+	// bindMu (boundSnapshot), since a launch may run beside a Turn; the rest are idle-only or fixed,
+	// and no idle-only mutator runs beside a launch.
 	hostCopied hostCopy = iota + 1
 	// hostShared: a handle the whole tree holds by reference; the host holds the session's own, so
 	// what the session or the workflow writes through it the other sees.
@@ -38,13 +40,13 @@ type hostField struct {
 // to Agent fails TestBackgroundHostCoversEveryAgentField until it is classed here, which is the
 // moment to decide whether the host copies, shares, freezes, rebuilds or leaves it.
 var backgroundHostFields = map[string]hostField{
-	// Copied as they stand: the idle-only fields.
-	"cfg":           {hostCopied, "idle-only: the Config the session runs, as it stands at launch"},
+	// Copied as they stand: the rehome's cells through the launch's locked copy, the rest idle-only.
+	"cfg":           {hostCopied, "the Config the session runs, as it stands at launch, from the launch's copy under bindMu"},
 	"armed":         {hostCopied, "the construction-time armed route, fixed for the session"},
-	"tools":         {hostCopied, "idle-only tool set as it stands; the host never closes or recomposes it"},
-	"textParser":    {hostCopied, "idle-only parse seam of the bound profile"},
-	"stripper":      {hostCopied, "idle-only parse seam of the bound profile"},
-	"effortDialect": {hostCopied, "idle-only wire shape of the session server's effort intent"},
+	"tools":         {hostCopied, "the tool set as it stands, from the launch's copy under bindMu; the host never closes or recomposes it"},
+	"textParser":    {hostCopied, "parse seam of the bound profile, from the launch's copy under bindMu"},
+	"stripper":      {hostCopied, "parse seam of the bound profile, from the launch's copy under bindMu"},
+	"effortDialect": {hostCopied, "wire shape of the session server's effort intent, from the launch's copy under bindMu"},
 	"undoNote":      {hostCopied, "set with the journal it describes, which the host shares"},
 	"depth":         {hostCopied, "the host stands where the session does, so its children nest from there"},
 

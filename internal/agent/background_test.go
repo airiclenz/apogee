@@ -303,6 +303,58 @@ func TestBackground_TheIdleOnlyMutatorsDoNotRaceARunningWorkflow(t *testing.T) {
 	}
 }
 
+// TestBackground_ALaunchRacesTheRehomeCleanly pins the launch's lock: a Driver launches background
+// workflows from its own goroutine over and over while a Step on the worker falls the session seat
+// over to the spare (a Server fallback rehome, applyRehome), which writes the Config, the tool set,
+// the parsers, the effort dialect and the applied generation mid-Turn. The launch reads all of them
+// from one copy taken under the bind lock, so -race finds nothing. The recipe waits on its question,
+// so the first launch stays live and every later one is built whole — folder opened, host copied —
+// before the manager refuses it as already running.
+func TestBackground_ALaunchRacesTheRehomeCleanly(t *testing.T) {
+	t.Parallel()
+	r := newSeatRig(t, func(cfg *domain.Config) {
+		recipes := recipeConfig(t, newLockedSink(), askRecipe())
+		cfg.Events = recipes.Events
+		cfg.Skills = recipes.Skills
+		cfg.ScratchDir = recipes.ScratchDir
+		cfg.WorkspaceDir = recipes.WorkspaceDir
+		cfg.Asker = &scriptedAsker{answer: "never asked"}
+	})
+	t.Cleanup(func() { stopBackgroundAndWait(r.parent) })
+	first := launchBackground(t, r.parent, "asking")
+
+	stop := make(chan struct{})
+	looping := make(chan struct{}) // closed once the first relaunch is built: the loop runs when the Step starts
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var once sync.Once
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_, err := r.parent.StartRecipe(context.Background(), RecipeLaunch{SkillID: "asking", Background: true})
+			if err == nil || err.Error() != fmt.Sprintf(workflowAlreadyRunningFormat, first) {
+				t.Errorf("relaunch while %s runs: %v, want it refused as already running", first, err)
+				once.Do(func() { close(looping) })
+				return
+			}
+			once.Do(func() { close(looping) })
+		}
+	}()
+	awaitClosed(t, looping, "the first relaunch")
+
+	stepOnce(t, r.parent, "ask the model")
+	close(stop)
+	<-done
+
+	if !r.parent.Vision() {
+		t.Error("Vision() = false after the rehome, want the spare's opt-in")
+	}
+}
+
 func TestBackground_ASecondWorkflowOnTheSameServerWaitsInLine(t *testing.T) {
 	t.Parallel()
 

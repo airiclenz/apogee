@@ -522,23 +522,30 @@ func parseFanOutRecipe(raw json.RawMessage) (id string, inputs map[string]string
 // source sizes its parts to (workflow.NewSplitBudget): with a Delegation target latched, the one
 // its binding gives a routed child (the target's window, else the session's, under the target's
 // working bound); with none, this session's own Budget.ContextLimit — the window an unrouted child
-// inherits.
+// inherits. It reads the Config from its own copy (boundSnapshot), so it is safe beside a Turn.
 func (a *Agent) workflowContextLimit() int {
-	if target := a.delegationTarget(); target != nil {
-		return workingLimit(target.binding().applyTo(a.cfg).Context)
-	}
-	return a.budget().ContextLimit
+	return a.workflowContextLimitIn(a.boundSnapshot().cfg)
 }
 
-// workflowContextLimitOn is workflowContextLimit for item children built on seat: a session-seated
+// workflowContextLimitIn is workflowContextLimit over cfg, a copy of the Config the caller took
+// (boundSnapshot). The unrouted ceiling is Budget.ContextLimit's own rule (workingLimit) applied to
+// cfg, which reads neither the standing content nor the token estimator a Step writes.
+func (a *Agent) workflowContextLimitIn(cfg domain.Config) int {
+	if target := a.delegationTarget(); target != nil {
+		return workingLimit(target.binding().applyTo(cfg).Context)
+	}
+	return workingLimit(cfg.Context)
+}
+
+// workflowContextLimitOn is workflowContextLimitIn for item children built on seat: a session-seated
 // child never reads the latch (newChildAgentOn), so it runs in this session's own window whatever
 // is latched; every other seat reads the latch as workflowContextLimit does, which is also where a
 // sub-agents-server ask with nothing latched falls back to the session's window.
-func (a *Agent) workflowContextLimitOn(seat delegationSeat) int {
+func (a *Agent) workflowContextLimitOn(seat delegationSeat, cfg domain.Config) int {
 	if seat == seatSession {
-		return a.budget().ContextLimit
+		return workingLimit(cfg.Context)
 	}
-	return a.workflowContextLimit()
+	return a.workflowContextLimitIn(cfg)
 }
 
 // workflowWidthOn is how many item children a workflow on seat runs at once: the cap of the server

@@ -456,12 +456,15 @@ type Agent struct {
 	// delegationResult alone: the stopped branch and the undelivered notes of its result.
 	stoppedByUser   bool
 	stopUndelivered []domain.UserInput
-	// bindMu guards the Config cells a Server fallback rehome writes mid-Turn (applyRehome) against
-	// the exported accessors a Driver calls from its own goroutine while a Step runs (Vision,
-	// VisionRefusal, ThinkingEffort, SetAllowRules, SetReactions). The loop's own cfg reads run on
-	// the goroutine that writes, so they take no lock; every other cfg write is idle-only (ADR 0011)
-	// and needs none either — except the whole-Config commits of Rebind and SwitchUpstream, which
-	// take it for the tools' secret feed (liveSecretValues), read on whatever goroutine a tool runs.
+	// bindMu guards the cells a Server fallback rehome writes mid-Turn (applyRehome) — the Config,
+	// the tool set, the parsers, the effort dialect and the seat's applied generation — against the
+	// exported accessors a Driver calls from its own goroutine while a Step runs (Vision,
+	// VisionRefusal, ThinkingEffort, SetAllowRules, SetReactions) and against a background launch
+	// (StartRecipe with Background set, RerunFailed), which may run beside a Turn and reads those
+	// cells from one copy taken under it (boundSnapshot). The loop's own reads run on the goroutine
+	// that writes, so they take no lock; every other cfg write is idle-only (ADR 0011) and needs none
+	// either — except the whole-Config commits of Rebind and SwitchUpstream, which take it for the
+	// tools' secret feed (liveSecretValues), read on whatever goroutine a tool runs.
 	bindMu sync.RWMutex
 
 	// outputPath and outputTarget are the file a delegation was spawned to write — the `output_path`

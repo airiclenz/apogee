@@ -1,8 +1,8 @@
 package agent
 
 // The BACKGROUND WORKFLOW MANAGER (ADR 0089): the Workflows that run outside any Turn while the
-// conversation goes on. A background workflow is launched at an idle boundary (StartRecipe with
-// Background set) and runs on a goroutine of its own, under a context of its own, so the
+// conversation goes on. A background workflow is launched at an idle boundary or beside a running
+// Turn (StartRecipe with Background set, RerunFailed) and runs on a goroutine of its own, under a context of its own, so the
 // conversation's `esc` never reaches it (ADR 0089 D5). Its folder is opened at launch — found by
 // plan hash, or created — so its id and status path exist before its first child does.
 //
@@ -24,7 +24,12 @@ package agent
 // the prompt slot and the approver seam, and the registry its running children are addressable in —
 // and the live mode is a tighten-only view of the top-level Agent's, as a delegate's is (ADR 0013).
 // A move the human makes after the launch therefore reaches the next workflow, not a running one:
-// it finishes on the model, server and tools it started with, as a delegate does.
+// it finishes on the model, server and tools it started with, as a delegate does. A launch may run
+// on a Driver's goroutine while a Turn runs, where the one mid-Turn write is a Server fallback
+// rehome (applyRehome, adr-0028-amend-1102): so the cells it writes are read for the launch from one
+// copy taken under bindMu (boundSnapshot), and the Turn index through its atomic mirror
+// (publishedTurn). The idle-only mutators run on the Driver's own goroutine at idle, never beside a
+// launch.
 //
 // Every background workflow's child and script stage runs under a context that marks it as
 // background (withBackgroundPrompts). A gate one of them reaches, and a question an `ask` stage
@@ -362,7 +367,8 @@ func (a *Agent) stopWorkflow(id string) (workflow.RunEnding, error) {
 // while running — its unfinished items would run too), a finished one with nothing re-runnable
 // (hasRerunnableItem), and one whose items no longer hash to its folder (the workspace moved under a
 // source), which would otherwise run everything in a new folder. Like StartRecipe's background
-// launch it reads the Agent for the launch-time snapshot, so a Driver calls it only at idle.
+// launch it may run beside a Turn: it reads the rehome's cells for the launch-time snapshot from
+// one copy taken under bindMu (startBackground), never off the live Agent.
 func (a *Agent) RerunFailed(id string) error {
 	if a.background.isLive(id) {
 		return fmt.Errorf(workflowAlreadyRunningFormat, id)
@@ -455,7 +461,7 @@ func (a *Agent) folderLaunch(store *workflow.Store, id, recipe string, pinned bo
 	return workflowLaunch{
 		recipe: domain.RecipeLaunch{SkillID: recipe},
 		folder: &launchFolder{id: id, store: store, pinned: pinned},
-		turn:   a.turns.snapshot().index,
+		turn:   a.publishedTurn(),
 	}
 }
 
@@ -555,7 +561,7 @@ func (a *Agent) startBackgroundRecipe(recipe workflow.Recipe, text string) (stri
 // is refused, never asked.
 func (a *Agent) startKeyedBackgroundRecipe(recipe workflow.Recipe, given map[string]string, seat delegationSeat) (string, error) {
 	return a.startBackground(workflowLaunch{
-		recipe: domain.RecipeLaunch{SkillID: recipe.ID}, inputs: given, seat: seat, turn: a.turns.snapshot().index,
+		recipe: domain.RecipeLaunch{SkillID: recipe.ID}, inputs: given, seat: seat, turn: a.publishedTurn(),
 	})
 }
 
@@ -567,8 +573,9 @@ func (a *Agent) startKeyedBackgroundRecipe(recipe workflow.Recipe, given map[str
 // through the host's Resolution, its ask stages put through the manager's queue — and gets its
 // width when it starts. A workflow already live under the same id (the same plan launched twice) is
 // refused, as is one whose id a stopped queued run is still settling (backgroundManager.settling).
-// It runs where the idle-only mutators cannot (an idle boundary, or a Step), which is what
-// lets the host be read off this Agent unguarded.
+// It may run beside a Turn — on a Driver's goroutine while the worker steps — since what it reads
+// of this Agent that a Step can write mid-Turn it reads from one copy taken under bindMu
+// (buildLaunch), and the idle-only mutators never run beside it.
 func (a *Agent) startBackground(launch workflowLaunch) (string, error) {
 	launch.mode = launchModeBackground
 	built, err := a.buildLaunch(launch)
@@ -738,25 +745,33 @@ func (a *Agent) stopAllBackground() {
 // checklist, which a delegate takes fresh, the host shares with the session.
 // The host owns no Upstream and no tool set (it never closes or recomposes either), runs no Turn of
 // its own — its conversation stays empty and its Turn lifecycle idle — and starts its own token
-// estimator, so a Step calibrating this Agent's never races it. Call it where the idle-only
-// mutators cannot run: at an idle boundary or inside a Step. Every Agent field is classed by how
+// estimator, so a Step calibrating this Agent's never races it. The cells a Server fallback rehome
+// writes mid-Turn — the Config, the tool set, the parsers, the effort dialect and the seat — come
+// from one copy taken under bindMu (boundSnapshot), so it may run beside a Turn; the idle-only
+// mutators never run beside it. Every Agent field is classed by how
 // this copy treats it — copied, shared handle, frozen at launch, fresh, or zero by design — in
 // backgroundHostFields, and TestBackgroundHostCoversEveryAgentField (hostcopy_test.go) fails on a
 // field the table does not class, so a field added to Agent is decided here before it ships.
 func (a *Agent) backgroundHost() *Agent {
+	return a.backgroundHostOf(a.boundSnapshot())
+}
+
+// backgroundHostOf is backgroundHost over bound, the copy of the rehome's cells a launch took once
+// (boundSnapshot); every other field is read as backgroundHost says.
+func (a *Agent) backgroundHostOf(bound boundState) *Agent {
 	a.parallelAgentsMu.RLock()
 	parallelAgents, farWidth := a.parallelAgents, a.farWidth
 	a.parallelAgentsMu.RUnlock()
 	host := &Agent{
-		cfg:                a.cfg,
-		seating:            a.seating.inherit(), // the copied holder, the session seat's resolver (an unrouted child on it falls over with the seat) and the generation the copied Config reflects (the host's children follow only a later rehome), owning nothing
+		cfg:                bound.cfg,
+		seating:            bound.seating.inherit(), // the copied holder, the session seat's resolver (an unrouted child on it falls over with the seat) and the generation the copied Config reflects (the host's children follow only a later rehome), owning nothing
 		sharedHandles:      a.sharedHandles,
 		builtins:           a.builtinLadder(),
 		armed:              a.armed,
-		tools:              a.tools,
+		tools:              bound.tools,
 		guards:             a.guards,
-		textParser:         a.textParser,
-		stripper:           a.stripper,
+		textParser:         bound.textParser,
+		stripper:           bound.stripper,
 		mode:               a.Mode(),
 		confineToWorkspace: a.ConfineToWorkspace(),
 		scratchDir:         a.ScratchDir(),
@@ -768,7 +783,7 @@ func (a *Agent) backgroundHost() *Agent {
 		farWidth:           farWidth,
 		seat:               a.subAgentsSeat(),
 		effortOverride:     a.effortOverrideValue(),
-		effortDialect:      a.effortDialect,
+		effortDialect:      bound.effortDialect,
 		liveMode:           a.effectiveMode,
 		tokens:             apogeectx.NewTokenEstimator(),
 		prompts:            a.prompts,
@@ -792,7 +807,8 @@ func (a *Agent) backgroundWidth(seat delegationSeat) int {
 // backgroundServer names the server a background workflow's children on seat run on, which is what
 // the one-at-a-time line is kept per: the session's endpoint for a session-seated workflow, else
 // the latched Delegation target's endpoint, else — nothing latched, where a sub-agents-server ask
-// falls back too — the session's.
+// falls back too — the session's. It is asked of the launch-time host (startBackground), whose
+// Config nothing writes once it is built.
 func (a *Agent) backgroundServer(seat delegationSeat) string {
 	if seat == seatSession {
 		return a.cfg.Endpoint

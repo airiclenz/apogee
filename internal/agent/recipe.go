@@ -130,7 +130,9 @@ type RecipeLaunch = domain.RecipeLaunch
 // A Background launch submits nothing: the recipe runs as a background workflow (background.go,
 // ADR 0089) and the id it returns names it — the id is empty for a foreground launch. Its inputs
 // are bound from the text alone, and a required one the text leaves unbound is refused as
-// `missing input: <name>` rather than asked, since the conversation may be busy.
+// `missing input: <name>` rather than asked, since the conversation may be busy. It may be called
+// while a Turn runs: what it reads of the Agent that a Step can write mid-Turn it reads under the
+// bind lock (boundSnapshot), and the Turn index through publishedTurn.
 func (a *Agent) StartRecipe(ctx context.Context, launch RecipeLaunch) (string, error) {
 	recipe, err := a.recipeByID(launch.SkillID)
 	if err != nil {
@@ -157,15 +159,28 @@ func (a *Agent) StartRecipe(ctx context.Context, launch RecipeLaunch) (string, e
 	})
 }
 
-// recipeSource is the recipe port Config.Skills serves, nil when it serves none.
+// recipeSource is the recipe port Config.Skills serves, nil when it serves none. It reads the
+// Config from its own copy (boundSnapshot), since a background launch asks it on a Driver's
+// goroutine beside a Turn (StartRecipe).
 func (a *Agent) recipeSource() workflow.RecipeSource {
-	source, _ := a.cfg.Skills.(workflow.RecipeSource)
+	return recipeSourceOf(a.boundSnapshot().cfg)
+}
+
+// recipeSourceOf is the recipe port cfg.Skills serves, nil when it serves none.
+func recipeSourceOf(cfg domain.Config) workflow.RecipeSource {
+	source, _ := cfg.Skills.(workflow.RecipeSource)
 	return source
 }
 
-// recipeByID resolves id to its recipe, or an error naming the recipes there are.
+// recipeByID resolves id to its recipe through recipeSource, or an error naming the recipes there
+// are.
 func (a *Agent) recipeByID(id string) (workflow.Recipe, error) {
-	source := a.recipeSource()
+	return recipeIn(a.recipeSource(), id)
+}
+
+// recipeIn resolves id to its recipe in source, or an error naming the recipes there are; a nil
+// source serves none (errNoRecipes).
+func recipeIn(source workflow.RecipeSource, id string) (workflow.Recipe, error) {
 	if source == nil {
 		return workflow.Recipe{}, errNoRecipes
 	}

@@ -215,7 +215,8 @@ type seatBinding struct {
 	fallback FallbackResolver
 	// appliedGen is the holder generation whose binding this Agent's Config reflects: the holder's
 	// binding is re-applied, on this Agent's own goroutine, when the holder has moved past it
-	// (followUpstream). Only the goroutine driving this Agent reads or writes it.
+	// (followUpstream). Only the goroutine driving this Agent writes it, under bindMu beside the
+	// Config it names, so a background launch's copy (boundSnapshot) reads the pair under that lock.
 	appliedGen uint64
 	// ownsUpstream says whether THIS Agent dialled the client in upstream and is therefore the one
 	// allowed to tear it down. An unrouted child, a background host and the fake Responder a test
