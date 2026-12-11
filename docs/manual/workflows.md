@@ -523,7 +523,11 @@ its id.
   so and opens nothing.
 - `^x` stops the workflow and keeps its finished items.
 - `^r` re-runs its `blocked` and faulted items as a new run of the same finished workflow, in the
-  background and only while the agent is idle; every item that ended `ok` or `partial` is kept. A
+  background and at once — mid-turn too, beside the running Turn, the way a `/bg` launch starts.
+  While another launch is still starting, a git action runs or a command is queued, it says so
+  and starts nothing, since a key has no queue:
+  `a re-run waits for the /bg launch, git action or queued command ahead of it — press ^r again once it lands`.
+  Every item that ended `ok` or `partial` is kept. A
   `failed` workflow — one a stage error ended, or one that could not start — is resumed the same
   way, its unreached items run too.
 - `^s` saves a `fan_out`'s workflow as a **recipe**: it asks for a name and writes

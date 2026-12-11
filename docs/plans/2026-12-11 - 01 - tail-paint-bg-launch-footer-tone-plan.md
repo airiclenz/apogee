@@ -99,7 +99,9 @@ The launch predicate also requires that no command is queued (`engineHolds.hasQu
 - `go test -race -count=1 -run 'TestBg|TestSendDuringBgLaunch|TestCommandWhileRunning|TestReleaseEngine|TestWorkflows|TestEngineHolds' ./internal/tui/`
 **Commit:** `feat(tui): start /bg and the workflow re-run at once while the model works`
 
-## 4. Document the mid-Turn background launch
+## 4. Document the mid-Turn background launch — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): commands.md also gains a `/bg` sentence in the "Some commands answer at once, even mid-run" bullet near the top of the Slash commands section, and the `/workflows` row's `^r` clause is restated with the reworded `workflowRerunNotIdle` note; the `/bg` table row keeps its place in the table (only its last column changes, from ⧖ to a ✅ cell naming what it still queues behind). No CHANGELOG entry: item 3's entry already announces the behaviour.
 
 **What:** Depends on item 3.
 **Goal:** `docs/manual/commands.md` lists `/bg` as runnable while the model works and describes the launch hold beside a running Turn and the ctrl+r re-run; `docs/manual/workflows.md`'s `/workflows` detail ^r bullet says the re-run starts mid-Turn; ADR 0011 and ADR 0027 each carry a dated amendment Note recording that a background launch no longer waits for idle, named on the record's Status line and in its reading-order list.
