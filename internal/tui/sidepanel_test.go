@@ -4904,3 +4904,141 @@ func TestPanelChangedFilesFollowWrites(t *testing.T) {
 		})
 	}
 }
+
+// rowsMemoModel is a ready 160×40 model showing the default sections in the classic spinner and the
+// unicode glyph set, with a scheme host that switches to the built-in light scheme, after a running
+// sub-agent with tasks of its own, the top-level task card and the MCP fixture ([panelMCPEvents]),
+// and one View — so the panel's memo holds the tasks and MCP sections.
+func rowsMemoModel(t *testing.T) Model {
+	t.Helper()
+
+	opts := colorSchemeOpts(nil, []string{"dark", "light"},
+		func(string) (scheme.Scheme, []string) { return lightScheme(t), nil }, nil)
+	opts.UI.SidePanelShow = domain.SidePanelShowAuto
+	opts.UI.SidePanelSections = domain.DefaultSidePanelSections
+	opts.UI.Spinner = SpinnerClassic
+	opts.UI.Glyphs = domain.GlyphsUnicode
+	m := newModel(context.Background(), &fakeEngine{}, opts, nil)
+	m = step(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
+	m.panel = sidepanel.New(func() time.Time { return panelNow })
+	for _, e := range panelEvents([]domain.Event{
+		panelDelegationCall(t, "r1", "alpha"),
+		delegationPhase("r1", domain.SubAgentStarted, time.Minute),
+		runTasks(delegationBase("r1"), "survey the package", "report back"),
+	}, panelTaskCard(), panelMCPEvents()) {
+		m = m.foldEvent(e)
+	}
+	_ = m.View()
+	return m
+}
+
+// rowsSectionPaint is section's summary and painted rows as m paints them: through its memo, or
+// cold — no memo — where isCold.
+func rowsSectionPaint(t *testing.T, m Model, section domain.SidePanelSection, isCold bool) []string {
+	t.Helper()
+	if isCold {
+		m.panelMemo = nil
+	}
+	painted, isLive := m.panelSection(section)
+	if !isLive {
+		t.Fatalf("the %s section is not live", section)
+	}
+	return append([]string{painted.summary}, painted.body...)
+}
+
+// TestPanelMemoTasksAndMCPHitOnAnUnchangedView pins the tasks and MCP memo's point: once a View has
+// painted both sections, two more Views with nothing changed paint neither afresh, and the frame
+// they paint is a cold one's. It counts the paints on its own model's memo, so it runs in parallel.
+func TestPanelMemoTasksAndMCPHitOnAnUnchangedView(t *testing.T) {
+	t.Parallel()
+	m := rowsMemoModel(t)
+	tasks, mcp := m.panelMemo.tasks.paints, m.panelMemo.mcp.paints
+	if tasks == 0 || mcp == 0 {
+		t.Fatalf("setup: the first View painted tasks %d and mcp %d times, want both", tasks, mcp)
+	}
+
+	first, second := m.View().Content, m.View().Content
+
+	if got := m.panelMemo.tasks.paints - tasks; got != 0 {
+		t.Errorf("two unchanged Views painted the tasks section %d times, want none", got)
+	}
+	if got := m.panelMemo.mcp.paints - mcp; got != 0 {
+		t.Errorf("two unchanged Views painted the mcp section %d times, want none", got)
+	}
+	if first != second {
+		t.Error("two unchanged Views painted different frames")
+	}
+	cold := m
+	cold.panelMemo = nil
+	if want := cold.View().Content; first != want {
+		t.Errorf("the memoised frame differs from a cold one:\n%s\n--- cold ---\n%s", first, want)
+	}
+}
+
+// TestPanelMemoTasksAndMCPFollowChanges pins the tasks and MCP memo against a cold paint after each
+// input it is keyed on, or cleared by, moves: a task added, completed or re-scoped by opening a
+// sub-agent's Run view; an MCP server failing and recovering; and, for both, a live `ui.spinner`
+// switch to a two-cell spinner (the lead width, [Model.panelLeadWidth]) and a colour-scheme switch
+// (applyColorScheme). Each change repaints its section — its paint differs from the warm one before
+// it — and the memoised paint equals a cold one's.
+func TestPanelMemoTasksAndMCPFollowChanges(t *testing.T) {
+	t.Parallel()
+	tasks, mcp := []domain.SidePanelSection{domain.SidePanelTasks}, []domain.SidePanelSection{domain.SidePanelMCP}
+	both := []domain.SidePanelSection{domain.SidePanelTasks, domain.SidePanelMCP}
+	cases := []struct {
+		name     string
+		sections []domain.SidePanelSection
+		change   func(t *testing.T, m Model) Model
+	}{
+		{"a task is added", tasks, func(t *testing.T, m Model) Model {
+			return m.foldEvent(taskList(1, "read the plan", "write the code", "run the tests", "ship it"))
+		}},
+		{"a task is completed", tasks, func(t *testing.T, m Model) Model {
+			return m.foldEvent(taskList(2, "read the plan", "write the code", "run the tests"))
+		}},
+		{"the tasks are re-scoped to a sub-agent's run", tasks, func(t *testing.T, m Model) Model {
+			return openViewOf(t, m, delegationBase("r1"))
+		}},
+		{"an mcp server fails", mcp, func(t *testing.T, m Model) Model {
+			return m.foldEvent(domain.MCPServerEvent{
+				Server: "\x1b]0;pwned\x07alpha", Transport: "stdio", Phase: domain.MCPServerFailed, Cause: "crashed",
+			})
+		}},
+		{"an mcp server recovers", mcp, func(t *testing.T, m Model) Model {
+			return m.foldEvent(domain.MCPServerEvent{Server: "beta", Transport: "sse", Phase: domain.MCPServerConnected, Tools: 3})
+		}},
+		{"the spinner style switches", both, func(t *testing.T, m Model) Model {
+			m.opts.UI.Spinner = SpinnerSnake
+			return m
+		}},
+		{"the colour scheme switches", both, func(t *testing.T, m Model) Model {
+			if _, _, err := m.applyColorScheme("light"); err != nil {
+				t.Fatalf("applyColorScheme: %v", err)
+			}
+			return m
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := rowsMemoModel(t)
+			warm := make([][]string, len(tc.sections))
+			for i, section := range tc.sections {
+				warm[i] = rowsSectionPaint(t, m, section, false)
+			}
+
+			m = tc.change(t, m)
+
+			for i, section := range tc.sections {
+				got := rowsSectionPaint(t, m, section, false)
+				if slices.Equal(got, warm[i]) {
+					t.Fatalf("setup: the change left the %s section as it was:\n%s", section, strings.Join(got, "\n"))
+				}
+				if want := rowsSectionPaint(t, m, section, true); !slices.Equal(got, want) {
+					t.Errorf("the memoised %s paint differs from a cold one:\n%s\n--- cold ---\n%s",
+						section, strings.Join(got, "\n"), strings.Join(want, "\n"))
+				}
+			}
+		})
+	}
+}

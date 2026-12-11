@@ -682,7 +682,10 @@ func (m Model) panelSection(section domain.SidePanelSection) (panelSection, bool
 // the top-level run outside Run view — and the usage section measures that run's fill as the
 // status-line gauge states it ([Model.viewedFill]). Sub-agents lists every run and marks the viewed
 // one (ADR 0110 decision 12); mcp reads the process's MCP fold ([sessionView.mcpServers]), which no
-// run owns, and is live while any server is not connected (ADR 0111 decision 10).
+// run owns, and is live while any server is not connected (ADR 0111 decision 10). The tasks and mcp
+// bodies are the memo's paint while neither their derived View nor its paint inputs moved
+// ([panelMemo.tasksSection], [panelMemo.mcpSection]), and changed files' likewise
+// ([Model.panelFilesSectionIn]); sub-agents and usage are painted afresh.
 func (m Model) panelSectionIn(geometry panelGeometry, section domain.SidePanelSection) (panelSection, bool) {
 	scope := panelRunKey(m.viewedRun())
 	switch section {
@@ -696,17 +699,23 @@ func (m Model) panelSectionIn(geometry panelGeometry, section domain.SidePanelSe
 		}, view.IsLive
 	case domain.SidePanelTasks:
 		view := m.panel.Tasks(scope)
-		return panelSection{title: "Tasks", summary: view.Summary, body: paintPanelRows(view.Rows, func(row sidepanel.TaskRow) string { return m.panelTaskRow(geometry, row) })},
-			view.IsLive
+		section := m.panelMemo.tasksSection(m.panelPaintKeyIn(geometry), view, func() panelSection {
+			paint := func(row sidepanel.TaskRow) string { return m.panelTaskRow(geometry, row) }
+			return panelSection{title: "Tasks", summary: view.Summary, body: paintPanelRows(view.Rows, paint)}
+		})
+		return section, view.IsLive
 	case domain.SidePanelChangedFiles:
 		return m.panelFilesSectionIn(geometry, scope)
 	case domain.SidePanelUsage:
 		view := m.panel.Usage(scope).WithFill(m.panelFill())
 		return panelSection{title: "Usage", summary: view.Summary, body: m.panelUsageRows(geometry, view)}, view.IsLive
 	case domain.SidePanelMCP:
-		servers := m.mcpServers.Rows()
-		return panelSection{title: "MCP", summary: mcpPanelSummary(servers), body: paintPanelRows(servers, func(row sidepanel.MCPServerRow) string { return m.panelMCPRowIn(geometry, row) })},
-			m.mcpServers.IsLive()
+		view := sidepanel.View[sidepanel.MCPServerRow]{Rows: m.mcpServers.Rows(), IsLive: m.mcpServers.IsLive()}
+		section := m.panelMemo.mcpSection(m.panelPaintKeyIn(geometry), view, func() panelSection {
+			paint := func(row sidepanel.MCPServerRow) string { return m.panelMCPRowIn(geometry, row) }
+			return panelSection{title: "MCP", summary: mcpPanelSummary(view.Rows), body: paintPanelRows(view.Rows, paint)}
+		})
+		return section, view.IsLive
 	default:
 		return panelSection{}, false
 	}
@@ -720,9 +729,7 @@ func (m Model) panelSectionIn(geometry panelGeometry, section domain.SidePanelSe
 func (m Model) panelFilesSectionIn(geometry panelGeometry, scope sidepanel.RunKey) (panelSection, bool) {
 	key := panelFilesKey{
 		state: m.panel, scope: scope, goneSerial: m.panelDisk.goneSerial,
-		width: geometry.contentWidth, chrome: geometry.chrome,
-		glyphs: m.th.glyphs, measure: m.th.measure, padPrompts: m.th.padPrompts,
-		spinner: m.opts.UI.Spinner, root: m.transcript.ws,
+		paint: m.panelPaintKeyIn(geometry), root: m.transcript.ws,
 	}
 	return m.panelMemo.filesSection(key, func() (panelSection, bool) {
 		view := m.changedFileRows(scope)
