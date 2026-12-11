@@ -181,7 +181,8 @@ type footerSegmentSpan struct {
 
 // footerLayout is the composed row: the three plain runs the painter styles separately — info on
 // the footer's own tone, offline in its offlineTone (error for `offline`, warning for `loading`),
-// mode in the mode's colour — plus col, the
+// mode in the mode's colour, save Auto's confinement word, which takes its own tone (success for
+// "confined", error for "unconfined", the mode's colour for "gated") — plus col, the
 // screen column the marker's first cell lands on, and hasMode, false only in the floor case where
 // the marker cannot seat whole and the row keeps the older truncated shape.
 //

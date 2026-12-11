@@ -2247,11 +2247,13 @@ the workspace by a backend that can enforce it), `gated` (the backend cannot fen
 terminal command falls back to approval), or `unconfined` (the user's own "I am the sandbox").
 Confinement attaches to Auto alone (ADR 0012), so the three lower rungs carry no word: they gate
 every subprocess call through Approval whatever the flag says, and a word there would name a fence
-nothing reads. `confined` and `gated` ride inside the marker's own styled run, taking the mode's
-colour with the glyph and the word; `unconfined` is split off into the `error` tone on the same
-black field — the offline segment's treatment — because it is the one state where Auto runs with
-the user's full privileges, and the footer says so in the colour that means it. The word is read
-live, so a `/confine off` moves it on the next frame.
+nothing reads. Each word has its own tone. `gated` rides inside the marker's own styled run, taking
+the mode's colour with the glyph and the word; `confined` is split off into the `success` tone on
+the same black field, the green that says the fence holds; `unconfined` is split off into the
+`error` tone — the offline segment's treatment — because it is the one state where Auto runs with
+the user's full privileges, and the footer says so in the colour that means it. A split word's `·`
+travels with it, so the painted runs re-join to exactly the marker's text and the click target is
+unchanged. The word is read live, so a `/confine off` moves it on the next frame.
 
 **And it is a control.** The whole marker is a click target — the glyph, the word, and on `auto` the
 blast-radius word with them, ONE rect acting on the MODE. A click opens the four-rung mode picker:

@@ -45,7 +45,7 @@
 - 8: guard folded (writer decision: a widget-height growth on a partial stash completes the paint before the frame renders; reviewer guard: rebased thumb start, estimate carried across a splice).
 - 11: guard folded (fixtures that set the viewport directly complete the paint first; `spinner_test.go` and the two named tests added).
 
-## 1. Paint the footer's "confined" word in the success tone
+## 1. Paint the footer's "confined" word in the success tone — ✅ DONE (2026-12-11)
 
 **What:**
 **Goal:** In Auto with confinement on and a fencing backend, the footer mode marker's " · confined" run renders in `m.th.footerSuccess` under every built-in scheme; " · unconfined" renders in the error tone; " · gated" renders in the mode's colour; the painted text still re-joins to exactly `footerModeText`, so the marker's click and hover cells are unchanged.

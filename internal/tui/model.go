@@ -4495,19 +4495,24 @@ func (m Model) footerRowContent(row, w int) string {
 	//
 	// In Auto the marker carries a second word for the blast radius (confinementWord), read LIVE off
 	// the engine — /confine moves it mid-session, so a boot Option would say the wrong thing the
-	// moment it mattered. "confined" and "gated" ride the mode's own colour inside that same single
-	// Render; "unconfined" is split off into the error tone on the footer's own black field, the
-	// offline segment's treatment below, because it is the one state where Auto runs with the user's
-	// full privileges. Its separator travels with the word, exactly as offline's ✦ does, so no
-	// styled run ever ends on a space — which is why the split re-joins to exactly the layout's mode
-	// text (footerModeText), the one string the pointer addresses.
+	// moment it mattered. Each of its three words has its own tone: "gated" rides the mode's own
+	// colour inside that same single Render; "confined" is split off into the success tone on the
+	// footer's own black field, the fence holding; and "unconfined" is split off into the error tone,
+	// the offline segment's treatment below, because it is the one state where Auto runs with the
+	// user's full privileges. A split word's separator travels with it, exactly as offline's ✦ does,
+	// so no styled run ever ends on a space — which is why the split re-joins to exactly the layout's
+	// mode text (footerModeText), the one string the pointer addresses.
 	mode := m.th.footerText.Render(bodyIndent)
 	if layout.mode != "" {
 		markerStyle := m.th.footerText.Foreground(m.th.modeColor(m.opts.Mode))
 		marker := markerStyle.Render(layout.mode)
-		if word := confinementWord(m.opts.Confinement, m.opts.Mode, m.eng.ConfineToWorkspace()); word == unconfinedWord {
+		switch word := confinementWord(m.opts.Confinement, m.opts.Mode, m.eng.ConfineToWorkspace()); word {
+		case unconfinedWord:
 			marker = markerStyle.Render(modeMarker(m.th, m.opts.Mode)) +
 				m.th.footerText.Foreground(m.th.errorFg).Render(" · "+word)
+		case confinedWord:
+			marker = markerStyle.Render(modeMarker(m.th, m.opts.Mode)) +
+				m.th.footerSuccess.Render(" · "+word)
 		}
 		mode = marker + mode
 	}
@@ -4979,9 +4984,9 @@ func modeMarker(th theme, m domain.Mode) string {
 }
 
 // The three words the footer's mode marker can carry about Auto's blast radius (confinementWord).
-// They are constants because footerContent reads one of them back — unconfined is the cell it
-// paints in the error tone — and a marker that named a state by a literal the word function no
-// longer produces would say nothing at all.
+// They are constants because footerContent reads two of them back — unconfined is the run it
+// paints in the error tone, confined the run it paints in the success tone — and a marker that
+// named a state by a literal the word function no longer produces would say nothing at all.
 const (
 	confinedWord   = "confined"
 	unconfinedWord = "unconfined"
@@ -4996,10 +5001,11 @@ const (
 // Auto has exactly three cells, and each gets its own word rather than a shared "fenced/not":
 // the flag on with a backend that can fence is "confined"; the flag off is "unconfined", the
 // user's own "I am the sandbox" and the one state where Auto runs with their full privileges,
-// which is why the footer paints that word alone in the error tone; and the flag on where the
+// which is why the footer paints that word in the error tone; and the flag on where the
 // backend cannot fence the filesystem is "gated" — the vocabulary probe.DegradedNotice already
 // uses for it ("auto mode is gating terminal commands"), and not a fault: it is the ladder doing
-// what the ADR says ("confine if you can, gate if you can't").
+// what the ADR says ("confine if you can, gate if you can't"). The footer gives each word its own
+// tone: "confined" the success tone, "unconfined" the error tone, "gated" the mode's own colour.
 //
 // Pure, so the wording is table-testable without a Model. confine is the LIVE setting the next
 // Resolution would read ([Engine.ConfineToWorkspace]), not a boot Option; info is the host

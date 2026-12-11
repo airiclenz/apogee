@@ -132,7 +132,8 @@ func TestE2ELiveStateFollowsTheRunningSession(t *testing.T) {
 	}
 	assertErrorTone(t, off, unconfinedFooter)
 
-	// Step 5 — and back, in the mode's own colour rather than the error tone.
+	// Step 5 — and back, out of the error tone: "confined" in the success tone, "gated" in the mode's
+	// own colour.
 	submit(drv, "/confine on")
 	drv.WaitText(confineOnHead)
 	drv.WaitQuiet(settled)

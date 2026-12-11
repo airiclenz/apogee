@@ -1449,7 +1449,9 @@ a scheme file sets — `success`, `warning`, `footer-accent`, `user-text` and th
 vocabulary a `~/.apogee/schemes/` file speaks (`ui.color-scheme`, above) — never a raw colour, so an
 override follows a switch of scheme. By default nothing is overridden: the footer is muted except where a colour means
 something — the git counts (a changed-path `Δ` or a behind `↓` in `warning`, an ahead `↑` in
-`success`, a zero count muted) and the model, in the scheme's `footer-accent`. `branch` names the git
+`success`, a zero count muted), the model, in the scheme's `footer-accent`, and on the `auto` rung
+the mode marker's confinement word: `confined` in `success` green, `unconfined` in `error` red, and
+`gated` in the mode's own colour. `branch` names the git
 segment's branch alone; its counts keep the tones their meaning gives them. The mode marker and the
 offline marker are not segments you can override: they carry the session's state, and stay the
 loudest things on the footer. A segment that is not one of the six, `mode` or `offline`, a segment

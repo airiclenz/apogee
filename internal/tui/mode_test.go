@@ -596,6 +596,51 @@ func TestFooterModelTakesTheAccentRoleUnderEveryBuiltinScheme(t *testing.T) {
 	}
 }
 
+// TestFooterMarkerPaintsConfinedInTheSuccessRoleUnderEveryBuiltinScheme reads the tone of Auto's
+// confinement word under each built-in scheme, with each escape derived from the scheme's own role
+// values rather than from the theme: "confined" in `success`, "unconfined" in `error`, both split
+// off behind a marker in `mode-auto`, and "gated" inside the marker's own `mode-auto` run — every
+// one on the footer's `surface` field.
+func TestFooterMarkerPaintsConfinedInTheSuccessRoleUnderEveryBuiltinScheme(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range scheme.Discover("") {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s, warnings := scheme.Resolve(name, "")
+			if len(warnings) != 0 {
+				t.Fatalf("built-in %q warned: %v", name, warnings)
+			}
+			role := func(fg string) string {
+				return sgrOpener(t, lipgloss.NewStyle().Foreground(lipgloss.Color(fg)).Background(lipgloss.Color(s.Surface)))
+			}
+			mode, success, errTone := role(s.ModeAuto), role(s.Success), role(s.Error)
+			marker := modeMarker(newTheme(s), domain.ModeAuto)
+
+			for _, tc := range []struct {
+				word    string
+				info    ConfinementInfo
+				confine bool
+				run     string
+			}{
+				{confinedWord, capableHost, true, success + " · " + confinedWord},
+				{unconfinedWord, capableHost, false, errTone + " · " + unconfinedWord},
+				{gatedWord, degradedHost, true, mode + marker + " · " + gatedWord},
+			} {
+				m := newTestModelEng(t, &fakeEngine{confine: tc.confine}, confineOpts(tc.info, domain.ModeAuto))
+				footer := withScheme(m, s).footerContent(120)
+				if !strings.Contains(footer, tc.run) {
+					t.Errorf("%q under %q lacks the run %q: %q", tc.word, name, tc.run, footer)
+				}
+				if tc.word != gatedWord && !strings.Contains(footer, mode+marker) {
+					t.Errorf("%q under %q lacks the marker's own run %q: %q", tc.word, name, mode+marker, footer)
+				}
+			}
+		})
+	}
+}
+
 // TestFooterGitCountsReadTheSameUnderAsciiProfile: a terminal with no colour loses the tones and
 // nothing else — the row the Ascii profile writes reads exactly as the coloured one does once its
 // escapes are stripped, and it carries no colour at all.
@@ -754,7 +799,8 @@ func TestModeColorDistinct(t *testing.T) {
 //
 // Auto's marker now carries a second word — the blast radius (confinementWord) — so the rung whose
 // marker grew states its tail here: a freshly built fake engine confines nothing, so the word is
-// "unconfined" and it trails the marker's own styled run in the error tone. The symbol still leads,
+// "unconfined" and it trails the marker's own styled run in the error tone ("confined" would trail
+// it in the success tone, "gated" would ride inside it). The symbol still leads,
 // which is what this test is for.
 func TestFooterModeMarkerLeadsWithTheModeSymbol(t *testing.T) {
 	t.Parallel()

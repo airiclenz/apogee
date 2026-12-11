@@ -8573,17 +8573,30 @@ func TestFooterContentStripsEscapes(t *testing.T) {
 // TestFooterMarkerSaysWhetherAutoIsConfined pins the footer's confinement word to the LIVE blast
 // radius: Auto's marker states what the next tool call would actually run under, and /confine moves
 // that mid-session, so the word is read off the engine rather than off the boot Options the pane
-// was built with. The three assertions are the three things a human reads it for — that a fenced
-// Auto says so, that turning the fence off changes the word (in the error tone, the one state where
-// Auto runs with their full privileges), and that a rung which never reads the flag stays silent.
+// was built with. The assertions are the things a human reads it for — that a fenced Auto says
+// so (in the success tone, the fence holding), that turning the fence off changes the word (in the
+// error tone, the one state where Auto runs with their full privileges), that a host which cannot
+// fence says "gated" in the mode's own colour, and that a rung which never reads the flag stays
+// silent.
 func TestFooterMarkerSaysWhetherAutoIsConfined(t *testing.T) {
 	t.Parallel()
 	eng := &fakeEngine{confine: true}
 	m := newTestModelEng(t, eng, confineOpts(capableHost, domain.ModeAuto))
 
-	flat := ansiPattern.ReplaceAllString(m.footerContent(120), "")
+	confined := m.footerContent(120)
+	flat := ansiPattern.ReplaceAllString(confined, "")
 	if want := "auto · confined" + bodyIndent; !strings.HasSuffix(flat, want) {
 		t.Errorf("footer = %q, want it to end %q", flat, want)
+	}
+	markerStyle := m.th.footerText.Foreground(m.th.modeColor(domain.ModeAuto))
+	if run := markerStyle.Render(modeMarker(m.th, domain.ModeAuto)) + m.th.footerSuccess.Render(" · "+confinedWord); !strings.Contains(confined, run) {
+		t.Errorf("footer does not carry %q in the success tone behind the marker: %q", confinedWord, confined)
+	}
+
+	// A host that cannot fence keeps "gated" inside the marker's own styled run, in the mode's colour.
+	gated := newTestModelEng(t, &fakeEngine{confine: true}, confineOpts(degradedHost, domain.ModeAuto)).footerContent(120)
+	if run := markerStyle.Render(modeMarker(m.th, domain.ModeAuto) + " · " + gatedWord); !strings.Contains(gated, run) {
+		t.Errorf("footer does not carry %q as ONE styled run in the mode's own colour: %q", gatedWord, gated)
 	}
 
 	// /confine off through the real key path: the same model, the same width, one word different.
@@ -9128,22 +9141,25 @@ func TestTranscriptNeverScrollsSideways(t *testing.T) {
 // repeat both. They are one value now ([Model.footerModeSpan]), and this is the assertion that
 // keeps them one: the cells the span reports hold exactly the string it reports, in the real
 // rendered footer. Auto is the case that matters, because its blast-radius word is part of the same
-// marker and is painted in two tones.
+// marker and is painted in a tone of its own: "confined" and "unconfined" as runs split off the
+// marker's, "gated" inside it.
 func TestFooterModeMarkerSpanAgreesWithThePaintedCells(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		eng  *fakeEngine
+		info ConfinementInfo
 		mode domain.Mode
 		want string
 	}{
-		{"ask before", &fakeEngine{}, domain.ModeAskBefore, modeMarker(newTheme(scheme.Default()), domain.ModeAskBefore)},
-		{"auto confined", &fakeEngine{confine: true}, domain.ModeAuto, modeMarker(newTheme(scheme.Default()), domain.ModeAuto) + " · " + confinedWord},
-		{"auto unconfined", &fakeEngine{confine: false}, domain.ModeAuto, modeMarker(newTheme(scheme.Default()), domain.ModeAuto) + " · " + unconfinedWord},
+		{"ask before", &fakeEngine{}, capableHost, domain.ModeAskBefore, modeMarker(newTheme(scheme.Default()), domain.ModeAskBefore)},
+		{"auto confined", &fakeEngine{confine: true}, capableHost, domain.ModeAuto, modeMarker(newTheme(scheme.Default()), domain.ModeAuto) + " · " + confinedWord},
+		{"auto unconfined", &fakeEngine{confine: false}, capableHost, domain.ModeAuto, modeMarker(newTheme(scheme.Default()), domain.ModeAuto) + " · " + unconfinedWord},
+		{"auto gated", &fakeEngine{confine: true}, degradedHost, domain.ModeAuto, modeMarker(newTheme(scheme.Default()), domain.ModeAuto) + " · " + gatedWord},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			m := newTestModelEng(t, tc.eng, confineOpts(capableHost, tc.mode))
+			m := newTestModelEng(t, tc.eng, confineOpts(tc.info, tc.mode))
 
 			// Thirty columns is the case the fit changed: the marker used to drop whole there, and
 			// now the left run gives way to seat it — so the pointer must address its cells on a
