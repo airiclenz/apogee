@@ -86,12 +86,11 @@ type firingInputs struct {
 	// schedule.go) — because it is holding the answer, and a Firing must not spend a round trip
 	// re-asking the server the session is talking to (design call 4).
 	//
-	// The wire is the entry's protocol (ADR 0078) and apiPrefix its `api-prefix:` (""
-	// for `/v1`, `/` for none), passed so the one-shot beat dials the server the way a session's
-	// Monitor does; a session's own beat has nothing to dial and ignores both.
-	beat func(
-		ctx context.Context, endpoint, model, apiKey string, wire provider.Wire, apiPrefix string,
-	) heartbeat.Beat
+	// The dial is the bound entry's whole binding (bindingOfEntry) with the model this run
+	// resolved: its endpoint, key, protocol (ADR 0078), `api-prefix:` and forced
+	// `effort-dialect:`, so the one-shot beat dials the server the way a session's Monitor does —
+	// the same shape as fallbackLander.beat. A session's own beat has nothing to dial and ignores it.
+	beat func(ctx context.Context, dial upstreamBinding) heartbeat.Beat
 	// now is the Firing's clock: the instant the record id is minted from and the clock the runner
 	// stamps CreatedAt with (run.Spec.Now), so the id's timestamp prefix and the record's own
 	// timestamps come off ONE reading and can never disagree about the order two runs happened in.
@@ -369,24 +368,19 @@ func bindFiringConfig(in firingInputs) (firingBinding, error) {
 //
 // It serves the run's OWN server only: firingConfig beats it through here when no Driver hands over
 // a beat (firingInputs.beat). The Sub-agent server is a different box with its own endpoint, model
-// and key, and resolveFiringRouting beats it through that entry's own Monitor (bindingOfEntry)
-// rather than through here, because this signature carries no forced `effort-dialect:` — an
-// own-server beat reports what discovery detected, and firingConfig ranks the entry's forced
-// dialect over it by hand. It is a plain function rather than a seam: a test that wants a different
-// answer scripts the server it dials (internal/stubllm), or hands firingConfig a beat of its own.
+// and key, and resolveFiringRouting beats it through that entry's own binding. It is a plain
+// function rather than a seam: a test that wants a different answer scripts the server it dials
+// (internal/stubllm), or hands firingConfig a beat of its own.
 //
-// wire is the entry's protocol (ADR 0078), carried because the beat IS a discovery and discovery
-// differs per wire: the Monitor — built from the dial facts of these five arguments, like every
-// Monitor the host builds — is dialled with it so an anthropic entry is asked under its own headers
-// and never for a /props it does not serve. apiPrefix is the entry's `api-prefix:` for the same
-// reason: the models probe hangs off it, so a server with no `/v1` is asked where it answers.
-func observeServer(
-	ctx context.Context, endpoint, model, apiKey string, wire provider.Wire, apiPrefix string,
-) heartbeat.Beat {
-	binding := upstreamBinding{
-		Endpoint: endpoint, Model: model, APIKey: apiKey, Wire: string(wire), APIPrefix: apiPrefix,
-	}
-	return binding.Monitor().Beat(ctx)
+// dial is the bound entry's whole binding, and the beat IS a discovery through the Monitor its dial
+// facts build, like every Monitor the host builds: the protocol (ADR 0078) so an anthropic entry is
+// asked under its own headers and never for a /props it does not serve, the `api-prefix:` because
+// the models probe hangs off it, so a server with no `/v1` is asked where it answers, and the
+// forced `effort-dialect:` so the beat reports the dialect a session's Monitor on the same entry
+// reports (ADR 0083 part 4, amended 2026-12-11). firingConfig still ranks that forced dialect over
+// the beat by hand; the two agree.
+func observeServer(ctx context.Context, dial upstreamBinding) heartbeat.Beat {
+	return dial.Monitor().Beat(ctx)
 }
 
 // firingConfig composes the construction surface EVERY unattended run is driven from: one prompt,
@@ -434,8 +428,9 @@ func firingConfig(ctx context.Context, in firingInputs) (apogee.Config, firingRo
 	if observe == nil {
 		observe = observeServer
 	}
-	beat := observe(ctx, in.entry.Endpoint, spec.Model, apiKey, provider.WireFor(in.entry.Wire),
-		in.entry.APIPrefix)
+	dial := bindingOfEntry(in.entry, apiKey)
+	dial.Model = spec.Model
+	beat := observe(ctx, dial)
 
 	// A Firing on an entry that names no model — no `model:`, no `--model`, no APOGEE_MODEL — binds
 	// the model that beat saw the server serving, as a session's startup bind does (`apogee --help`:

@@ -56,3 +56,12 @@ candidate claimed, once it is measured against a key that actually arrives.
 > the ranking. One `internal/config` function turning the entry into engine-facing facts and
 > replacing the arrival-site ladders — the *Proposed* design above — stays denied; this is a
 > narrower reopen, so it is a dated amendment and no superseding ADR.
+
+> **Amended 2026-12-11 (review 2026-12-10 #9; plan `2026-12-11 - 00`, *Ratified design calls*).**
+> The four-argument `firingInputs.beat` seam no longer stands (owner, 2026-12-11): the Firing beat
+> seam and `observeServer` take `(ctx, upstreamBinding)` — the bound entry's whole binding
+> (`bindingOfEntry`) with the model the run resolved, its forced `effort-dialect:` included — the
+> same shape as `fallbackLander.beat`, so a Firing's one-shot beat reports the dialect a session's
+> Monitor on the same entry reports. `probe.Discover` takes the dial whole on the same terms
+> (that plan's item 5). The six arrival sites, the three `Resolve*` ranking ladders and the
+> hand-ranked `Config.EffortDialect` in `firingConfig` and `probeContextConfig` stand.

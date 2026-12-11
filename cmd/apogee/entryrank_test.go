@@ -23,7 +23,6 @@ import (
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/heartbeat"
 	"github.com/airiclenz/apogee/internal/platform"
-	"github.com/airiclenz/apogee/internal/provider"
 	"github.com/airiclenz/apogee/internal/session"
 )
 
@@ -497,7 +496,7 @@ func resolveUnattendedFiring(t *testing.T, s rankScenario) entryRanks {
 	return composeFiring(t, firingInputs{
 		opts:  s.options(),
 		entry: s.entry(),
-		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
+		beat: func(context.Context, upstreamBinding) heartbeat.Beat {
 			return beat
 		},
 	})
@@ -544,7 +543,7 @@ func resolveSessionFiring(t *testing.T, s rankScenario) entryRanks {
 		opts:   opts,
 		entry:  bound,
 		apiKey: binding.APIKey,
-		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
+		beat: func(context.Context, upstreamBinding) heartbeat.Beat {
 			return heartbeat.Beat{
 				State:         heartbeat.Up,
 				ActiveModel:   binding.Model,
@@ -740,7 +739,7 @@ func firingOnPrimary(t *testing.T, s rankScenario) (apogee.Config, firingInputs,
 		confiner: platform.NewDenyConfiner(),
 		mode:     domain.ModePlan,
 		recordID: rankRecordID,
-		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
+		beat: func(context.Context, upstreamBinding) heartbeat.Beat {
 			return heartbeat.Beat{State: heartbeat.Up, ActiveModel: rankPrimaryModel}
 		},
 	}

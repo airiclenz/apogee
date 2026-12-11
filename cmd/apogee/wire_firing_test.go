@@ -65,7 +65,7 @@ func firingRoots(t *testing.T) stateRoots {
 // would otherwise dial `box.example` for real and wait out the discovery timeout. It names the model
 // it serves because an unpinned Firing binds that model, and one that answered naming none is
 // refused before anything is composed.
-func firingBeat(context.Context, string, string, string, apiprovider.Wire, string) heartbeat.Beat {
+func firingBeat(context.Context, upstreamBinding) heartbeat.Beat {
 	return heartbeat.Beat{State: heartbeat.Up, ActiveModel: "beat-model"}
 }
 
@@ -538,6 +538,40 @@ func TestFiringConfigBeatsAnEntryOnItsAPIPrefix(t *testing.T) {
 	}
 }
 
+// A Firing on an entry that forces an `effort-dialect:` takes its one-shot beat (observeServer) on
+// the entry's whole binding, the forced dialect included, so the beat reports the dialect a
+// session's Monitor on the same entry reports. The server advertises no tell, so only the forced
+// dialect can put `openai` on the beat; the Config's dialect is not the claim, because firingConfig
+// ranks the forced dialect into it by hand whatever the beat says.
+func TestFiringConfigBeatsAnEntryOnItsEffortDialect(t *testing.T) {
+	srv := stubllm.New(t, stubllm.Script{Discovery: stubllm.Discovery{
+		Models: []stubllm.DiscoveredModel{{ID: "groq-model", ContextLength: 32000}},
+	}})
+
+	entry := config.ServerEntry{
+		Name: "groq", Endpoint: srv.URL, APIKey: "sk-groq", Model: "groq-model", EffortDialect: "openai",
+	}
+	_, routing, _, err := firingConfig(context.Background(), firingInputs{
+		opts:     config.Options{Bypass: true},
+		entry:    entry,
+		roots:    firingRoots(t),
+		confiner: fenceableHost,
+		mode:     domain.ModePlan,
+		recordID: "2026-12-11T10-00-00-firing",
+	})
+	if err != nil {
+		t.Fatalf("firingConfig: %v", err)
+	}
+
+	if !routing.Beat.State.Answered() {
+		t.Fatalf("beat state %v (failure %q); want the scripted server online", routing.Beat.State, routing.Beat.Failure)
+	}
+	if got := routing.Beat.EffortSupport.Dialect; got != domain.EffortDialectOpenAI {
+		t.Errorf("routing.Beat.EffortSupport.Dialect = %q; want the entry's forced %q — the nil seam must beat "+
+			"the entry on its whole binding", got, domain.EffortDialectOpenAI)
+	}
+}
+
 // Driver parity for the shipped skill source (ADR 0031): a Firing with no session to share builds
 // its own catalog from the resolved options, so BOTH skill gates must travel to it. Left out,
 // `use-shipped-skills` would reach the fresh Sources as its zero value — shipped off — and a
@@ -986,18 +1020,18 @@ func TestFiringConfigNamesNoScratchDirWithoutARoot(t *testing.T) {
 // Monitor), so a test with an opinion about that box scripts it (internal/stubllm). The `called` half carries the
 // claim that the primary beat is taken on EVERY Firing, whatever the entry pins.
 type stubBeat struct {
-	called    bool
-	calls     int
-	endpoints []string
-	beat      heartbeat.Beat
+	called      bool
+	calls       int
+	endpoints   []string
+	apiPrefixes []string
+	beat        heartbeat.Beat
 }
 
-func (s *stubBeat) discover(
-	_ context.Context, endpoint, _, _ string, _ apiprovider.Wire, _ string,
-) heartbeat.Beat {
+func (s *stubBeat) discover(_ context.Context, dial upstreamBinding) heartbeat.Beat {
 	s.called = true
 	s.calls++
-	s.endpoints = append(s.endpoints, endpoint)
+	s.endpoints = append(s.endpoints, dial.Endpoint)
+	s.apiPrefixes = append(s.apiPrefixes, dial.APIPrefix)
 	return s.beat
 }
 
@@ -1575,7 +1609,7 @@ func TestFiringConfigBeatsTheSubAgentServerOnItsOwnEndpoint(t *testing.T) {
 			Servers:         []config.ServerEntry{grunt},
 			SubAgentsServer: "grunt",
 		},
-		entry:    config.ServerEntry{Name: "box", Endpoint: "http://box.example/v1", Model: "box-model"},
+		entry:    config.ServerEntry{Name: "box", Endpoint: "http://box.example/v1", Model: "box-model", APIPrefix: "/"},
 		apiKey:   "sk-test",
 		roots:    firingRoots(t),
 		confiner: fenceableHost,
@@ -1589,6 +1623,9 @@ func TestFiringConfigBeatsTheSubAgentServerOnItsOwnEndpoint(t *testing.T) {
 
 	if got := primary.endpoints; !slices.Equal(got, []string{"http://box.example/v1"}) {
 		t.Errorf("the primary beat saw %v; want exactly the run's own endpoint", got)
+	}
+	if got := primary.apiPrefixes; !slices.Equal(got, []string{"/"}) {
+		t.Errorf("the primary beat was dialled under api-prefix %q; want exactly the run's own %q", got, "/")
 	}
 	if routing.target == nil {
 		t.Fatal("the composer resolved no target; the fixture no longer sets up a routed run")

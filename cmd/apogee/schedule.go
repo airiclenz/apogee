@@ -12,7 +12,6 @@ import (
 	"github.com/airiclenz/apogee/internal/heartbeat"
 	"github.com/airiclenz/apogee/internal/notice"
 	"github.com/airiclenz/apogee/internal/probe"
-	"github.com/airiclenz/apogee/internal/provider"
 	"github.com/airiclenz/apogee/internal/reactions"
 	"github.com/airiclenz/apogee/internal/run"
 	"github.com/airiclenz/apogee/internal/schedule"
@@ -175,9 +174,9 @@ func (w scheduleWiring) fire(ctx context.Context, f schedule.Firing) (schedule.O
 		now: clockNow(tuiScheduleClock),
 		// The session's OWN observation of the server it is bound to, handed over as the seam the
 		// composer would otherwise probe through, so no Firing raised here spends a round trip on
-		// facts this session is already holding (design call 4). The endpoint, model and key it is
-		// offered are this Firing's own and go unread: the answers are about the server the SESSION
-		// is on, which is the same one.
+		// facts this session is already holding (design call 4). The binding it is offered is this
+		// Firing's own and goes unread: the answers are about the server the SESSION is on, which is
+		// the same one.
 		//
 		// It carries the width this session resolves and the effort wire shape its own heartbeat
 		// observed (ADR 0060) — the session and its Firing are on one server, so the dialect it saw
@@ -198,7 +197,7 @@ func (w scheduleWiring) fire(ctx context.Context, f schedule.Firing) (schedule.O
 		// an unpinned Firing binds exactly as the session's own rebind does — pin, else observed (ADR
 		// 0024 decision 6, amended 2026-10-08) — and 0 until a beat has named one, which leaves it
 		// unknown.
-		beat: func(context.Context, string, string, string, provider.Wire, string) heartbeat.Beat {
+		beat: func(context.Context, upstreamBinding) heartbeat.Beat {
 			state, failure := w.upstream.verdict()
 			return heartbeat.Beat{
 				State:         state,

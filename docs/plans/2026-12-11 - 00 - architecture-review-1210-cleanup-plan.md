@@ -109,7 +109,10 @@ Depends on item 2.
 - `grep -rn 'OverrideApplied' --include=*.go --include=*.md internal docs/design docs/manual` prints nothing
 **Commit:** `docs(confinement): name gitlogin as the confined git login's owner`
 
-## 4. The Firing beat seam takes the binding
+## 4. The Firing beat seam takes the binding — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): probecontext_test.go, wire_config_test.go and wire_firing_secrets_test.go needed no edit — they pass `firingBeat` by name, whose signature changed in wire_firing_test.go.
+NOTES (2026-12-11): TestFiringConfigBeatsTheSubAgentServerOnItsOwnEndpoint's primary entry now names `api-prefix: /` so the new stubBeat.apiPrefixes record is asserted against a non-empty prefix beside the existing endpoint assertion.
 
 **What:**
 **Goal:** `firingInputs.beat` and `observeServer` take `(ctx, upstreamBinding)` and return a `heartbeat.Beat`, the same shape as `fallbackLander.beat`; a nil seam beats the entry on its full binding, its `EffortDialect` included; ADR 0083 part 4 carries a dated amendment lifting "the four-argument `firingInputs.beat` seam stands".
