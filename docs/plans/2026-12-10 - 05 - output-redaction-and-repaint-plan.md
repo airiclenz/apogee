@@ -54,7 +54,7 @@
 - 6 (re-check): guard folded — the full-walk signal excludes renderView's own prune; a watch swap needs no signal (forgetPaintedFrame)
 - 10 (re-check): guard folded — same signal wording as item 6; a head on one side only is a changed run; mutation script hosted on a newModel Model; Workflow-retry and delegation-fold tests
 
-## 1. Record output redaction as an amendment to ADR 0076 D8
+## 1. Record output redaction as an amendment to ADR 0076 D8 — ✅ DONE (2026-12-11)
 
 **What:**
 **Goal:** `capcom know show adr-0076-amend-1210` states the ratified redaction calls of this plan's header (outputs, secret set, 8-character minimum, marker, not a Floor guard, on under Bypass, where in the pipeline: after a tool's result is produced and before post-tool-result reactions, the conversation, the session record and events), and ADR 0076's Status line and reading-order list name it.
