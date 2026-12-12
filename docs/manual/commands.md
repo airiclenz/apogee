@@ -621,8 +621,20 @@ When no directory on the way up holds a marker, `run_tests` looks for JavaScript
 directory on exactly those files, with a filter passed as `--test-name-pattern`. A file `path` runs
 only when that file is one of them. A marker still wins wherever it sits on the way up, and a
 `package.json` there or above that names jest, vitest or mocha keeps node out, because those
-suites need their own runner. With neither markers nor test files, the refusal names each
-directory it searched, nearest first.
+suites need their own runner.
+
+Python test files at `path` itself — `test_*.py` or `*_test.py`, again only there — run under
+`pytest`, handed exactly those files, when `pytest` is on your PATH. Without it they run under the
+standard library's unittest: `python3 -m unittest discover -s . -p 'test*.py'` (or `-p '*_test.py'`,
+whichever naming the files use; one run each when both appear, and a file `path` is its own
+pattern), on the first of `python3` and `python` that answers a version check — the same choice
+`python_exec` makes. A filter is passed as `-k` to either. A unittest run that reports
+`Ran 0 tests` is not a pass: the result says no tests were collected.
+
+With neither markers nor test files, the refusal names each directory it searched, nearest first,
+and sends the model to terminal. When it can see test files it will not run — a file `path` that
+is not one of them, or a suite on jest, vitest or mocha — it names the terminal command for those
+files instead, such as `npx jest a.test.js`.
 
 **What the read tools may read.** The roots those tools accept are the workspace, the session's
 scratch directory, the skill libraries, and — when `go` is on your PATH — the Go toolchain's own two

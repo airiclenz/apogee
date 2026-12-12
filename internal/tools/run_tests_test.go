@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -526,6 +527,387 @@ func TestRunTestsMissingNodeNamesTheTestFiles(t *testing.T) {
 	}
 }
 
+// pythonLook is a PATH lookup that finds exactly the named programs, each at its own absolute path
+// outside any workspace, and nothing else — the per-name answer fakeLook cannot give, so a test can
+// leave pytest off PATH while python3 is on it.
+func pythonLook(t *testing.T, names ...string) func(string) (string, error) {
+	t.Helper()
+	dir := t.TempDir()
+	return func(name string) (string, error) {
+		if slices.Contains(names, name) {
+			return filepath.Join(dir, name), nil
+		}
+		return "", exec.ErrNotFound
+	}
+}
+
+// recordingRunHost returns the real host with its run recording every spec it is handed — the
+// interpreter version probe included — and answering each with answer(spec).
+func recordingRunHost(t *testing.T, answer func(subprocess.SubprocessSpec) subprocess.SubprocessResult) (execHost, *[]subprocess.SubprocessSpec) {
+	t.Helper()
+	h := defaultExecHost()
+	var specs []subprocess.SubprocessSpec
+	var mu sync.Mutex
+	h.run = func(_ context.Context, spec subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		specs = append(specs, spec)
+		return answer(spec), nil
+	}
+	return h, &specs
+}
+
+// testRuns returns the specs a recording host saw that are not interpreter version probes — the
+// test runs themselves, in order.
+func testRuns(specs []subprocess.SubprocessSpec) []subprocess.SubprocessSpec {
+	var runs []subprocess.SubprocessSpec
+	for _, spec := range specs {
+		if !isPythonVersionProbe(spec) {
+			runs = append(runs, spec)
+		}
+	}
+	return runs
+}
+
+// TestRunTestsRunsPythonOnMarkerlessTestFiles pins the Python half of the second pass: with no marker
+// up to the root, test_*.py and *_test.py files in the start directory run under pytest, handed by
+// name, when pytest is on PATH — and otherwise under `<python> -m unittest discover`, whose one -p
+// pattern is picked from the files seen (a file target is its own pattern; both naming shapes get one
+// run each), with the interpreter from python_exec's select-and-probe step.
+func TestRunTestsRunsPythonOnMarkerlessTestFiles(t *testing.T) {
+	t.Parallel()
+
+	unittest := func(extra ...string) []string { return append([]string{"-m", "unittest", "discover"}, extra...) }
+	cases := []struct {
+		name      string
+		files     map[string]string
+		path      string
+		filter    string
+		onPath    []string
+		failProbe string // the interpreter whose version probe exits non-zero
+		wantDir   string
+		wantProg  string // the program each run launches, by name
+		wantRuns  [][]string
+	}{
+		{
+			name:     "a pytest config above beats test files nearer",
+			files:    map[string]string{"a/b/pytest.ini": "", "a/b/c/d/test_y.py": ""},
+			path:     "a/b/c/d",
+			onPath:   []string{"pytest", "python3"},
+			wantDir:  "a/b",
+			wantProg: "pytest",
+			wantRuns: [][]string{{"c/d"}},
+		},
+		{
+			name:     "test_*.py files run under pytest by name",
+			files:    map[string]string{"test_b.py": "", "test_a.py": "", "conftest.py": "", "helpers.py": "", "sub/test_c.py": ""},
+			onPath:   []string{"pytest", "python3"},
+			wantProg: "pytest",
+			wantRuns: [][]string{{"test_a.py", "test_b.py"}},
+		},
+		{
+			name:     "*_test.py files run under pytest, filtered with -k",
+			files:    map[string]string{"web/a_test.py": ""},
+			path:     "web",
+			filter:   "adds",
+			onPath:   []string{"pytest", "python3"},
+			wantDir:  "web",
+			wantProg: "pytest",
+			wantRuns: [][]string{{"-k", "adds", "a_test.py"}},
+		},
+		{
+			name:     "with no pytest, test_*.py files run under unittest with test*.py",
+			files:    map[string]string{"test_a.py": "", "conftest.py": ""},
+			onPath:   []string{"python3"},
+			wantProg: "python3",
+			wantRuns: [][]string{unittest("-s", ".", "-p", "test*.py")},
+		},
+		{
+			name:     "with no pytest, *_test.py files run under unittest with *_test.py and -k",
+			files:    map[string]string{"web/a_test.py": ""},
+			path:     "web",
+			filter:   "adds",
+			onPath:   []string{"python3"},
+			wantDir:  "web",
+			wantProg: "python3",
+			wantRuns: [][]string{unittest("-k", "adds", "-s", ".", "-p", "*_test.py")},
+		},
+		{
+			name:     "both naming shapes get one unittest run per pattern",
+			files:    map[string]string{"test_a.py": "", "b_test.py": ""},
+			onPath:   []string{"python3"},
+			wantProg: "python3",
+			wantRuns: [][]string{unittest("-s", ".", "-p", "test*.py"), unittest("-s", ".", "-p", "*_test.py")},
+		},
+		{
+			name:     "a file target is its own -p pattern",
+			files:    map[string]string{"web/test_a.py": "", "web/test_b.py": ""},
+			path:     "web/test_b.py",
+			onPath:   []string{"python3"},
+			wantDir:  "web",
+			wantProg: "python3",
+			wantRuns: [][]string{unittest("-s", ".", "-p", "test_b.py")},
+		},
+		{
+			name:     "a file target runs alone under pytest too",
+			files:    map[string]string{"test_a.py": "", "test_b.py": ""},
+			path:     "test_a.py",
+			onPath:   []string{"pytest"},
+			wantProg: "pytest",
+			wantRuns: [][]string{{"test_a.py"}},
+		},
+		{
+			name:      "an interpreter whose probe fails is skipped for the next",
+			files:     map[string]string{"test_a.py": ""},
+			onPath:    []string{"python3", "python"},
+			failProbe: "python3",
+			wantProg:  "python",
+			wantRuns:  [][]string{unittest("-s", ".", "-p", "test*.py")},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, specs := recordingRunHost(t, func(spec subprocess.SubprocessSpec) subprocess.SubprocessResult {
+				if isPythonVersionProbe(spec) && filepath.Base(spec.Argv[0]) == tc.failProbe {
+					return failedProbeAnswer
+				}
+				if isPythonVersionProbe(spec) {
+					return pythonVersionAnswer(3, 12)
+				}
+				return subprocess.SubprocessResult{}
+			})
+			h.look = pythonLook(t, tc.onPath...)
+			args := map[string]any{}
+			if tc.path != "" {
+				args["path"] = tc.path
+			}
+			if tc.filter != "" {
+				args["filter"] = tc.filter
+			}
+
+			root := writeProject(t, tc.files)
+			res := runTestsCallOn(t, root, h, args)
+
+			runs := testRuns(*specs)
+			if len(runs) != len(tc.wantRuns) {
+				t.Fatalf("got %d runs, want %d: %q", len(runs), len(tc.wantRuns), res.Content)
+			}
+			for i, run := range runs {
+				if got := filepath.Base(run.Argv[0]); got != tc.wantProg {
+					t.Errorf("run %d launches %q, want %q", i, got, tc.wantProg)
+				}
+				if want := filepath.Join(root, filepath.FromSlash(tc.wantDir)); run.Dir != want {
+					t.Errorf("run %d spec.Dir = %q, want %q", i, run.Dir, want)
+				}
+				if got := run.Argv[1:]; !slices.Equal(got, tc.wantRuns[i]) {
+					t.Errorf("run %d argv after the program = %q, want %q", i, got, tc.wantRuns[i])
+				}
+			}
+		})
+	}
+}
+
+// TestRunTestsUnittestFooterQuotesThePattern pins the rerun the closing note names for a unittest
+// run: the -p pattern is a glob, so it is quoted for the platform shell — pasted bare, the shell would
+// expand it against the directory before unittest ever saw it — and the two runs of a directory with
+// both naming shapes are both named, their results joined under one summed tally.
+func TestRunTestsUnittestFooterQuotesThePattern(t *testing.T) {
+	t.Parallel()
+	h, _ := recordingRunHost(t, func(spec subprocess.SubprocessSpec) subprocess.SubprocessResult {
+		if isPythonVersionProbe(spec) {
+			return pythonVersionAnswer(3, 12)
+		}
+		return subprocess.SubprocessResult{CombinedOutput: "..\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nOK\n"}
+	})
+	h.look = pythonLook(t, "python3")
+
+	res := runTestsCallOn(t, writeProject(t, map[string]string{"test_a.py": "", "b_test.py": ""}), h, nil)
+
+	quote := h.shell.Quote
+	wantCommand := "python3 -m unittest discover -s . -p " + quote("test*.py") + "; python3 -m unittest discover -s . -p " + quote("*_test.py")
+	if res.IsError {
+		t.Fatalf("two passing runs must pass: %q", res.Content)
+	}
+	if want := "run `" + wantCommand + "` with terminal for the full log]"; !strings.HasSuffix(res.Content, want) {
+		t.Errorf("closing note = %q, want it to end %q", res.Content, want)
+	}
+	if !strings.Contains(res.Content, "Ran 4 tests: OK; OK") {
+		t.Errorf("the joined runs' tally must be summed: %q", res.Content)
+	}
+}
+
+// TestRunTestsUnittestRunCollectingNothingIsNotAPass pins that a unittest run reporting no tests —
+// "Ran 0 tests … OK" with exit 0 before Python 3.12, "NO TESTS RAN" with exit 5 from it on — is no
+// evidence the suite passes: the result says no tests were collected and points at terminal.
+func TestRunTestsUnittestRunCollectingNothingIsNotAPass(t *testing.T) {
+	t.Parallel()
+
+	for name, ran := range map[string]subprocess.SubprocessResult{
+		"OK with exit 0":       {CombinedOutput: "\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nOK\n"},
+		"NO TESTS RAN, exit 5": {CombinedOutput: "\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nNO TESTS RAN\n", ExitCode: 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := recordingRunHost(t, func(spec subprocess.SubprocessSpec) subprocess.SubprocessResult {
+				if isPythonVersionProbe(spec) {
+					return pythonVersionAnswer(3, 12)
+				}
+				return ran
+			})
+			h.look = pythonLook(t, "python3")
+
+			res := runTestsCallOn(t, writeProject(t, map[string]string{"test_a.py": ""}), h, nil)
+
+			if !res.IsError {
+				t.Errorf("a run that collected no tests must not pass: %q", res.Content)
+			}
+			if want := "NO TESTS (python -m unittest) — no tests were collected\n"; !strings.HasPrefix(res.Content, want) {
+				t.Errorf("result = %q, want it to start %q", res.Content, want)
+			}
+			if !strings.Contains(res.Content, "use terminal to run this project's own test command") {
+				t.Errorf("the result must point at terminal: %q", res.Content)
+			}
+		})
+	}
+}
+
+// TestRunTestsUnittestSkipsConftest runs the unittest fallback on a real interpreter: a conftest.py
+// beside the tests imports pytest, which is absent here by construction, so a -p pattern that matched
+// it would turn a passing suite into an import error.
+func TestRunTestsUnittestSkipsConftest(t *testing.T) {
+	t.Parallel()
+	realPython(t)
+	h := defaultExecHost()
+	h.look = func(name string) (string, error) {
+		if name == "pytest" {
+			return "", exec.ErrNotFound
+		}
+		return exec.LookPath(name)
+	}
+	root := writeProject(t, map[string]string{
+		"conftest.py": "import pytest_is_not_installed_here\n",
+		"test_a.py":   "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, 1)\n",
+	})
+
+	res := runTestsCallOn(t, root, h, nil)
+
+	if res.IsError || !strings.HasPrefix(res.Content, "PASS (python -m unittest)\nRan 1 test: OK") {
+		t.Errorf("the suite must pass without importing conftest.py: %q", res.Content)
+	}
+}
+
+// TestRunTestsPythonDegradesGracefully pins the Python second pass's unavailable and refused results:
+// the fall-through runs from pytest to unittest only, so pytest and every interpreter missing — or
+// every interpreter failing its probe — reports unittest not available, naming the test files that
+// selected it; and a runner the model can write is refused as itself, never fallen through.
+func TestRunTestsPythonDegradesGracefully(t *testing.T) {
+	t.Parallel()
+
+	const unavailable = `python -m unittest not available: the test files found in web select python -m unittest, ` +
+		`but no usable Python interpreter was found on PATH (looked for python3, python)`
+	t.Run("pytest and python both missing", func(t *testing.T) {
+		t.Parallel()
+		root := writeProject(t, map[string]string{"web/test_a.py": ""})
+		res := runTestsCallOn(t, root, fakeLookHost(false, ""), map[string]any{"path": "web"})
+		if !res.IsError || res.Content != unavailable {
+			t.Errorf("result = %q (error %v), want %q", res.Content, res.IsError, unavailable)
+		}
+	})
+	t.Run("every interpreter fails its probe", func(t *testing.T) {
+		t.Parallel()
+		h, specs := recordingRunHost(t, func(subprocess.SubprocessSpec) subprocess.SubprocessResult { return failedProbeAnswer })
+		h.look = pythonLook(t, "python3", "python")
+		res := runTestsCallOn(t, writeProject(t, map[string]string{"web/test_a.py": ""}), h, map[string]any{"path": "web"})
+		if !res.IsError || res.Content != unavailable {
+			t.Errorf("result = %q (error %v), want %q", res.Content, res.IsError, unavailable)
+		}
+		if runs := testRuns(*specs); len(runs) != 0 {
+			t.Errorf("no test run may start, got %q", runs[0].Argv)
+		}
+	})
+	t.Run("a pytest inside the workspace is refused, not fallen through", func(t *testing.T) {
+		t.Parallel()
+		root := writeProject(t, map[string]string{"test_a.py": "", ".venv/bin/pytest": ""})
+		h, specs := recordingRunHost(t, func(subprocess.SubprocessSpec) subprocess.SubprocessResult { return subprocess.SubprocessResult{} })
+		h.look = func(name string) (string, error) {
+			if name == "pytest" {
+				return filepath.Join(root, ".venv", "bin", "pytest"), nil
+			}
+			return pythonLook(t, "python3")(name)
+		}
+		res := runTestsCallOn(t, root, h, nil)
+		if !res.IsError || strings.Contains(res.Content, "not available") || !strings.Contains(res.Content, ".venv") {
+			t.Errorf("want the fence's refusal naming the planted pytest, got %q", res.Content)
+		}
+		if len(*specs) != 0 {
+			t.Errorf("nothing may run, got %q", (*specs)[0].Argv)
+		}
+	})
+}
+
+// TestRunTestsRefusalSuggestsACommandForTheFilesItSees pins the refusal's closing sentence when the
+// start directory holds test files the second pass would not run: a file target that is not one of
+// them, or a JavaScript suite on jest, vitest or mocha. The model is handed the terminal command for
+// those files — with the workdir it needs — instead of only "run this project's own test command".
+func TestRunTestsRefusalSuggestsACommandForTheFilesItSees(t *testing.T) {
+	t.Parallel()
+
+	quote := defaultExecHost().shell.Quote
+	cases := []struct {
+		name  string
+		files map[string]string
+		path  string
+		want  string
+	}{
+		{
+			name:  "a non-test file target beside Python test files",
+			files: map[string]string{"notes.py": "", "test_a.py": ""},
+			path:  "notes.py",
+			want:  "Use terminal to run the test files in the workspace root: `python3 -m unittest discover -s . -p " + quote("test*.py") + "`.",
+		},
+		{
+			name:  "a non-test file target beside JavaScript test files",
+			files: map[string]string{"web/notes.js": "", "web/a.test.js": ""},
+			path:  "web/notes.js",
+			want:  "Use terminal to run the test files in web: `node --test --test-reporter=tap a.test.js` (workdir web).",
+		},
+		{
+			name:  "a jest suite one searched directory up",
+			files: map[string]string{"package.json": `{"devDependencies":{"jest":"29"}}`, "web/a.test.js": ""},
+			path:  "web",
+			want:  "Use terminal to run the test files in web: `npx jest a.test.js` (workdir web).",
+		},
+		{
+			name:  "a vitest suite",
+			files: map[string]string{"package.json": `{"dependencies":{"vitest":"1"}}`, "a.test.js": "", "b.test.js": ""},
+			want:  "Use terminal to run the test files in the workspace root: `npx vitest run a.test.js b.test.js`.",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, captured := capturedRunHost(t)
+			h.look = fakeLook(true, filepath.Join(t.TempDir(), "runner"))
+			var args map[string]any
+			if tc.path != "" {
+				args = map[string]any{"path": tc.path}
+			}
+
+			res := runTestsCallOn(t, writeProject(t, tc.files), h, args)
+
+			if len(captured.Argv) != 0 {
+				t.Fatalf("no runner may start, got argv %q", captured.Argv)
+			}
+			if !res.IsError || !strings.HasPrefix(res.Content, "no test runner detected in ") || !strings.HasSuffix(res.Content, ". "+tc.want) {
+				t.Errorf("refusal =\n%q\nwant it to end\n%q", res.Content, tc.want)
+			}
+		})
+	}
+}
+
 // TestRunTestsRefusesABadPathBeforeDetection pins the order: detection starts FROM the path, so a
 // path that is not there is refused as itself — never reported as a project with no runner, which
 // would send the model looking for a marker instead of fixing its path.
@@ -600,7 +982,8 @@ func TestRunTestsNoMarkerIsAnErrorNamingTheMarkers(t *testing.T) {
 			"pytest.ini, or a pyproject.toml carrying a [tool.pytest…] section (pytest); " +
 			`package.json with a "test" script (npm test); and, in ` + start + " itself, " +
 			"JavaScript test files named *.test.js, *.test.mjs or *_test.js, or .js files in test/, " +
-			"when no package.json names jest, vitest or mocha (node --test). " +
+			"when no package.json names jest, vitest or mocha (node --test); " +
+			"Python test files named test_*.py or *_test.py (pytest, else python -m unittest). " +
 			"Use terminal to run this project's own test command."
 	}
 	cases := []struct {
@@ -695,12 +1078,12 @@ func TestRunTestsCommandConstructionPerRunner(t *testing.T) {
 			target: testTarget{path: "src/x.test.js", isFile: true}, want: []string{"test", "--", "src/x.test.js"},
 		},
 		{
-			name: "node: the matched files follow the TAP reporter", runner: nodeTestRunner.runner,
+			name: "node: the matched files follow the TAP reporter", runner: nodeTestRunner.runners[0],
 			target: testTarget{files: []string{"a.test.js", "test/b.js"}},
 			want:   []string{"--test", "--test-reporter=tap", "a.test.js", "test/b.js"},
 		},
 		{
-			name: "node: filter maps to --test-name-pattern", runner: nodeTestRunner.runner,
+			name: "node: filter maps to --test-name-pattern", runner: nodeTestRunner.runners[0],
 			target: testTarget{files: []string{"a.test.js"}}, filter: "adds",
 			want: []string{"--test", "--test-reporter=tap", "--test-name-pattern=adds", "a.test.js"},
 		},
@@ -1117,8 +1500,25 @@ func TestRunTestsCondensesRunnerReportedCounts(t *testing.T) {
 			want:   []string{"Tests:       1 failed, 2 passed, 3 total", "● adds numbers", "expected 1 to equal 2"},
 		},
 		{
+			name:   "unittest quotes its summed Ran tally and the exception under each FAIL head",
+			runner: unittestRunner,
+			output: "F.\n======================================================================\nFAIL: test_add (test_x.T.test_add)\n" +
+				"----------------------------------------------------------------------\nTraceback (most recent call last):\n" +
+				"  File \"/w/test_x.py\", line 5, in test_add\n    self.assertEqual(1, 2)\nAssertionError: 1 != 2\n\n" +
+				"----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nFAILED (failures=1)\n" +
+				"E\n======================================================================\nERROR: test_y (y_test.T.test_y)\n" +
+				"----------------------------------------------------------------------\nTraceback (most recent call last):\n" +
+				"  File \"/w/y_test.py\", line 5, in test_y\n    boom()\nNameError: name 'boom' is not defined\n\n" +
+				"----------------------------------------------------------------------\nRan 1 test in 0.001s\n\nFAILED (errors=1)\n",
+			want: []string{
+				"Ran 3 tests: FAILED (failures=1); FAILED (errors=1)",
+				"FAIL: test_add (test_x.T.test_add)\nAssertionError: 1 != 2\n",
+				"ERROR: test_y (y_test.T.test_y)\nNameError: name 'boom' is not defined\n",
+			},
+		},
+		{
 			name:   "node quotes its TAP tally and its not ok blocks",
-			runner: nodeTestRunner.runner,
+			runner: nodeTestRunner.runners[0],
 			output: "TAP version 13\n# Subtest: adds\nnot ok 1 - adds\n  ---\n  error: 'expected 1 to equal 2'\n  ...\n" +
 				"# Subtest: subtracts\nok 2 - subtracts\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 1\n",
 			want: []string{"tests 2, pass 1, fail 1", "not ok 1 - adds", "error: 'expected 1 to equal 2'"},
@@ -1189,7 +1589,7 @@ func TestRunTestsCapHoldsAgainstAnOversizedFilter(t *testing.T) {
 	t.Parallel()
 
 	filter := strings.Repeat("T", 20000)
-	display := displayCommand(goTestRunner, goTestRunner.args(testTarget{}, filter))
+	display := displayCommand(defaultExecHost().shell.Quote, "go", goTestRunner.args(testTarget{}, filter))
 	got := condenseTestOutput(goTestRunner, display, "", subprocess.SubprocessResult{CombinedOutput: "ok\n", ExitCode: 0}, runTestsTimeout)
 
 	assertUnderCap(t, got)

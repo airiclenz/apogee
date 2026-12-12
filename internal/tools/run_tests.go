@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,9 +46,12 @@ import (
 // A walk that reaches the workspace root with no marker is followed by a SECOND pass
 // (2026-12-12): fileTestRunners, a separate list consulted only then, looks for test files in the
 // start directory alone — JavaScript test files ⇒ `node --test`, handed exactly the files it
-// matched and run from that directory. The marker walk keeps its precedence: a marker anywhere on
-// the way up, a package.json test script included, beats test files nearer, so the second pass
-// only ever turns a refusal into a run.
+// matched; Python test files ⇒ `pytest` on those files, or, with no pytest on PATH,
+// `<python> -m unittest discover` with a `-p` pattern picked from them — each run from that
+// directory. The marker walk keeps its precedence: a marker anywhere on the way up, a package.json
+// test script included, beats test files nearer, so the second pass only ever turns a refusal
+// into a run. A refusal that can still see test files it would not run (a file target that is not
+// one of them, a suite on jest, vitest or mocha) names the terminal command for them.
 //
 // It is a SubprocessTool with terminal's disposition (not read-only: a test suite runs the
 // project's own code, which writes): the dispatch disposition confines it in Auto and gates
@@ -93,7 +97,7 @@ var runTestsSpec = toolSpec{
 	// rather than to a second run_tests call that returns the same summary. It also says WHERE
 	// detection looks and where the runner runs (2026-11-05), so a model testing a project in a
 	// subdirectory passes that directory as path instead of falling back to terminal.
-	description: "Run the project's test suite and get a CONDENSED summary — never the full log. The runner is detected from project markers at path or the nearest directory above it (up to the workspace root): go.mod ⇒ 'go test', pytest.ini or a pyproject.toml pytest section ⇒ 'pytest', package.json with a test script ⇒ 'npm test'. It runs from the directory holding the marker. With no marker up to the root, JavaScript test files at path itself (*.test.js, *.test.mjs, *_test.js, or .js files in test/) ⇒ 'node --test' on exactly those files, run from that directory — unless a package.json there or above names jest, vitest or mocha. The result gives PASS/FAIL, the counts the runner reports, and the first failing tests with their first error lines, capped at 8 KB. Use terminal when you need the complete output.",
+	description: "Run the project's test suite and get a CONDENSED summary — never the full log. The runner is detected from project markers at path or the nearest directory above it (up to the workspace root): go.mod ⇒ 'go test', pytest.ini or a pyproject.toml pytest section ⇒ 'pytest', package.json with a test script ⇒ 'npm test'. It runs from the directory holding the marker. With no marker up to the root, JavaScript test files at path itself (*.test.js, *.test.mjs, *_test.js, or .js files in test/) ⇒ 'node --test' on exactly those files — unless a package.json there or above names jest, vitest or mocha — and Python test files at path itself (test_*.py, *_test.py) ⇒ 'pytest' on those files, else 'python -m unittest discover', each run from that directory. The result gives PASS/FAIL, the counts the runner reports, and the first failing tests with their first error lines, capped at 8 KB. Use terminal when you need the complete output.",
 	// The timeout_seconds description is RENDERED from this tool's own default and
 	// internal/subprocess's ceiling, never restated by hand: the numbers the model is told are
 	// the numbers the run actually applies, so a resized budget cannot leave the advertised one
@@ -102,7 +106,7 @@ var runTestsSpec = toolSpec{
   "type": "object",
   "properties": {
     "path": {"type": "string", "description": "Optional subtree to test, relative to the workspace root (default: the whole project). The runner is detected at this path or the nearest directory above it that holds a marker; it runs from that directory and is handed this path relative to it, in its own native form"},
-    "filter": {"type": "string", "description": "Optional test-name pattern, mapped to the detected runner's own filter flag (go: -run, pytest: -k, npm: -t, node: --test-name-pattern)"},
+    "filter": {"type": "string", "description": "Optional test-name pattern, mapped to the detected runner's own filter flag (go: -run, pytest: -k, npm: -t, node: --test-name-pattern, unittest: -k)"},
     "timeout_seconds": {"type": "integer", "description": "Optional timeout in seconds for the whole run (default %d, max %d). Raise it when the suite is slow rather than re-running a timed-out one"}
   }
 }`,
@@ -135,9 +139,14 @@ func runTestsBudget(requested int) time.Duration {
 type testRunner struct {
 	// name is the runner as the model is told about it, and what the verdict line states.
 	name string
-	// program is the executable probed on PATH.
+	// program is the executable probed on PATH. It is empty for a python runner.
 	program string
+	// python reports that the program is a Python interpreter, picked by the select-and-probe step
+	// python_exec shares (selectPythonInterpreter) rather than looked up by one name; args follow
+	// the interpreter.
+	python bool
 	// marker is the sentence naming what detection looked for, quoted back when nothing matched.
+	// It is empty for a second-pass runner, whose fileTestRunner carries that sentence.
 	marker string
 	// detect reports whether this runner's marker is present in dir — a workspace-relative slash
 	// path, "" for the root — read through the fence of the workspace at root. It is nil for a
@@ -145,14 +154,50 @@ type testRunner struct {
 	detect func(root, dir string) bool
 	// args builds the argv AFTER the program for an optional target — the call's path, rebased
 	// onto the marker directory — and an optional test-name filter, each in this runner's native
-	// spelling.
+	// spelling. A runner that sets runs leaves it nil.
 	args func(target testTarget, filter string) []string
+	// runs, when set, stands in for args: one argv per run, for a runner whose single invocation
+	// cannot cover every file it was handed (unittest's -p takes one pattern). The runs share the
+	// call's budget and their results are read as one (RunTests.runAll).
+	runs func(target testTarget, filter string) [][]string
 	// failureHead reports whether a line announces a failing test — the anchor a condensed
 	// failure block starts at.
 	failureHead func(line string) bool
+	// failureDetail, when set, reports whether a line under a failure headline belongs to that
+	// failure — for a runner that does not indent its failure's message (unittest prints the
+	// exception at the margin, below the traceback). Nil means the indentation rule
+	// (collectFailureBlocks).
+	failureDetail func(line string) bool
 	// summary returns the runner's OWN tally line when it prints one, else "". A runner that
 	// reports no counts (go test) leaves this nil and the condenser derives one.
 	summary func(out string) string
+	// collectedNone, when set, reports that the output says the run collected no tests at all —
+	// which the result reports as no tests collected rather than as a pass.
+	collectedNone func(out string) bool
+}
+
+// argvs returns the argv of each run, after the program, for a target and a filter: runs's when
+// the runner sets it, else args's single one.
+func (r testRunner) argvs(target testTarget, filter string) [][]string {
+	if r.runs != nil {
+		return r.runs(target, filter)
+	}
+	return [][]string{r.args(target, filter)}
+}
+
+// noTestsCollected reports that a finished run collected no tests — a non-pass, whatever its exit
+// code. A run cut short by its timeout never counts: it did not get to say.
+func (r testRunner) noTestsCollected(res subprocess.SubprocessResult) bool {
+	return !res.TimedOut && r.collectedNone != nil && r.collectedNone(res.CombinedOutput)
+}
+
+// isFailureDetail reports whether line, under a failure headline, belongs to that failure:
+// failureDetail's answer when the runner sets one, else whether the runner indented it.
+func (r testRunner) isFailureDetail(line string) bool {
+	if r.failureDetail != nil {
+		return r.failureDetail(line)
+	}
+	return isIndented(line)
 }
 
 // testTarget is the part of the project a run is pointed at, as the runner started in the
@@ -241,11 +286,15 @@ var npmTestRunner = testRunner{
 	summary:     npmSummary,
 }
 
-// fileTestRunner is a runner of the second pass: one found by the test files in the start
-// directory rather than by a marker, consulted only after the marker walk reached the workspace
-// root with nothing. Its runner's marker field holds the sentence naming the files looked for.
+// fileTestRunner is an entry of the second pass: test files found in the start directory rather
+// than by a marker, consulted only after the marker walk reached the workspace root with nothing,
+// and the runners that take them.
 type fileTestRunner struct {
-	runner testRunner
+	// marker is the sentence naming the files looked for, quoted back when nothing matched.
+	marker string
+	// runners take the files found, in order: a runner whose program is missing falls through to
+	// the next, and the last one's absence is what the result reports.
+	runners []testRunner
 	// find returns the test files this runner takes in dir — a workspace-relative slash directory,
 	// "" for the root — relative to it and in a stable order, or nil when there are none or a
 	// marker in the searched directories (the marker walk's list) rules this runner out.
@@ -253,16 +302,16 @@ type fileTestRunner struct {
 }
 
 // fileTestRunners is the second pass, in order; the first runner that finds test files wins.
-var fileTestRunners = []fileTestRunner{nodeTestRunner}
+var fileTestRunners = []fileTestRunner{nodeTestRunner, pythonTestRunner}
 
 // nodeTestRunner runs node's built-in test runner over the JavaScript test files it found. The
 // TAP reporter is asked for by name, so the output read back has one shape on every node version
 // and terminal, whatever node's default reporter is there.
 var nodeTestRunner = fileTestRunner{
-	runner: testRunner{
+	marker: "JavaScript test files named *.test.js, *.test.mjs or *_test.js, or .js files in test/, when no package.json names jest, vitest or mocha (node --test)",
+	runners: []testRunner{{
 		name:    "node --test",
 		program: "node",
-		marker:  "JavaScript test files named *.test.js, *.test.mjs or *_test.js, or .js files in test/, when no package.json names jest, vitest or mocha (node --test)",
 		args: func(target testTarget, filter string) []string {
 			argv := []string{"--test", "--test-reporter=tap"}
 			if filter != "" {
@@ -274,8 +323,88 @@ var nodeTestRunner = fileTestRunner{
 		},
 		failureHead: npmFailureHead,
 		summary:     nodeSummary,
-	},
+	}},
 	find: nodeTestFiles,
+}
+
+// pythonTestRunner takes the Python test files it found with pytest when pytest is on PATH, and
+// otherwise with the standard library's unittest, which every Python carries.
+var pythonTestRunner = fileTestRunner{
+	marker:  "Python test files named test_*.py or *_test.py (pytest, else python -m unittest)",
+	runners: []testRunner{pytestFilesRunner, unittestRunner},
+	find:    pythonTestFiles,
+}
+
+// pytestFilesRunner is pytest as the second pass runs it: handed exactly the files it found, as
+// node is, filtered with -k.
+var pytestFilesRunner = testRunner{
+	name:    "pytest",
+	program: "pytest",
+	args: func(target testTarget, filter string) []string {
+		var argv []string
+		if filter != "" {
+			argv = append(argv, "-k", filter)
+		}
+		return append(argv, target.files...)
+	},
+	failureHead: pytestFailureHead,
+	summary:     pytestSummary,
+}
+
+// unittestRunner runs `<python> -m unittest discover` from the directory the files were found in.
+// discover takes no file, and its -p takes ONE fnmatch pattern, so the pattern is picked from the
+// files (unittestPatterns): a file target is its own pattern, and a directory holding both naming
+// shapes gets one run per pattern. "*test*.py", which would cover both, is never used: it also
+// matches conftest.py, which imports pytest — absent, or this runner would not be running.
+var unittestRunner = testRunner{
+	name:   "python -m unittest",
+	python: true,
+	runs: func(target testTarget, filter string) [][]string {
+		var runs [][]string
+		for _, pattern := range unittestPatterns(target) {
+			argv := []string{"-m", "unittest", "discover"}
+			if filter != "" {
+				argv = append(argv, "-k", filter)
+			}
+			runs = append(runs, append(argv, "-s", ".", "-p", pattern))
+		}
+		return runs
+	},
+	failureHead:   unittestFailureHead,
+	failureDetail: unittestFailureDetail,
+	summary:       unittestSummary,
+	collectedNone: unittestCollectedNone,
+}
+
+// The two Python test-file naming shapes, as the fnmatch patterns unittest's -p takes.
+const (
+	unittestPrefixPattern = "test*.py"
+	unittestSuffixPattern = "*_test.py"
+)
+
+// unittestPatterns returns the -p pattern of each unittest run for a target: the file itself for
+// a file target, else test*.py when any file found is named test_*, then *_test.py when any file
+// is named *_test.py and not test_* too.
+func unittestPatterns(target testTarget) []string {
+	if target.isFile && len(target.files) == 1 {
+		return []string{path.Base(target.files[0])}
+	}
+	var prefixed, suffixed bool
+	for _, name := range target.files {
+		if strings.HasPrefix(name, "test_") {
+			prefixed = true
+		} else {
+			suffixed = true
+		}
+	}
+	var patterns []string
+	if prefixed {
+		patterns = append(patterns, unittestPrefixPattern)
+	}
+	if suffixed {
+		patterns = append(patterns, unittestSuffixPattern)
+	}
+	return patterns
 }
 
 // RunTests runs the workspace's own test suite through a detected runner and reports a
@@ -339,68 +468,149 @@ func (t *RunTests) Execute(ctx context.Context, call domain.ToolCall) (domain.To
 	}
 
 	runner, markerDir, searched, ok := detectTestRunner(t.root, start)
+	candidates := []testRunner{runner}
 	var testFiles []string
 	if !ok {
 		// The second pass runs only now, and from the start directory alone: a marker anywhere
 		// on the walk already won above.
-		runner, testFiles, ok = detectByTestFiles(t.root, start, relativeToMarker(subtree, start), searched)
+		candidates, testFiles, ok = detectByTestFiles(t.root, start, relativeToMarker(subtree, start), searched)
 		markerDir = start
 	}
 	if !ok {
-		return errorResult(call.ID, noTestRunnerMessage(searched)), nil
+		return errorResult(call.ID, noTestRunnerMessage(searched, t.suggestTestCommand(start, searched))), nil
 	}
 
 	filter := strings.TrimSpace(args.Filter)
 	if looksLikeOption(filter) {
 		// The runner is handed an argv (no shell), so a filter beginning with "-" is the one
 		// remaining argument-injection class — the same guard the git tools put on a ref.
-		return errorResult(call.ID, `filter must not begin with "-": it would be read as an option flag by `+runner.name), nil
+		return errorResult(call.ID, `filter must not begin with "-": it would be read as an option flag by `+candidates[0].name), nil
 	}
 
-	program, err := security.ResolveProgram(t.host.look, runner.program, t.root, confinementBox(ctx))
-	if err != nil {
-		// A runner the model can write is the plant-then-exec chain itself —
-		// node_modules/.bin ahead of the system entries is the everyday shape of it. The
-		// fence's refusal passes through verbatim: it names the resolved path, so the cause
-		// is legible rather than arriving as the "not available" message below, which would
-		// send the operator installing a runner they already have.
-		if errors.Is(err, security.ErrExecFromWritablePath) {
-			return errorResult(call.ID, err.Error()), nil
+	// The candidates are tried in order, a missing program falling through to the next (pytest to
+	// unittest); the last one's absence is the result.
+	var program, programName string
+	for i, candidate := range candidates {
+		path, name, refusal, err := t.resolveRunnerProgram(ctx, candidate)
+		if err != nil {
+			return domain.ToolResult{}, err
 		}
-		// Graceful degradation (§3a): the marker says which runner this project uses, so a
-		// missing program is a clear, actionable result rather than a crash or a hard dep.
-		return errorResult(call.ID, runnerUnavailableMessage(runner, markerDir, len(testFiles) > 0)), nil
+		if refusal != "" {
+			// A runner the model can write is the plant-then-exec chain itself —
+			// node_modules/.bin ahead of the system entries is the everyday shape of it. The
+			// fence's refusal passes through verbatim, never a fall-through: it names the resolved
+			// path, so the cause is legible rather than arriving as the "not available" message
+			// below, which would send the operator installing a runner they already have.
+			return errorResult(call.ID, refusal), nil
+		}
+		if path != "" {
+			runner, program, programName = candidate, path, name
+			break
+		}
+		if i == len(candidates)-1 {
+			// Graceful degradation (§3a): the marker or the test files say which runner this
+			// project uses, so a missing program is a clear, actionable result rather than a
+			// crash or a hard dep.
+			return errorResult(call.ID, runnerUnavailableMessage(candidate, markerDir, len(testFiles) > 0)), nil
+		}
 	}
 
 	// The program is still judged against the workspace root above — the fence is the
 	// workspace's, wherever inside it the runner starts.
 	// subtree's start is its parent exactly when the path names a file (t.subtree).
 	target := testTarget{path: relativeToMarker(subtree, markerDir), isFile: subtree != start, files: testFiles}
-	runnerArgs := runner.args(target, filter)
-	// The environment is the caller's MINUS the credential variables (plain subprocessEnv, with
-	// PATH left unscoped — unlike terminal and python_exec, which take subprocessEnvScopedPath,
-	// because a workspace-resident runner such as node_modules/.bin/jest IS the test command
-	// here; the contract's 2026-08-13 amendment): a test suite reads the toolchain's own
-	// variables (build caches, virtualenv, NODE_PATH) and an allowlist written for git would break
-	// runs that work in the user's shell — but the runner it starts is repo-authored code, which
-	// under this threat model is untrusted bytes with no business reading the key apogee talks to
-	// its inference server with.
+	runs := runner.argvs(target, filter)
 	budget := runTestsBudget(args.TimeoutSeconds)
-	res, err := t.host.run(ctx, subprocess.SubprocessSpec{
-		Argv:    append([]string{program}, runnerArgs...),
-		Dir:     filepath.Join(t.root, filepath.FromSlash(markerDir)),
-		Timeout: budget,
-		Env:     subprocessEnv(t.secretEnv.Names()),
-	})
+	res, err := t.runAll(ctx, program, filepath.Join(t.root, filepath.FromSlash(markerDir)), runs, budget)
 	if err != nil {
 		return domain.ToolResult{}, err
 	}
 
-	condensed := condenseTestOutput(runner, displayCommand(runner, runnerArgs), markerDir, res, budget)
-	if res.ExitCode != 0 || res.TimedOut {
+	condensed := condenseTestOutput(runner, displayRuns(t.host.shell.Quote, programName, runs), markerDir, res, budget)
+	if res.ExitCode != 0 || res.TimedOut || runner.noTestsCollected(res) {
 		return errorResult(call.ID, condensed), nil
 	}
 	return okResult(call.ID, condensed), nil
+}
+
+// resolveRunnerProgram finds runner's executable through the workspace fence: the absolute path to
+// launch and the name the closing note's command spells it by, or a refusal naming an executable
+// the model can write. An empty path and refusal mean the program is not available — no such name
+// on PATH, or, for a python runner, no candidate interpreter whose probe it passed. A non-nil
+// error is the interpreter probe's own Go error (ctx cancellation, a confinement demotion).
+func (t *RunTests) resolveRunnerProgram(ctx context.Context, runner testRunner) (path, name, refusal string, err error) {
+	if runner.python {
+		interp, refusal, err := selectPythonInterpreter(ctx, t.host, t.root, t.secretEnv.Names())
+		if err != nil || refusal != "" {
+			return "", "", refusal, err
+		}
+		// python_exec runs an interpreter that failed every probe anyway; a test run counts it as
+		// none, so the result says no usable Python was found rather than failing obscurely.
+		if interp.path == "" || interp.probe.verdict == probeUnusable {
+			return "", "", "", nil
+		}
+		return interp.path, interp.name, "", nil
+	}
+	path, err = security.ResolveProgram(t.host.look, runner.program, t.root, confinementBox(ctx))
+	if errors.Is(err, security.ErrExecFromWritablePath) {
+		return "", "", err.Error(), nil
+	}
+	if err != nil {
+		return "", "", "", nil
+	}
+	return path, runner.program, "", nil
+}
+
+// runAll runs program with each argv of runs in turn, from dir, and returns their results read as
+// one. A single run's result comes back as it is. Several share the call's budget — a later run
+// gets what the earlier ones left — and are joined: the outputs in order, the first non-zero exit
+// code, and a timeout when any run hit one or the budget was spent before a run could start.
+//
+// The environment is the caller's MINUS the credential variables (plain subprocessEnv, with PATH
+// left unscoped — unlike terminal and python_exec, which take subprocessEnvScopedPath, because a
+// workspace-resident runner such as node_modules/.bin/jest IS the test command here; the
+// contract's 2026-08-13 amendment): a test suite reads the toolchain's own variables (build
+// caches, virtualenv, NODE_PATH) and an allowlist written for git would break runs that work in
+// the user's shell — but the runner it starts is repo-authored code, which under this threat model
+// is untrusted bytes with no business reading the key apogee talks to its inference server with.
+func (t *RunTests) runAll(ctx context.Context, program, dir string, runs [][]string, budget time.Duration) (subprocess.SubprocessResult, error) {
+	// The deadline is measured against the budget the subprocess core will actually apply.
+	deadline := time.Now().Add(min(budget, subprocess.MaxSubprocessTimeout))
+	var joined subprocess.SubprocessResult
+	outputs := make([]string, 0, len(runs))
+	for i, argv := range runs {
+		timeout := budget
+		if i > 0 {
+			if timeout = time.Until(deadline); timeout <= 0 {
+				joined.TimedOut = true
+				break
+			}
+		}
+		res, err := t.host.run(ctx, subprocess.SubprocessSpec{
+			Argv:    append([]string{program}, argv...),
+			Dir:     dir,
+			Timeout: timeout,
+			Env:     subprocessEnv(t.secretEnv.Names()),
+		})
+		if err != nil {
+			return subprocess.SubprocessResult{}, err
+		}
+		if len(runs) == 1 {
+			return res, nil
+		}
+		outputs = append(outputs, res.CombinedOutput)
+		if joined.ExitCode == 0 {
+			joined.ExitCode = res.ExitCode
+		}
+		joined.DrainWedged = joined.DrainWedged || res.DrainWedged
+		joined.Truncated = joined.Truncated || res.Truncated
+		if res.TimedOut {
+			joined.TimedOut = true
+			break
+		}
+	}
+	joined.CombinedOutput = strings.Join(outputs, "\n")
+	return joined, nil
 }
 
 // subtree resolves the optional path argument to its workspace-relative slash form, or "" when the
@@ -503,10 +713,10 @@ func detectTestRunner(root, start string) (runner testRunner, markerDir string, 
 // detectByTestFiles is the second pass, run once the marker walk found nothing: the first
 // fileTestRunners entry that finds test files in start — the directory the walk began at — wins.
 // fileTarget is the call's file relative to start, "" for a directory target; a file target is
-// run only when that file is itself one the runner found, and then alone. files is what the
-// runner is handed, relative to start; searched is the walk's list, which a runner's find may
-// consult for a marker that rules it out.
-func detectByTestFiles(root, start, fileTarget string, searched []string) (runner testRunner, files []string, ok bool) {
+// run only when that file is itself one the entry found, and then alone. runners are the entry's,
+// tried in order; files is what the runner is handed, relative to start; searched is the walk's
+// list, which an entry's find may consult for a marker that rules it out.
+func detectByTestFiles(root, start, fileTarget string, searched []string) (runners []testRunner, files []string, ok bool) {
 	for _, candidate := range fileTestRunners {
 		found := candidate.find(root, start, searched)
 		if fileTarget != "" {
@@ -516,10 +726,10 @@ func detectByTestFiles(root, start, fileTarget string, searched []string) (runne
 			found = []string{fileTarget}
 		}
 		if len(found) > 0 {
-			return candidate.runner, found, true
+			return candidate.runners, found, true
 		}
 	}
-	return testRunner{}, nil, false
+	return nil, nil, false
 }
 
 // runnerUnavailableMessage reports a detected runner whose program is not on PATH, naming what
@@ -530,7 +740,11 @@ func runnerUnavailableMessage(runner testRunner, dir string, byTestFiles bool) s
 	if byTestFiles {
 		selection = "the test files found in " + searchedDirsPhrase([]string{dir}) + " select " + runner.name
 	}
-	return fmt.Sprintf("%s not available: %s, but no %q executable was found on PATH", runner.name, selection, runner.program)
+	missing := fmt.Sprintf("no %q executable was found on PATH", runner.program)
+	if runner.python {
+		missing = "no usable Python interpreter was found on PATH (looked for " + strings.Join(pythonCandidates, ", ") + ")"
+	}
+	return fmt.Sprintf("%s not available: %s, but %s", runner.name, selection, missing)
 }
 
 // noTestRunnerMessage tells the model exactly which markers were looked for, in which directories
@@ -538,19 +752,79 @@ func runnerUnavailableMessage(runner testRunner, dir string, byTestFiles bool) s
 // second pass looked for in the first of them, and where to go instead: a project with a Makefile
 // target or a bespoke script is not a broken project, it is one whose test command only the
 // user's own tooling knows. Naming the directories keeps a miss from reading as "nothing
-// anywhere" when the marker sits beside or below the searched ones.
-func noTestRunnerMessage(searched []string) string {
+// anywhere" when the marker sits beside or below the searched ones. suggestion, when not empty,
+// is the closing sentence naming a concrete terminal command for test files the second pass saw
+// but would not run (RunTests.suggestTestCommand); empty, the sentence sends the model to the
+// project's own test command.
+func noTestRunnerMessage(searched []string, suggestion string) string {
 	markers := make([]string, 0, len(testRunners))
 	for _, runner := range testRunners {
 		markers = append(markers, runner.marker)
 	}
 	testFiles := make([]string, 0, len(fileTestRunners))
 	for _, candidate := range fileTestRunners {
-		testFiles = append(testFiles, candidate.runner.marker)
+		testFiles = append(testFiles, candidate.marker)
+	}
+	if suggestion == "" {
+		suggestion = "Use terminal to run this project's own test command."
 	}
 	return "no test runner detected in " + searchedDirsPhrase(searched) + ": looked for " +
 		strings.Join(markers, "; ") + "; and, in " + searchedDirsPhrase(searched[:1]) + " itself, " +
-		strings.Join(testFiles, "; ") + ". Use terminal to run this project's own test command."
+		strings.Join(testFiles, "; ") + ". " + suggestion
+}
+
+// suggestTestCommand returns the refusal's closing sentence for test files the second pass can see
+// in start — a workspace-relative slash directory, "" for the root — but did not run: the files
+// beside a file target that is not one of them, or a JavaScript suite whose package.json names
+// jest, vitest or mocha. The sentence names the terminal command for them and its workdir. It is
+// "" when start holds no such files.
+//
+// An entry with several runners suggests its last — the one asking least of the host (unittest
+// ships with every Python; pytest may be absent) — spelled with the first interpreter candidate.
+func (t *RunTests) suggestTestCommand(start string, searched []string) string {
+	var program string
+	var runs [][]string
+	for _, candidate := range fileTestRunners {
+		files := candidate.find(t.root, start, searched)
+		if len(files) == 0 {
+			continue
+		}
+		runner := candidate.runners[len(candidate.runners)-1]
+		program = runner.program
+		if runner.python {
+			program = pythonCandidates[0]
+		}
+		runs = runner.argvs(testTarget{files: files}, "")
+		break
+	}
+	if runs == nil {
+		framework := ""
+		for _, dir := range searched {
+			if framework = jsTestFramework(t.root, dir); framework != "" {
+				break
+			}
+		}
+		files := jsTestFiles(t.root, start)
+		if framework == "" || len(files) == 0 {
+			return ""
+		}
+		program = "npx"
+		runs = [][]string{append(slices.Clone(jsFrameworkCommands[framework]), files...)}
+	}
+	sentence := "Use terminal to run the test files in " + searchedDirsPhrase([]string{start}) + ": `" +
+		clipLine(displayRuns(t.host.shell.Quote, program, runs)) + "`"
+	if start != "" {
+		sentence += " (workdir " + clipLine(start) + ")"
+	}
+	return sentence + "."
+}
+
+// jsFrameworkCommands are the npx arguments that run each of jsTestFrameworks's suites on the
+// files named after them, as the no-runner refusal suggests them.
+var jsFrameworkCommands = map[string][]string{
+	"jest":   {"jest"},
+	"vitest": {"vitest", "run"},
+	"mocha":  {"mocha"},
 }
 
 // searchedDirsPhrase reads the searched directories out as the refusal spells them: workspace-
@@ -641,6 +915,19 @@ const nodeTestDirName = "test"
 // model did not point it at. It returns nil when a package.json in any searched directory names
 // jest, vitest or mocha: such a suite leans on that runner's globals and fails under node's own.
 func nodeTestFiles(root, dir string, searched []string) []string {
+	files := jsTestFiles(root, dir)
+	if len(files) == 0 {
+		return nil
+	}
+	if slices.ContainsFunc(searched, func(d string) bool { return namesJSTestFramework(root, d) }) {
+		return nil
+	}
+	return files
+}
+
+// jsTestFiles lists the JavaScript test files in dir that nodeTestFiles describes, whatever runner
+// the project's package.json names.
+func jsTestFiles(root, dir string) []string {
 	isTestDir := path.Base(dir) == nodeTestDirName
 	var files []string
 	for _, name := range regularFileNames(root, dir) {
@@ -652,12 +939,6 @@ func nodeTestFiles(root, dir string, searched []string) []string {
 		if strings.HasSuffix(name, ".js") {
 			files = append(files, nodeTestDirName+"/"+name)
 		}
-	}
-	if len(files) == 0 {
-		return nil
-	}
-	if slices.ContainsFunc(searched, func(d string) bool { return namesJSTestFramework(root, d) }) {
-		return nil
 	}
 	return files
 }
@@ -681,9 +962,15 @@ var jsTestFrameworks = []string{"jest", "vitest", "mocha"}
 // dependency, a dev dependency, or a top-level config key ("jest": {…}). An absent or unparsable
 // package.json names none.
 func namesJSTestFramework(root, dir string) bool {
+	return jsTestFramework(root, dir) != ""
+}
+
+// jsTestFramework returns the first of jsTestFrameworks that dir's package.json names, as
+// namesJSTestFramework reads it, or "" when it names none.
+func jsTestFramework(root, dir string) string {
 	var pkg map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(readMarkerFile(markerPath(dir, "package.json"), root)), &pkg); err != nil {
-		return false
+		return ""
 	}
 	var dependencies, devDependencies map[string]json.RawMessage
 	// A dependency table of the wrong shape names nothing; the key check below still applies.
@@ -694,10 +981,29 @@ func namesJSTestFramework(root, dir string) bool {
 		_, isDependency := dependencies[framework]
 		_, isDevDependency := devDependencies[framework]
 		if isConfig || isDependency || isDevDependency {
-			return true
+			return framework
 		}
 	}
-	return false
+	return ""
+}
+
+// pythonTestFiles returns the Python test files in dir — a workspace-relative slash directory, ""
+// for the root — named test_*.py or *_test.py, sorted. Nothing deeper is listed, and conftest.py
+// and other helpers never match. searched is unused: no marker rules Python test files out.
+func pythonTestFiles(root, dir string, _ []string) []string {
+	var files []string
+	for _, name := range regularFileNames(root, dir) {
+		if isPythonTestFileName(name) {
+			files = append(files, name)
+		}
+	}
+	return files
+}
+
+// isPythonTestFileName reports whether a file name follows one of the two Python test-file naming
+// conventions, test_*.py and *_test.py.
+func isPythonTestFileName(name string) bool {
+	return strings.HasSuffix(name, ".py") && (strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test.py"))
 }
 
 // globMetacharacters are the characters a test runner that takes globs (node 22+) would expand
@@ -733,10 +1039,35 @@ func regularFileNames(root, dir string) []string {
 }
 
 // displayCommand renders the command that produced a result, as the model would type it into
-// terminal — the closing note names it so "I need the whole log" has an obvious next step.
-func displayCommand(runner testRunner, args []string) string {
-	return strings.TrimSpace(runner.program + " " + strings.Join(args, " "))
+// terminal — the closing note names it so "I need the whole log" has an obvious next step. program
+// is the name the runner was found by; an argument holding a shell metacharacter is quoted with
+// quote (the platform shell's), so a -p pattern or a filter with a space pastes as one argument.
+func displayCommand(quote func(string) string, program string, args []string) string {
+	words := make([]string, 0, len(args)+1)
+	words = append(words, program)
+	for _, arg := range args {
+		if arg == "" || strings.ContainsAny(arg, shellMetacharacters) {
+			arg = quote(arg)
+		}
+		words = append(words, arg)
+	}
+	return strings.TrimSpace(strings.Join(words, " "))
 }
+
+// displayRuns renders the command of each run (displayCommand), joined by "; " — the same runs in
+// the same order, each whatever the last one's verdict.
+func displayRuns(quote func(string) string, program string, runs [][]string) string {
+	commands := make([]string, 0, len(runs))
+	for _, args := range runs {
+		commands = append(commands, displayCommand(quote, program, args))
+	}
+	return strings.Join(commands, "; ")
+}
+
+// shellMetacharacters are the characters a POSIX shell, PowerShell or cmd would read as syntax
+// rather than as part of a plain argument: whitespace, globs, quotes, redirections, separators and
+// expansions.
+const shellMetacharacters = " \t\n*?[]{}()<>|&;$`'\"\\!#~%^"
 
 // condenseTestOutput renders a finished run for the model: the verdict, the counts the runner
 // reported (or the failing count derived from the blocks recognised here), the first failing
@@ -748,7 +1079,8 @@ func displayCommand(runner testRunner, args []string) string {
 //
 // A failing run with no recognisable failing test — a compile error, a pytest collection error —
 // falls back to the HEAD of the log, because that is where every supported runner reports the failure
-// that stopped it before any test ran.
+// that stopped it before any test ran. A run that collected no tests at all (noTestsCollected) is
+// neither a pass nor a quoted failure: the result says so and points at terminal.
 func condenseTestOutput(runner testRunner, display, workdir string, res subprocess.SubprocessResult, budget time.Duration) string {
 	// The command echo is model-supplied text (a filter is copied into it verbatim), so it is
 	// clipped like any other quoted line BEFORE the footer reserves room for it. Unclipped, a
@@ -761,16 +1093,22 @@ func condenseTestOutput(runner testRunner, display, workdir string, res subproce
 		rerun = "terminal (workdir " + clipLine(workdir) + ")"
 	}
 	lines := strings.Split(res.CombinedOutput, "\n")
-	failed := res.ExitCode != 0 || res.TimedOut
+	noTests := runner.noTestsCollected(res)
+	failed := res.ExitCode != 0 || res.TimedOut || noTests
 	blocks := collectFailureBlocks(runner, lines)
 
 	var b strings.Builder
 	verdict := "PASS"
-	if failed {
+	switch {
+	case noTests:
+		verdict = "NO TESTS"
+	case failed:
 		verdict = "FAIL"
 	}
 	fmt.Fprintf(&b, "%s (%s)", verdict, runner.name)
 	switch {
+	case noTests:
+		b.WriteString(" — no tests were collected")
 	case res.TimedOut:
 		// The budget the RUN was given, not the package default — and never the requested value:
 		// a model asking for more than the subprocess ceiling is silently cut back to it, so the
@@ -790,6 +1128,8 @@ func condenseTestOutput(runner testRunner, display, workdir string, res subproce
 	// below cuts the body and those two lines are the ones a cut result can least afford to lose.
 	footer := make([]string, 0, 2)
 	switch {
+	case noTests:
+		b.WriteString("The run found no test to run: use terminal to run this project's own test command.\n")
 	case len(blocks) > 0:
 		shown := blocks
 		if len(shown) > maxCondensedFailures {
@@ -835,8 +1175,9 @@ func (r testRunner) tally(out string, failures int) string {
 // Indentation is what separates a failure's own message from the log around it: every supported runner
 // indents the assertion it reports under the test that failed, while a line at column 0 is the log
 // moving on — the suite's own stdout, a package summary, the next section's rule. Without that
-// rule a test that prints while it runs donates its noise to the previous failure's block. Lines
-// before the first headline belong to no block and are dropped; the fallback path is what covers a
+// rule a test that prints while it runs donates its noise to the previous failure's block. A runner
+// that prints its failure's message at the margin (unittest) supplies its own rule instead
+// (testRunner.failureDetail). Lines before the first headline belong to no block and are dropped; the fallback path is what covers a
 // failure that never reached a test at all.
 func collectFailureBlocks(runner testRunner, lines []string) [][]string {
 	var blocks [][]string
@@ -846,7 +1187,7 @@ func collectFailureBlocks(runner testRunner, lines []string) [][]string {
 			blocks = append(blocks, []string{line})
 			continue
 		}
-		if len(blocks) == 0 || strings.TrimSpace(line) == "" || !isIndented(line) {
+		if len(blocks) == 0 || strings.TrimSpace(line) == "" || !runner.isFailureDetail(line) {
 			continue
 		}
 		last := len(blocks) - 1
@@ -1000,6 +1341,95 @@ func nodeSummary(out string) string {
 		}
 	}
 	return clipLine(strings.Join(tally, ", "))
+}
+
+// unittestFailureHead recognises unittest's headline for a failing test: "FAIL: test_x (mod.Case.test_x)"
+// for a failed assertion, "ERROR: …" for an exception — or a module that would not import, which
+// unittest reports as a failed test of its own. unittest prints both at the margin.
+func unittestFailureHead(line string) bool {
+	return strings.HasPrefix(line, "FAIL: ") || strings.HasPrefix(line, "ERROR: ")
+}
+
+// unittestFailureDetail reports whether a line under a unittest headline is that failure's message:
+// unittest prints the traceback's frames indented and the exception — the line saying why — at the
+// margin below them, so the margin lines are kept and the frames, the "Traceback" line, the rules
+// of "-" and "=", and the run's closing tally are not.
+func unittestFailureDetail(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	switch {
+	case isIndented(line), isUnittestRule(trimmed), strings.HasPrefix(trimmed, "Traceback ("):
+		return false
+	case unittestRanCount(trimmed) >= 0, isUnittestStatus(trimmed):
+		return false
+	}
+	return true
+}
+
+// isUnittestRule reports whether a trimmed line is one of the rules of "-" or "=" unittest draws
+// between failures and above its tally.
+func isUnittestRule(trimmed string) bool {
+	return len(trimmed) >= 10 && (strings.Trim(trimmed, "-") == "" || strings.Trim(trimmed, "=") == "")
+}
+
+// unittestRanCount returns N from unittest's "Ran N tests in 0.001s" line, or -1 when the trimmed
+// line is not one.
+func unittestRanCount(trimmed string) int {
+	fields := strings.Fields(trimmed)
+	if len(fields) < 3 || fields[0] != "Ran" || !strings.HasPrefix(fields[2], "test") {
+		return -1
+	}
+	n, err := strconv.Atoi(fields[1])
+	if err != nil || n < 0 {
+		return -1
+	}
+	return n
+}
+
+// isUnittestStatus reports whether a trimmed line is unittest's closing status: "OK", "OK (skipped=1)",
+// "FAILED (failures=1, errors=2)", or "NO TESTS RAN" (Python 3.12 and later, for a run that found
+// nothing).
+func isUnittestStatus(trimmed string) bool {
+	return trimmed == "OK" || trimmed == "NO TESTS RAN" ||
+		strings.HasPrefix(trimmed, "OK (") || strings.HasPrefix(trimmed, "FAILED (")
+}
+
+// unittestTally sums the tests every "Ran N tests" line in out reports and gathers the closing
+// statuses, in order; ran is false when out carries no such line.
+func unittestTally(out string) (tests int, statuses []string, ran bool) {
+	for _, line := range strings.Split(out, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if n := unittestRanCount(trimmed); n >= 0 {
+			tests += n
+			ran = true
+			continue
+		}
+		if isUnittestStatus(trimmed) {
+			statuses = append(statuses, trimmed)
+		}
+	}
+	return tests, statuses, ran
+}
+
+// unittestSummary returns unittest's own tally — "Ran 3 tests: FAILED (failures=1)", the counts
+// summed and the statuses joined when the call took one run per pattern — or "" when the output
+// carries no "Ran" line.
+func unittestSummary(out string) string {
+	tests, statuses, ran := unittestTally(out)
+	if !ran {
+		return ""
+	}
+	tally := fmt.Sprintf("Ran %d test%s", tests, plural(tests))
+	if len(statuses) > 0 {
+		tally += ": " + strings.Join(statuses, "; ")
+	}
+	return clipLine(tally)
+}
+
+// unittestCollectedNone reports that unittest ran and found nothing: its "Ran" lines sum to zero.
+// Before Python 3.12 such a run says "OK" and exits 0; it is still no evidence that anything passes.
+func unittestCollectedNone(out string) bool {
+	tests, _, ran := unittestTally(out)
+	return ran && tests == 0
 }
 
 // plural returns the "s" a count needs, so a one-failure result does not read "1 failing tests".

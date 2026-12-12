@@ -122,16 +122,22 @@ func (p pythonProbe) honoursSafePath() bool {
 	return honoursSafePath(p.major, p.minor, p.verdict == probeVersioned)
 }
 
-// interpreterVersion probes interp's own (major, minor) version and says whether the interpreter
+// interpreterVersion probes interp's own (major, minor) version through the tool's host
+// (probePythonVersion).
+func (t *PythonExec) interpreterVersion(ctx context.Context, interp string) (pythonProbe, error) {
+	return probePythonVersion(ctx, t.host, interp, t.root, t.secretEnv.Names())
+}
+
+// probePythonVersion probes interp's own (major, minor) version and says whether the interpreter
 // is usable at all (pythonProbe's verdict). A non-nil error is the probe run's own Go error —
 // ctx cancellation, or a confinement-unavailable demotion — which the caller returns exactly as
-// it returns the snippet run's. The probe is one more subprocess of the tool's host (t.host.run),
-// with its own PATH scoped out of the workspace through the host's shell rules
-// (pythonVersionSpec) — so a test pins either side of the 3.11 boundary by handing the tool a
+// it returns its own run's. The probe is one more subprocess of the host h (h.run), with its own
+// PATH scoped out of the workspace at root through the host's shell rules (pythonVersionSpec)
+// and secretEnv dropped — so a test pins either side of the 3.11 boundary by handing the tool a
 // host whose run answers the probe's argv, never by depending on the Python the host happens to
-// ship.
-func (t *PythonExec) interpreterVersion(ctx context.Context, interp string) (pythonProbe, error) {
-	res, err := t.host.run(ctx, pythonVersionSpec(t.host, interp, t.root, t.secretEnv.Names()))
+// ship. python_exec and run_tests's unittest fallback both probe through it.
+func probePythonVersion(ctx context.Context, h execHost, interp, root string, secretEnv []string) (pythonProbe, error) {
+	res, err := h.run(ctx, pythonVersionSpec(h, interp, root, secretEnv))
 	if err != nil {
 		return pythonProbe{}, err
 	}
@@ -323,7 +329,24 @@ func (t *PythonExec) Execute(ctx context.Context, call domain.ToolCall) (domain.
 }
 
 // selectInterpreter picks the interpreter the snippet runs on, returning it with its probe
-// outcome; an empty interp with an empty refusal means no candidate resolved at all.
+// outcome; an empty interp with an empty refusal means no candidate resolved at all. The choice is
+// selectPythonInterpreter's, over the tool's own host.
+func (t *PythonExec) selectInterpreter(ctx context.Context) (interp string, probe pythonProbe, refusal string, err error) {
+	picked, refusal, err := selectPythonInterpreter(ctx, t.host, t.root, t.secretEnv.Names())
+	return picked.path, picked.probe, refusal, err
+}
+
+// pythonInterpreter is the interpreter selectPythonInterpreter picked: the pythonCandidates name
+// it was found by, the absolute path it resolved to, and its version probe's outcome. The zero
+// value's empty path means no candidate resolved.
+type pythonInterpreter struct {
+	name, path string
+	probe      pythonProbe
+}
+
+// selectPythonInterpreter is the select-and-probe step python_exec and run_tests's unittest
+// fallback share, over the host h, the workspace at root, and the secretEnv names dropped from the
+// probe's environment.
 //
 // The candidates are tried in preference order, each resolved AND fenced in one step, then
 // probed. A fence refusal on a candidate that was FOUND is terminal, never a fall-through: an
@@ -335,33 +358,35 @@ func (t *PythonExec) Execute(ctx context.Context, call domain.ToolCall) (domain.
 //
 // A candidate whose probe is probeUnusable is skipped, so a python3 that is only the Windows
 // Store stub falls through to a real python. When no candidate's probe succeeds, the FIRST
-// resolved candidate runs anyway, isolated: a version-manager shim (asdf, mise, pyenv) can fail
-// the probe from the interpreter's own directory yet run the snippet fine, and refusing it would
-// turn a working setup into "python not available". A non-nil error is the probe's own Go error,
-// returned as Execute returns the run's.
-func (t *PythonExec) selectInterpreter(ctx context.Context) (interp string, probe pythonProbe, refusal string, err error) {
+// resolved candidate comes back with the probeUnusable verdict: python_exec runs it anyway,
+// isolated — a version-manager shim (asdf, mise, pyenv) can fail the probe from the
+// interpreter's own directory yet run the snippet fine, and refusing it would turn a working
+// setup into "python not available" — while run_tests counts it as no interpreter. A non-nil
+// error is the probe's own Go error, returned as the caller returns its run's.
+func selectPythonInterpreter(ctx context.Context, h execHost, root string, secretEnv []string) (interp pythonInterpreter, refusal string, err error) {
 	box := confinementBox(ctx)
-	var firstResolved string
+	var firstResolved pythonInterpreter
 	for _, candidate := range pythonCandidates {
-		path, resolveErr := security.ResolveProgram(t.host.look, candidate, t.root, box)
+		path, resolveErr := security.ResolveProgram(h.look, candidate, root, box)
 		if errors.Is(resolveErr, security.ErrExecFromWritablePath) {
-			return "", pythonProbe{}, resolveErr.Error(), nil
+			return pythonInterpreter{}, resolveErr.Error(), nil
 		}
 		if resolveErr != nil {
 			continue
 		}
-		probe, err := t.interpreterVersion(ctx, path)
+		probe, err := probePythonVersion(ctx, h, path, root, secretEnv)
 		if err != nil {
-			return "", pythonProbe{}, "", err
+			return pythonInterpreter{}, "", err
 		}
 		if probe.verdict != probeUnusable {
-			return path, probe, "", nil
+			return pythonInterpreter{name: candidate, path: path, probe: probe}, "", nil
 		}
-		if firstResolved == "" {
-			firstResolved = path
+		if firstResolved.path == "" {
+			firstResolved = pythonInterpreter{name: candidate, path: path}
 		}
 	}
-	return firstResolved, pythonProbe{verdict: probeUnusable}, "", nil
+	firstResolved.probe = pythonProbe{verdict: probeUnusable}
+	return firstResolved, "", nil
 }
 
 var (

@@ -181,8 +181,9 @@
 // run_tests (2026-08-10) asks diagnostics' question of the whole project instead of one file:
 // it DETECTS the runner from project markers — go.mod ⇒ `go test`, a pytest config ⇒ `pytest`,
 // a package.json test script ⇒ `npm test`, in that order, and with no marker up to the root a
-// second pass that finds JavaScript test files in the start directory ⇒ `node --test` on exactly
-// those files (2026-12-12) — and returns a CONDENSED verdict, never
+// second pass that finds test files in the start directory — JavaScript ⇒ `node --test` on exactly
+// those files, Python ⇒ `pytest` on them or, without pytest, `<python> -m unittest discover`
+// (2026-12-12) — and returns a CONDENSED verdict, never
 // the log: PASS/FAIL, the counts the runner reports (or the failing count derived from the blocks
 // recognised), and the first failing tests with their first error lines, the whole result
 // hard-capped at 8 KiB with a closing note naming the full output size and the command to re-run
@@ -248,7 +249,7 @@
 //
 // Execution. terminal.go is terminal, the one-shot shell command through platform.Shell.
 // python_exec.go is python_exec, the one-shot interpreter run. run_tests.go is run_tests: the
-// runner detection (go.mod / pytest config / package.json), the failure parsing per runner,
+// runner detection (go.mod / pytest config / package.json, then test files), the failure parsing per runner,
 // and the 8 KiB condensed verdict. diagnostics.go is diagnostics — the Go syntax verdict in
 // process from internal/syntaxcheck (syntaxcheck.CheckGo, the one syntax engine the syntax
 // trailer below also runs; the door renders its own `abs:line:col: msg` line), an optional
