@@ -1,11 +1,13 @@
 ---
 title: terminal's workdir stays fenced to the workspace with confinement off, and its refusal names no remedy
-status: open
+status: done
 type: bug
 priority: 2
 deps: [escalated-git-sibling-repo]
 plan: 2026-12-12 - 00 - workdir-follows-fence-plan.md
 created: 2026-12-11T21:40:06Z
+closed: 2026-12-12T08:53:03Z
+reason: "Resolved by plan 2026-12-12 - 00 - workdir-follows-fence-plan (items 1, 2, 4; archived at 0db0b0df4): ADR 0114 makes workdir follow the call's fence; unconfined calls may leave the workspace, confined refusals name a working route, and the shared schema description states the rule."
 ---
 
 The `terminal` tool's `workdir` must resolve inside the workspace root (`resolveWorkdirInRoot` → `security.ResolveInRoot`), even when nothing else is fenced: after `/confine off`, or on an approved call in ask-before. But a `cd` inside the command reaches any directory. So `workdir` limits the model only in a way a `cd` gets around.

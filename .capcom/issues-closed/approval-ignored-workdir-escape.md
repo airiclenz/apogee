@@ -1,10 +1,12 @@
 ---
 title: The user is asked to approve a terminal call whose workdir the tool then refuses
-status: open
+status: done
 type: bug
 priority: 2
 plan: 2026-12-12 - 00 - workdir-follows-fence-plan.md
 created: 2026-12-11T21:40:06Z
+closed: 2026-12-12T08:53:03Z
+reason: "Resolved by plan 2026-12-12 - 00 - workdir-follows-fence-plan (item 4; archived at 0db0b0df4): a confined exec call's out-of-root workdir is refused in prepareCall before the Approval gate, with no prompt; an approved (unconfined) call now runs there."
 ---
 
 A `terminal` call whose `workdir` resolves outside the workspace root is shown to the user for approval first, and only then refused by the tool with `security: path resolves outside the workspace root`. The user's "allow" changes nothing.

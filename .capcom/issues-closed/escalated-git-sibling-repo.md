@@ -1,11 +1,13 @@
 ---
 title: An escalated git call cannot run in a repository outside the workspace, and the guard's remedy is refused too
-status: open
+status: done
 type: bug
 priority: 1
 labels: [security]
 plan: 2026-12-12 - 00 - workdir-follows-fence-plan.md
 created: 2026-12-11T21:40:06Z
+closed: 2026-12-12T08:53:03Z
+reason: "Resolved by plan 2026-12-12 - 00 - workdir-follows-fence-plan (item 3; archived at 0db0b0df4): the escalation trust guard resolves an out-of-root workdir unfenced and reads that repository's config; a transport-trust key there is refused, the moves remedy now leads to a read."
 ---
 
 In confined Auto, an escalated `terminal` call (`unconfined: true`) cannot run git in a repository outside the workspace, even when the user approves it. Every route is refused:
