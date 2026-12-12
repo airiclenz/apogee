@@ -1,9 +1,11 @@
 ---
 title: The fail-fast preamble stops lines that capture an exit status, such as cmd; echo $?
-status: open
+status: done
 type: task
 priority: 2
 created: 2026-12-12T12:14:35Z
+closed: 2026-12-12T15:24:46Z
+reason: "Resolved by item 7 of the bench-efficiency plan (docs/plans/archived/2026-12-12 - 00 - bench-efficiency-plan.md, archived at 98f86f2fa): a fail-fast stop on a line that reads $? now carries a capture note showing cmd || ec=$?, and every fail-fast note names || ec=$?; the preamble is unchanged, so ADR 0056 holds as is."
 ---
 
 The terminal tool runs every POSIX script under a fail-fast preamble (`set -e`, ADR 0056), so a

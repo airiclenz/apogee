@@ -1,9 +1,11 @@
 ---
 title: run_tests refuses markerless JS and Python test setups, costing a turn each
-status: open
+status: done
 type: task
 priority: 2
 created: 2026-12-11T05:15:52Z
+closed: 2026-12-12T15:24:47Z
+reason: "Resolved by items 8 and 9 of the bench-efficiency plan (docs/plans/archived/2026-12-12 - 00 - bench-efficiency-plan.md, archived at 98f86f2fa): run_tests now runs markerless JavaScript tests with node --test and markerless Python tests with pytest else python -m unittest, and its refusal suggests a concrete terminal command."
 ---
 
 On the first benchmark run (the parent issue describes the setup), 22 of apogee's 55 `run_tests` calls returned `no test runner detected`. Those

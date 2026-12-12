@@ -1,9 +1,11 @@
 ---
 title: git tools are offered and called in a workspace that is not a git repository
-status: open
+status: done
 type: task
 priority: 3
 created: 2026-12-11T05:15:52Z
+closed: 2026-12-12T15:24:47Z
+reason: "Resolved by item 10 of the bench-efficiency plan (docs/plans/archived/2026-12-12 - 00 - bench-efficiency-plan.md, archived at 98f86f2fa): with git-tools-need-repo on, a session whose workspace is not a git repository is offered no git tools (decided once per session); the key ships off, and its bench measurement is tracked in efficiency-keys-bench-arm."
 ---
 
 The first benchmark run's workspaces are not git repositories (the parent issue describes the setup). apogee called `git_status` 5 times there, and
