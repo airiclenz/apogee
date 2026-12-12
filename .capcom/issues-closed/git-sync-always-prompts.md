@@ -1,11 +1,13 @@
 ---
 title: git fetch and git pull ask for approval every time they need the user's login or a sibling repository
-status: open
+status: done
 type: task
 priority: 2
 related: [needless-network-escalation]
 plan: 2026-12-12 - 01 - builtin-git-fetch-and-network-wording-plan.md
 created: 2026-12-12T14:16:05Z
+closed: 2026-12-12T19:09:30Z
+reason: "Resolved by 2026-12-12 - 01 - builtin-git-fetch-and-network-wording-plan (archived at 89fa91769): built-in git fetch Allow rule (ADR 0115 limits it to fetch, all Drivers), transcript line, /settings row, builtin-allow-rules opt-out, manual and glossary updated; git pull and push keep asking."
 ---
 
 `git fetch` and `git pull` are routine in a coding agent, but apogee asks for approval every
