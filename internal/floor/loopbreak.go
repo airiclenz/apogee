@@ -178,8 +178,9 @@ func exchangeToolTurns(ex domain.ExchangeView) []toolTurn {
 //
 // A result's content is read up to the first fence the request placed on it alone
 // (Message.ContentBeforeRequestAdvice): a pre-request or post-response advise, or an engine note the
-// request stamped on itself such as the reasoning a retry carries (Request.ReplaceNoteOnTail), lands
-// on the request's tool-result tail alone, never on the committed copy of that result, so keying on
+// request stamped on itself whatever its topic — the reasoning a retry carries
+// (Request.ReplaceNoteOnTail), a correction kept out of the system message
+// (Request.InjectContextOnTail) — lands on the request's tool-result tail alone, never on the committed copy of that result, so keying on
 // it would part the newest Turn's result from the same bytes two Turns earlier and silence the
 // alternation rule whenever such a fence rides the tail.
 func computeToolResultKey(calls []domain.ToolCall, results []domain.Message) string {

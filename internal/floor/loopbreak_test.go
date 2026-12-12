@@ -1,6 +1,7 @@
 package floor
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -304,6 +305,53 @@ func TestToolLoopBreakOnAnAlternatingRepeatUnderAReasoningCarry(t *testing.T) {
 	}
 	if !strings.Contains(directive, "sub_agent") {
 		t.Errorf("directive = %q, want the loop-breaking wording naming sub_agent", directive)
+	}
+}
+
+// The result key stops at the first engine note the request stamped on its own tail, whatever its
+// topic: a correction placed under stable-system-message (Request.InjectContextOnTail), the
+// reasoning a retry carries and the task list (Request.ReplaceNoteOnTail) all ride the request
+// alone, never the committed copy of the result, so the alternation still closes on the bytes ahead
+// of them — with the wrap-up directive standing after the note, too.
+func TestToolLoopBreakOnAnAlternatingRepeatUnderARequestStampedNote(t *testing.T) {
+	t.Parallel()
+
+	stamps := []struct {
+		topic string
+		stamp func(*domain.Request)
+	}{
+		{"correction", func(r *domain.Request) { r.InjectContextOnTail("call a different tool", "wrap-up") }},
+		{"reasoning-carry", func(r *domain.Request) { r.ReplaceNoteOnTail("reasoning-carry", "delegate the noop", "wrap-up") }},
+		{"task list", func(r *domain.Request) { r.ReplaceNoteOnTail("task list", "1. [ ] finish", "wrap-up") }},
+	}
+	for _, s := range stamps {
+		for _, wrapUp := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/wrap-up=%v", s.topic, wrapUp), func(t *testing.T) {
+				t.Parallel()
+
+				taskList := domaintest.Call("t", "task_list", map[string]string{})
+				noop := domaintest.Call("s", "sub_agent", map[string]string{"task": "noop"})
+				history := alternationHistory(taskList, noop, [2]string{"1. [ ] finish", "1. [ ] finish"})
+				req := domain.NewRequest("m", history, nil, domain.Budget{}, 0)
+				if wrapUp {
+					req.NoteOnTail("wrap-up", "report back now")
+				}
+				s.stamp(req)
+				tail := req.State().Messages[len(history)-1]
+				if !strings.Contains(tail.Content, domain.EngineNoteFencePrefix+s.topic+"]") {
+					t.Fatalf("tail = %q, want the %s note on it", tail.Content, s.topic)
+				}
+
+				directive, ok := ToolLoopBreak(domain.NewResponse("", "", []domain.ToolCall{noop}, domain.FinishToolCalls, req.View()))
+
+				if !ok {
+					t.Fatalf("ToolLoopBreak returned ok = false on an exact A-B-A-B alternation whose tail carries a %s note", s.topic)
+				}
+				if !strings.Contains(directive, "sub_agent") {
+					t.Errorf("directive = %q, want the loop-breaking wording naming sub_agent", directive)
+				}
+			})
+		}
 	}
 }
 

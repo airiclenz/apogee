@@ -104,6 +104,89 @@ func TestRequestInjectContext(t *testing.T) {
 	})
 }
 
+// toolTailReq is a request whose conversation ends in a tool result, under a system message.
+func toolTailReq() *Request {
+	return NewRequest("m", []Message{
+		{Role: RoleSystem, Content: "base"},
+		{Role: RoleUser, Content: "go"},
+		{Role: RoleAssistant, Content: "", ToolCalls: []ToolCall{{ID: "c1", Tool: "read"}}},
+		{Role: RoleTool, Content: "file body", ToolCallID: "c1"},
+	}, nil, Budget{}, 0)
+}
+
+// InjectContextOnTail keeps the system message byte-identical: on a tool-result tail the text rides
+// that result as a request-stamped engine note; every other tail takes InjectContext's placement.
+func TestRequestInjectContextOnTail(t *testing.T) {
+	t.Run("rides a tool-result tail as an engine note", func(t *testing.T) {
+		r := toolTailReq()
+		r.InjectContextOnTail("note", "wrap-up")
+		msgs := r.State().Messages
+		if len(msgs) != 4 {
+			t.Fatalf("len = %d, want no message inserted after the tool result", len(msgs))
+		}
+		if msgs[0].Content != "base" {
+			t.Errorf("system message = %q, want it untouched", msgs[0].Content)
+		}
+		if want := "file body" + RenderEngineNote(CorrectionNoteTopic, "note"); msgs[3].Content != want {
+			t.Errorf("tool tail = %q, want the correction note %q", msgs[3].Content, want)
+		}
+		if got := msgs[3].ContentBeforeRequestAdvice(); got != "file body" {
+			t.Errorf("ContentBeforeRequestAdvice = %q, want the committed result alone", got)
+		}
+		if r.Revision() != 1 {
+			t.Errorf("revision = %d, want one bump", r.Revision())
+		}
+	})
+
+	t.Run("lands two corrections in call order ahead of the wrap-up note", func(t *testing.T) {
+		r := toolTailReq()
+		r.NoteOnTail("wrap-up", "report back now")
+		r.InjectContextOnTail("first", "wrap-up")
+		r.InjectContextOnTail("second", "wrap-up")
+		tail := r.State().Messages[3]
+		want := "file body" + RenderEngineNote(CorrectionNoteTopic, "first") +
+			RenderEngineNote(CorrectionNoteTopic, "second") + RenderEngineNote("wrap-up", "report back now")
+		if tail.Content != want {
+			t.Errorf("tool tail = %q, want both corrections, then the wrap-up note last %q", tail.Content, want)
+		}
+		if got := tail.ContentWithoutAdvice(); got != "file body" {
+			t.Errorf("ContentWithoutAdvice = %q, want the bare tool output", got)
+		}
+	})
+
+	t.Run("places like InjectContext on a user tail", func(t *testing.T) {
+		on, plain := sysUserReq(t), sysUserReq(t)
+		on.InjectContextOnTail("hint", "wrap-up")
+		plain.InjectContext("hint")
+		if got, want := on.State().Messages, plain.State().Messages; !equalContents(got, want) {
+			t.Errorf("messages = %+v, want InjectContext's placement %+v", got, want)
+		}
+	})
+
+	t.Run("places like InjectContext on an assistant tail", func(t *testing.T) {
+		msgs := []Message{{Role: RoleSystem, Content: "base"}, {Role: RoleUser, Content: "go"}, {Role: RoleAssistant, Content: "partial"}}
+		on, plain := NewRequest("m", msgs, nil, Budget{}, 0), NewRequest("m", msgs, nil, Budget{}, 0)
+		on.InjectContextOnTail("fix it", "wrap-up")
+		plain.InjectContext("fix it")
+		if got, want := on.State().Messages, plain.State().Messages; !equalContents(got, want) {
+			t.Errorf("messages = %+v, want InjectContext's placement %+v", got, want)
+		}
+	})
+}
+
+// equalContents reports whether two message lists agree on every role and content.
+func equalContents(a, b []Message) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Role != b[i].Role || a[i].Content != b[i].Content {
+			return false
+		}
+	}
+	return true
+}
+
 // TestRequestInjectContextPreservesExchangeOpening pins the second place the Interjection
 // skip has to hold: InjectContext's insert anchor. The request shape is the one a mid-run
 // interjection produces — the ask, a tool round, then the human's remark at the tail. The

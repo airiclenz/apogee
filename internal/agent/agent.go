@@ -2110,6 +2110,16 @@ func (a *Agent) carriesReasoning() bool {
 	return a.gen.RetryCarriesReasoningOn()
 }
 
+// stableSystem reports the live `stable-system-message` accessor under the lock
+// (Generation.StableSystemMessageOn: the key, and Bypass off). Every request reads it as it places
+// its request-scoped corrections (injectCorrection), so a SetReactions that moves the key or Bypass
+// reaches the next request.
+func (a *Agent) stableSystem() bool {
+	a.genMu.RLock()
+	defer a.genMu.RUnlock()
+	return a.gen.StableSystemMessageOn()
+}
+
 // bypassEnabled reports the live Bypass flag under the lock, so the worker goroutine's per-hook
 // read is race-free against a concurrent SetReactions. It is the ONE read seam for the flag:
 // cfg.Bypass is only the construction seed.

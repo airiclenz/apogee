@@ -832,7 +832,8 @@ func (a *Agent) yieldsLoadingWait() bool {
 // `retry-carries-reasoning` (recoverEmpty) — is placed as the request's one carry instead
 // (placeReasoningCarry), so on a tool-result tail it rides that result as an engine note rather than
 // the system message InjectContext would fold it into: model reasoning never reaches the system
-// message (ADR 0076 decision 6).
+// message (ADR 0076 decision 6). Any other correction is placed by injectCorrection, which keeps it
+// out of the system message too under `stable-system-message`.
 func (a *Agent) applyRetry(turn int, req *domain.Request, resp *domain.Response, inject string) {
 	a.cfg.Events.Emit(domain.StreamResetEvent{EventBase: a.base(turn)})
 	if inject == "" {
@@ -843,6 +844,21 @@ func (a *Agent) applyRetry(turn int, req *domain.Request, resp *domain.Response,
 		return
 	}
 	req.AppendSupersededAssistant(resp.Text(), resp.ToolCalls())
+	injectCorrection(req, inject, a.stableSystem())
+}
+
+// injectCorrection places one request-scoped correction — a retry's correction, a recovery nudge,
+// a deferred correction — role-safely on req. With stable (the live `stable-system-message`
+// accessor: the key, and Bypass off) a tool-result tail takes it as an engine note on that result
+// (Request.InjectContextOnTail), fenced ahead of the wrap-up directive, which stays last, so the
+// system message stays byte-identical across the session's requests; without it a tool-result tail
+// folds it into the system message (Request.InjectContext). A user or assistant tail places it the
+// same way either way.
+func injectCorrection(req *domain.Request, inject string, stable bool) {
+	if stable {
+		req.InjectContextOnTail(inject, wrapUpNoteTopic)
+		return
+	}
 	req.InjectContext(inject)
 }
 
@@ -1517,6 +1533,10 @@ func requestMessages(standing string, conv []domain.Message) []domain.Message {
 // which delegates faulted or wrote their file; the trigger (two or more delegations, or any
 // that did not complete) is the ledger's own (delegationLedger.note). Structural like the
 // directive: no key, no Reaction, on under Bypass, and the system copy is the same fallback.
+//
+// The deferred corrections are stamped last, through injectCorrection: under
+// `stable-system-message` a correction on a tool-result tail is fenced ahead of the wrap-up
+// directive, so the directive still ends the tail.
 func (a *Agent) stampRequestTail(req *domain.Request, deferred []string) {
 	if note, ok := a.delegations.note(); ok {
 		if !req.NoteOnTail(delegationsNoteTopic, note) {
@@ -1528,8 +1548,9 @@ func (a *Agent) stampRequestTail(req *domain.Request, deferred []string) {
 			req.AppendToSystem(wrapUpMarker, directive)
 		}
 	}
+	stable := len(deferred) > 0 && a.stableSystem()
 	for _, inject := range deferred {
-		req.InjectContext(inject)
+		injectCorrection(req, inject, stable)
 	}
 }
 
@@ -1543,7 +1564,8 @@ func (a *Agent) stampRequestTail(req *domain.Request, deferred []string) {
 // The stand-in is an empty tool message: it weighs nothing itself (domain.PromptChars counts
 // content), but it is the tail the committed result will be, so NoteOnTail and InjectContext take
 // the branches they take at send time rather than the AppendToSystem fallback the assistant tail
-// before it would.
+// before it would — and under `stable-system-message` a deferred correction weighs on the tail note
+// it will ride, not on the system message.
 //
 // It reads room's standing render, menu and Budget, so it renders no standing table of its own,
 // and it only peeks the deferred queue (Conversation.PeekDeferred): the request is a measure,

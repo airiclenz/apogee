@@ -383,7 +383,7 @@ func (m Message) withFenceBeforeRow(row int, span AdviceSpan, fence string) Mess
 
 // ContentBeforeRequestAdvice is m's Content up to the first fence the request placed on it alone
 // — the request-tail advice fence Request.AdviseTail placed, or an engine note the request stamped
-// on itself (Request.ReplaceNoteOnTail): the first trailing row at the pre-request or
+// on itself (Request.ReplaceNoteOnTail, Request.InjectContextOnTail): the first trailing row at the pre-request or
 // post-response Moment whose fence still stands — or the whole Content when no such fence stands.
 // Everything else the content carries ahead of that fence (a post-tool-result trailer committed
 // with the result) is kept. It is what a reader comparing a tool result across Turns keys on
@@ -434,6 +434,32 @@ func (r *Request) InjectContext(text string) {
 		return
 	}
 	r.insertBeforeOpening(msg)
+}
+
+// CorrectionNoteTopic is the engine-note topic request-scoped text rides a tool-result tail under
+// when InjectContextOnTail places it there rather than in the system message.
+const CorrectionNoteTopic = "correction"
+
+// InjectContextOnTail is InjectContext for a request that must keep its system message
+// byte-identical: on a tool-result tail the text rides that tool message as an engine note on
+// CorrectionNoteTopic, never folded into the system message, and every other tail takes
+// InjectContext's placement unchanged (a user message after an assistant tail, before the
+// Exchange's opening ask on a user tail).
+//
+// The note is fenced ahead of the tail's standing engine note on aheadOf when one stands there (so
+// a wrap-up directive stays last), else after everything the message holds. It is not idempotent on
+// topic: two corrections in one request both land, in call order. It is recorded at
+// MomentPreRequest, as ReplaceNoteOnTail records its note, so ContentBeforeRequestAdvice cuts at it
+// and a reader keying the tool result across Turns never reads the correction as part of the
+// result. It is request-scoped like InjectContext, and bumps the revision once.
+func (r *Request) InjectContextOnTail(text, aheadOf string) {
+	n := len(r.messages)
+	if n == 0 || r.messages[n-1].Role != RoleTool {
+		r.InjectContext(text)
+		return
+	}
+	r.messages[n-1] = r.messages[n-1].withRequestNote(CorrectionNoteTopic, text, aheadOf)
+	r.revision++
 }
 
 // insertBeforeOpening inserts msg immediately before the message that opens the current Exchange

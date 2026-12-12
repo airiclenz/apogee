@@ -399,3 +399,206 @@ func TestRetryView_DoubleEmptyRetryKeepsBoundary(t *testing.T) {
 		t.Errorf("View() carries %d recovery nudges, want 2 (both accumulated below the boundary)", n)
 	}
 }
+
+// TestRetryView_StableSystemEmptySupersededToolContinuationKeepsToolResult is the
+// `stable-system-message` twin of TestRetryView_EmptySupersededToolContinuationKeepsToolResult: the
+// recovery nudge rides the newest tool result as a correction note rather than a prepended system
+// message, so no index shifts, the retried request carries no system message at all (none is
+// configured), and the retry pass's View() still ends at that tool result.
+func TestRetryView_StableSystemEmptySupersededToolContinuationKeepsToolResult(t *testing.T) {
+	sink := &recordingSink{}
+	var views []domain.ConversationView
+	const body = "package a\nfunc F() {}"
+	cfg := emptyRecoveryWithCapture(t, sink, &views, fakeTool{name: "read_file", readOnly: true, result: body})
+	cfg.StableSystemMessage = true
+	responder := scriptedResponder(t,
+		toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
+		emptyScript(),
+		contentTurn("recovered"),
+	)
+
+	a, err := newAgent(cfg, responder)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	runExchange(t, a, "read a.go")
+
+	if len(responder.requests()) != 3 {
+		t.Fatalf("provider was called %d times, want 3 (tool call, empty draft, retry)", len(responder.requests()))
+	}
+	if len(views) == 0 {
+		t.Fatal("no retry-pass view captured")
+	}
+	cv := views[len(views)-1]
+	res, i, ok := cv.ResultFor("c1")
+	if !ok || i != cv.Len()-1 || res.ContentBeforeRequestAdvice() != body {
+		t.Errorf("ResultFor(c1) in View() = %+v idx=%d (ok=%v), want the committed tool result last", res, i, ok)
+	}
+
+	retried := responder.requests()[2].Messages
+	gotRoles := make([]string, len(retried))
+	for j, m := range retried {
+		gotRoles[j] = m.Role
+	}
+	if want := []string{"user", "assistant", "tool"}; !reflect.DeepEqual(gotRoles, want) {
+		t.Errorf("retried request role sequence = %v, want %v (no system message)", gotRoles, want)
+	}
+	if want := body + domain.RenderEngineNote(domain.CorrectionNoteTopic, wave1Nudge); retried[2].Content != want {
+		t.Errorf("retried tool result = %q, want the nudge as a correction note on it %q", retried[2].Content, want)
+	}
+}
+
+// stableState is one of the three ways the `stable-system-message` tests drive the key.
+type stableState struct {
+	name        string
+	key         bool
+	bypassAfter bool
+	wantStable  bool
+}
+
+var stableStates = []stableState{
+	{name: "key on keeps the system text", key: true, wantStable: true},
+	{name: "key off folds into the system text", key: false},
+	{name: "Bypass switched on after construction folds as with the key off", key: true, bypassAfter: true},
+}
+
+// newStableAgent builds an Agent with the key as st sets it, switching Bypass on through
+// SetReactions after construction when st asks.
+func newStableAgent(t *testing.T, cfg domain.Config, responder *scriptedUpstream, st stableState) *Agent {
+	t.Helper()
+	cfg.StableSystemMessage = st.key
+	a, err := newAgent(cfg, responder)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	if st.bypassAfter {
+		gen := a.Generation()
+		gen.Bypass = true
+		if err := a.SetReactions(gen); err != nil {
+			t.Fatalf("SetReactions(Bypass on): %v", err)
+		}
+	}
+	return a
+}
+
+// deferOnToolCall is an observe Reaction (on under Bypass) that defers text onto the next request
+// whenever a reply asks for a tool — the deferred correction a post-response Reaction queues.
+func deferOnToolCall(id, text string) domain.Reaction {
+	return domain.Reaction{
+		ID:     id,
+		Origin: domain.OriginEngine,
+		Class:  domain.ClassObserve,
+		On:     []domain.Moment{domain.MomentPostResponse},
+		Handler: domain.PostResponseFunc(func(_ context.Context, resp *domain.Response) (domain.Outcome, error) {
+			if len(resp.ToolCalls()) == 0 {
+				return domain.Outcome{}, nil
+			}
+			return domain.Outcome{Defer: text}, nil
+		}),
+	}
+}
+
+// wireSystemText is the content of a wire request's first system message, or "" when it has none.
+func wireSystemText(msgs []stubllm.Message) string {
+	for _, m := range msgs {
+		if m.Role == "system" {
+			return m.Content
+		}
+	}
+	return ""
+}
+
+// With `stable-system-message` on, a deferred correction and an empty-response retry on a
+// tool-result tail ride that result as correction notes, and every request of the session carries
+// the first request's system text byte for byte. Key off — or Bypass switched on after
+// construction — both fold into the system message, as before the key existed.
+func TestStableSystem_DeferredCorrectionAndRetryKeepTheSystemText(t *testing.T) {
+	const deferText = "remember the workspace root"
+	for _, st := range stableStates {
+		t.Run(st.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents"})
+			cfg.SystemPrompt = "You are a test agent."
+			cfg.Reactions = []domain.Reaction{deferOnToolCall("defer-probe", deferText)}
+			responder := scriptedResponder(t,
+				toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
+				emptyScript(),
+				contentTurn("done"),
+			)
+			a := newStableAgent(t, cfg, responder, st)
+
+			runExchange(t, a, "read a.go")
+
+			reqs := responder.requests()
+			if len(reqs) != 3 {
+				t.Fatalf("provider was called %d times, want 3 (tool call, empty draft, retry)", len(reqs))
+			}
+			system := wireSystemText(reqs[0].Messages)
+			if system == "" {
+				t.Fatal("the first request carries no system message — the configured prompt is missing")
+			}
+			deferred, retried := reqs[1].Messages, reqs[2].Messages
+			deferredTail, retriedTail := deferred[len(deferred)-1], retried[len(retried)-1]
+			if !st.wantStable {
+				if got, want := wireSystemText(deferred), system+"\n\n"+deferText; got != want {
+					t.Errorf("deferred request's system text = %q, want the correction folded in %q", got, want)
+				}
+				if got, want := wireSystemText(retried), system+"\n\n"+deferText+"\n\n"+wave1Nudge; got != want {
+					t.Errorf("retried request's system text = %q, want both folded in %q", got, want)
+				}
+				if retriedTail.Content != "contents" {
+					t.Errorf("retried tool result = %q, want it bare", retriedTail.Content)
+				}
+				return
+			}
+			for i, req := range reqs {
+				if got := wireSystemText(req.Messages); got != system {
+					t.Errorf("request %d system text = %q, want the first request's %q", i, got, system)
+				}
+			}
+			note := domain.RenderEngineNote(domain.CorrectionNoteTopic, deferText)
+			if deferredTail.Role != "tool" || deferredTail.Content != "contents"+note {
+				t.Errorf("deferred request's tail = %+v, want the tool result carrying the correction note", deferredTail)
+			}
+			if want := "contents" + note + domain.RenderEngineNote(domain.CorrectionNoteTopic, wave1Nudge); retriedTail.Content != want {
+				t.Errorf("retried tool result = %q, want both correction notes in order %q", retriedTail.Content, want)
+			}
+		})
+	}
+}
+
+// A capped request (the wrap-up Turn) with a deferred correction under `stable-system-message`:
+// the correction rides the tool result ahead of the wrap-up directive, which still ends the tail,
+// and nothing reaches the system message.
+func TestStableSystem_DeferredCorrectionStaysAheadOfTheWrapUpDirective(t *testing.T) {
+	const deferText = "remember the workspace root"
+	sink := &recordingSink{}
+	cfg := subAgentConfig(sink, domain.ModeAskBefore, fakeTool{name: "read_thing", readOnly: true, result: "package main"})
+	cfg.SystemPrompt = "You are a test agent."
+	cfg.StableSystemMessage = true
+	a, err := newAgent(cfg, echoResponder(t, "done"))
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	withBounds(a, testBounds{steps: 3})
+	a.turns.capped()
+	a.conv.Append(domain.Message{Role: domain.RoleUser, Content: "trawl the repo"})
+	a.conv.Append(domain.Message{Role: domain.RoleAssistant, ToolCalls: []domain.ToolCall{{ID: "c1", Tool: "read_thing", Arguments: json.RawMessage(`{}`)}}})
+	a.conv.Append(domain.Message{Role: domain.RoleTool, ToolCallID: "c1", Content: "package main"})
+	a.conv.Defer(deferText)
+
+	req, _ := a.buildRequest(1)
+
+	msgs := req.State().Messages
+	tail := msgs[len(msgs)-1]
+	wrapUp := domain.RenderEngineNote(wrapUpNoteTopic, a.wrapUpDirective())
+	if want := "package main" + domain.RenderEngineNote(domain.CorrectionNoteTopic, deferText) + wrapUp; tail.Content != want {
+		t.Errorf("tail = %q, want the correction note, then the wrap-up directive last %q", tail.Content, want)
+	}
+	if !strings.HasSuffix(tail.Content, domain.EngineNoteFenceClosePrefix+wrapUpNoteTopic+"]") {
+		t.Errorf("tail = %q, want it to end in the wrap-up fence", tail.Content)
+	}
+	if sys := msgs[0]; sys.Role != domain.RoleSystem || strings.Contains(sys.Content, deferText) {
+		t.Errorf("system message = %+v, want it free of the correction", sys)
+	}
+}
