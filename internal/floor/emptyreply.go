@@ -2,6 +2,7 @@ package floor
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/airiclenz/apogee/internal/domain"
 )
@@ -15,6 +16,16 @@ import (
 // per-attempt temperature escalation are recorded bench-pending divergences (R2), not ported. The
 // wording itself is an embedded prompt asset (prompts/*.txt) so it reads and edits as prose.
 var completionCheckNudge = mustPrompt("completion-check-nudge.txt")
+
+// reasoningCarryHead is the instruction a reasoning carry opens with (ReasoningCarry): the reply was
+// reasoning only and was discarded, its end follows, and the model is to act on it rather than plan
+// again. An embedded prompt asset, like the nudge.
+var reasoningCarryHead = mustPrompt("reasoning-carry.txt")
+
+// reasoningCarryRunes is how much of the discarded reasoning a carry keeps: its last 8,000
+// characters — enough to hold the plan a reasoning model had reached, small enough that the carry
+// costs a fraction of the reasoning it saves the model from redoing (the 2026-12-12 bench plan).
+const reasoningCarryRunes = 8000
 
 // RecoverEmpty is the empty-response recovery guard (the `empty-response-recovery` key, ADR 0071):
 // when the model returns nothing mid-task — no text and no tool calls — it hands back the
@@ -61,4 +72,26 @@ func shouldRecoverEmpty(resp *domain.Response) bool {
 // enforcer guard, which handles the text-present-but-no-tools case.
 func isEmptyResponse(resp *domain.Response) bool {
 	return len(resp.ToolCalls()) == 0 && strings.TrimSpace(resp.Text()) == ""
+}
+
+// ReasoningCarry renders the text a reasoning-only retry carries when the
+// `retry-carries-reasoning` key is on (internal/agent places it): the reasoning-carry instruction,
+// a blank line, then the tail of thinking — its last 8,000 characters, counted in runes so the cut
+// never splits one, with the surrounding whitespace trimmed. It is pure, so the same reasoning
+// always renders the same carry.
+func ReasoningCarry(thinking string) string {
+	return reasoningCarryHead + "\n\n" + strings.TrimSpace(lastRunes(thinking, reasoningCarryRunes))
+}
+
+// lastRunes is the suffix of s holding its last n runes, or s whole when it holds no more.
+func lastRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	cut := len(s)
+	for range n {
+		_, size := utf8.DecodeLastRuneInString(s[:cut])
+		cut -= size
+	}
+	return s[cut:]
 }

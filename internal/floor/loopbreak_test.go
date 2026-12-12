@@ -285,6 +285,28 @@ func TestToolLoopBreakOnAnAlternatingRepeatUnderTailAdvice(t *testing.T) {
 	}
 }
 
+// An engine note the request stamped on its own tail — the reasoning a retry carries
+// (Request.ReplaceNoteOnTail) — rides the request alone, as tail advice does, so the result key stops
+// at it and the alternation still closes on the bytes ahead of it.
+func TestToolLoopBreakOnAnAlternatingRepeatUnderAReasoningCarry(t *testing.T) {
+	t.Parallel()
+
+	taskList := domaintest.Call("t", "task_list", map[string]string{})
+	noop := domaintest.Call("s", "sub_agent", map[string]string{"task": "noop"})
+	history := alternationHistory(taskList, noop, [2]string{"1. [ ] finish", "1. [ ] finish"})
+	req := domain.NewRequest("m", history, nil, domain.Budget{}, 0)
+	req.ReplaceNoteOnTail("reasoning-carry", "I was about to delegate the noop again", "wrap-up")
+
+	directive, ok := ToolLoopBreak(domain.NewResponse("", "", []domain.ToolCall{noop}, domain.FinishToolCalls, req.View()))
+
+	if !ok {
+		t.Fatal("ToolLoopBreak returned ok = false on an exact A-B-A-B alternation whose tail carries a reasoning carry")
+	}
+	if !strings.Contains(directive, "sub_agent") {
+		t.Errorf("directive = %q, want the loop-breaking wording naming sub_agent", directive)
+	}
+}
+
 // The alternation rule needs the repeated pair's results to be byte-identical: a poll whose output
 // moves — console_read or read_file between other calls while a build runs (ADR 0059) — is
 // progress, not a loop, however identical its keys are.

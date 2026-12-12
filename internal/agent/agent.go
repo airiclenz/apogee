@@ -2062,7 +2062,9 @@ func scopeSync(list []domain.Reaction, workspaceDir string) ([]domain.Reaction, 
 }
 
 // installGeneration is SetReactions' engine half — the swap itself, under the generation lock,
-// with the ladder rebuilt when an enable-set input moved. It leaves the observe lane to
+// with the ladder rebuilt when an enable-set input moved. The ship-off keys are no enable-set input:
+// what reads them reads the live Generation when it runs (carriesReasoning), so they are copied and
+// nothing is rebuilt for them. It leaves the observe lane to
 // swapObserve, which records it only once the Runner has taken it. It takes the Generation as ALREADY
 // validated: SetReactions is the only production caller and validates first; a test that pins a
 // dispatcher guarantee against a shape the arming step refuses (an engine-origin Go handler on the
@@ -2095,6 +2097,17 @@ func (a *Agent) Generation() domain.Generation {
 	a.genMu.RLock()
 	defer a.genMu.RUnlock()
 	return a.gen
+}
+
+// carriesReasoning reports the live `retry-carries-reasoning` accessor under the lock
+// (Generation.RetryCarriesReasoningOn: the key, and Bypass off). Both reasoning-only retries read it
+// when they fire — the cap retry in respondAndReview and the empty-response recovery's handler
+// (recoverEmpty) — so a SetReactions that moves the key or Bypass reaches the next retry without the
+// ladder being rebuilt.
+func (a *Agent) carriesReasoning() bool {
+	a.genMu.RLock()
+	defer a.genMu.RUnlock()
+	return a.gen.RetryCarriesReasoningOn()
 }
 
 // bypassEnabled reports the live Bypass flag under the lock, so the worker goroutine's per-hook

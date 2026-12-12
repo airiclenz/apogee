@@ -71,10 +71,12 @@ type floorGuard struct {
 //   - Tool-call repair (floor.ToolCallRepair): a malformed or hallucinated call is re-streamed with
 //     a correction naming what was wrong with it. It judges against the whole registry
 //     (registeredToolNames), not this Turn's menu, so a call the mode merely WITHDREW is left for
-//     that mode to answer — which is why its row closes over the Agent where the other three take
-//     the policy function bare.
+//     that mode to answer — which is why its row closes over the Agent where the loop breaker and
+//     the enforcer take the policy function bare.
 //   - Empty-response recovery (floor.RecoverEmpty): a Turn that produced neither text nor a call is
-//     re-streamed with a nudge rather than faulting the Exchange.
+//     re-streamed with a nudge rather than faulting the Exchange — or, under
+//     `retry-carries-reasoning`, with the reasoning the reply threw away (recoverEmpty), which is
+//     why its row closes over the Agent too.
 //   - The tool-use enforcer (floor.EnforceToolUse): a model narrating a second consecutive
 //     text-only Turn, having never called a tool, is re-streamed with a correction naming the
 //     tools it was offered.
@@ -109,8 +111,8 @@ var floorGuards = []floorGuard{
 		key:    guardEmptyResponseRecovery,
 		moment: domain.MomentPostResponse,
 		action: guardActionRetry,
-		handler: func(*Agent) domain.Handler {
-			return retryGuard(floor.RecoverEmpty)
+		handler: func(a *Agent) domain.Handler {
+			return retryGuard(a.recoverEmpty)
 		},
 	},
 	{
@@ -214,6 +216,22 @@ func retryGuard(policy func(*domain.Response) (string, bool)) domain.Handler {
 		}
 		return domain.Outcome{Retry: true, Inject: correction}, nil
 	})
+}
+
+// recoverEmpty is the empty-response recovery's policy as the Agent runs it: floor.RecoverEmpty
+// decides whether the guard fires, and what it carries is the completion-check nudge unless the
+// `retry-carries-reasoning` accessor is on and the empty reply reasoned — then the reasoning carry
+// (reasoningCarry), which applyRetry places as the request's one carry. The accessor is read here,
+// at fire time, so a Bypass switched on after construction stops the carry at the next fire.
+func (a *Agent) recoverEmpty(resp *domain.Response) (string, bool) {
+	nudge, fired := floor.RecoverEmpty(resp)
+	if !fired {
+		return "", false
+	}
+	if carry, ok := a.reasoningCarry(resp); ok {
+		return carry, true
+	}
+	return nudge, true
 }
 
 // engineBuiltin builds one Floor guard: an engine-origin, shape-view Reaction on the single Moment

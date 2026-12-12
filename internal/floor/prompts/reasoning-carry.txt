@@ -1,0 +1,1 @@
+Your previous reply was reasoning only: it ended without a tool call and without a visible answer, so it was discarded. The end of that reasoning is below. Do not plan again from the start — act on it now: write the code or make the tool call.

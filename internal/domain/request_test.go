@@ -1,7 +1,8 @@
 package domain
 
 // White-box tests for Request.AdviseTail, the request-tail advise slot: where the fence lands for
-// each tail role, how it orders against an engine note, and that it never leaves the request copy.
+// each tail role, how it orders against an engine note, and that it never leaves the request copy;
+// and for Request.ReplaceNoteOnTail, the replace-by-topic placement of a request-stamped note.
 
 import (
 	"reflect"
@@ -220,5 +221,216 @@ func TestAdviseTailNeverReachesTheConversation(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// carryTopic and the two carry texts stand in for the reasoning a retry carries (internal/agent):
+// a request-stamped note that a later call replaces rather than accumulates.
+const (
+	carryTopic = "reasoning-carry"
+	carryOld   = "first pass: open parser.go"
+	carryNew   = "second pass: write the tokenizer"
+)
+
+// noteOnlyMessages returns the indexes of msgs that are user messages holding only a note on topic.
+func noteOnlyMessages(msgs []Message, topic string) []int {
+	var at []int
+	for i, m := range msgs {
+		if m.Role == RoleUser && m.ContentWithoutAdvice() == "" && strings.Contains(m.Content, EngineNoteFencePrefix+topic+"]") {
+			at = append(at, i)
+		}
+	}
+	return at
+}
+
+func TestRequestReplaceNoteOnTail_PlacesTheNoteByTailRole(t *testing.T) {
+	t.Parallel()
+
+	t.Run("tool tail takes the note inside the tool message", func(t *testing.T) {
+		t.Parallel()
+		history := adviseTailHistory(RoleTool)
+		req := NewRequest("m", history, nil, Budget{}, 3)
+		before := req.Revision()
+
+		req.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")
+
+		msgs := req.State().Messages
+		if len(msgs) != len(history) {
+			t.Fatalf("request holds %d messages, want %d — a tool tail takes no new message", len(msgs), len(history))
+		}
+		tail := msgs[len(msgs)-1]
+		if want := history[2].Content + RenderEngineNote(carryTopic, carryNew); tail.Content != want {
+			t.Errorf("tail = %q, want the committed result then the note %q", tail.Content, want)
+		}
+		assertLedgerStands(t, tail)
+		if req.Revision() != before+1 {
+			t.Errorf("revision = %d, want %d", req.Revision(), before+1)
+		}
+		if got := history[2].Content; strings.Contains(got, EngineNoteFencePrefix) {
+			t.Errorf("the caller's tool result was noted: %q", got)
+		}
+	})
+
+	t.Run("user tail takes a note-only user message before the Exchange opening", func(t *testing.T) {
+		t.Parallel()
+		history := adviseTailHistory(RoleUser)
+		req := NewRequest("m", history, nil, Budget{}, 3)
+
+		req.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")
+
+		msgs := req.State().Messages
+		if got := noteOnlyMessages(msgs, carryTopic); !reflect.DeepEqual(got, []int{3}) {
+			t.Fatalf("note-only messages at %v, want [3] — immediately before the opening ask: %+v", got, msgs)
+		}
+		if last := msgs[len(msgs)-1]; last.Content != "now fix it" {
+			t.Errorf("tail = %q, want the opening ask still last", last.Content)
+		}
+		if last, _, _ := req.View().Conversation().LastUser(); last.Content != "now fix it" {
+			t.Errorf("View LastUser = %q, want the real ask", last.Content)
+		}
+	})
+
+	t.Run("assistant tail takes a note-only user message at the end, out of View", func(t *testing.T) {
+		t.Parallel()
+		history := adviseTailHistory(RoleAssistant)
+		req := NewRequest("m", history, nil, Budget{}, 3)
+
+		req.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")
+
+		msgs := req.State().Messages
+		if got := noteOnlyMessages(msgs, carryTopic); !reflect.DeepEqual(got, []int{len(history)}) {
+			t.Fatalf("note-only messages at %v, want [%d] — appended after the assistant tail", got, len(history))
+		}
+		if n := req.View().Conversation().Len(); n != len(history) {
+			t.Errorf("View holds %d messages, want %d — the note-only message stays out of it", n, len(history))
+		}
+		if last, _, _ := req.View().Conversation().LastUser(); last.Content != "trawl the repo" {
+			t.Errorf("View LastUser = %q, want the real ask", last.Content)
+		}
+	})
+}
+
+// A second call replaces the first note wherever it landed — the same tail role, or a tail that
+// has moved since — so the request carries exactly one note on the topic, the newest.
+func TestRequestReplaceNoteOnTail_KeepsOnlyTheNewestNote(t *testing.T) {
+	t.Parallel()
+
+	for _, tail := range []Role{RoleTool, RoleUser, RoleAssistant} {
+		t.Run("twice on a "+string(tail)+" tail", func(t *testing.T) {
+			t.Parallel()
+			history := adviseTailHistory(tail)
+			req := NewRequest("m", history, nil, Budget{}, 3)
+
+			req.ReplaceNoteOnTail(carryTopic, carryOld, "wrap-up")
+			req.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")
+
+			msgs := req.State().Messages
+			all := ""
+			for _, m := range msgs {
+				all += m.Content
+				assertLedgerStands(t, m)
+			}
+			if strings.Contains(all, carryOld) {
+				t.Errorf("the replaced note is still in the request: %+v", msgs)
+			}
+			if n := strings.Count(all, EngineNoteFencePrefix+carryTopic+"]"); n != 1 {
+				t.Errorf("request carries %d notes on %q, want 1: %+v", n, carryTopic, msgs)
+			}
+			if !strings.Contains(all, carryNew) {
+				t.Errorf("the newest note is missing: %+v", msgs)
+			}
+			if want := len(history) + map[Role]int{RoleTool: 0, RoleUser: 1, RoleAssistant: 1}[tail]; len(msgs) != want {
+				t.Errorf("request holds %d messages, want %d", len(msgs), want)
+			}
+		})
+	}
+
+	t.Run("a tool-tail note is replaced after the tail moved to an assistant message", func(t *testing.T) {
+		t.Parallel()
+		history := adviseTailHistory(RoleTool)
+		req := NewRequest("m", history, nil, Budget{}, 3)
+
+		req.ReplaceNoteOnTail(carryTopic, carryOld, "wrap-up")
+		req.AppendSupersededAssistant("a superseded draft", nil)
+		req.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")
+
+		msgs := req.State().Messages
+		if got := msgs[2].Content; got != history[2].Content {
+			t.Errorf("tool result = %q, want its note removed back to %q", got, history[2].Content)
+		}
+		assertLedgerStands(t, msgs[2])
+		if got := noteOnlyMessages(msgs, carryTopic); !reflect.DeepEqual(got, []int{len(msgs) - 1}) {
+			t.Errorf("note-only messages at %v, want only the last message: %+v", got, msgs)
+		}
+		if n := req.View().Conversation().Len(); n != len(history) {
+			t.Errorf("View holds %d messages, want %d — frozen at the first superseded append", n, len(history))
+		}
+	})
+
+	t.Run("a user-tail note's boundary holds across the replacement", func(t *testing.T) {
+		t.Parallel()
+		history := adviseTailHistory(RoleUser)
+		req := NewRequest("m", history, nil, Budget{}, 3)
+		req.AppendSupersededAssistant("", nil) // an empty superseded reply: freezes, appends nothing
+
+		req.ReplaceNoteOnTail(carryTopic, carryOld, "wrap-up")
+		req.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")
+
+		view := req.View().Conversation()
+		if n := view.Len(); n != len(history)+1 {
+			t.Errorf("View holds %d messages, want %d — the committed history plus the one note", n, len(history)+1)
+		}
+		if last, _, _ := view.LastUser(); last.Content != "now fix it" {
+			t.Errorf("View LastUser = %q, want the real ask", last.Content)
+		}
+	})
+}
+
+// The note goes ahead of the note named aheadOf — a wrap-up directive stays last however many times
+// the note is replaced — and after everything the tail holds when that note is absent.
+func TestRequestReplaceNoteOnTail_StaysAheadOfTheNamedNote(t *testing.T) {
+	t.Parallel()
+
+	history := adviseTailHistory(RoleTool)
+	req := NewRequest("m", history, nil, Budget{}, 3)
+	if !req.NoteOnTail("wrap-up", "report back now") {
+		t.Fatal("NoteOnTail = false on a tool-result tail")
+	}
+
+	req.ReplaceNoteOnTail(carryTopic, carryOld, "wrap-up")
+	req.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")
+
+	tail := req.State().Messages[len(history)-1]
+	want := history[2].Content + RenderEngineNote(carryTopic, carryNew) + RenderEngineNote("wrap-up", "report back now")
+	if tail.Content != want {
+		t.Errorf("tail = %q, want the result, the newest note, then the wrap-up note last %q", tail.Content, want)
+	}
+	assertLedgerStands(t, tail)
+	for i := 1; i < len(tail.Advice); i++ {
+		if tail.Advice[i].Offset <= tail.Advice[i-1].Offset {
+			t.Errorf("ledger rows out of offset order: %+v", tail.Advice)
+		}
+	}
+	if tail.ContentWithoutAdvice() != "package main" {
+		t.Errorf("ContentWithoutAdvice = %q, want the bare tool output", tail.ContentWithoutAdvice())
+	}
+}
+
+// A note the request stamped on itself is cut off the result key (ContentBeforeRequestAdvice), as
+// request-tail advice is; an engine note recorded with no Moment (NoteOnTail) is not.
+func TestRequestReplaceNoteOnTail_CarryIsCutFromTheResultKey(t *testing.T) {
+	t.Parallel()
+
+	history := adviseTailHistory(RoleTool)
+	stamped := NewRequest("m", history, nil, Budget{}, 3)
+	stamped.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")
+	plain := NewRequest("m", history, nil, Budget{}, 3)
+	plain.NoteOnTail("wrap-up", "report back now")
+
+	if got := stamped.State().Messages[2].ContentBeforeRequestAdvice(); got != history[2].Content {
+		t.Errorf("ContentBeforeRequestAdvice = %q, want the committed result %q", got, history[2].Content)
+	}
+	if got, want := plain.State().Messages[2].ContentBeforeRequestAdvice(), plain.State().Messages[2].Content; got != want {
+		t.Errorf("ContentBeforeRequestAdvice = %q, want a NoteOnTail note kept %q", got, want)
 	}
 }

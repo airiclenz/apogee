@@ -172,6 +172,125 @@ func (r *Request) NoteOnTail(topic, text string) bool {
 	return true
 }
 
+// ReplaceNoteOnTail places text as the request's ONE engine note on topic — any note on topic the
+// request already carries, on whatever message, is removed first, so the newest call wins where
+// NoteOnTail would keep the first — and places it by the role of the tail as it then stands:
+//
+//   - a tool-result tail takes the note fenced inside that tool message, ahead of the engine note
+//     on aheadOf when one stands there (so a wrap-up directive stays last), else after everything
+//     the message already holds;
+//   - an assistant tail gets one new user message holding only the note, appended at the end, with
+//     committedLen frozen at the length before that append as AdviseTail freezes it, so View()
+//     never shows it;
+//   - any other tail (a user message) gets that note-only user message where InjectContext puts
+//     request-scoped text — immediately before the message that opens the current Exchange, or at
+//     the end when there is none — with the same boundary maintenance.
+//
+// It is the placement for a note the request carries on its own behalf and REPLACES rather than
+// accumulates, such as the reasoning a retry carries (internal/agent): a later retry of the same
+// request carries the newer text and only it. The note is recorded at MomentPreRequest — the
+// Moment whose working value is the request about to be sent — which is what tells it from an
+// engine note committed with a message: ContentBeforeRequestAdvice cuts at it, so a reader keying
+// a tool result across Turns never reads a request's own note as part of the result. It is
+// request-scoped like every Request mutation: the conversation the request was built from is never
+// touched. Each call bumps the revision once.
+func (r *Request) ReplaceNoteOnTail(topic, text, aheadOf string) {
+	r.dropRequestNote(topic)
+	n := len(r.messages)
+	switch {
+	case n > 0 && r.messages[n-1].Role == RoleTool:
+		r.messages[n-1] = r.messages[n-1].withRequestNote(topic, text, aheadOf)
+	case n > 0 && r.messages[n-1].Role == RoleAssistant:
+		if r.committedLen < 0 {
+			r.committedLen = n
+		}
+		r.messages = append(r.messages, Message{Role: RoleUser}.withRequestNote(topic, text, ""))
+	default:
+		r.insertBeforeOpening(Message{Role: RoleUser}.withRequestNote(topic, text, ""))
+	}
+	r.revision++
+}
+
+// dropRequestNote removes every engine note on topic the request stamped on itself
+// (ReplaceNoteOnTail): the fence is cut out of a tool message, and a user message that existed only
+// to hold the note is dropped whole, with the retry boundary kept on the same logical history.
+func (r *Request) dropRequestNote(topic string) {
+	for i := len(r.messages) - 1; i >= 0; i-- {
+		row := r.messages[i].requestNoteRow(topic)
+		if row < 0 {
+			continue
+		}
+		if r.messages[i].Role != RoleUser {
+			r.messages[i] = r.messages[i].withoutTrailingFence(row)
+			continue
+		}
+		r.messages = slices.Delete(r.messages, i, i+1)
+		if r.committedLen >= 0 && i < r.committedLen {
+			r.committedLen--
+		}
+	}
+}
+
+// requestNoteRow is the index of m's ledger row for a standing engine note on topic that a request
+// stamped (ReplaceNoteOnTail records it at MomentPreRequest), or -1.
+func (m Message) requestNoteRow(topic string) int {
+	return slices.IndexFunc(m.Advice, func(row AdviceSpan) bool {
+		return row.Topic == topic && row.Moment == MomentPreRequest && m.fenceStands(row)
+	})
+}
+
+// withRequestNote returns a copy of m carrying text as an engine note on topic recorded at
+// MomentPreRequest: fenced ahead of m's standing engine note on aheadOf when there is one, else
+// after everything m holds (WithEngineNote's placement).
+func (m Message) withRequestNote(topic, text, aheadOf string) Message {
+	span := AdviceSpan{Origin: OriginEngine, Moment: MomentPreRequest, Topic: topic}
+	fence := RenderEngineNote(topic, text)
+	if aheadOf != "" {
+		row := slices.IndexFunc(m.Advice, func(row AdviceSpan) bool {
+			return row.Topic == aheadOf && m.fenceStands(row)
+		})
+		if row >= 0 {
+			return m.withFenceBeforeRow(row, span, fence)
+		}
+	}
+	span.Offset = len(m.Content)
+	m.Content += fence
+	m.Advice = append(append([]AdviceSpan(nil), m.Advice...), span)
+	return m
+}
+
+// withoutTrailingFence returns a copy of m with the trailing fence its ledger row at index row
+// records cut out: the fence runs from the row's offset to the next fence's, or to the end of the
+// content, and every row past it moves back by the bytes removed. The fence's end is read off the
+// ledger rather than searched for, so a note whose text spells a closing line cannot shorten the
+// cut. The ledger is copied.
+func (m Message) withoutTrailingFence(row int) Message {
+	at, end := m.Advice[row].Offset, len(m.Content)
+	for _, other := range m.Advice {
+		if other.Offset > at && other.Offset < end {
+			end = other.Offset
+		}
+	}
+	removed := end - at
+
+	ledger := make([]AdviceSpan, 0, len(m.Advice)-1)
+	for i, other := range m.Advice {
+		if i == row {
+			continue
+		}
+		if other.Offset >= end {
+			other.Offset -= removed
+			if other.Leading {
+				other.End -= removed
+			}
+		}
+		ledger = append(ledger, other)
+	}
+	m.Content = m.Content[:at] + m.Content[end:]
+	m.Advice = ledger
+	return m
+}
+
 // AdviseTail fences text as advice (RenderAdvice) on the request's last message, placed
 // role-safely by the tail's role — the request-tail advise slot for the pre-request and
 // post-response Moments (ADR 0076 D6):
@@ -233,38 +352,47 @@ func (m Message) withAdviceBeforeEngineNotes(span AdviceSpan, text string) Messa
 	if note < 0 || !m.fenceStands(m.Advice[note]) {
 		return m.WithAdvice(span, text)
 	}
-	at := m.Advice[note].Offset
-	fence := RenderAdvice(span, text)
+	return m.withFenceBeforeRow(note, span, RenderAdvice(span, text))
+}
+
+// withFenceBeforeRow returns a copy of m with fence — span's rendered trailing fence — inserted
+// where the fence of its ledger row at index row opens: span's row goes into the ledger ahead of
+// that row, so the ledger stays in offset order, and every row at or past the insertion point moves
+// with the bytes it fences. The caller has checked that row's fence stands. The ledger is copied.
+func (m Message) withFenceBeforeRow(row int, span AdviceSpan, fence string) Message {
+	at := m.Advice[row].Offset
 	span.Offset, span.End = at, 0
 
 	ledger := make([]AdviceSpan, 0, len(m.Advice)+1)
-	for i, row := range m.Advice {
-		if i == note {
+	for i, other := range m.Advice {
+		if i == row {
 			ledger = append(ledger, span)
 		}
-		if row.Offset >= at {
-			row.Offset += len(fence)
-			if row.Leading {
-				row.End += len(fence)
+		if other.Offset >= at {
+			other.Offset += len(fence)
+			if other.Leading {
+				other.End += len(fence)
 			}
 		}
-		ledger = append(ledger, row)
+		ledger = append(ledger, other)
 	}
 	m.Content = m.Content[:at] + fence + m.Content[at:]
 	m.Advice = ledger
 	return m
 }
 
-// ContentBeforeRequestAdvice is m's Content up to the request-tail advice fence Request.AdviseTail
-// placed on it — the first trailing advice row at the pre-request or post-response Moment whose
-// fence still stands — or the whole Content when no such fence stands. Everything else the
-// content carries ahead of that fence (a post-tool-result trailer committed with the result) is
-// kept. It is what a reader comparing a tool result across Turns keys on (internal/floor,
-// computeToolResultKey): the fence rides only the request's tail, never the committed copy of
-// the same result, so keying on it would make one result read as two.
+// ContentBeforeRequestAdvice is m's Content up to the first fence the request placed on it alone
+// — the request-tail advice fence Request.AdviseTail placed, or an engine note the request stamped
+// on itself (Request.ReplaceNoteOnTail): the first trailing row at the pre-request or
+// post-response Moment whose fence still stands — or the whole Content when no such fence stands.
+// Everything else the content carries ahead of that fence (a post-tool-result trailer committed
+// with the result) is kept. It is what a reader comparing a tool result across Turns keys on
+// (internal/floor, computeToolResultKey): such a fence rides only the request's tail, never the
+// committed copy of the same result, so keying on it would make one result read as two. An engine
+// note recorded with no Moment (NoteOnTail, a note committed with the message) is not cut at.
 func (m Message) ContentBeforeRequestAdvice() string {
 	for _, row := range m.Advice {
-		if row.Leading || row.Topic != "" || !requestTailMoment(row.Moment) {
+		if row.Leading || !requestTailMoment(row.Moment) {
 			continue
 		}
 		if m.fenceStands(row) {
@@ -305,6 +433,14 @@ func (r *Request) InjectContext(text string) {
 		r.messages = append(r.messages, msg)
 		return
 	}
+	r.insertBeforeOpening(msg)
+}
+
+// insertBeforeOpening inserts msg immediately before the message that opens the current Exchange
+// (lastExchangeOpening), or appends it when there is none — the request-scoped user-text slot
+// InjectContext and ReplaceNoteOnTail share — and keeps the retry boundary on the same logical
+// history.
+func (r *Request) insertBeforeOpening(msg Message) {
 	idx := lastExchangeOpening(messageSlice(r.messages))
 	if idx < 0 {
 		r.messages = append(r.messages, msg)

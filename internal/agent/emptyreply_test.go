@@ -19,10 +19,12 @@ package agent
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/floor"
 	"github.com/airiclenz/apogee/internal/stubllm"
 )
 
@@ -536,5 +538,304 @@ func TestCappedReplyWithTextFaultsOnlyOnADelegate(t *testing.T) {
 				t.Errorf("provider was called %d times, want 1 (the rule re-requests nothing)", got)
 			}
 		})
+	}
+}
+
+// The reasoning carry (`retry-carries-reasoning`; the 2026-12-12 bench plan, item 4): both
+// reasoning-only retries — the cap retry and the empty-response recovery — carry the tail of the
+// reasoning the discarded reply spent, placed by the tail's role, and only the newest. Every state
+// below is driven three ways: the key on; the key off, where each retry sends the bytes it sent
+// before the key existed; and the key on with Bypass switched on through SetReactions after
+// construction, which turns the accessor off at the next retry.
+
+// carryState is one of the three ways the carry tests drive the key.
+type carryState struct {
+	name        string
+	key         bool
+	bypassAfter bool
+	wantCarry   bool
+}
+
+var carryStates = []carryState{
+	{name: "key on carries the reasoning", key: true, wantCarry: true},
+	{name: "key off sends today's request", key: false},
+	{name: "Bypass switched on after construction stops the carry", key: true, bypassAfter: true},
+}
+
+// newCarryAgent builds an Agent with the carry key as st sets it, switching Bypass on through
+// SetReactions after construction when st asks.
+func newCarryAgent(t *testing.T, cfg domain.Config, responder *scriptedUpstream, st carryState) *Agent {
+	t.Helper()
+	cfg.RetryCarriesReasoning = st.key
+	a, err := newAgent(cfg, responder)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	if st.bypassAfter {
+		gen := a.Generation()
+		gen.Bypass = true
+		if err := a.SetReactions(gen); err != nil {
+			t.Fatalf("SetReactions(Bypass on): %v", err)
+		}
+	}
+	return a
+}
+
+// wantedCarry is the fence a retry of a reply that reasoned thinking carries: the engine note on
+// the reasoning-carry topic holding floor.ReasoningCarry's text.
+func wantedCarry(thinking string) string {
+	return domain.RenderEngineNote(reasoningCarryTopic, floor.ReasoningCarry(thinking))
+}
+
+// carryFences counts the reasoning-carry fences across every message of a wire request.
+func carryFences(msgs []stubllm.Message) int {
+	n := 0
+	for _, m := range msgs {
+		n += strings.Count(m.Content, domain.EngineNoteFencePrefix+reasoningCarryTopic+"]")
+	}
+	return n
+}
+
+// The cap retry on a user tail: with the key on the re-sent request carries the carry as a
+// note-only user message immediately before the opening ask; otherwise it is the first request's
+// messages, unchanged.
+func TestCapRetryCarriesTheReasoningOnAUserTail(t *testing.T) {
+	for _, st := range carryStates {
+		t.Run(st.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents"})
+			responder := scriptedResponder(t,
+				cutOffScript(),
+				toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
+				contentTurn("done"),
+			)
+			a := newCarryAgent(t, cfg, responder, st)
+
+			runExchange(t, a, "audit the repository")
+
+			reqs := responder.requests()
+			if len(reqs) != 3 {
+				t.Fatalf("provider was called %d times, want 3", len(reqs))
+			}
+			first, retried := reqs[0].Messages, reqs[1].Messages
+			if !st.wantCarry {
+				if !reflect.DeepEqual(retried, first) {
+					t.Errorf("retried request = %+v, want the first request's messages %+v", retried, first)
+				}
+				return
+			}
+			carry := wireMessageIndex(retried, "user", wantedCarry(cutOffScript().Reasoning))
+			ask := wireMessageIndex(retried, "user", "audit the repository")
+			if carry < 0 || ask != carry+1 || ask != len(retried)-1 {
+				t.Errorf("retried request = %+v, want the carry as a user message immediately before the closing ask", retried)
+			}
+			if got := len(retried); got != len(first)+1 {
+				t.Errorf("retried request holds %d messages, want %d — the first request's plus the carry", got, len(first)+1)
+			}
+		})
+	}
+}
+
+// The empty-response recovery on a tool-result tail: with the key on the retried request carries
+// the carry as an engine note on that tool result — never in the system message — and otherwise
+// the completion-check nudge, folded where it always was.
+func TestEmptyReplyRecoveryCarriesTheReasoningOnAToolTail(t *testing.T) {
+	for _, st := range carryStates {
+		t.Run(st.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents"})
+			responder := scriptedResponder(t,
+				toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
+				thinkingOnlyScript(),
+				contentTurn("done"),
+			)
+			a := newCarryAgent(t, cfg, responder, st)
+
+			runExchange(t, a, "please implement the parser")
+
+			reqs := responder.requests()
+			if len(reqs) != 3 {
+				t.Fatalf("provider was called %d times, want 3", len(reqs))
+			}
+			if !hasGuardFire(sink.events, guardEmptyResponseRecovery, guardActionRetry) {
+				t.Error("no ReactionFiredEvent for the empty-response recovery")
+			}
+			retried := reqs[2].Messages
+			tail := retried[len(retried)-1]
+			carry := wantedCarry(thinkingOnlyScript().Reasoning)
+			if !st.wantCarry {
+				if carryFences(retried) != 0 {
+					t.Errorf("retried request carries the reasoning with the accessor off: %+v", retried)
+				}
+				if !strings.Contains(retried[0].Content, wave1Nudge) {
+					t.Errorf("retried request = %+v, want the completion-check nudge where it always went", retried)
+				}
+				return
+			}
+			if tail.Role != "tool" || !strings.HasSuffix(tail.Content, carry) {
+				t.Errorf("retried tail = %+v, want the tool result ending on the carry note %q", tail, carry)
+			}
+			if carryFences(retried) != 1 {
+				t.Errorf("retried request carries %d carries, want 1: %+v", carryFences(retried), retried)
+			}
+			for _, m := range retried {
+				if m.Role == "system" && strings.Contains(m.Content, floor.ReasoningCarry(thinkingOnlyScript().Reasoning)) {
+					t.Errorf("the reasoning reached the system message: %q", m.Content)
+				}
+				if strings.Contains(m.Content, wave1Nudge) {
+					t.Errorf("the carry was sent beside the nudge: %q", m.Content)
+				}
+			}
+		})
+	}
+}
+
+// With the key on but a reply that never reasoned, recovery has nothing to carry: the nudge goes
+// out exactly as it does with the key off.
+func TestEmptyReplyRecoveryWithoutReasoningSendsTheNudgeUnderTheCarryKey(t *testing.T) {
+	sink := &recordingSink{}
+	cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents"})
+	responder := scriptedResponder(t, emptyScript(), contentTurn("recovered"))
+	a := newCarryAgent(t, cfg, responder, carryStates[0])
+
+	runExchange(t, a, "please implement the parser")
+
+	second := responder.requests()[1].Messages
+	if wireMessageIndex(second, "user", wave1Nudge) < 0 {
+		t.Errorf("retried request does not carry the completion-check nudge verbatim: %+v", second)
+	}
+	if carryFences(second) != 0 {
+		t.Errorf("retried request carries a reasoning carry for a reply that never reasoned: %+v", second)
+	}
+}
+
+// placeReasoningCarry places the carry by the tail's role and keeps the retried reply's View on
+// the real ask: an engine note on a tool result (ahead of a wrap-up directive, which stays last),
+// a user message before the opening ask on a user tail, and one appended after an assistant tail.
+func TestPlaceReasoningCarry_PlacesByTailRole(t *testing.T) {
+	ask := domain.Message{Role: domain.RoleUser, Content: "please implement the parser"}
+	call := domain.Message{Role: domain.RoleAssistant, ToolCalls: []domain.ToolCall{{ID: "c1", Tool: "read_file"}}}
+	result := domain.Message{Role: domain.RoleTool, Content: "contents", ToolCallID: "c1"}
+	draft := domain.Message{Role: domain.RoleAssistant, Content: "half a reply"}
+	const thinking = "next I write parser.go"
+	carry := floor.ReasoningCarry(thinking)
+	note := domain.RenderEngineNote(reasoningCarryTopic, carry)
+
+	tests := []struct {
+		name     string
+		history  []domain.Message
+		wrapUp   bool
+		wantLast func(msgs []domain.Message) bool
+	}{
+		{name: "tool tail", history: []domain.Message{ask, call, result},
+			wantLast: func(msgs []domain.Message) bool {
+				return len(msgs) == 3 && msgs[2].Content == "contents"+note
+			}},
+		{name: "tool tail under a wrap-up directive", history: []domain.Message{ask, call, result}, wrapUp: true,
+			wantLast: func(msgs []domain.Message) bool {
+				return len(msgs) == 3 &&
+					msgs[2].Content == "contents"+note+domain.RenderEngineNote(wrapUpNoteTopic, "report back now")
+			}},
+		{name: "user tail", history: []domain.Message{ask},
+			wantLast: func(msgs []domain.Message) bool {
+				return len(msgs) == 2 && msgs[0].Role == domain.RoleUser && msgs[0].Content == note && msgs[1].Content == ask.Content
+			}},
+		{name: "assistant tail", history: []domain.Message{ask, call, result, draft},
+			wantLast: func(msgs []domain.Message) bool {
+				return len(msgs) == 5 && msgs[4].Role == domain.RoleUser && msgs[4].Content == note
+			}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := domain.NewRequest(testModel, tc.history, nil, domain.Budget{}, 1)
+			if tc.wrapUp && !req.NoteOnTail(wrapUpNoteTopic, "report back now") {
+				t.Fatal("NoteOnTail(wrap-up) = false on a tool-result tail")
+			}
+			resp := domain.NewResponse("", thinking, nil, domain.FinishLength, req.View())
+
+			placeReasoningCarry(req, resp, carry)
+
+			msgs := req.State().Messages
+			if !tc.wantLast(msgs) {
+				t.Errorf("request = %+v, want the carry placed for a %s", msgs, tc.name)
+			}
+			if last, _, ok := req.View().Conversation().LastUser(); !ok || last.Content != ask.Content {
+				t.Errorf("View LastUser = %q (ok=%v), want the real ask", last.Content, ok)
+			}
+		})
+	}
+}
+
+// Both reasoning-only retries in one Turn, in both orders: the Turn does not end on either, and
+// the request the answer comes back to holds exactly one carry — the newest reply's.
+func TestCapRetryAndRecoveryCarryOnlyTheNewestReasoning(t *testing.T) {
+	capped := func(r string) stubllm.Turn { return stubllm.Turn{Reasoning: r, FinishReason: "length"} }
+	silent := func(r string) stubllm.Turn { return stubllm.Turn{Reasoning: r} }
+	tests := []struct {
+		name          string
+		first, second stubllm.Turn
+	}{
+		{name: "cap retry, then recovery", first: capped("first: list the files"), second: silent("second: write parser.go")},
+		{name: "recovery, then cap retry", first: silent("first: list the files"), second: capped("second: write parser.go")},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents"})
+			responder := scriptedResponder(t, tc.first, tc.second, contentTurn("done"))
+			a := newCarryAgent(t, cfg, responder, carryStates[0])
+
+			res := runExchange(t, a, "please implement the parser")
+
+			if res.Faulted || len(errorEvents(sink.events)) != 0 {
+				t.Fatalf("the Turn faulted (%v): %v", res.Faulted, errorEvents(sink.events))
+			}
+			if me, ok := lastMessageEvent(sink.events); !ok || me.Text != "done" {
+				t.Errorf("final MessageEvent = %+v (ok=%v), want the answer after both retries", me, ok)
+			}
+			reqs := responder.requests()
+			if len(reqs) != 3 {
+				t.Fatalf("provider was called %d times, want 3", len(reqs))
+			}
+			last := reqs[2].Messages
+			if n := carryFences(last); n != 1 {
+				t.Errorf("last request carries %d carries, want exactly 1: %+v", n, last)
+			}
+			if wireMessageIndex(last, "user", wantedCarry(tc.second.Reasoning)) < 0 {
+				t.Errorf("last request = %+v, want the newest reply's carry", last)
+			}
+		})
+	}
+}
+
+// A cap retry's carry rides the alternation's newest tool result, and the tool-loop breaker's
+// result key stops at it: A-B-A-B on identical results still draws the loop-break directive.
+func TestCapRetryCarryKeepsTheLoopBreakerAlternation(t *testing.T) {
+	sink := &recordingSink{}
+	cfg := configWithTools(sink,
+		fakeTool{name: "alpha", readOnly: true, result: "same"},
+		fakeTool{name: "beta", readOnly: true, result: "other"},
+	)
+	responder := scriptedResponder(t,
+		toolCallTurn("c1", "alpha", `{}`),
+		toolCallTurn("c2", "beta", `{}`),
+		toolCallTurn("c3", "alpha", `{}`),
+		cutOffScript(),
+		toolCallTurn("c4", "beta", `{}`),
+		contentTurn("done"),
+	)
+	a := newCarryAgent(t, cfg, responder, carryStates[0])
+
+	runExchange(t, a, "please implement the parser")
+
+	reqs := responder.requests()
+	if len(reqs) < 5 {
+		t.Fatalf("provider was called %d times, want at least 5", len(reqs))
+	}
+	if n := carryFences(reqs[4].Messages); n != 1 {
+		t.Errorf("cap retry request carries %d carries, want 1: %+v", n, reqs[4].Messages)
+	}
+	if !hasGuardFire(sink.events, guardToolLoopBreaker, guardActionRetry) {
+		t.Error("no tool-loop breaker retry — the carry on the newest result parted the alternation's keys")
 	}
 }
