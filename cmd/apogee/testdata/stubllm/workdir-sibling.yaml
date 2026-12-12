@@ -1,0 +1,36 @@
+# The upstream TestE2EAskBeforeSiblingWorkdirRunsAfterOneApproval talks to: a model in an
+# Ask-Before session that runs `pwd` in a sibling of the workspace by naming it in the terminal
+# call's `workdir` (ADR 0114: an approved Ask-Before call runs unconfined, so its workdir may name
+# any directory).
+#
+# The workdir is `..`-relative because a static script cannot hold the test's temp path: the call
+# resolves it against the workspace root, so `../workdir-sibling` is the directory the test creates
+# beside the workspace, inside the per-test temp dir around it. The tool result is that directory's
+# `pwd`, which is the proof the command ran there.
+#
+# Every turn repeats: apogee's own asides (the title, a summary) would otherwise consume a turn.
+model: workdir-sibling-model
+turns:
+    # The session title. apogee asks for one off the first prompt, so this has to be matched BEFORE
+    # the prompt's own turn or it would take it (see smoke.yaml).
+    - when:
+        last_message: The user's first request
+      repeat: true
+      text: Sibling repository workdir
+    # The wrap-up once the call has come back. Matched BEFORE the prompt turn below so a result can
+    # never be answered as a fresh request.
+    - when:
+        tool_result: terminal
+      repeat: true
+      text: The command in the sibling ran.
+    # The call into the sibling.
+    - when:
+        last_message: ^Print the working directory of the sibling repository
+      repeat: true
+      tool_calls:
+        - id: sibling-pwd
+          name: terminal
+          arguments: '{"command":"pwd","workdir":"../workdir-sibling"}'
+    # Anything apogee asks on its own account.
+    - repeat: true
+      text: Nothing else to add.

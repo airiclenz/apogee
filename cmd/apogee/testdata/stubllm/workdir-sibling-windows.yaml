@@ -1,0 +1,29 @@
+# The cmd.exe twin of workdir-sibling.yaml, which TestE2EAskBeforeSiblingWorkdirRunsAfterOneApproval
+# loads on Windows, where the terminal runs its line under `cmd /c`. The conversation and the id are
+# the POSIX fixture's; only the call is respelled: cmd.exe has no `pwd`, and a bare `cd` prints the
+# working directory instead. The workdir takes cmd's separator; the backslash is doubled because it
+# sits inside a JSON string.
+model: workdir-sibling-model
+turns:
+    # The session title. apogee asks for one off the first prompt, so this has to be matched BEFORE
+    # the prompt's own turn or it would take it (see smoke.yaml).
+    - when:
+        last_message: The user's first request
+      repeat: true
+      text: Sibling repository workdir
+    # The wrap-up once the call has come back.
+    - when:
+        tool_result: terminal
+      repeat: true
+      text: The command in the sibling ran.
+    # The call into the sibling.
+    - when:
+        last_message: ^Print the working directory of the sibling repository
+      repeat: true
+      tool_calls:
+        - id: sibling-pwd
+          name: terminal
+          arguments: '{"command":"cd","workdir":"..\\workdir-sibling"}'
+    # Anything apogee asks on its own account.
+    - repeat: true
+      text: Nothing else to add.

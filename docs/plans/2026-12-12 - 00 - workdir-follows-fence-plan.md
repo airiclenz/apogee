@@ -122,7 +122,9 @@ internal/agent/dispatch_test.go — TestDispatch_CollidingArgumentKeysAreRefused
 **Depends on item 3.**
 **Commit:** `fix(agent): refuse a confined call's out-of-root workdir before the approval gate`
 
-## 5. Drive a sibling-repo workdir end to end
+## 5. Drive a sibling-repo workdir end to end — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): the test launches through launchTUIIn, launchTUIInWith's zero-deps wrapper: an Ask-Before terminal call always gates and an approved one runs unconfined, so no fenceable confiner (rootDeps) is needed.
 
 **What:**
 **Goal:** An e2e test drives the TUI in ask-before with a scripted model that calls `terminal` with `workdir: "../<sibling>"`; one Approval pane appears, the user allows it, and the tool result shows the command ran in the sibling directory.

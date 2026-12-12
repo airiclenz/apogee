@@ -188,6 +188,58 @@ func TestE2EEscalationAllowRuleAnswersWithoutAPane(t *testing.T) {
 	}
 }
 
+// The prompt testdata/stubllm/workdir-sibling.yaml answers with a terminal call whose `workdir` names
+// a sibling of the workspace, the wrap-up it closes the exchange with, and the sibling the test
+// creates for it.
+const (
+	siblingWorkdirPrompt = "Print the working directory of the sibling repository."
+	siblingWorkdirWrapUp = "The command in the sibling ran."
+	// siblingWorkdirName is the directory the fixture's `../workdir-sibling` names: created in the
+	// workspace's PARENT directory, beside the workspace and outside it.
+	siblingWorkdirName = "workdir-sibling"
+)
+
+// TestE2EAskBeforeSiblingWorkdirRunsAfterOneApproval: in Ask-Before a terminal call whose `workdir`
+// names a sibling of the workspace raises one ordinary Approval pane, and `a` runs the command in
+// that sibling — an approved Ask-Before call runs unconfined, so its workdir follows the call's
+// fence and may leave the workspace (ADR 0114). The tool result reading the sibling's path is the
+// proof the command ran there.
+func TestE2EAskBeforeSiblingWorkdirRunsAfterOneApproval(t *testing.T) {
+	t.Parallel()
+
+	ws := e2eWorkspace(t)
+	sibling := filepath.Join(filepath.Dir(ws), siblingWorkdirName)
+	if err := os.Mkdir(sibling, 0o700); err != nil {
+		t.Fatalf("create the sibling beside the workspace: %v", err)
+	}
+	stub := stubllm.New(t, loadScript(t, hostShellFixture("workdir-sibling")))
+	drv := tuitest.NewDriver(t, tuitest.Size{W: 140, H: 30})
+	sess := launchTUIIn(t, drv, stub, ws, sidePanelOffConfig, "--mode", "ask-before")
+	panes := watchApprovalPanes(t, drv)
+
+	submit(drv, siblingWorkdirPrompt)
+	awaitApprovalPane(drv)
+	decide(drv, "a")
+	drv.WaitText(siblingWorkdirWrapUp)
+	drv.WaitQuiet(settled)
+
+	if n := panes(); n != 1 {
+		t.Errorf("the run raised %d approval pane(s); want 1 — the Ask-Before gate on the terminal call", n)
+	}
+	results := toolResults(stub)
+	if len(results) != 1 {
+		t.Fatalf("the model was sent %d tool result(s); want 1: %q", len(results), results)
+	}
+	if !strings.Contains(results[0], sibling) {
+		t.Errorf("the terminal result does not name the sibling %s; want the command to have run there:\n%s",
+			sibling, results[0])
+	}
+
+	if err := sess.Quit(); err != nil {
+		t.Fatalf("the run returned %v; want a clean quit", err)
+	}
+}
+
 // assertEscalationRan requires every terminal result the model was sent to read as a call that
 // ran: neither a denial nor a write the box refused.
 func assertEscalationRan(t *testing.T, stub *stubllm.Server) {
