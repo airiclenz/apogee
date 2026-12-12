@@ -36,6 +36,13 @@ title: ADR 0113 decision
    justification is left out of the key — and the "Always in this project" rule row, as on any
    ordinary gate. Every rule-answered escalation is audited like every rule-answered call.
 
+   > **Amended 2026-12-12 (ADR 0115).** "Any Allow rule that covers the command line" includes a
+   > built-in one: apogee ships a `git fetch` rule (layer `built-in`), live while the global-only
+   > `builtin-allow-rules` is true, that answers this gate under a stricter match than a user
+   > rule's word prefix, steps aside when the repository's `local` or `worktree` config carries a
+   > program or transport-trust key, and runs the line it answers with the git neutralisers. With
+   > no Approver it is a yes, as a covering user rule is.
+
 6. **Every guard above the gate still holds.** A Tier-1 refusal still refuses. A Tier-2 forced look
    or a Reaction's `ask` turns the gate into a forced gate: the user must look, no rule and no
    session yes answers it, and a yes runs the call unconfined. A Reaction's `deny` still denies.
@@ -75,3 +82,9 @@ title: ADR 0113 decision
 10. **Auto-loosening stays forbidden.** apogee never escalates on its own: no retry outside the
     box after a denial, no flag set by the engine. Escalation exists only as a model request that a
     user act — an answer in the pane, or a rule the user wrote or adopted — grants.
+
+    > **Amended 2026-12-12 (ADR 0115).** A third grantor answers the model's request: a built-in
+    > Allow rule, which apogee ships and the user switches off with the global
+    > `builtin-allow-rules: false`. The only one covers a strict `git fetch` of a configured remote.
+    > It answers a request the model made and never starts one, so the engine still never sets the
+    > flag and never retries outside the box.

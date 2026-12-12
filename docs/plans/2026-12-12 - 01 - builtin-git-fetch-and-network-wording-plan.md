@@ -37,7 +37,12 @@
 - 8: guard folded — supersedes, by the owner's ratified Bench gate, the ship-off rule (AGENTS.md hard invariant; `docs/manual/configuration.md` §"The ship-off keys") for this wording
 - 9: guard folded — Acceptance reads the issue's Log
 
-## 1. Record the built-in Allow rule decision as ADR 0115
+## 1. Record the built-in Allow rule decision as ADR 0115 — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): consequential edit — .capcom/knowledge/decisions/adr-0012/adr-0012-amend-0721.md: made necessary by the item's own scope rule (its grep for "user act" hits (d)'s "The only thing that ever loosens is a user act"); dated ADR 0115 blockquote added under (d), though the item's Files line omits the file
+NOTES (2026-12-12): ADR 0096's "grant the user made" sits in adr-0096.md's Amends header line (a grep hit); its blockquote goes under the record's summary paragraph, since a header line cannot carry one
+NOTES (2026-12-12): ADR 0115 decision 3 reads the header's match call as "a first positional, when there is one, names a configured remote", so a bare `git fetch` and `git fetch --all` (an allowlisted flag that takes no remote) are covered; item 2 should match that reading
+NOTES (2026-12-12): ADR 0115 decision 3 states that any leading `cd`, even one into the workspace, takes a line out of the built-in rule's match (per the plan's item 2 re-check, "leading `cd` ... refused"); a user rule keeps `adr-0096-amend-1010`'s `cd` allowance
 
 **What:**
 **Goal:** `capcom know show "ADR 0115" --with-children` prints a record "Built-in Allow rules" (Context, Decision, Consequences, Rejected children) stating every ratified call of this plan's header that concerns the git rule; ADR 0113 and ADR 0096 each name the refinement on their Status line and carry a dated `> **Amended 2026-12-12 (ADR 0115).**` blockquote under the paragraph it changes (ADR 0096: "rules are the user's own or adopted"; ADR 0113: the decision naming what answers an escalation).

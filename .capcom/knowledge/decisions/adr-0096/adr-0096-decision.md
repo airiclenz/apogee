@@ -17,6 +17,13 @@ the repo, pinned to that entry's exact content, so the pin — not a write refus
    For MCP: a whole server. File edits get no rules — `allow-edits` is that choice. A **project** rule
    lives in the project config and is the approval pane's default; a **global** rule lives in
    `~/.apogee/config.yaml`, is written by hand and is live as written (it is the user's own machine).
+
+   > **Amended 2026-12-12 (ADR 0115).** A third layer, **built-in**: a rule apogee ships in its
+   > code, neither written by hand nor adopted, live while the global-only `builtin-allow-rules`
+   > (default true) is on. The only one is `git fetch`, matched more strictly than the word prefix
+   > above — one simple command, no git global options, allowlisted flags, a configured remote, no
+   > `cd` — and it steps aside when the repository's `local` or `worktree` config carries a program
+   > or transport-trust key.
 3. **Where a rule answers.** The ordinary gate of ask-before and allow-edits, and Auto's gate for a
    call it cannot confine. Never a refusal (Plan, Tier 1), never a forced look (Tier 2 — dangerous
    actions, `~/.apogee` writes), and a Reaction's `ask` or `deny` still wins. The engine applies rules,
@@ -25,6 +32,12 @@ the repo, pinned to that entry's exact content, so the pin — not a write refus
    so rules fire only in the TUI until one does. **Every call a rule lets through emits
    an audit event and a visible line naming the rule and its layer** — the answer to D2's "second,
    unaudited autonomy ladder": the ladder is audited, and only the user's own answers build it.
+
+   > **Amended 2026-12-12 (ADR 0115).** A built-in rule answers the gates listed here, and Auto's
+   > escalation gate (`adr-0096-amend-1210`), as a user rule does, in every Driver, with the same
+   > audit event and a visible line naming layer `built-in`. "Only the user's own answers build it"
+   > is refined: the ladder also carries apogee's built-in rules, each named in a decision record,
+   > listed in `/settings` and switched off together by the global `builtin-allow-rules: false`.
 4. **Adoption.** apogee writes the project config only on the user's answer — the approval pane's
    "Always in this project…", `/settings`, the adoption pane — and on each write records the
    SHA-256 of every granting entry in `~/.apogee/workspaces/<sha256 of the Project root path>.yaml`.
