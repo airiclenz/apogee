@@ -237,6 +237,7 @@ func encode(ev domain.Event, currency string) (kind string, base domain.EventBas
 			DurationMs:   e.Duration.Milliseconds(),
 			OutputTokens: e.OutputTokens,
 			Outcome:      e.Outcome,
+			FinishReason: string(e.FinishReason),
 		}, true
 	case domain.WorkflowPhaseEvent:
 		return kindWorkflowPhase, e.EventBase, workflowPhaseOf(e), true
@@ -628,6 +629,10 @@ func contextCostOf(report domain.ContextCost) ContextCost {
 // delegate_fold marks the one maintenance reading that is not a Compaction — the fold of a capped
 // delegate's conversation, which compacted nothing — and cumulative_priced_calls counts how many
 // of cumulative_calls were priced. Both joined the line additively, so they sit last.
+//
+// finish_reason is the reason the upstream gave for ending the reply ("stop", "length",
+// "tool_calls", …; the set is open) — "length" is a reply cut at its output cap. It joined the line
+// additively after those, so it sits last, and it is "" where the reply named none.
 type usageData struct {
 	PromptTokens       int    `json:"prompt_tokens"`
 	CompletionTokens   int    `json:"completion_tokens"`
@@ -652,6 +657,8 @@ type usageData struct {
 	Maintenance           bool `json:"maintenance"`
 	DelegateFold          bool `json:"delegate_fold"`
 	CumulativePricedCalls int  `json:"cumulative_priced_calls"`
+
+	FinishReason string `json:"finish_reason"`
 }
 
 // usageOf converts a domain.UsageEvent to its line's data, the run's currency label stated under
@@ -678,6 +685,7 @@ func usageOf(e domain.UsageEvent, currency string) usageData {
 		Maintenance:                  e.Maintenance,
 		DelegateFold:                 e.DelegateFold,
 		CumulativePricedCalls:        e.Cumulative.PricedCalls,
+		FinishReason:                 string(e.FinishReason),
 	}
 }
 
@@ -708,7 +716,9 @@ type seamClosedData struct {
 // duration to the attempt's end — and 0 where that point was never reached. endpoint is already
 // redacted to scheme, host and path; output_tokens 0 means the server reported none; outcome is
 // "ok", a fault class ("http_<code>", "overflow", "in_band", "transport", "idle", "stream_fault")
-// or "cancelled".
+// or "cancelled". finish_reason is the reason the server gave for ending the reply ("stop",
+// "length", "tool_calls", …) on an attempt that ended on the terminal Done, and "" on any other;
+// it joined the line additively, so it sits last.
 type upstreamAttemptData struct {
 	Server       string `json:"server"`
 	Endpoint     string `json:"endpoint"`
@@ -721,6 +731,7 @@ type upstreamAttemptData struct {
 	DurationMs   int64  `json:"duration_ms"`
 	OutputTokens int    `json:"output_tokens"`
 	Outcome      string `json:"outcome"`
+	FinishReason string `json:"finish_reason"`
 }
 
 // upstreamSwitchedData is the upstream_switched line: a seat's Upstream failed over to a fallback

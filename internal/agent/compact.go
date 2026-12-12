@@ -724,6 +724,7 @@ func (c compactCompleter) Complete(ctx context.Context, msgs []domain.Message) (
 		)
 		event.Maintenance = true
 		event.DelegateFold = c.delegateFold
+		event.FinishReason = summary.finish
 		c.a.cfg.Events.Emit(event)
 	}
 

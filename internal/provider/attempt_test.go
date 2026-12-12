@@ -153,6 +153,43 @@ func TestAttemptWithoutUsageReportsZeroTokens(t *testing.T) {
 	}
 }
 
+// An attempt that ended on the terminal Done carries the finish reason the server gave; one that
+// ended any other way — a retried status here — names none, and the next attempt does not inherit
+// an earlier one's.
+func TestAttemptCarriesTheFinishReason(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		reason string
+	}{
+		{name: "stop", reason: "stop"},
+		{name: "length", reason: "length"},
+		{name: "tool calls", reason: "tool_calls"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{
+				{HTTP: &stubllm.HTTPReply{Status: http.StatusTooManyRequests}},
+				{Text: "a", FinishReason: tc.reason},
+			}})
+			client := NewClient(srv.URL, "m", WithServerIdentity("local", srv.URL), WithRetryBaseDelay(time.Millisecond))
+
+			attempts, _ := attemptsOf(collectStream(client, Request{}))
+
+			if len(attempts) != 2 {
+				t.Fatalf("attempts = %d, want 2: %+v", len(attempts), attempts)
+			}
+			if got := attempts[0].FinishReason; got != "" {
+				t.Errorf("retried attempt's finish reason = %q, want none", got)
+			}
+			if got := attempts[1].FinishReason; got != tc.reason {
+				t.Errorf("finish reason = %q, want %q", got, tc.reason)
+			}
+		})
+	}
+}
+
 func TestAttemptCancelledMidStream(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})

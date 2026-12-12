@@ -1223,10 +1223,14 @@ func (a *Agent) streamResponse(ctx context.Context, turn int, req *domain.Reques
 				// carries in its cumulative fields: a Driver reads session totals off the latest
 				// event per agent rather than summing the stream, and a sub-agent — a separate
 				// Agent with its own tally — reports child-local totals at its own Depth.
-				a.cfg.Events.Emit(a.usage.record(
+				// The reading carries the reply's finish reason, so a reader tells a reply cut at its
+				// output cap from one that ended on its own.
+				event := a.usage.record(
 					a.base(turn), a.cfg.Model, delta.Model, a.cfg.Context.MaxContextTokens, a.cfg.Price,
 					u.PromptTokens, u.CompletionTokens, u.TotalTokens, u.CachedPromptTokens,
-				))
+				)
+				event.FinishReason = domain.FinishReason(delta.FinishReason)
+				a.cfg.Events.Emit(event)
 			}
 		case provider.DeltaAttempt:
 			a.emitAttempt(turn, delta)
@@ -1278,6 +1282,7 @@ func (a *Agent) emitAttempt(turn int, delta provider.Delta) {
 		Duration:     at.Duration,
 		OutputTokens: at.OutputTokens,
 		Outcome:      at.Outcome,
+		FinishReason: domain.FinishReason(at.FinishReason),
 	})
 }
 

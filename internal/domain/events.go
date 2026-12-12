@@ -709,6 +709,12 @@ type UsageEvent struct {
 	Maintenance  bool
 	DelegateFold bool
 	ServedModel  string
+
+	// FinishReason is the reason the upstream gave for ending the reply this reading describes —
+	// "stop", "length", "tool_calls", or whatever else the server named (the set is open) — taken
+	// off the call's terminal Done. It is observation only, like the fill fields: a reader tells a
+	// reply cut at its output cap ("length") from one that ended on its own.
+	FinishReason FinishReason
 }
 
 // ContextEstimateEvent reports the engine's estimate of the EMITTING agent's context fill between
@@ -873,6 +879,10 @@ type UpstreamAttemptEvent struct {
 	OutputTokens int
 	// Outcome is how the attempt ended (see the vocabulary above).
 	Outcome string
+	// FinishReason is the reason the upstream gave for ending the reply ("stop", "length",
+	// "tool_calls", …; the set is open), taken off the attempt's terminal Done — empty for an
+	// attempt that ended any other way, which named none.
+	FinishReason FinishReason
 }
 
 // UpstreamSeat names which shared Upstream an UpstreamSwitchedEvent moved.

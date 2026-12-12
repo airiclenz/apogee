@@ -111,7 +111,7 @@ func roundTripEvents() []domain.Event {
 		domain.UsageEvent{
 			EventBase: delegatedBase, PromptTokens: 100, CompletionTokens: 20, TotalTokens: 120,
 			CachedPromptTokens: 40, Model: "m", ContextWindow: 32000, CostMicros: 1234, Priced: true,
-			Maintenance: true, DelegateFold: true, ServedModel: "m-served",
+			Maintenance: true, DelegateFold: true, ServedModel: "m-served", FinishReason: domain.FinishLength,
 			Cumulative: domain.Usage{
 				Calls: 3, PromptTokens: 300, CachedPromptTokens: 90, CompletionTokens: 60, TotalTokens: 360,
 				CostMicros: 1_501_234, PricedCalls: 2, UnpricedCalls: 1,
@@ -138,7 +138,7 @@ func roundTripEvents() []domain.Event {
 		domain.UpstreamAttemptEvent{
 			EventBase: topLevelBase, Server: "local", Endpoint: "http://h/v1", Model: "m", RequestID: "req-1",
 			Index: 1, TTFB: 120 * time.Millisecond, TTFT: 300 * time.Millisecond, Last: 2 * time.Second,
-			Duration: 2100 * time.Millisecond, OutputTokens: 77, Outcome: "ok",
+			Duration: 2100 * time.Millisecond, OutputTokens: 77, Outcome: "ok", FinishReason: domain.FinishToolCalls,
 		},
 		domain.UpstreamAttemptEvent{
 			EventBase: topLevelBase, Server: "local", TTFB: 1500 * time.Microsecond, Duration: 999 * time.Microsecond,
@@ -339,6 +339,54 @@ func TestDecodeRoundTripsBudgetStop(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDecodeRoundTripsFinishReason writes a usage and an upstream_attempt line carrying each finish
+// reason a reply can end on — none included — and decodes each back: `finish_reason` is always on
+// the line, and it reads back as written.
+func TestDecodeRoundTripsFinishReason(t *testing.T) {
+	t.Parallel()
+
+	reasons := []domain.FinishReason{"", domain.FinishStop, domain.FinishLength, domain.FinishToolCalls}
+	for _, reason := range reasons {
+		events := []domain.Event{
+			domain.UsageEvent{EventBase: topLevelBase, FinishReason: reason},
+			domain.UpstreamAttemptEvent{EventBase: topLevelBase, Outcome: "ok", FinishReason: reason},
+		}
+		for _, event := range events {
+			t.Run(fmt.Sprintf("%T %q", event, reason), func(t *testing.T) {
+				t.Parallel()
+
+				var out bytes.Buffer
+				w := New(&out, Options{Session: "sess-9", Now: fixedClock})
+				w.Emit(event)
+
+				raw := lines(t, &out)
+				wantMember := fmt.Sprintf(`"finish_reason":%q}`, reason)
+				if len(raw) != 1 || !strings.HasSuffix(raw[0], wantMember+"}") {
+					t.Fatalf("wrote %q, want one line ending in %s}", raw, wantMember)
+				}
+				line, err := Decode([]byte(raw[0]))
+				if err != nil {
+					t.Fatalf("Decode(%s): %v", raw[0], err)
+				}
+				if got := finishReasonOf(line.Event); got != reason {
+					t.Errorf("decoded finish_reason %q, want %q", got, reason)
+				}
+			})
+		}
+	}
+}
+
+// finishReasonOf reads the finish reason off a decoded usage or upstream_attempt Event.
+func finishReasonOf(event domain.Event) domain.FinishReason {
+	switch e := event.(type) {
+	case domain.UsageEvent:
+		return e.FinishReason
+	case domain.UpstreamAttemptEvent:
+		return e.FinishReason
+	}
+	return "unexpected event"
 }
 
 // TestDecodeRoundTripsSubAgentPhaseAt writes a sub_agent_phase line without and with its moment

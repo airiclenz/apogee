@@ -358,6 +358,7 @@ func usageEventFrom(base domain.EventBase, d usageData) (domain.Event, error) {
 		Maintenance:  d.Maintenance,
 		DelegateFold: d.DelegateFold,
 		ServedModel:  d.ServedModel,
+		FinishReason: domain.FinishReason(d.FinishReason),
 	}, nil
 }
 
@@ -377,6 +378,7 @@ func upstreamAttemptEventFrom(base domain.EventBase, d upstreamAttemptData) (dom
 		Duration:     time.Duration(d.DurationMs) * time.Millisecond,
 		OutputTokens: d.OutputTokens,
 		Outcome:      d.Outcome,
+		FinishReason: domain.FinishReason(d.FinishReason),
 	}, nil
 }
 

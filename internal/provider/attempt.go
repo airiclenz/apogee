@@ -53,6 +53,10 @@ type Attempt struct {
 	// "http_<code>" status (attemptHTTPOutcome), AttemptOverflow, AttemptInBand,
 	// AttemptTransport, AttemptIdle, AttemptStreamFault or AttemptCancelled.
 	Outcome string
+	// FinishReason is the terminal Done's Delta.FinishReason — the reason the server gave for
+	// ending the reply ("stop", "length", "tool_calls", …) — and "" for an attempt that ended any
+	// other way, since only a Done names one.
+	FinishReason string
 }
 
 // The closed outcome vocabulary of an Attempt. The one open-looking member, "http_<code>", is
@@ -155,6 +159,7 @@ type attemptRecorder struct {
 	last        time.Duration
 	served      string
 	outTokens   int
+	finish      string
 }
 
 // newAttemptRecorder arms a recorder for one Stream call, or returns nil when the Client carries
@@ -186,7 +191,7 @@ func (r *attemptRecorder) begin(start time.Time) {
 	r.index, r.start = r.opened, start
 	r.opened++
 	r.body, r.idle = nil, nil
-	r.ttft, r.ttftStamped, r.last, r.served, r.outTokens = 0, false, 0, "", 0
+	r.ttft, r.ttftStamped, r.last, r.served, r.outTokens, r.finish = 0, false, 0, "", 0, ""
 }
 
 // abandon ends an attempt send gave up on before handing a response back: a transport fault
@@ -234,6 +239,7 @@ func (r *attemptRecorder) end(outcome string) bool {
 		Duration:     time.Since(r.start),
 		OutputTokens: r.outTokens,
 		Outcome:      outcome,
+		FinishReason: r.finish,
 	}
 	if a.Model == "" {
 		a.Model = r.model
@@ -275,6 +281,7 @@ func (r *attemptRecorder) wrap(yield func(Delta) bool) func(Delta) bool {
 			r.mark()
 		case DeltaDone:
 			r.served = d.Model
+			r.finish = d.FinishReason
 			if d.Usage != nil {
 				r.outTokens = d.Usage.CompletionTokens
 			}

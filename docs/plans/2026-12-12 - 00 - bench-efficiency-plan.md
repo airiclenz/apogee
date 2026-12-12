@@ -37,7 +37,12 @@
 - 10: recast — key wiring dropped (item 3 owns it); probe on the run goroutine, its own `NoRepository` latch, child inherits; supersedes the lazy-probe note in `treesnapshot.go` for key-on sessions. Round 2: recast — decision held in `sharedHandles`, cleared at the session boundaries, live-edit case stated; `ContextCost` and `apogee probe context` resolve it through the same decide function.
 - 11: guard folded — Acceptance checks both issues' log entries and dependencies.
 
-## 1. Record the upstream finish reason on usage and upstream_attempt events
+## 1. Record the upstream finish reason on usage and upstream_attempt events — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): the two domain event fields are typed `domain.FinishReason` (the existing open finish vocabulary in internal/domain/response.go) rather than the plan's bare `string`; `provider.Attempt.FinishReason` stays `string` like `provider.Delta.FinishReason`, and the JSON member is the same string either way.
+NOTES (2026-12-12): consequential edit — cmd/apogee/testdata/eventlines/run.jsonl: made necessary by the new always-present `finish_reason` member on usage and upstream_attempt lines (TestE2EEventLinesGolden regenerated with -update; the only diff is the four new members).
+NOTES (2026-12-12): the agent-side test reuses the existing `usageEvents` helper in internal/agent/usagetally_test.go; `usageTally.record` keeps its signature (FinishReason is set on the returned event, as compact.go sets Maintenance).
+NOTES (2026-12-12): retry — TestAttemptCarriesTheFinishReason rewritten on stubllm.New (a 429 HTTPReply turn, then a text turn with the case's FinishReason) per the verifier's fix, client built WithRetryBaseDelay(time.Millisecond); a header-less 429 still waits the fixed retry429BaseDelay (1s), which WithRetryBaseDelay does not govern, so each parallel subtest takes about a second.
 
 **What:**
 **Goal:** Every `usage` and `upstream_attempt` event, in the engine and in the headless JSONL stream, carries the upstream finish reason (`stop`, `length`, `tool_calls`, …) of the reply it describes; decoding a stream round-trips it; `docs/manual/headless.md` documents the field.

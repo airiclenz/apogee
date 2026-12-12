@@ -226,3 +226,73 @@ func TestCompactionSummaryEmitsItsAttempt(t *testing.T) {
 		}
 	}
 }
+
+// TestFinishReasonReachesUsageAndAttemptEvents: the finish reason the upstream ended a Turn's reply
+// on reaches both the reply's usage reading and its attempt measurement — "length" for a reply cut
+// at its output cap as much as "stop" for one that ended on its own.
+func TestFinishReasonReachesUsageAndAttemptEvents(t *testing.T) {
+	t.Parallel()
+
+	for _, reason := range []domain.FinishReason{domain.FinishStop, domain.FinishLength} {
+		t.Run(string(reason), func(t *testing.T) {
+			t.Parallel()
+
+			sink := &recordingSink{}
+			up := stampedResponder(t, stubllm.Turn{
+				Text:         "hello there",
+				FinishReason: string(reason),
+				Usage:        &stubllm.Usage{Prompt: 12, Completion: 7},
+			})
+			a, err := newAgent(baseConfig(sink), up)
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+
+			runExchange(t, a, "hi")
+
+			usages, attempts := usageEvents(sink.events), attemptEvents(sink.events)
+			if len(usages) == 0 || len(attempts) == 0 {
+				t.Fatalf("usage events %d, attempt events %d: want at least one of each", len(usages), len(attempts))
+			}
+			if got := usages[0].FinishReason; got != reason {
+				t.Errorf("usage finish reason = %q, want %q", got, reason)
+			}
+			if got := attempts[0].FinishReason; got != reason {
+				t.Errorf("attempt finish reason = %q, want %q", got, reason)
+			}
+		})
+	}
+}
+
+// TestCompactionUsageCarriesTheFinishReason: compaction's summary call reports its reply's finish
+// reason on its maintenance usage reading and on its attempt, as a Turn's call does.
+func TestCompactionUsageCarriesTheFinishReason(t *testing.T) {
+	t.Parallel()
+
+	sink := &recordingSink{}
+	up := stampedResponder(t, stubllm.Turn{
+		Text:         "a summary",
+		FinishReason: string(domain.FinishLength),
+		Usage:        &stubllm.Usage{Prompt: 40, Completion: 3},
+	})
+	a, err := newAgent(baseConfig(sink), up)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	msgs := []domain.Message{
+		{Role: domain.RoleUser, Content: "the history to fold"},
+		{Role: domain.RoleAssistant, Content: "a reply in it"},
+	}
+
+	if _, err := (compactCompleter{a: a}).Complete(context.Background(), msgs); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+
+	usages, attempts := usageEvents(sink.events), attemptEvents(sink.events)
+	if len(usages) != 1 || !usages[0].Maintenance || usages[0].FinishReason != domain.FinishLength {
+		t.Errorf("usage events = %+v, want one maintenance reading finishing on %q", usages, domain.FinishLength)
+	}
+	if len(attempts) != 1 || attempts[0].FinishReason != domain.FinishLength {
+		t.Errorf("attempt events = %+v, want one finishing on %q", attempts, domain.FinishLength)
+	}
+}

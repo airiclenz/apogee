@@ -648,7 +648,8 @@ func TestEncodeJSONGolden(t *testing.T) {
 					CompletionTokens:   240,
 					TotalTokens:        2040,
 				},
-				Maintenance: true,
+				Maintenance:  true,
+				FinishReason: domain.FinishLength,
 			},
 			wantKind: "usage",
 			wantBase: domain.EventBase{Turn: 2},
@@ -659,7 +660,7 @@ func TestEncodeJSONGolden(t *testing.T) {
 				`"cumulative_total_tokens":2040,"cumulative_cached_prompt_tokens":640,` +
 				`"cumulative_calls":2,"cost":0,"priced":false,"cumulative_cost":0,` +
 				`"cumulative_unpriced_calls":0,"currency":"","maintenance":true,"delegate_fold":false,` +
-				`"cumulative_priced_calls":0}`,
+				`"cumulative_priced_calls":0,"finish_reason":"length"}`,
 		},
 		{
 			// A capped delegate's fold is maintenance that compacted nothing, and the running sums
@@ -679,7 +680,7 @@ func TestEncodeJSONGolden(t *testing.T) {
 				`"cumulative_total_tokens":0,"cumulative_cached_prompt_tokens":0,` +
 				`"cumulative_calls":3,"cost":0,"priced":false,"cumulative_cost":0,` +
 				`"cumulative_unpriced_calls":1,"currency":"","maintenance":true,"delegate_fold":true,` +
-				`"cumulative_priced_calls":2}`,
+				`"cumulative_priced_calls":2,"finish_reason":""}`,
 		},
 		{
 			name: "context_estimate",
@@ -774,12 +775,30 @@ func TestEncodeJSONGolden(t *testing.T) {
 				Duration:     4250 * time.Millisecond,
 				OutputTokens: 96,
 				Outcome:      "ok",
+				FinishReason: domain.FinishStop,
 			},
 			wantKind: "upstream_attempt",
 			wantBase: domain.EventBase{Depth: 1, Turn: 2, CallID: "call-7"},
 			wantData: `{"server":"local","endpoint":"http://127.0.0.1:8080/v1","model":"gpt-oss-20b",` +
 				`"request_id":"req-3","index":1,"ttfb_ms":120,"ttft_ms":1800,"last_ms":4200,` +
-				`"duration_ms":4250,"output_tokens":96,"outcome":"ok"}`,
+				`"duration_ms":4250,"output_tokens":96,"outcome":"ok","finish_reason":"stop"}`,
+		},
+		{
+			// A failed attempt never reached the terminal Done, so it names no finish reason —
+			// written as "", never dropped.
+			name: "upstream_attempt that failed",
+			event: domain.UpstreamAttemptEvent{
+				Server:   "local",
+				Endpoint: "http://127.0.0.1:8080/v1",
+				Model:    "gpt-oss-20b",
+				Duration: 30 * time.Millisecond,
+				Outcome:  "transport",
+			},
+			wantKind: "upstream_attempt",
+			wantBase: domain.EventBase{},
+			wantData: `{"server":"local","endpoint":"http://127.0.0.1:8080/v1","model":"gpt-oss-20b",` +
+				`"request_id":"","index":0,"ttfb_ms":0,"ttft_ms":0,"last_ms":0,` +
+				`"duration_ms":30,"output_tokens":0,"outcome":"transport","finish_reason":""}`,
 		},
 	}
 
