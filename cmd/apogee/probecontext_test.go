@@ -9,10 +9,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/airiclenz/apogee"
 	"github.com/airiclenz/apogee/internal/config"
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/gitexec"
 	"github.com/airiclenz/apogee/internal/platform"
 	"github.com/airiclenz/apogee/internal/probe"
 	"github.com/airiclenz/apogee/internal/stubllm"
@@ -649,5 +651,38 @@ func TestProbeContextCountsTheFiringToolMenuUnderSeatChoice(t *testing.T) {
 	if fixed := probeMenu(config.SubAgentsChoiceFixed); fixed == want {
 		t.Errorf("probe tool menu under `fixed` = %d B, the same as the seat-choice Firing's — "+
 			"the seat moved nothing, so the equality above asserts nothing", fixed)
+	}
+}
+
+// TestProbeContextCountsNoGitToolsOutsideARepository pins `git-tools-need-repo` on both halves of
+// the probe: with the key on in a workspace git says is no repository, the offline estimate's tool
+// row is smaller than the key-off one — the omitted git tools are not counted — and the --live
+// Turn-1 request offers none of them, so the estimate and the wire agree.
+func TestProbeContextCountsNoGitToolsOutsideARepository(t *testing.T) {
+	t.Parallel()
+	workspace := probeContextWorkspace(t)
+	if kind := gitexec.OS().StateAt(context.Background(), workspace, nil, time.Minute).Kind; kind != gitexec.NoRepository {
+		t.Skipf("the temporary workspace probes as %v, not NoRepository; the case needs a root outside any repository", kind)
+	}
+	stub := probeContextLiveStub(t, stubllm.Usage{Prompt: 777, Completion: 1})
+	keyOff := eventLinesHome(t, stub.URL, stub.Model)
+	keyOn := eventLinesHome(t, stub.URL, stub.Model)
+	appendHomeConfig(t, keyOn, "git-tools-need-repo: true\n")
+
+	offMenu := contextCostRowBytes(t, runProbeContext(t, keyOff, workspace, stub.URL), "tool menu")
+	onMenu := contextCostRowBytes(t, runProbeContext(t, keyOn, workspace, stub.URL), "tool menu")
+	if onMenu >= offMenu {
+		t.Errorf("the key-on tool menu = %d B, the key-off one %d B; the omitted git tools must not be counted", onMenu, offMenu)
+	}
+
+	runProbeContext(t, keyOn, workspace, stub.URL, "--live")
+	requests := stub.Requests()
+	if len(requests) != 1 {
+		t.Fatalf("the stub saw %d request(s); --live sends exactly one:\n%v", len(requests), requests)
+	}
+	for _, name := range requests[0].Tools {
+		if strings.HasPrefix(name, "git_") {
+			t.Errorf("the Turn-1 request offers %s; the key omits every git tool outside a repository", name)
+		}
 	}
 }

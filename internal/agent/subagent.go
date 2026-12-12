@@ -1660,8 +1660,10 @@ type delegation struct {
 	// is not a session boundary, so the child never re-reads the workspace), and by reference its
 	// Delegation latch, undo journal (delegated writes belong to the current Exchange's undo step,
 	// ADR 0051), Console registry (the cap of four is per engine, ADR 0059 §6), the tree's run-id
-	// minter and the root's background liveness (admitBlocking) — all but the latch of a
-	// session-seated child, which is an empty one of its own (ADR 0069 decision 3).
+	// minter, the root's background liveness (admitBlocking) and the session's git-tools decision
+	// (gitToolsLatch: the child's menu reads the parent's, and the child runs no probe of its own)
+	// — all but the latch of a session-seated child, which is an empty one of its own (ADR 0069
+	// decision 3).
 	handles sharedHandles
 }
 

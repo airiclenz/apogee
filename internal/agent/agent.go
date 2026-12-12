@@ -599,6 +599,13 @@ type sharedHandles struct {
 	// latches and says nothing.
 	treeExpiries *treeSnapshotExpiries
 
+	// gitTools is the session's `git-tools-need-repo` decision (gitToolsLatch, treesnapshot.go):
+	// whether the git tools leave the menu because the workspace is not a repository. The root
+	// builds it (seedTopLevel), decides it before its first request (decideGitTools) and clears it
+	// at both session boundaries; every delegate and background host shares the root's, so the
+	// whole tree reads one decision and none of them probes. nil is undecided: the tools stay.
+	gitTools *gitToolsLatch
+
 	// cancelFoldBound is the longest the fold of each running child a cancel of this Agent's Turn
 	// stops may take (foldStoppedChild); 0 reads as defaultCancelFoldBound. A child inherits it at
 	// spawn, so one value bounds the whole tree's cancel folds.
@@ -2100,6 +2107,27 @@ func (a *Agent) Generation() domain.Generation {
 	return a.gen
 }
 
+// decideGitTools takes the session's `git-tools-need-repo` decision (gitToolsLatch) when the
+// Bypass-resolved accessor is on and nothing is latched yet: one work-tree probe of the workspace
+// through a.gitHost, latched for the session. It runs on the goroutine driving the Agent, before a
+// request is armed (step) and ahead of ContextCost's render, never from toolMenu, requestRoom or
+// ContextEstimate, which a Driver reads on its own goroutine. A delegate decides nothing: it shares
+// its root's latch, so a child takes its parent's decision and spawns no git. With the accessor off
+// it latches nothing, so a key switched on mid-session decides before the next request.
+func (a *Agent) decideGitTools(ctx context.Context) {
+	if a.isDelegate() || !a.Generation().GitToolsNeedRepoOn() {
+		return
+	}
+	a.gitTools.decide(ctx, a.gitHost, a.cfg.WorkspaceDir)
+}
+
+// omitsGitTools reports whether toolMenu leaves the git family out: the accessor is on now and the
+// session decided "no repository". It only reads the latch — an undecided session offers the tools
+// — so it never waits on the probe; with the key (or Bypass) moved off the tools are offered again.
+func (a *Agent) omitsGitTools() bool {
+	return a.Generation().GitToolsNeedRepoOn() && a.gitTools.omitted()
+}
+
 // carriesReasoning reports the live `retry-carries-reasoning` accessor under the lock
 // (Generation.RetryCarriesReasoningOn: the key, and Bypass off). Both reasoning-only retries read it
 // when they fire — the cap retry in respondAndReview and the empty-response recovery's handler
@@ -2417,6 +2445,7 @@ func (a *Agent) ClearContext() error {
 	a.conv = *domain.NewConversation(nil)
 	a.rearmFillNotice()        // the climb the ladder tracked is gone with the conversation
 	a.turns.resetFoldLatches() // so is the history a faulted or saturated fold judged
+	a.gitTools.clear()         // the next session decides its git tools afresh (decideGitTools)
 	a.announceSessionStart(domain.SessionStartClear)
 	return nil
 }
@@ -2480,6 +2509,7 @@ func (a *Agent) RestoreSession(snap domain.Session) error {
 	a.consoles.CloseAll()
 	a.usage = usageTally{}
 	a.reloadContextFiles()
+	a.gitTools.clear() // the incoming session decides its git tools afresh (decideGitTools)
 	a.announceSessionStart(start)
 	return nil
 }

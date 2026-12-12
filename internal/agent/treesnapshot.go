@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
@@ -151,11 +152,80 @@ func treeSnapshotSkipText() string {
 		int(treeSnapshotBackstop.Round(time.Second)/time.Second))
 }
 
+// gitToolsState is the session's git-tools decision under `git-tools-need-repo` (gitToolsLatch).
+type gitToolsState int32
+
+const (
+	gitToolsUndecided gitToolsState = iota // no decision yet; the menu offers the git tools
+	gitToolsKept                           // the probe gave any answer but "no repository"; the tools stay
+	gitToolsOmitted                        // the probe answered gitexec.NoRepository; the tools leave the menu
+)
+
+// gitToolsLatch is one session's answer to "does the git family leave the menu?" under
+// `git-tools-need-repo` (Generation.GitToolsNeedRepoOn). It is its own latched fact rather than a
+// read of treeSnapshotter's probe: that probe latches treeProbeNone for an unavailable git, an
+// Unknown answer and too many unanswered runs alike, where only gitexec.NoRepository may take the
+// tools away — every other answer keeps them.
+//
+// The root Agent decides (Agent.decideGitTools) on its run goroutine before a request is armed, or
+// in ContextCost, which forces the decision so it never counts tools the first request omits; a
+// decision once latched holds until a session boundary clears it (ClearContext, RestoreSession), so
+// the menu never moves mid-session. Every Agent of the tree holds the same instance (sharedHandles):
+// a delegate and a background host read the session's decision and probe nothing themselves.
+//
+// The state is an atomic, so toolMenu — read on a Driver's goroutine through ContextEstimate —
+// never waits on the probe; decideMu only serialises the probe itself. Nil-safe: a nil latch is
+// undecided and decides nothing.
+type gitToolsLatch struct {
+	decideMu sync.Mutex   // serialises decide's one probe; a reader never takes it
+	state    atomic.Int32 // a gitToolsState
+}
+
+// omitted reports whether the session decided the git tools leave the menu.
+func (l *gitToolsLatch) omitted() bool {
+	return l != nil && gitToolsState(l.state.Load()) == gitToolsOmitted
+}
+
+// decide latches the decision when none is latched yet: the work-tree probe at root through host,
+// under treeProbeTimeout as the tree floor's probe runs, omits the tools on gitexec.NoRepository and
+// keeps them on any other answer — a work tree, a refused repository, an unavailable git, an
+// unanswered or cancelled run, or no root to ask about. The answer latches whatever it is, since
+// the decision is made once per session.
+func (l *gitToolsLatch) decide(ctx context.Context, host gitexec.Host, root string) {
+	if l == nil {
+		return
+	}
+	l.decideMu.Lock()
+	defer l.decideMu.Unlock()
+	if gitToolsState(l.state.Load()) != gitToolsUndecided {
+		return
+	}
+	decision := gitToolsKept
+	if root != "" {
+		runCtx, cancel := context.WithTimeout(ctx, treeProbeTimeout)
+		defer cancel()
+		if host.StateAt(runCtx, root, nil, treeProbeTimeout).Kind == gitexec.NoRepository {
+			decision = gitToolsOmitted
+		}
+	}
+	l.state.Store(int32(decision))
+}
+
+// clear forgets the decision at a session boundary, so the next request decides afresh.
+func (l *gitToolsLatch) clear() {
+	if l == nil {
+		return
+	}
+	l.state.Store(int32(gitToolsUndecided))
+}
+
 // treeSnapshotter owns the floor's state for one Agent: the workspace root and the probed
 // answer to "is this root a git work tree?". The probe runs on the first subprocess call rather
 // than in the constructor, so construction — including every sub-agent spawn — never pays a git
 // invocation, and it runs again on a later call only while no run has yet given a definitive
-// answer (active).
+// answer (active). A session with `git-tools-need-repo` on is the one exception to "never before
+// the first subprocess call": its root runs a probe of its own ahead of the first request
+// (gitToolsLatch) — still none at construction, and still none at a sub-agent spawn.
 type treeSnapshotter struct {
 	root string       // the workspace root snapshots run in; "" disables the floor
 	host gitexec.Host // the git runner every snapshot goes through; a test passes a fake

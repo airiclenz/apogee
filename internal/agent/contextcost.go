@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"context"
+
 	"github.com/airiclenz/apogee/internal/domain"
 )
 
@@ -41,7 +43,14 @@ const (
 // dir), composes the mode-filtered menu and reads the token accounting, so a Driver calls it with
 // no worker driving the Agent. The engine's own read is emitTurn's, at each Turn boundary Step and
 // Run return at — no request in flight there either — which reports it as a ContextCostEvent.
+//
+// It forces the session's `git-tools-need-repo` decision when that is still undecided
+// (decideGitTools — the same latched decide the first request takes), so the menu it counts is the
+// menu the first request sends: with the key on outside a repository it counts no git tools. That
+// decision may run one work-tree probe, bounded by treeProbeTimeout, on the calling goroutine — one
+// more reason a Driver's UI goroutine reads ContextEstimate, which never probes, and not this.
 func (a *Agent) ContextCost() domain.ContextCost {
+	a.decideGitTools(context.Background())
 	return a.contextCost(a.requestRoom())
 }
 

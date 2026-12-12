@@ -740,7 +740,7 @@ func (a *Agent) stopAllBackground() {
 // accessors and frozen, all but the mode, which the host holds as a tighten-only view of this
 // Agent's (liveMode), the way a delegate holds its parent's. The tree's shared handles — the
 // dial seam, the clock and bounds, the context files, the Delegation latch, the journal, the
-// consoles, the run-id minter, the workflow liveness and the expired-snapshot record — are copied whole, as one value
+// consoles, the run-id minter, the workflow liveness, the expired-snapshot record and the git-tools decision — are copied whole, as one value
 // (sharedHandles), the way a delegate takes its parent's; the guards, the prompt slot and the
 // checklist, which a delegate takes fresh, the host shares with the session.
 // The host owns no Upstream and no tool set (it never closes or recomposes either), runs no Turn of

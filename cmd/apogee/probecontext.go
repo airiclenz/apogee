@@ -422,7 +422,10 @@ func probeContextConfig(opts config.Options, roots stateRoots, mode domain.Mode,
 
 // readContextCost constructs the Agent through the public surface — the ordinary provider client
 // bound to the configured endpoint, which does not dial at construction — takes the idle report,
-// and closes the Agent. It never Steps, so nothing reaches the wire.
+// and closes the Agent. It never Steps, so nothing reaches the wire. The report resolves the
+// session's `git-tools-need-repo` decision through the decide step the first request takes (one
+// read-only work-tree probe of the workspace, with the key on), so the tool row never counts git
+// tools a headless run in that workspace would not send.
 func readContextCost(cfg apogee.Config) (domain.ContextCost, error) {
 	a, err := newProbeAgent(cfg)
 	if err != nil {

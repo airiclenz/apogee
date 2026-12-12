@@ -19,6 +19,7 @@ import (
 	"github.com/airiclenz/apogee/internal/prompt"
 	"github.com/airiclenz/apogee/internal/provider"
 	"github.com/airiclenz/apogee/internal/security"
+	"github.com/airiclenz/apogee/internal/tools"
 )
 
 // maxPostResponseRetries caps how many times an Outcome{Retry} post-response decision may
@@ -166,6 +167,11 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 	// conversation (S2): reanchorAfterShrink shifts exchangeStart down by the drop delta and owns the
 	// guard + clamp (turn.go). A grow or an out-of-Exchange rewrite is a no-op there.
 	a.turns.reanchorAfterShrink(beforeRewrite - a.conv.Len())
+
+	// The session's git-tools decision is taken before the first request's menu is composed, here on
+	// the run goroutine with the Turn's ctx (decideGitTools): a no-op once latched, or with
+	// `git-tools-need-repo` off.
+	a.decideGitTools(ctx)
 
 	// Derive this Turn's request-scoped working values (rollback boundary, request, deferred
 	// floor) from the current conversation — the same trio refold re-derives after a fold.
@@ -2344,9 +2350,15 @@ func (a *Agent) maxOutputTokensFor(b domain.Budget) int {
 // this Agent offers escalation (offersEscalation, escalation.go — ADR 0113), its plain schema
 // otherwise, and every other tool its one Schema.
 //
-// The mode, the scratch dir and the escalation answer are each read ONCE, before the loop: a
-// mid-build tighten or session move must not compose a menu from two different states (all are
-// live — agent.go).
+// Under `git-tools-need-repo` the git family (isGitTool) leaves the menu when the session decided
+// its workspace is not a repository (omitsGitTools). toolMenu only READS that decision — the probe
+// runs on the run goroutine before the request is armed (decideGitTools), never here, since a
+// Driver composes the menu on its own goroutine through ContextEstimate — so an undecided session
+// offers the tools.
+//
+// The mode, the scratch dir, the escalation answer and the git-tools answer are each read ONCE,
+// before the loop: a mid-build tighten or session move must not compose a menu from two different
+// states (all are live — agent.go).
 func (a *Agent) toolMenu() []domain.ToolDef {
 	if a.tools == nil {
 		return nil
@@ -2380,9 +2392,13 @@ func (a *Agent) toolMenu() []domain.ToolDef {
 	planMode := a.Mode() == domain.ModePlan
 	scratchSet := a.ScratchDir() != ""
 	escalation := a.offersEscalation()
+	omitGit := a.omitsGitTools()
 	all := a.tools.All()
 	menu := make([]domain.ToolDef, 0, len(all))
 	for _, t := range all {
+		if omitGit && isGitTool(t) {
+			continue
+		}
 		// EXCEPT the delegation seats (planOffersDelegation): the sub_agent recursion point, which
 		// is bounded one level down (a Plan sub-agent inherits Plan, so its children are bounded
 		// the same way), and — with a scratch dir set — fan_out and workflow, whose workflow folder
@@ -2400,6 +2416,18 @@ func (a *Agent) toolMenu() []domain.ToolDef {
 		})
 	}
 	return menu
+}
+
+// isGitTool reports whether t is one of apogee's six git tools — git_branch, git_commit,
+// git_diff_range, git_status, git_log, git_show — the family `git-tools-need-repo` takes off the
+// menu outside a repository. It matches the shipped types, so a host or MCP tool that happens to
+// share a name is never taken away with them.
+func isGitTool(t domain.Tool) bool {
+	switch t.(type) {
+	case *tools.GitBranch, *tools.GitCommit, *tools.GitDiffRange, *tools.GitStatus, *tools.GitLog, *tools.GitShow:
+		return true
+	}
+	return false
 }
 
 // loopView builds the read-only window the tool-stage hooks read — the conversation so far

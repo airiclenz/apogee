@@ -247,7 +247,16 @@ Same start-directory-only rule as item 8; item 9 updates the same pinned refusal
 **Closes:** run-tests-markerless-projects
 **Commit:** `feat(tools): run markerless Python tests and suggest a command when no runner is found`
 
-## 10. Omit the git tools outside a repository under `git-tools-need-repo`
+## 10. Omit the git tools outside a repository under `git-tools-need-repo` — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): re-derived from "the latch is seeded in agent.go": `seedTopLevel` lives in internal/agent/construct.go, so the session's `gitToolsLatch` is built there (one line), beside `treeExpiries` and `shortSecretsWarned`.
+NOTES (2026-12-12): the decision is a `gitToolsLatch` (treesnapshot.go) held by pointer in `sharedHandles.gitTools`: an atomic state that toolMenu reads, and a mutex that only the probe takes, so the TUI's ContextEstimate never waits on git. `Agent.decideGitTools(ctx)` runs in step() just before the first `armRequest` (on the run goroutine, with the Turn's ctx) and at the top of `ContextCost` (context.Background(), under treeProbeTimeout). It is a no-op for a delegate (depth > 0), with the accessor off, and once latched. `omitsGitTools` = accessor on && latched "omitted". The latch is cleared in ClearContext and after a successful RestoreSession.
+NOTES (2026-12-12): the git family is matched by type (`*tools.GitBranch` … `*tools.GitShow`, `isGitTool` in loop.go), not by name, so a host or MCP tool sharing a name is never removed. An empty WorkspaceDir latches "kept" without a probe.
+NOTES (2026-12-12): ContextEstimate does not force the decision (the TUI reads it on its Update goroutine); only ContextCost does. Its callers are emitTurn, run.go before Submit, and `apogee probe context`, all off the UI goroutine. Its doc comment now says this.
+NOTES (2026-12-12): a background workflow child or delegate spawned before the root's first request finds the latch undecided and offers the tools (it runs no probe of its own, per the plan).
+NOTES (2026-12-12): consequential edit — internal/agent/construct.go: the delegation.seed comment listing what `sharedHandles` carries now names the git-tools decision (made necessary by the new sharedHandles field).
+NOTES (2026-12-12): consequential edit — internal/agent/background.go: the backgroundHost doc listing the shared handles now names the git-tools decision (made necessary by the new sharedHandles field).
+NOTES (2026-12-12): the cmd/apogee probe test skips if the temporary workspace probes as anything but NoRepository (that only happens when TMPDIR sits inside a repository). The agent tests script git through fake hosts and never skip.
 
 **What:** Recast at the regression check (2026-12-12).
 **Goal:** With item 3's Bypass-resolved `git-tools-need-repo` accessor true, a session whose workspace the start-of-session repo probe reports as not inside a git repository offers none of `git_branch`, `git_commit`, `git_diff_range`, `git_status`, `git_log`, `git_show`; the decision is made once, before the first request's menu, and never changes the menu mid-session. Any probe result other than "no repository" (unknown, refused, unavailable, unresolved) keeps the tools; a sub-agent takes its parent's decision.
