@@ -2349,8 +2349,9 @@ func (a *Agent) maxOutputTokensFor(b domain.Budget) int {
 // and workflow iff a scratch dir is set, since resolve() refuses both in Plan without one.
 //
 // Each tool publishes the schema offeredSchema answers: terminal's escalation variant exactly when
-// this Agent offers escalation (offersEscalation, escalation.go — ADR 0113), its plain schema
-// otherwise, and every other tool its one Schema.
+// this Agent offers escalation (offersEscalation, escalation.go — ADR 0113), worded for whether the
+// session box leaves the network open, its plain schema otherwise, and every other tool its one
+// Schema.
 //
 // Under `git-tools-need-repo` the git family (isGitTool) leaves the menu when the session decided
 // its workspace is not a repository (omitsGitTools). toolMenu only READS that decision — the probe
@@ -2358,9 +2359,9 @@ func (a *Agent) maxOutputTokensFor(b domain.Budget) int {
 // Driver composes the menu on its own goroutine through ContextEstimate — so an undecided session
 // offers the tools.
 //
-// The mode, the scratch dir, the escalation answer and the git-tools answer are each read ONCE,
-// before the loop: a mid-build tighten or session move must not compose a menu from two different
-// states (all are live — agent.go).
+// The mode, the scratch dir, the escalation answer, the box's network policy and the git-tools
+// answer are each read ONCE, before the loop: a mid-build tighten or session move must not compose
+// a menu from two different states (all are live — agent.go).
 func (a *Agent) toolMenu() []domain.ToolDef {
 	if a.tools == nil {
 		return nil
@@ -2394,6 +2395,7 @@ func (a *Agent) toolMenu() []domain.ToolDef {
 	planMode := a.Mode() == domain.ModePlan
 	scratchSet := a.ScratchDir() != ""
 	escalation := a.offersEscalation()
+	networkOpen := a.confinementBox().NetworkOpen()
 	omitGit := a.omitsGitTools()
 	all := a.tools.All()
 	menu := make([]domain.ToolDef, 0, len(all))
@@ -2413,7 +2415,7 @@ func (a *Agent) toolMenu() []domain.ToolDef {
 		menu = append(menu, domain.ToolDef{
 			Name:        t.Name(),
 			Description: t.Description(),
-			Schema:      offeredSchema(t, escalation),
+			Schema:      offeredSchema(t, escalation, networkOpen),
 			ReadOnly:    domain.IsReadOnly(t),
 		})
 	}

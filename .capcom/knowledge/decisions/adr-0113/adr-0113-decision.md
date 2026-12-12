@@ -24,6 +24,19 @@ title: ADR 0113 decision
    sends the flag where it is not offered (a schema sent before a `/mode` or `/confine` switch) is
    resolved as that cell resolves any call.
 
+   > **Amended 2026-12-12 (`needless-network-escalation`).** In the cell, the `unconfined`
+   > description varies only by the box's network policy. A box whose policy leaves the network
+   > open (an empty `ConfinementBox.NetworkAllow`, the default — ADR 0012) says so: the network is
+   > open inside the box, so a download or web request (curl, wget) runs without escalating; it
+   > names no package fetch, which can still fail confined. A box whose policy denies network keeps
+   > the wording this decision shipped with, byte-identical, and outside the cell the plain schema
+   > is unchanged. The new wording ships on for every model, Bypass included, before bench
+   > evidence: by the owner's ratified bench gate (plan `2026-12-12 - 01 -
+   > builtin-git-fetch-and-network-wording-plan`) it supersedes, for this text alone, the ship-off
+   > rule of AGENTS.md's hard invariant and `docs/manual/configuration.md` §"The ship-off keys";
+   > an apogee-sim bench arm measures it, and `needless-network-escalation` stays open until it
+   > reports.
+
 4. **A yes runs the call fully unconfined.** No box at all — the same run an approved Ask-before
    call gets. The user approves the whole command line they see. The box is not widened with named
    paths.

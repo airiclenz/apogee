@@ -103,15 +103,15 @@ var undeclaredArgKeys = map[string]string{
 	"wait_ms":         "a wait in milliseconds",
 }
 
-// escalationVariantTool is a tool whose Schema is its escalation variant
-// (EscalationSchemaOffering.SchemaForEscalation(true)) and whose every other method — ArgRoles
-// included — is the wrapped tool's: the schema the session offers in confined Auto, as the walks
-// see a published schema.
+// escalationVariantTool is a tool whose Schema is its escalation variant for a box that leaves the
+// network open (EscalationSchemaOffering.SchemaForEscalation(true, true) — the deny variant
+// declares the same keys) and whose every other method — ArgRoles included — is the wrapped
+// tool's: the schema the session offers in confined Auto, as the walks see a published schema.
 type escalationVariantTool struct {
 	*Terminal
 }
 
-func (v escalationVariantTool) Schema() json.RawMessage { return v.SchemaForEscalation(true) }
+func (v escalationVariantTool) Schema() json.RawMessage { return v.SchemaForEscalation(true, true) }
 
 // argRoleWalkTools is every built-in schema variant the argument-role walks check: the roster
 // builtinTools assembles — default-off and host-delegate tools included — plus the gated
@@ -183,7 +183,7 @@ func TestBuiltinToolArgRolesNameSchemaKeys(t *testing.T) {
 		}
 		properties := schemaProperties(t, tool)
 		if offering, offers := tool.(EscalationSchemaOffering); offers {
-			properties = append(properties, declaredArgumentNames(offering.SchemaForEscalation(true))...)
+			properties = append(properties, declaredArgumentNames(offering.SchemaForEscalation(true, true))...)
 		}
 		for key, role := range declaring.ArgRoles() {
 			if !slices.Contains(properties, key) {

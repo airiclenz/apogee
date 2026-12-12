@@ -26,10 +26,12 @@ func (a *Agent) offersEscalation() bool {
 // tool whose schema depends on the escalation state (tools.EscalationSchemaOffering — terminal)
 // answers for that state, and every other tool publishes its one Schema. The menu and the
 // ignored-argument note both read it, so the arguments a call is told were ignored are exactly the
-// ones the schema the model was shown did not declare.
-func offeredSchema(tool domain.Tool, escalation bool) json.RawMessage {
+// ones the schema the model was shown did not declare. networkOpen is the session box's network
+// policy (domain.ConfinementBox.NetworkOpen), which words terminal's escalation variant (ADR 0113
+// D3, amended 2026-12-12); the caller reads it, since this function holds no Agent.
+func offeredSchema(tool domain.Tool, escalation, networkOpen bool) json.RawMessage {
 	if offering, ok := tool.(tools.EscalationSchemaOffering); ok {
-		return offering.SchemaForEscalation(escalation)
+		return offering.SchemaForEscalation(escalation, networkOpen)
 	}
 	return tool.Schema()
 }

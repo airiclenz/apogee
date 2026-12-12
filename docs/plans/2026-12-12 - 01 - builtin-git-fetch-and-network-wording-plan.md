@@ -192,7 +192,11 @@ NOTES (2026-12-12): item 4 had already added a short `builtin-allow-rules` parag
 - `grep -n 'built-in rule' docs/manual/configuration.md .capcom/knowledge/glossary/glossary-safety/allow-rule.md` hits both
 **Commit:** `docs(manual): describe the built-in git fetch Allow rule`
 
-## 8. Tell the model the network is open in a box whose policy leaves it open
+## 8. Tell the model the network is open in a box whose policy leaves it open — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): consequential edit — docs/manual/configuration.md: made necessary by the new `unconfined` wording; one sentence in §"One call may leave the fence — escalation" says the description tells the model the network is open inside the fence.
+NOTES (2026-12-12): the `justification` property is now a shared const (`terminalJustificationProperty`) concatenated into both escalation variants, so the deny variant stays byte-identical without duplicating that line; `terminal_test.go` pins the two `unconfined` texts and that the variants differ in nothing else.
+NOTES (2026-12-12): no domain test was added for `ConfinementBox.NetworkOpen` (the plan's Files list none); it is covered through `TestEscalationToolMenuOffersTheVariantOnlyInConfinedAuto`'s empty and non-empty `ConfineNetworkAllow` rows.
 
 **What:** Fixes `needless-network-escalation` (the model escalates `curl` because nothing says the network is open; it is not closed by this plan).
 **Goal:** In the escalation cell (Auto, confinement on, a backend that fences the filesystem), the `terminal` schema's `unconfined` description reads exactly — when the session's `domain.ConfinementBox` has an empty `NetworkAllow` — "Optional; true asks to run this one call outside the workspace confinement, for a command that needs what the box withholds: a write outside the workspace, or your credentials and logins (a git push or fetch with your credentials, a CLI login). The network is open inside the box, so a download or web request (curl, wget) runs without it. The call waits for the user's approval, or an Allow rule's, and does not run on a no. Leave it unset for every other call." With a non-empty `NetworkAllow` it is today's text byte-identical; outside the cell the plain schema is byte-identical. ADR 0113 D3 carries a dated amendment blockquote saying the description varies only by the box's network policy.

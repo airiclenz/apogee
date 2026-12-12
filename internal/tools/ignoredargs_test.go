@@ -223,7 +223,7 @@ func TestNoteIgnoredArgumentsReadsTheOfferedSchema(t *testing.T) {
 				t.Fatalf("the call did not run cleanly: IsError %v, content %q", bare.IsError, bare.Content)
 			}
 
-			got := NoteIgnoredArguments(term, term.SchemaForEscalation(tc.escalation), call, bare)
+			got := NoteIgnoredArguments(term, term.SchemaForEscalation(tc.escalation, true), call, bare)
 
 			assertIgnoredArgumentsResult(t, bare, got, tc.wantNote)
 		})

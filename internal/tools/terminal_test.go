@@ -1567,19 +1567,23 @@ func TestSubprocessToolResultCarriesItsEnding(t *testing.T) {
 
 // TestTerminalSchemaAdvertisesTheTimeoutItApplies pins the timeout_seconds figures terminal's schema
 // states to the budgets internal/subprocess actually applies: the description is rendered from
-// DefaultSubprocessTimeout and MaxSubprocessTimeout, so a changed budget moves the text with it. Both
-// variants are checked — the plain schema and the escalation variant render from one template.
+// DefaultSubprocessTimeout and MaxSubprocessTimeout, so a changed budget moves the text with it. Every
+// variant is checked — the plain schema and both escalation variants render from one template.
 func TestTerminalSchemaAdvertisesTheTimeoutItApplies(t *testing.T) {
 	t.Parallel()
 
-	for _, escalation := range []bool{false, true} {
-		t.Run(fmt.Sprintf("escalation=%v", escalation), func(t *testing.T) {
+	for _, variant := range []struct{ escalation, networkOpen bool }{
+		{escalation: false},
+		{escalation: true, networkOpen: false},
+		{escalation: true, networkOpen: true},
+	} {
+		t.Run(fmt.Sprintf("escalation=%v,networkOpen=%v", variant.escalation, variant.networkOpen), func(t *testing.T) {
 			t.Parallel()
 
 			var schema struct {
 				Properties map[string]map[string]any `json:"properties"`
 			}
-			raw := NewTerminal(t.TempDir(), nil).SchemaForEscalation(escalation)
+			raw := NewTerminal(t.TempDir(), nil).SchemaForEscalation(variant.escalation, variant.networkOpen)
 			if err := json.Unmarshal(raw, &schema); err != nil {
 				t.Fatalf("schema is not valid JSON: %v", err)
 			}
@@ -1619,9 +1623,9 @@ const pinnedTerminalPlainSchema = `{
 }`
 
 // TestTerminalPlainSchemaIsUnchanged pins the plain schema — what Schema and
-// SchemaForEscalation(false) both return — byte for byte to pinnedTerminalPlainSchema: identical
-// with or without escalation offered (ADR 0113 decision 3: elsewhere the schema is unchanged), and
-// moved once since, for ADR 0114's workdir rule.
+// SchemaForEscalation(false, _) both return — byte for byte to pinnedTerminalPlainSchema: identical
+// with or without escalation offered (ADR 0113 decision 3: elsewhere the schema is unchanged),
+// whatever the box's network policy, and moved once since, for ADR 0114's workdir rule.
 func TestTerminalPlainSchemaIsUnchanged(t *testing.T) {
 	t.Parallel()
 
@@ -1634,20 +1638,77 @@ func TestTerminalPlainSchemaIsUnchanged(t *testing.T) {
 	if got := string(term.Schema()); got != want {
 		t.Errorf("Schema() moved:\n got %s\nwant %s", got, want)
 	}
-	if got := string(term.SchemaForEscalation(false)); got != want {
-		t.Errorf("SchemaForEscalation(false) moved:\n got %s\nwant %s", got, want)
+	for _, networkOpen := range []bool{false, true} {
+		if got := string(term.SchemaForEscalation(false, networkOpen)); got != want {
+			t.Errorf("SchemaForEscalation(false, %v) moved:\n got %s\nwant %s", networkOpen, got, want)
+		}
+	}
+}
+
+// pinnedUnconfinedNetworkDenied and pinnedUnconfinedNetworkOpen are the two `unconfined`
+// descriptions, copied by hand. The denied one is the wording escalation shipped with, offered
+// byte-identical by a box whose policy denies network; the open one tells the model the network is
+// open inside the box (ADR 0113 D3, amended 2026-12-12) and names curl and wget, never a package
+// fetch, which can still fail confined.
+const (
+	pinnedUnconfinedNetworkDenied = "Optional; true asks to run this one call outside the workspace confinement, for a command that needs what the box withholds (a git push or fetch with your credentials, a CLI login). The call waits for the user's approval, or an Allow rule's, and does not run on a no. Leave it unset for every other call."
+	pinnedUnconfinedNetworkOpen   = "Optional; true asks to run this one call outside the workspace confinement, for a command that needs what the box withholds: a write outside the workspace, or your credentials and logins (a git push or fetch with your credentials, a CLI login). The network is open inside the box, so a download or web request (curl, wget) runs without it. The call waits for the user's approval, or an Allow rule's, and does not run on a no. Leave it unset for every other call."
+)
+
+// TestTerminalEscalationSchemaWordsUnconfinedByTheNetworkPolicy pins the one part of the
+// escalation variant that varies (ADR 0113 D3, amended 2026-12-12): the `unconfined` description
+// reads exactly pinnedUnconfinedNetworkOpen for a box that leaves the network open and exactly
+// pinnedUnconfinedNetworkDenied for one that denies it, and the two variants differ in nothing
+// else.
+func TestTerminalEscalationSchemaWordsUnconfinedByTheNetworkPolicy(t *testing.T) {
+	t.Parallel()
+
+	term := NewTerminal(t.TempDir(), nil)
+	for _, testCase := range []struct {
+		networkOpen bool
+		want        string
+	}{
+		{networkOpen: false, want: pinnedUnconfinedNetworkDenied},
+		{networkOpen: true, want: pinnedUnconfinedNetworkOpen},
+	} {
+		raw := term.SchemaForEscalation(true, testCase.networkOpen)
+		var schema struct {
+			Properties map[string]map[string]any `json:"properties"`
+		}
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			t.Fatalf("networkOpen=%v: escalation schema is not valid JSON: %v\n%s", testCase.networkOpen, err, raw)
+		}
+		if got, _ := schema.Properties["unconfined"]["description"].(string); got != testCase.want {
+			t.Errorf("networkOpen=%v: unconfined description:\n got %q\nwant %q", testCase.networkOpen, got, testCase.want)
+		}
+	}
+
+	denied := string(term.SchemaForEscalation(true, false))
+	open := string(term.SchemaForEscalation(true, true))
+	if got := strings.Replace(open, pinnedUnconfinedNetworkOpen, pinnedUnconfinedNetworkDenied, 1); got != denied {
+		t.Errorf("the two escalation variants differ beyond the unconfined description:\nopen %s\ndenied %s", open, denied)
 	}
 }
 
 // TestTerminalEscalationSchemaDeclaresTheEscalationArguments pins the escalation variant (ADR 0113
-// decisions 1 and 3): it is valid JSON declaring exactly the plain arguments plus a boolean
-// `unconfined` and a string `justification` whose description says it is required whenever
-// unconfined is true and is shown to the user, and `required` still names command alone, so a
-// plain call stays valid under it.
+// decisions 1 and 3), worded for either network policy: it is valid JSON declaring exactly the
+// plain arguments plus a boolean `unconfined` and a string `justification` whose description says
+// it is required whenever unconfined is true and is shown to the user, and `required` still names
+// command alone, so a plain call stays valid under it.
 func TestTerminalEscalationSchemaDeclaresTheEscalationArguments(t *testing.T) {
 	t.Parallel()
 
-	raw := NewTerminal(t.TempDir(), nil).SchemaForEscalation(true)
+	for _, networkOpen := range []bool{false, true} {
+		t.Run(fmt.Sprintf("networkOpen=%v", networkOpen), func(t *testing.T) {
+			t.Parallel()
+			assertTerminalEscalationArguments(t, NewTerminal(t.TempDir(), nil).SchemaForEscalation(true, networkOpen))
+		})
+	}
+}
+
+// assertTerminalEscalationArguments checks one escalation variant's declared arguments.
+func assertTerminalEscalationArguments(t *testing.T, raw json.RawMessage) {
+	t.Helper()
 	var schema struct {
 		Required   []string                  `json:"required"`
 		Properties map[string]map[string]any `json:"properties"`

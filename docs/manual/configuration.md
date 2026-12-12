@@ -3835,7 +3835,8 @@ outside:
 The model sees these two arguments in the `terminal` schema only where they work: the mode is
 `auto`, `confine-to-workspace` is on (no `/confine off`, no `unconfined-hosts:` entry for this
 machine), and the backend can fence the filesystem. That holds for every model, in Bypass too.
-Everywhere else the schema is unchanged and the flag changes nothing: `plan` still refuses,
+The `unconfined` description also tells the model the network is open inside the fence, so a
+download or web request (`curl`, `wget`) runs without asking to leave it. Everywhere else the schema is unchanged and the flag changes nothing: `plan` still refuses,
 `ask-before` and `allow-edits` already ask and run an approved call unfenced, an unconfined Auto
 already runs every call unfenced, and an Auto that cannot fence already asks. The confinement
 labels a `terminal` result carries — the git login line above and the confinement-denial lines — end by

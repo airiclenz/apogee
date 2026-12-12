@@ -19,12 +19,13 @@ import (
 var terminalSpec = toolSpec{
 	name:        "terminal",
 	description: "Run a shell command line and capture its output and exit code. One-shot (a fresh process per call); supports pipes, redirection, and globbing through the platform shell. On POSIX the line runs fail-fast (`set -e`, and `pipefail` where the shell supports it): the first command that exits non-zero stops the rest of the line, so guard expected non-zero exits (`grep … || true`). The shell is POSIX sh (dash on Debian-family hosts — no bash arrays, [[ ]] or process substitution); use python_exec for anything bash-only.",
-	schema:      terminalSchema(false),
+	schema:      terminalSchema(false, false),
 }
 
 // terminalSchemaTemplate is the terminal schema with three holes: the default and the maximum
-// timeout, then the escalation properties (terminalEscalationProperties) the escalation variant
-// fills and the plain variant leaves empty. The timeout_seconds description is RENDERED from
+// timeout, then the escalation properties (terminalEscalationProperties, or
+// terminalEscalationPropertiesNetworkOpen for a box that leaves the network open) the escalation
+// variant fills and the plain variant leaves empty. The timeout_seconds description is RENDERED from
 // internal/subprocess's own constants, never restated by hand: the numbers the model is told are
 // the numbers the funnel actually applies, so a resized ceiling cannot leave the advertised one
 // behind. The workdir description is the shared workdirDescription, the one wording of the
@@ -47,15 +48,39 @@ const terminalSchemaTemplate = `{
 // meets. Neither is in `required` — a plain call stays valid — so the justification description
 // says it is required whenever unconfined is true. The terminal tool reads neither: dispatch
 // alone decides how a call is confined.
+//
+// This is the variant a box whose policy denies network offers (a non-empty
+// domain.ConfinementBox.NetworkAllow), byte-identical to the one wording escalation shipped with;
+// a box that leaves the network open offers terminalEscalationPropertiesNetworkOpen instead. The
+// `unconfined` description is the only part that varies, and only by the box's network policy
+// (ADR 0113 D3, amended 2026-12-12).
 const terminalEscalationProperties = `,
-    "unconfined": {"type": "boolean", "description": "Optional; true asks to run this one call outside the workspace confinement, for a command that needs what the box withholds (a git push or fetch with your credentials, a CLI login). The call waits for the user's approval, or an Allow rule's, and does not run on a no. Leave it unset for every other call."},
+    "unconfined": {"type": "boolean", "description": "Optional; true asks to run this one call outside the workspace confinement, for a command that needs what the box withholds (a git push or fetch with your credentials, a CLI login). The call waits for the user's approval, or an Allow rule's, and does not run on a no. Leave it unset for every other call."},` +
+	terminalJustificationProperty
+
+// terminalEscalationPropertiesNetworkOpen is the escalation variant a box whose policy leaves the
+// network open offers (an empty domain.ConfinementBox.NetworkAllow — ADR 0012): its `unconfined`
+// description says the network is open inside the box, so the model does not escalate a download
+// or web request that would run confined (needless-network-escalation). It names curl and wget,
+// never a package fetch: a confined call seeds only the scratch temp and cache variables
+// (subprocess.ScratchEnv), so a toolchain's module or package download can still fail confined.
+const terminalEscalationPropertiesNetworkOpen = `,
+    "unconfined": {"type": "boolean", "description": "Optional; true asks to run this one call outside the workspace confinement, for a command that needs what the box withholds: a write outside the workspace, or your credentials and logins (a git push or fetch with your credentials, a CLI login). The network is open inside the box, so a download or web request (curl, wget) runs without it. The call waits for the user's approval, or an Allow rule's, and does not run on a no. Leave it unset for every other call."},` +
+	terminalJustificationProperty
+
+// terminalJustificationProperty is the `justification` argument both escalation variants carry.
+const terminalJustificationProperty = `
     "justification": {"type": "string", "description": "Required whenever unconfined is true: one sentence on why this call must run outside the confinement. It is shown to the user who approves the call."}`
 
 // terminalSchema renders the published terminal schema: the escalation variant when escalation
-// is offered, and otherwise the plain schema.
-func terminalSchema(escalation bool) json.RawMessage {
+// is offered — the one for a box that leaves the network open when networkOpen is true — and
+// otherwise the plain schema, which networkOpen does not touch.
+func terminalSchema(escalation, networkOpen bool) json.RawMessage {
 	properties := ""
-	if escalation {
+	switch {
+	case escalation && networkOpen:
+		properties = terminalEscalationPropertiesNetworkOpen
+	case escalation:
 		properties = terminalEscalationProperties
 	}
 	return json.RawMessage(fmt.Sprintf(terminalSchemaTemplate,
@@ -67,12 +92,13 @@ func terminalSchema(escalation bool) json.RawMessage {
 
 // EscalationSchemaOffering is the optional interface a tool implements when the schema it offers
 // depends on whether escalation (ADR 0113 — one call run outside Auto's confinement on a user
-// act) is offered to the session: terminal is the one implementation. SchemaForEscalation(false)
-// is the plain schema, the same bytes Schema returns; SchemaForEscalation(true) is the variant
-// carrying the escalation arguments. The caller decides which state holds — this package never
-// reads the session's mode or confinement.
+// act) is offered to the session: terminal is the one implementation. SchemaForEscalation(false, _)
+// is the plain schema, the same bytes Schema returns; SchemaForEscalation(true, networkOpen) is
+// the variant carrying the escalation arguments, worded for a box whose policy leaves the network
+// open (networkOpen — domain.ConfinementBox.NetworkOpen) or denies it. The caller decides which
+// state holds — this package never reads the session's mode or confinement.
 type EscalationSchemaOffering interface {
-	SchemaForEscalation(offered bool) json.RawMessage
+	SchemaForEscalation(offered, networkOpen bool) json.RawMessage
 }
 
 // mergedStreamsPattern matches a shell redirect that sends a command's stderr into its stdout:
@@ -276,13 +302,14 @@ func (t *Terminal) ArgRoles() map[string]domain.ArgRole {
 	}
 }
 
-// SchemaForEscalation returns the escalation variant of terminal's schema when offered is true,
-// and otherwise the plain schema Schema returns (EscalationSchemaOffering).
-func (t *Terminal) SchemaForEscalation(offered bool) json.RawMessage {
+// SchemaForEscalation returns the escalation variant of terminal's schema when offered is true —
+// worded for a box that leaves the network open when networkOpen is true — and otherwise the plain
+// schema Schema returns (EscalationSchemaOffering).
+func (t *Terminal) SchemaForEscalation(offered, networkOpen bool) json.RawMessage {
 	if !offered {
 		return t.Schema()
 	}
-	return terminalSchema(true)
+	return terminalSchema(true, networkOpen)
 }
 
 // Execute runs the command line through the platform shell, honouring ctx cancellation and

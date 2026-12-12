@@ -1957,7 +1957,8 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 	// call, an MCP or host tool and finish come back unchanged. The declared keys are those of the
 	// schema the menu offers this Agent now (offeredSchema): terminal's escalation arguments are
 	// noted as ignored under the plain schema and never under the escalation variant.
-	res = tools.NoteIgnoredArguments(tool, offeredSchema(tool, a.offersEscalation()), call, res)
+	offered := offeredSchema(tool, a.offersEscalation(), a.confinementBox().NetworkOpen())
+	res = tools.NoteIgnoredArguments(tool, offered, call, res)
 	if watchTree {
 		warning, expired := a.tree.mutationWarning(floorCtx, preTree)
 		a.noteTreeSnapshotExpiry(turn, expired)

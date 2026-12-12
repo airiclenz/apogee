@@ -179,6 +179,13 @@ type ConfinementBox struct {
 	UnixSockets UnixSocketClosure
 }
 
+// NetworkOpen reports whether the box's policy leaves the network open: no embedder-set
+// tightening list, so a confined call reaches the network as an unconfined one would (ADR 0012).
+// The terminal tool's escalation variant reads it to say so (ADR 0113 D3, amended 2026-12-12).
+func (b ConfinementBox) NetworkOpen() bool {
+	return len(b.NetworkAllow) == 0
+}
+
 // UnixSocketClosure names the pathname unix sockets a confined connect(2) must not reach, as a
 // backend planned them for one box (ADR 0112). Closed holds canonical paths closed whole — the
 // user runtime dir(s) and the system container sockets; Reopened holds the agent sockets
