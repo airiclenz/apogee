@@ -358,9 +358,6 @@ func TestMatchAllowRulesNeverOnANonPOSIXShell(t *testing.T) {
 	}
 }
 
-// TestSuggestAllowRules pins the approval pane's suggested rules: the leader plus a plain next
-// word, an interpreter's script path, and nothing for a line no rule could ever let through.
-// Every suggestion it makes must cover its own line.
 // TestSuggestAllowRulesAsksOutsideTheWorkspaceWorkdir pins that the suggestion agrees with the
 // matcher on the call's workdir (ADR 0114 decision 5): a line in a workdir that is not an existing
 // directory inside the root is offered no rule, since no rule would answer it.
@@ -380,6 +377,9 @@ func TestSuggestAllowRulesAsksOutsideTheWorkspaceWorkdir(t *testing.T) {
 	}
 }
 
+// TestSuggestAllowRules pins the approval pane's suggested rules: the leader plus a plain next
+// word, an interpreter's script path, and nothing for a line no rule could ever let through.
+// Every suggestion it makes must cover its own line.
 func TestSuggestAllowRules(t *testing.T) {
 	t.Parallel()
 
