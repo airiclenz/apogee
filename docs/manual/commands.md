@@ -985,7 +985,13 @@ in force first, then the project's proposed and rejected ones — keyed by list 
 (`terminal: go test`), with where the rule stands as its value (`live` for one of your global rules,
 `adopted`, `proposed`, `rejected`) and the file it came from as its source mark. `⏎` on a proposed or
 rejected rule adopts it; `backspace` (or `⌦`) arms the rule's removal from the file that holds it and `⏎`
-confirms (`⏎ confirm remove · esc cancel`). A session with no rules shows no such section. Rules
+confirms (`⏎ confirm remove · esc cancel`). While
+[`builtin-allow-rules`](configuration.md#commands-that-run-without-asking--allow) is on, the rules in
+force end with apogee's built-in rule, ``built-in rule `git fetch` ``, valued `built-in`, marked
+`(default)` and pointing at `switch with builtin-allow-rules`: it is in no file, so `⏎`, `backspace`
+and `⌦` do nothing on it — the key's own row is where you switch it off, and the rule's row then
+leaves the section. A session with no rule to list — none of its own, and the built-in one switched
+off — shows no such section. Rules
 the project proposes are also asked about on their own, at start-up and from a shell with
 `apogee project adopt` — see [A project's own config](configuration.md#a-projects-own-config--apogeeconfigyaml).
 

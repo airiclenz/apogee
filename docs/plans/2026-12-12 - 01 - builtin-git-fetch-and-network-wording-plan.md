@@ -173,7 +173,9 @@ NOTES (2026-12-12): since the offered `allow` summary now moves with `builtin-al
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestOnce.*Escalation' ./internal/run/`
 **Commit:** `test(e2e): drive the built-in git fetch rule through the TUI and an unattended run`
 
-## 7. Document the built-in rule in the manual and the glossary
+## 7. Document the built-in rule in the manual and the glossary — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): item 4 had already added a short `builtin-allow-rules` paragraph under §"Commands that run without asking"; it was expanded in place (match, step-aside, every Driver, transcript and JSON line, `/settings` row, switch) rather than duplicated, and §"One call may leave the fence" gained a short "A plain `git fetch` is answered by default" paragraph pointing at it.
 
 **What:**
 **Goal:** `docs/manual/configuration.md` §"Commands that run without asking — `allow:`" and §"One call may leave the fence — escalation" describe the built-in `git fetch` rule: what it covers and what makes it step aside, that it answers in every Driver, its transcript line, its `/settings` row and the `builtin-allow-rules` switch; the `Allow rule` and `Escalation` glossary Notes name the built-in layer. Every sentence in those places that says rules are only the user's own or adopted (rule: any prose claiming a rule is "only written by hand", "yours", or one of two layers — find with `grep -n 'global rule\|written by hand\|project rule' docs/manual/configuration.md .capcom/knowledge/glossary/glossary-safety/*.md`) is corrected.

@@ -3852,17 +3852,29 @@ the justification is not part of the key, see
 that one call with **no box at all** — the same run an approved `ask-before` call gets — and the
 next call is fenced again. A no answers the model with a denial, and the command does not run.
 
-**An Allow rule answers it too.** A [rule](#commands-that-run-without-asking--allow) of yours, or
-an adopted project rule, that covers the command line answers the prompt the way it answers any
-ordinary prompt, and the call runs unfenced. This is the one prompt an `apogee headless` run or an
-`apogee daemon` firing in a fenced `auto` can meet: there a covering rule runs the call, and with
-no covering rule the call is refused and does not run.
+**An Allow rule answers it too.** A [rule](#commands-that-run-without-asking--allow) of yours, an
+adopted project rule, or apogee's built-in `git fetch` rule that covers the command line answers
+the prompt the way it answers any ordinary prompt, and the call runs unfenced. This is the one
+prompt an `apogee headless` run or an `apogee daemon` firing in a fenced `auto` can meet: there a
+covering rule runs the call, and with no covering rule the call is refused and does not run.
+
+**A plain `git fetch` is answered by default.** A fetch needs your git login, so a model in a fenced
+`auto` escalates it — and the built-in rule, live while
+[`builtin-allow-rules`](#commands-that-run-without-asking--allow) is on, answers it in every Driver,
+without a prompt: the transcript reads ``approval allowed by built-in rule `git fetch`: terminal``.
+It covers one simple command, `git fetch`, with only a few flags and a remote the repository
+configures, and it steps aside — the call asks, or in an unattended run is refused — for anything
+more: a URL or a path as the remote, another flag, a second command, a fetch in another
+repository, or a repository whose own git config sets a key that could run a program or redirect
+the transfer. The line it answers runs with git's hooks and program keys switched off. `git pull`
+and `git push` always ask. The trust check below still runs first.
 
 **Every check above the prompt still holds.** A [dangerous-action guard](#the-dangerous-action-guard)
 refusal still refuses. Its forced look, or a Reaction's `ask`, makes the prompt a forced one: you must
 look, and no rule or session yes answers it; a yes still runs the call unfenced. A Reaction's `deny`
 still denies. apogee never escalates on its own: it never retries a call outside the fence after a
-denial, and only your answer or a rule you wrote or adopted lets a call out.
+denial, and only your answer, a rule you wrote or adopted, or the built-in `git fetch` rule you
+leave on lets a call out.
 
 **An escalated git command meets a trust check first.** An unfenced git uses your login, and
 a setting committed in a repository's own git config could send that login to another host — with no
@@ -4063,17 +4075,19 @@ holds for a Console: one that `console_open` starts on a rule's answer runs with
 you approved keeps your full environment.
 
 A call a rule cleared is never silent: the transcript names the rules in place of your answer —
-``approval allowed by project rule `go test`: terminal``, or `global rule` for one of yours — and the
+``approval allowed by project rule `go test`: terminal``, `global rule` for one of yours, or
+`built-in rule` for one apogee ships — and the
 `--format json` approval line carries them too, in its `rules` field; the `approval-decided` Moment
 says only `decision: allowed-by-rule`, without the rules. The engine applies
 the rules for every Driver, before it asks anyone, so a rule answers in headless and daemon runs
 too. `apogee headless` and an `apogee daemon` firing run in `plan` or a fenced `auto`, and the one
 ordinary prompt they can meet is an escalation in a fenced `auto` — a `terminal` call sent with
-`unconfined: true`. A rule — global or adopted — that covers its command line answers it, and the
+`unconfined: true`. A rule — global, adopted or built-in — that covers its command line answers it, and the
 call runs unfenced; with no covering rule nobody is there to ask, so the call is refused and does
 not run.
 
-Rules in `~/.apogee/config.yaml` are yours and live as written. A Project config
+Rules you write in `~/.apogee/config.yaml` are live as written, and the built-in rules below are
+live while `builtin-allow-rules` is on. A Project config
 (`.apogee/config.yaml` at the Project root) may carry rules too, but a repository can be cloned,
 pulled or written to behind your back, so each project rule grants nothing until you **adopt** it.
 apogee records the answer outside the repository, in `~/.apogee/workspaces/`, pinned to the rule's
@@ -4081,22 +4095,33 @@ exact text: a rule edited after you adopted it — whitespace included — is pr
 you rejected stays quiet until it changes. How you are asked — the start-up pane, `apogee project
 adopt`, the `/settings` *Allow rules* section — is under
 [A project's own config](#a-projects-own-config--apogeeconfigyaml). The `/settings` row counts the
-live rules and the proposed ones. A server the Project config itself defines answers to project
+live rules, the built-in ones apart, and the proposed ones (`3 rules, 1 built-in, 1 proposed`). A server the Project config itself defines answers to project
 rules alone: a global `mcp-servers:` rule never covers it, even by name, while a rule adopted in
 that project does, and so does a session approval. Allowing `go test` or `make lint` runs whatever
 the repository's code does when you run it, and in `allow-edits` the model may edit that code. The
 key is file-only (no flag, no environment variable).
 
 **`builtin-allow-rules`** (default `true`) keeps the Allow rules apogee itself ships live beside
-yours. Today there is one, `git fetch`: a plain fetch of a remote the repository configures, with
-no git global options and only the `-q`, `-v`, `--all`, `-p`, `-P`, `-t` and `-n` flags (and their
-long forms), runs without asking wherever a `git fetch` rule of yours would answer — the transcript
-reads ``approval allowed by built-in rule `git fetch`: terminal``. A URL or a path as the remote, any
-other flag, a second command, a fetch in another repository, or a repository whose own git config
-sets a key that could run a program or redirect the transfer still asks, and a line it answers runs
-with git's hooks and program keys switched off. `git pull` and `git push` always ask. Set the key to
-`false` to switch every built-in rule off; it is global-only, so a Project config can neither set
-nor unset it, and you can flip it live in `/settings`.
+yours: a **built-in rule** is one that no file states. Today there is one, `git fetch`, so that a
+fetch the model asks for runs without a prompt by default. It covers exactly one simple command:
+`git fetch` with no git global options; no flags but `-q`/`--quiet`, `-v`/`--verbose`, `--all`,
+`-p`/`--prune`, `-P`/`--prune-tags`, `-t`/`--tags` and `-n`/`--no-tags`; and, if it names a remote,
+a remote the repository configures, followed only by refspecs that do not start with `-`. It
+answers every prompt a `git fetch` rule of yours would answer, in any mode — an
+[escalation](#one-call-may-leave-the-fence--escalation) in a fenced `auto` included — and, like any
+rule, in every Driver: the TUI, `apogee headless` and an `apogee daemon` firing. The transcript reads
+``approval allowed by built-in rule `git fetch`: terminal``, and the `--format json` approval line
+names it in its `rules` field. It steps aside, and the call asks, for anything more: a URL or a path
+as the remote, `--upload-pack` or any other flag, a wrapper, a redirect, a substitution or a second
+command, a fetch in another repository (a `workdir` outside the workspace), or a repository whose
+own `local` or `worktree` git config sets a key that could run a program or redirect the transfer.
+A line it answers runs with git's hooks and program keys switched off. `git pull` and `git push`
+always ask. In `/settings` the rule closes the rules in force under *Allow rules*, as
+``built-in rule `git fetch` `` with `built-in` as its value and `switch with builtin-allow-rules`
+beside it: it is in no file, so it can be neither adopted nor removed there. Set the key to `false`
+to switch every built-in rule off — the row then leaves the section, and the key's own row reads
+`false`. The key is global-only, so a Project config can neither set nor unset it, and you can flip
+it live in `/settings`.
 
 ## The Console family
 
