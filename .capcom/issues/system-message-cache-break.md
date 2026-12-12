@@ -3,6 +3,7 @@ title: Changing the system message mid-session makes the server re-process the w
 status: open
 type: task
 priority: 2
+deps: [efficiency-keys-bench-arm]
 created: 2026-12-12T12:14:34Z
 ---
 
@@ -87,3 +88,7 @@ changes none of the code named here.
 - The information those paths carry still reaches the model, and a test shows where.
 - On a server with prefix caching, the request after a `task_list` call reuses the cached prefix up
   to the previous request's end.
+
+## Log
+
+- 2026-12-12 Airic Lenz: Plan 2026-12-12 - 00 - bench-efficiency-plan moved the task list and InjectContext's tool-tail fold to the tail of the conversation behind the ship-off key stable-system-message (off; Bypass forces it off), keeping the system message byte-identical within a session with it on. Stays open until the bench arm efficiency-keys-bench-arm measures that key against Bypass on the benchmark; this issue depends on it.

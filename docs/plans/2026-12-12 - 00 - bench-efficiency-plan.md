@@ -276,7 +276,9 @@ ContextCost and `apogee probe context` resolve the git-tools decision through th
 **Closes:** git-tools-without-repo
 **Commit:** `feat(agent): omit the git tools outside a repository behind git-tools-need-repo`
 
-## 11. File the bench arm and log the keys on the open issues
+## 11. File the bench arm and log the keys on the open issues — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): efficiency-keys-bench-arm filed at priority 1 (the model issue context-fill-bench-arm is P3), because it now gates the P1 reasoning-only-retry-replans; its Acceptance also carries the git-tools-need-repo benchmark check from git-tools-without-repo, which the Goal's "two open issues" did not name.
 
 **What:**
 **Goal:** One open capcom issue `efficiency-keys-bench-arm` (parent `agentbench-efficiency-findings`) describes the apogee-sim bench arm for `retry-carries-reasoning`, `stable-system-message` and `git-tools-need-repo` against Bypass, with an Acceptance naming the benchmark checks from the two open issues; `reasoning-only-retry-replans` and `system-message-cache-break` each carry a log entry naming their key and the new issue, and depend on it.

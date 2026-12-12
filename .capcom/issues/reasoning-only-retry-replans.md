@@ -3,6 +3,7 @@ title: A retry after a reasoning-only reply throws the reasoning away, so the mo
 status: open
 type: bug
 priority: 1
+deps: [efficiency-keys-bench-arm]
 created: 2026-12-12T12:14:34Z
 ---
 
@@ -144,3 +145,7 @@ changes none of the code named here.
 - The `usage` and `upstream_attempt` events carry the upstream `finish_reason`.
 - On the benchmark described above, `workflow-dsl-engine` no longer hits the 45-minute limit
   through repeated replanning, and apogee's acceptance on the other tasks does not drop.
+
+## Log
+
+- 2026-12-12 Airic Lenz: Plan 2026-12-12 - 00 - bench-efficiency-plan shipped the finish_reason on usage and upstream_attempt events, the cap retry at the same cap, and the reasoning carry on both reasoning-only retries behind the ship-off key retry-carries-reasoning (off; Bypass forces it off). Stays open until the bench arm efficiency-keys-bench-arm measures that key against Bypass on the benchmark; this issue depends on it.
