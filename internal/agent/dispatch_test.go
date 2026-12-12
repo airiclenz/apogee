@@ -3852,3 +3852,143 @@ func TestProjectConfigControlPlaneIsBuiltOnlyForAProjectConfig(t *testing.T) {
 		})
 	}
 }
+
+// ----------------------------------------------------------------------------
+// A confined call's out-of-root workdir (ADR 0114)
+// ----------------------------------------------------------------------------
+
+// workdirExecDouble is an execution-tool double named for one of the tools that resolve a call's
+// `workdir` (terminal, console_open, python_exec): it resolves through the real tool, so a refusal
+// carries that tool's own words, and counts its runs (subprocTool) instead of running anything.
+type workdirExecDouble struct {
+	subprocTool
+	resolver workdirResolver
+}
+
+// namedWorkdirResolver is a real execution tool as the double needs it: its name and its resolution.
+type namedWorkdirResolver interface {
+	Name() string
+	workdirResolver
+}
+
+func (t *workdirExecDouble) ResolveWorkdir(workdir string, confined bool) (string, error) {
+	return t.resolver.ResolveWorkdir(workdir, confined)
+}
+
+// TestDispatch_ConfinedOutOfRootWorkdirIsRefusedBeforeTheGate proves a call the verdict will run
+// confined, whose workdir lies outside the workspace, is refused before the Approval gate: no
+// approval is asked, nothing runs, and the refusal keeps the ErrPathEscape sentence and the tool's
+// "runs confined" clause. A terminal call where escalation is offered also names the route that
+// works (`unconfined: true` with a `justification`); console_open and python_exec, which have no
+// such route, do not. A Tier-2 forced look on the Confine leaf is refused the same way, and each
+// refusal's AuditEvent carries the confined verdict's audit decision.
+func TestDispatch_ConfinedOutOfRootWorkdirIsRefusedBeforeTheGate(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name           string
+		resolver       func(root string) namedWorkdirResolver
+		dangerous      []domain.DangerousRule
+		wantEscalation bool
+		wantAudit      security.AuditDecision
+	}{
+		{
+			name:           "a confined terminal call names the escalation route",
+			resolver:       func(root string) namedWorkdirResolver { return tools.NewTerminal(root, nil) },
+			wantEscalation: true, wantAudit: security.AuditAllowed,
+		},
+		{
+			name:           "a Tier-2 forced look on a confined terminal call is refused the same way",
+			resolver:       func(root string) namedWorkdirResolver { return tools.NewTerminal(root, nil) },
+			dangerous:      []domain.DangerousRule{{ID: "lister", Pattern: `ls`, Tier: domain.DangerousTierAsk, Reason: "listing"}},
+			wantEscalation: true, wantAudit: security.AuditDangerousForceApproval,
+		},
+		{
+			name:      "a confined python_exec call names no escalation",
+			resolver:  func(root string) namedWorkdirResolver { return tools.NewPythonExec(root, nil) },
+			wantAudit: security.AuditAllowed,
+		},
+		{
+			name:      "a confined console_open call names no escalation",
+			resolver:  func(root string) namedWorkdirResolver { return tools.NewConsoleOpen(root, nil) },
+			wantAudit: security.AuditAllowed,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := filepath.Join(t.TempDir(), "ws")
+			if err := os.Mkdir(root, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			execTool := tc.resolver(root)
+			tool := &workdirExecDouble{subprocTool: subprocTool{name: execTool.Name()}, resolver: execTool}
+			sink := &recordingSink{}
+			approver := &fakeApprover{decision: domain.ApprovalAllow}
+			cfg := autoConfigWS(sink, &fakeConfiner{caps: capsBoth()}, true, root, tool)
+			cfg.Approver = approver
+			cfg.DangerousRules = tc.dangerous
+			a := newRuleAgent(t, cfg)
+
+			result, _ := prepareAndRun(a, domain.ToolCall{
+				ID: "c1", Tool: execTool.Name(), Arguments: json.RawMessage(`{"command":"ls","workdir":"../sib"}`),
+			})
+
+			if approver.calls != 0 || tool.ranCount() != 0 {
+				t.Fatalf("asked %d, ran %d — want the call refused before its gate (result %q)",
+					approver.calls, tool.ranCount(), result.Content)
+			}
+			for _, e := range sink.events {
+				if _, isApproval := e.(domain.ApprovalEvent); isApproval {
+					t.Error("an ApprovalEvent was emitted; the refusal must land before the gate")
+				}
+			}
+			if !result.IsError || !strings.HasPrefix(result.Content, security.ErrPathEscape.Error()) ||
+				!strings.Contains(result.Content, "runs confined to the workspace") {
+				t.Fatalf("result = %+v, want the ErrPathEscape sentence and the confined clause", result)
+			}
+			hasEscalation := strings.Contains(result.Content, "`unconfined: true`") &&
+				strings.Contains(result.Content, "`justification`")
+			if hasEscalation != tc.wantEscalation || (!tc.wantEscalation && strings.Contains(result.Content, "unconfined")) {
+				t.Errorf("refusal %q names the escalation route = %v, want %v", result.Content, hasEscalation, tc.wantEscalation)
+			}
+			if got, want := auditDecisions(sink.events), []string{string(tc.wantAudit)}; !slices.Equal(got, want) {
+				t.Errorf("audit decisions = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// TestDispatch_GatedOutOfRootWorkdirRunsThereOnceApproved proves the check keys on a confined run
+// only: in ask-before the call meets an ordinary Gate, whose approved run is unconfined, so a
+// real terminal call with an out-of-root workdir is asked once and runs in that directory.
+func TestDispatch_GatedOutOfRootWorkdirRunsThereOnceApproved(t *testing.T) {
+	t.Parallel()
+	parent := t.TempDir()
+	root, sibling := filepath.Join(parent, "ws"), filepath.Join(parent, "sibling-repo")
+	for _, dir := range []string{root, sibling} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	command := "pwd"
+	if runtime.GOOS == "windows" {
+		command = "cd"
+	}
+	sink := &recordingSink{}
+	approver := &fakeApprover{decision: domain.ApprovalAllow}
+	cfg := configWithTools(sink, tools.NewTerminal(root, nil))
+	cfg.Mode = domain.ModeAskBefore
+	cfg.WorkspaceDir = root
+	cfg.Approver = approver
+	a := newRuleAgent(t, cfg)
+
+	result, _ := prepareAndRun(a, terminalCall(t, command, "../sibling-repo", false))
+
+	if approver.calls != 1 {
+		t.Fatalf("asked %d, want one approval (result %q)", approver.calls, result.Content)
+	}
+	if result.IsError || !strings.Contains(result.Content, "sibling-repo") {
+		t.Errorf("result = %+v, want a run in the sibling directory", result)
+	}
+}

@@ -144,7 +144,9 @@ func (a *Agent) escalationTrustCheck(ctx context.Context, toolName, workdir stri
 // python_exec) resolves a call's `workdir` through ((*tools.Terminal).ResolveWorkdir and its
 // siblings): against the tool's OWN root, exactly as its Execute will, confined or not as the
 // caller says the call will run (ADR 0114 — the workdir follows the call's fence: anywhere
-// unconfined, inside the workspace confined). A tool with no root answers an error.
+// unconfined, inside the workspace confined). A tool with no root answers an error. Two readers ask
+// it: the Escalation trust guard, unconfined (escalationWorkdir), and dispatch's confined-workdir
+// check, confined (refuseConfinedWorkdirEscape, dispatch.go).
 type workdirResolver interface {
 	ResolveWorkdir(workdir string, confined bool) (string, error)
 }

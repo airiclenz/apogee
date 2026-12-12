@@ -100,7 +100,10 @@ internal/agent/escalationguard_test.go — TestEscalationTrustGuard, terminalCal
 **Depends on item 2.**
 **Commit:** `fix(agent): let the escalation trust guard read a repository outside the workspace`
 
-## 4. Refuse a confined call's out-of-root workdir before the Approval gate
+## 4. Refuse a confined call's out-of-root workdir before the Approval gate — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): the check (refuseConfinedWorkdirEscape, with runsConfined) lives in dispatch.go beside escalationRequested and reads escalation availability through a.offersEscalation() — the same live facts resolutionInput carries (mode, confineToWorkspace, fsConfineAvailable), read by their one owner; escalationguard.go changed only in workdirResolver's doc comment, which now names its second reader.
+NOTES (2026-12-12): the refusal tests drive a workdirExecDouble (a counting subprocTool that resolves through the real tools.NewTerminal / NewConsoleOpen / NewPythonExec) rather than ruleTerminal, so the refusal carries each tool's real words and "nothing ran" is countable; a recipe's script stage (runScriptCall, recipe.go) does not pass through prepareCall and gets no such pre-gate check — outside this item's Files and Approach.
 
 **What:**
 Recast at the regression check (2026-12-12).

@@ -384,7 +384,9 @@ func settledIfCancelled(ctx context.Context) dispatchOutcome {
 // reactions into it: a deny refuses the call, an ask forces the Approver, an allow leaves the
 // ladder's verdict standing (gate.go). Between the two, an escalated git call meets the
 // escalation trust guard (refuseUntrustedEscalation, escalationguard.go), whose refusal stands
-// ahead of any gate. This function holds no ladder, guard-tier or demote
+// ahead of any gate, and a call the verdict will run confined whose `workdir` lies outside the
+// workspace is refused before its gate (refuseConfinedWorkdirEscape, ADR 0114) — an approval
+// could not make that run succeed. This function holds no ladder, guard-tier or demote
 // decision of its own: resolve() decides, and a Refuse is carried out here because it has
 // nothing to run; every other verdict is runCall's.
 func (a *Agent) prepareCall(
@@ -461,7 +463,15 @@ func (a *Agent) prepareCall(
 		slot.result = a.executeRefuse(turn, call, refusal)
 		return slot
 	}
-	slot.verdict = a.applyGates(ctx, turn, call, resolve(input))
+	verdict := resolve(input)
+	if refusal, refused := a.refuseConfinedWorkdirEscape(input, verdict); refused {
+		// Taken before applyGates, so a gate reaction's ask on a Confine is refused the same way:
+		// no Approver is consulted over a run that would fail on its workdir.
+		slot.verdict = refusal
+		slot.result = a.executeRefuse(turn, call, refusal)
+		return slot
+	}
+	slot.verdict = a.applyGates(ctx, turn, call, verdict)
 	if slot.verdict.kind == resolveRefuse {
 		// The guard hard-refuse, the depth-bound refusal, a Plan-mode write, a nil-Approver gate,
 		// and a gate reaction's deny (gate.go): the one verdict with nothing to run.
@@ -1036,6 +1046,64 @@ func escalationRequested(call domain.ToolCall) bool {
 		return false
 	}
 	return args.Unconfined
+}
+
+// confinedWorkdirEscalationRemedy follows a confined `terminal` call's out-of-root workdir refusal
+// where escalation is offered (offersEscalation, ADR 0113 decision 2): the one route that runs the
+// command in that directory, on the user's approval.
+const confinedWorkdirEscalationRemedy = " — to run it in that directory, call terminal again with " +
+	"`unconfined: true` and a `justification` for the user to approve"
+
+// workdirArgument is the one argument of an execution tool's call the confined-workdir check reads.
+type workdirArgument struct {
+	Workdir string `json:"workdir"`
+}
+
+// refuseConfinedWorkdirEscape reports the refusal the call in input earns when verdict will run it
+// confined (runsConfined) and its `workdir`, resolved confined by the call's own tool
+// (workdirResolver — terminal, console_open, python_exec), lies outside the workspace: the workdir
+// follows the call's fence (ADR 0114), so that run would only fail on it, and asking the user first
+// would put a question whose yes cannot help. The refusal carries the tool's own error — the
+// ErrPathEscape sentence and why this call is fenced — and, for a `terminal` call where escalation
+// is offered, the escalation route (confinedWorkdirEscalationRemedy); console_open and python_exec
+// have no such route, so their refusal stops at the tool's error. It is built as gateRefusal builds
+// its own: a fresh Refuse carrying the verdict's audit metadata, so the call's audit trail records
+// it. Any other call — one that runs unconfined, a tool that resolves no workdir, arguments that do
+// not decode, a workdir inside the workspace or one that fails for another reason (left for the
+// tool to answer) — returns false.
+func (a *Agent) refuseConfinedWorkdirEscape(input resolutionInput, verdict resolution) (resolution, bool) {
+	if !runsConfined(verdict) {
+		return resolution{}, false
+	}
+	resolver, ok := input.tool.(workdirResolver)
+	if !ok {
+		return resolution{}, false
+	}
+	var args workdirArgument
+	if err := json.Unmarshal(input.call.Arguments, &args); err != nil {
+		return resolution{}, false
+	}
+	_, err := resolver.ResolveWorkdir(args.Workdir, true)
+	if !errors.Is(err, security.ErrPathEscape) {
+		return resolution{}, false
+	}
+	reason := err.Error()
+	if input.call.Tool == shellToolName && a.offersEscalation() {
+		reason += confinedWorkdirEscalationRemedy
+	}
+	return resolution{
+		kind:          resolveRefuse,
+		reason:        reason,
+		auditDecision: verdict.auditDecision,
+		auditReason:   verdict.auditReason,
+	}, true
+}
+
+// runsConfined reports whether verdict executes its call inside the confinement box: a Confine, or
+// the forced Gate a Tier-2 look upgraded a Confine leaf into (confineOnAllow), whose allow runs
+// boxed all the same.
+func runsConfined(verdict resolution) bool {
+	return verdict.kind == resolveConfine || (verdict.kind == resolveGate && verdict.confineOnAllow)
 }
 
 // wrapUpOutput is the path resolve's wrap-up row keys on: the delegation's `output_path` as its
