@@ -1,0 +1,89 @@
+---
+title: Changing the system message mid-session makes the server re-process the whole conversation
+status: open
+type: task
+priority: 2
+created: 2026-12-12T12:14:34Z
+---
+
+Some of apogee's requests change the system message, which sits at the very start of the prompt. A
+server that reuses the prompt prefix from the previous request (llama.cpp's prompt cache, Splash's
+KV cache) can then reuse only the first few thousand tokens, and has to process the whole
+conversation after them again. In the run described below this happened 32 times. About 242,000
+prompt tokens were processed again, about 530 s at that server's rate. The largest single event
+re-processed 59,000 tokens at turn 84 of one run. pi, run on the same server, had none.
+
+The cost grows with conversation length and with slower prompt processing, so it is larger on
+slower machines and longer sessions than in this run.
+
+## What happens
+
+- apogee rebuilds the system message for every request (`buildRequest`, `requestMessages` in
+  `internal/agent/`). The task-list standing block is one of its rows: `internal/agent/standingblocks.go`
+  line 79, `{name: "task list", …, ridesAlong: true, committed: true}`. When the task list changes,
+  the system message changes.
+- `Request.InjectContext` (`internal/domain/request.go:297`) appends to the system message
+  (`appendOrCreateSystem`) whenever the conversation ends in a tool result. In an agentic loop the
+  conversation almost always ends in a tool result, and this is the path taken by an
+  empty-response-recovery retry and by a deferred correction.
+
+## Evidence
+
+The proxy logged the cached and uncached prompt tokens per request.
+- Every `task_list` call at turn N is followed, at turn N+1, by the cached prefix falling back to
+  6,848 tokens. That is just the system prompt plus the tool menu.
+- Each empty-response retry, and the request after it, fell back the same way.
+- Apart from these events apogee caches very well: 96.7% of later requests' prompt tokens came from
+  the cache (pi: 91.2%).
+- There are no timestamps in the prompt (`{{datetime}}` renders the date only), no tool reordering,
+  and old reasoning is not re-sent.
+- Generation dominated this server's time (about 19 ms per output token against about 2 ms per
+  uncached prompt token), which is why the total here is modest.
+
+One small effect is unexplained, because request bodies were not recorded. At its first request
+apogee had about 500–900 prompt tokens processed uncached in every run, and pi did not. That is
+about 1–2 s per run. The tool menu's size also varied slightly between runs (5,937–6,004 tokens),
+which stops cross-session cache reuse early.
+
+## Direction seen so far (not a prescription)
+
+Request-scoped text could ride on the tail of the conversation rather than in the system message.
+The existing `Request.NoteOnTail` seam does this already for the wrap-up directive (ADR 0076 D6
+addendum; `internal/agent/subagent.go:518`). Every `task_list` tool result already shows the list,
+so the system-message copy may be redundant while the conversation holds it.
+
+Moving text changes where the model reads it, so this touches what the model sees and needs
+measuring. The wrap-up precedent suggests the tail is read at least as reliably.
+
+## How this was found
+
+A head-to-head benchmark of four coding agents on one local model. Each agent ran stock and
+headless in a fresh Linux container per run: apogee v0.38.1 (commit `c0b391cd1`) as
+`apogee headless --format json --mode auto --no-save`, confined (bubblewrap), with only the web
+tools disabled and the session-title call off; pi 0.79.8; Claude Code 2.1.341; opencode 1.19.6.
+All four talked to the same server: Splash on an Apple-silicon Mac serving Qwen4-35B-A3B
+(35B MoE, about 3B active, a reasoning model, UD-IQ4_XS quantisation, 196,608-token context,
+default reasoning effort medium). A logging proxy between the agents and the server recorded
+every request's latency and token counts and stripped sampling parameters, so the server's
+defaults applied to every agent alike.
+
+There were 32 tasks × 3 repetitions per agent (380 of 384 runs completed; one task's third
+repetition was cut short). Each task is a small seeded repository in Go, JavaScript or Python with
+a written request: fix bugs, refactor, migrate an API, or implement a module from a numbered
+specification. Runs had a 45-minute wall limit. When an agent finished, a hidden acceptance test
+suite it never saw scored the workspace as the fraction of checks passed. Mean acceptance over
+95 paired runs: Claude Code 0.982, apogee 0.978, pi 0.954, opencode 0.889. 27 of the 32 tasks
+were solved fully by every agent; the differences sit on five hard tasks.
+
+The evidence below comes from apogee's JSONL event stream (`usage`, `reaction_fired`,
+`stream_reset`, `tool_call`, `tool_result` events) and the proxy's per-request records. v0.39.0
+changes none of the code named here.
+
+## Acceptance
+
+- Between two requests of one turn, and between turns, apogee's system message stays
+  byte-identical unless the session's configuration changes. A test asserts that across a
+  `task_list` call, an empty-response retry and a deferred correction.
+- The information those paths carry still reaches the model, and a test shows where.
+- On a server with prefix caching, the request after a `task_list` call reuses the cached prefix up
+  to the previous request's end.
