@@ -3,6 +3,7 @@ title: The user is asked to approve a terminal call whose workdir the tool then 
 status: open
 type: bug
 priority: 2
+plan: 2026-12-12 - 00 - workdir-follows-fence-plan.md
 created: 2026-12-11T21:40:06Z
 ---
 

@@ -4,6 +4,7 @@ status: open
 type: bug
 priority: 2
 deps: [escalated-git-sibling-repo]
+plan: 2026-12-12 - 00 - workdir-follows-fence-plan.md
 created: 2026-12-11T21:40:06Z
 ---
 
