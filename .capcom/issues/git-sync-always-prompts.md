@@ -4,6 +4,7 @@ status: open
 type: task
 priority: 2
 related: [needless-network-escalation]
+plan: 2026-12-12 - 01 - builtin-git-fetch-and-network-wording-plan.md
 created: 2026-12-12T14:16:05Z
 ---
 

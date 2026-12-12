@@ -3,6 +3,7 @@ title: The model escalates curl and other network-only commands out of the sandb
 status: open
 type: bug
 priority: 2
+plan: 2026-12-12 - 01 - builtin-git-fetch-and-network-wording-plan.md
 created: 2026-12-12T14:12:55Z
 ---
 
