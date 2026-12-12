@@ -776,7 +776,7 @@ func TestSubprocessToolResultShellHint(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			content := subprocessToolResult("c1", tc.res, false, false).Content
+			content := subprocessToolResult("c1", tc.res, "", false, false).Content
 			if got := strings.Contains(content, shellHintLine); got != tc.wantHint {
 				t.Errorf("hint present = %v, want %v: %q", got, tc.wantHint, content)
 			}
@@ -964,6 +964,7 @@ func TestSubprocessToolResultFailFastNote(t *testing.T) {
 	cases := []struct {
 		name        string
 		res         subprocess.SubprocessResult
+		command     string
 		wantLine    string
 		wantNote    bool
 		wantStopped string
@@ -995,11 +996,20 @@ func TestSubprocessToolResultFailFastNote(t *testing.T) {
 			CombinedOutput: platform.FailFastStopPrefix + "mkdir /etc/x\n", ExitCode: 1, FailFast: true,
 			Confined: true, DenialStopped: true, Box: box},
 			wantLine: confinementDenialStopLabel(box) + "\n[exit code 1]"},
+		{name: "a cut-off status capture is named between the stopped command and the marker", res: subprocess.SubprocessResult{
+			CombinedOutput: platform.FailFastStopPrefix + "false\n", ExitCode: 1, FailFast: true},
+			command:  `false; echo "exit=$?"`,
+			wantLine: "[exit code 1", wantNote: true, wantStopped: "false",
+			wantContent: "\nfail-fast: the line stopped at `false`\n" + failFastStatusCaptureNote + "\n[exit code 1" + failFastExitNote + "]"},
+		{name: "a status capture under a denial kill is not named", res: subprocess.SubprocessResult{
+			ExitCode: 1, FailFast: true, Confined: true, DenialStopped: true, Box: box},
+			command:  `mkdir /etc/x; echo $?`,
+			wantLine: confinementDenialStopLabel(box) + "\n[exit code 1]"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res, false, false)
+			res := subprocessToolResult("c1", tc.res, tc.command, false, false)
 
 			if got := strings.Contains(res.Content, failFastExitNote); got != tc.wantNote {
 				t.Errorf("fail-fast note present = %v, want %v (content = %q)", got, tc.wantNote, res.Content)
@@ -1007,8 +1017,13 @@ func TestSubprocessToolResultFailFastNote(t *testing.T) {
 			stopped := fmt.Sprintf(failFastStoppedLine, tc.wantStopped)
 			if got := strings.Contains(res.Content, "fail-fast: the line stopped at `"); got != (tc.wantStopped != "") {
 				t.Errorf("stopped-command line present = %v, want %v (content = %q)", got, tc.wantStopped != "", res.Content)
-			} else if tc.wantStopped != "" && !strings.Contains(res.Content, stopped+"\n[exit code") {
-				t.Errorf("content = %q, want %q on its own line right above the marker", res.Content, stopped)
+			} else if tc.wantStopped != "" && !strings.Contains(res.Content, stopped+"\n[exit code") &&
+				!strings.Contains(res.Content, stopped+"\n"+failFastStatusCaptureNote+"\n[exit code") {
+				t.Errorf("content = %q, want %q on its own line right above the marker (or the capture note)", res.Content, stopped)
+			}
+			wantCapture := strings.Contains(tc.wantContent, failFastStatusCaptureNote)
+			if got := strings.Contains(res.Content, failFastStatusCaptureNote); got != wantCapture {
+				t.Errorf("capture note present = %v, want %v (content = %q)", got, wantCapture, res.Content)
 			}
 			if tc.wantLine == "" {
 				if strings.Contains(res.Content, "[exit code") {
@@ -1054,7 +1069,7 @@ func TestSubprocessToolResultNamesTheStoppedCommandPerShell(t *testing.T) {
 				t.Fatalf("%s: `%s` exited 0, want `set -e` to stop it", tc.shell, command)
 			}
 
-			res := subprocessToolResult("c1", subprocess.SubprocessResult{CombinedOutput: string(out), ExitCode: 1, FailFast: true}, false, false)
+			res := subprocessToolResult("c1", subprocess.SubprocessResult{CombinedOutput: string(out), ExitCode: 1, FailFast: true}, "", false, false)
 
 			lines := strings.Split(res.Content, "\n")
 			last := lines[len(lines)-1]
@@ -1096,6 +1111,85 @@ func TestTerminal_FailFastNoteReachesTheModelEndToEnd(t *testing.T) {
 	if strings.Contains(res.Content, "after") {
 		t.Errorf("result = %q, want the line after the failure never to have run", res.Content)
 	}
+	for _, idiom := range []string{"`|| true`", "`|| ec=$?`"} {
+		if !strings.Contains(res.Content, idiom) {
+			t.Errorf("result = %q, want the fail-fast note to name %s", res.Content, idiom)
+		}
+	}
+}
+
+// TestTerminal_FailFastNamesTheExitStatusCapture drives real POSIX runs of the capture idioms
+// the benchmark caught: a line that reads `$?` after the command fail-fast stopped at gets the
+// capture note on its own line above the exit-code line; a plain stopped line gets only the
+// general note; and the recommended `|| ec=$?` idiom, which ran its capture and exited non-zero
+// on purpose, gets no capture note. Every row's result still ends on the exit-code line.
+func TestTerminal_FailFastNamesTheExitStatusCapture(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fail-fast preamble; cmd.exe has no set -e analogue")
+	}
+	t.Parallel()
+	for _, tc := range []struct {
+		command         string
+		wantCaptureNote bool
+	}{
+		{`node -e 'process.exit(3)'; echo "exit=$?"`, true},
+		{`out=$(false); ec=$?`, true},
+		{`false; echo done`, false},
+		{`false || ec=$?; exit $ec`, false},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			t.Parallel()
+			res, err := NewTerminal(t.TempDir(), nil).Execute(context.Background(), terminalCall("c1", tc.command))
+			if err != nil {
+				t.Fatalf("Execute err = %v, want nil", err)
+			}
+
+			if !res.IsError || !strings.Contains(res.Content, failFastExitNote) {
+				t.Errorf("result = %q (IsError=%v), want a failure whose exit-code line names fail-fast", res.Content, res.IsError)
+			}
+			lines := strings.Split(res.Content, "\n")
+			last := lines[len(lines)-1]
+			if !strings.HasPrefix(last, "[exit code ") || !strings.HasSuffix(last, failFastExitNote+"]") {
+				t.Errorf("last line = %q, want the exit-code line", last)
+			}
+			if got := strings.Contains(res.Content, failFastStatusCaptureNote); got != tc.wantCaptureNote {
+				t.Errorf("capture note present = %v, want %v (content = %q)", got, tc.wantCaptureNote, res.Content)
+			}
+			if tc.wantCaptureNote && lines[len(lines)-2] != failFastStatusCaptureNote {
+				t.Errorf("line above the marker = %q, want the capture note", lines[len(lines)-2])
+			}
+		})
+	}
+}
+
+// TestFailFastReadsUnguardedExitStatus pins what counts as a `$?` capture the stop cut off:
+// a read outside quotes or inside double quotes counts, unless its list element follows `||`;
+// a read in single quotes, after a backslash or inside a heredoc body is text, not a capture.
+func TestFailFastReadsUnguardedExitStatus(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		command string
+		want    bool
+	}{
+		{`cmd; echo "exit=$?"`, true},
+		{"cmd\necho $?", true},
+		{`cmd && echo $?`, true},
+		{`cmd | tee log; ec=$?`, true},
+		{`cmd || ec=$?`, false},
+		{`cmd || ec=$?; exit $ec`, false},
+		{`cmd || echo "status $?"`, false},
+		{`cmd || true; echo $?`, true},
+		{`echo '$?'; cmd`, false},
+		{`echo \$?; cmd`, false},
+		{`echo "a || b"; echo $?`, true},
+		{"cat <<'EOF'\necho $?\nEOF\ncmd", false},
+		{`cmd; echo done`, false},
+		{"", false},
+	} {
+		if got := readsUnguardedExitStatus(tc.command); got != tc.want {
+			t.Errorf("readsUnguardedExitStatus(%q) = %v, want %v", tc.command, got, tc.want)
+		}
+	}
 }
 
 // TestSubprocessToolResultDenialLabel pins the denial-label rendering as a pure table over
@@ -1126,7 +1220,7 @@ func TestSubprocessToolResultDenialLabel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res, false, false)
+			res := subprocessToolResult("c1", tc.res, "", false, false)
 			if got := strings.Contains(res.Content, confinementDenialLabel(tc.res.Box)); got != tc.wantLabel {
 				t.Errorf("label present = %v, want %v (content = %q)", got, tc.wantLabel, res.Content)
 			}
@@ -1147,7 +1241,7 @@ func TestSubprocessToolResultDenialLabelBlamesNoWrite(t *testing.T) {
 	box := domain.ConfinementBox{WorkspaceRoot: "/ws", WritablePaths: []string{"/scratch/s1"}}
 	res := subprocessToolResult("c1", subprocess.SubprocessResult{
 		CombinedOutput: "ps: Operation not permitted", ExitCode: 1,
-		Confined: true, DenialStopped: false, Box: box}, false, false)
+		Confined: true, DenialStopped: false, Box: box}, "", false, false)
 
 	if !res.IsError {
 		t.Errorf("IsError = false, want the failed ps to stay an error (content = %q)", res.Content)
@@ -1233,7 +1327,7 @@ func TestSubprocessToolResultDenialStopLabel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res, false, false)
+			res := subprocessToolResult("c1", tc.res, "", false, false)
 			if got := strings.Contains(res.Content, confinementDenialStopLabel(tc.res.Box)); got != tc.wantStopLabel {
 				t.Errorf("stop label present = %v, want %v (content = %q)", got, tc.wantStopLabel, res.Content)
 			}
@@ -1309,7 +1403,7 @@ func TestTerminal_GitLoginLabel(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/escalation offered %v", tc.name, escalationOffered), func(t *testing.T) {
 				t.Parallel()
 
-				res := subprocessToolResult("c1", tc.res, tc.ranGitNetworkVerb, escalationOffered)
+				res := subprocessToolResult("c1", tc.res, "", tc.ranGitNetworkVerb, escalationOffered)
 
 				if got := strings.Contains(res.Content, gitLoginLabelStem); got != tc.wantLabel {
 					t.Errorf("label present = %v, want %v (content = %q)", got, tc.wantLabel, res.Content)
@@ -1374,8 +1468,8 @@ func TestSubprocessToolResultDenialLabelsNameEscalationWhenOffered(t *testing.T)
 			offered := strings.TrimSuffix(tc.label, "]") + suffix
 			marker := fmt.Sprintf("\n[exit code %d]", tc.res.ExitCode)
 
-			withOffer := subprocessToolResult("c1", tc.res, false, true).Content
-			withoutOffer := subprocessToolResult("c1", tc.res, false, false).Content
+			withOffer := subprocessToolResult("c1", tc.res, "", false, true).Content
+			withoutOffer := subprocessToolResult("c1", tc.res, "", false, false).Content
 
 			if !strings.HasSuffix(withOffer, "\n"+offered+marker) {
 				t.Errorf("offered content = %q, want the label %q above the exit-code line", withOffer, offered)
@@ -1452,7 +1546,7 @@ func TestSubprocessToolResultCarriesItsEnding(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			res := subprocessToolResult("c1", tc.res, false, false)
+			res := subprocessToolResult("c1", tc.res, "", false, false)
 			if res.IsError != tc.wantErr {
 				t.Errorf("IsError = %v, want %v (content = %q)", res.IsError, tc.wantErr, res.Content)
 			}

@@ -371,7 +371,7 @@ func (t *Terminal) Execute(ctx context.Context, call domain.ToolCall) (domain.To
 	if err != nil {
 		return domain.ToolResult{}, err
 	}
-	return subprocessToolResult(call.ID, res, security.RunsGitNetworkVerb(args.Command), domain.EscalationOffered(ctx)), nil
+	return subprocessToolResult(call.ID, res, args.Command, security.RunsGitNetworkVerb(args.Command), domain.EscalationOffered(ctx)), nil
 }
 
 // preflightCommandLine reports why the target shell could not parse command, so an
@@ -410,7 +410,15 @@ func preflightCommandLine(command string, posix bool) error {
 // simply never printed. Naming it at the point of failure is what a small model acts on; a
 // sentence in the tool description a dozen calls back is not (ratified design call 5).
 const failFastExitNote = " — fail-fast: the line stopped at the first command that failed;" +
-	" guard expected non-zero exits with `|| true`"
+	" guard expected non-zero exits with `|| true`, or keep the status with `|| ec=$?`"
+
+// failFastStatusCaptureNote is the line a fail-fast stop gains when the model's own line reads
+// `$?` outside the right side of a `||` (readsUnguardedExitStatus): `cmd; echo "exit=$?"` and
+// `out=$(cmd); ec=$?` expect the line to go on past a failure, so under `set -e` the capture never
+// ran and the model is left wondering why its status did not print. It goes on its own line above
+// the exit-code line, for the reason failFastStoppedLine does.
+const failFastStatusCaptureNote = "fail-fast: the line stopped before its `$?` capture ran;" +
+	" write `cmd || ec=$?` to keep the status, or run the capture as its own call"
 
 // failFastStoppedLine is the line that names the command `set -e` stopped at, rendered above
 // the exit-code line from the `failed at: <cmd>` line bash's ERR trap in the preamble left as
@@ -446,6 +454,47 @@ func splitFailFastStop(output string) (command, rest string, ok bool) {
 		return "", output, false
 	}
 	return command, trimmed[:start], true
+}
+
+// readsUnguardedExitStatus reports whether the model's own line reads `$?` anywhere other than
+// in a list element that follows `||`. The idiom failFastStatusCaptureNote recommends,
+// `cmd || ec=$?; exit $ec`, runs its capture under fail-fast and then exits non-zero on purpose,
+// so it must not draw the note. Heredoc bodies are payload, not shell (security.WithoutHeredocBodies),
+// and a `$?` inside single quotes or after a backslash is literal text, so neither counts. The
+// scan reads the separators `;`, `&`, `|`, `&&`, `||` and newline outside quotes and nothing more:
+// a missed or extra note is a hint the model weighs, never a gate.
+func readsUnguardedExitStatus(command string) bool {
+	line := security.WithoutHeredocBodies(command)
+	afterOr, inDouble := false, false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case c == '\\':
+			i++
+		case c == '"':
+			inDouble = !inDouble
+		case c == '\'' && !inDouble:
+			if end := strings.IndexByte(line[i+1:], '\''); end >= 0 {
+				i += end + 1
+			} else {
+				i = len(line)
+			}
+		case c == '$' && i+1 < len(line) && line[i+1] == '?':
+			if !afterOr {
+				return true
+			}
+			i++
+		case inDouble:
+		case c == ';' || c == '\n':
+			afterOr = false
+		case c == '|' || c == '&':
+			afterOr = c == '|' && i+1 < len(line) && line[i+1] == '|'
+			if i+1 < len(line) && line[i+1] == c {
+				i++
+			}
+		}
+	}
+	return false
 }
 
 // shellHintLine is the line a failed result gains when its output carries one of the tell-tale
@@ -502,10 +551,14 @@ func looksLikeBashism(output string) bool {
 // ranGitNetworkVerb says whether the model's own line ran a git network verb
 // (security.RunsGitNetworkVerb): Terminal.Execute reads it off the command line, and a tool whose
 // input is no shell line (python_exec) passes false, so only git's login text can label its run.
+// modelCommand is the model's own shell line, before the preamble joined it: where a fail-fast stop
+// cut off a `$?` capture it reads (readsUnguardedExitStatus), the result names that on the line
+// above the exit-code line (failFastStatusCaptureNote). A tool whose input is no shell line
+// (python_exec) passes "".
 // escalationOffered says whether the calling Agent offers escalation (domain.EscalationOffered):
 // Terminal.Execute reads it off ctx, so a label it renders points the model at an unconfined retry
 // of the call; python_exec, which has no escalation, passes false and keeps the labels' plain text.
-func subprocessToolResult(callID string, res subprocess.SubprocessResult, ranGitNetworkVerb, escalationOffered bool) domain.ToolResult {
+func subprocessToolResult(callID string, res subprocess.SubprocessResult, modelCommand string, ranGitNetworkVerb, escalationOffered bool) domain.ToolResult {
 	var b strings.Builder
 	if res.Dir != "" {
 		b.WriteString(domain.CwdLinePrefix + res.Dir + "\n")
@@ -520,8 +573,10 @@ func subprocessToolResult(callID string, res subprocess.SubprocessResult, ranGit
 		b.WriteString("output was cut short: something the command left running still held the pipe and was killed\n")
 	}
 	output, note, stoppedAt := res.CombinedOutput, "", ""
+	cutStatusCapture := false
 	if isFailFastStop(res) {
 		note = failFastExitNote
+		cutStatusCapture = readsUnguardedExitStatus(modelCommand)
 		if command, rest, ok := splitFailFastStop(output); ok {
 			output, stoppedAt = rest, command
 		}
@@ -533,6 +588,9 @@ func subprocessToolResult(callID string, res subprocess.SubprocessResult, ranGit
 		}
 		if stoppedAt != "" {
 			fmt.Fprintf(&b, "\n"+failFastStoppedLine, stoppedAt)
+		}
+		if cutStatusCapture {
+			b.WriteString("\n" + failFastStatusCaptureNote)
 		}
 		if label := confinementFailureLabel(res, ranGitNetworkVerb, escalationOffered); label != "" {
 			b.WriteString("\n" + label)

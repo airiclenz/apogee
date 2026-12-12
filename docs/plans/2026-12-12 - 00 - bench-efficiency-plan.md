@@ -184,7 +184,10 @@ With stable-system-message on, an assistant-tail request (the retry-exchange sha
 - `capcom check`
 **Commit:** `feat(agent): carry the task list on the conversation tail behind stable-system-message`
 
-## 7. Name the exit-status capture in the fail-fast note
+## 7. Name the exit-status capture in the fail-fast note — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): subprocessToolResult takes the model's own line as a new `modelCommand string` parameter (after res); python_exec and the terminal_test.go call sites pass "". The capture note sits below the bash-only stopped-command line and above the exit-code line, so TestSubprocessToolResultFailFastNote's adjacency check now also accepts the stopped line followed by the capture note.
+NOTES (2026-12-12): the `$?` scan (readsUnguardedExitStatus) is a small quote-aware separator scan over the heredoc-stripped line in terminal.go; it ignores single-quoted and backslash-escaped `$?` and does not read `${?}` or comments. The tool description is unchanged (the item names the note only).
 
 **What:**
 **Goal:** When a POSIX terminal call stops on fail-fast and the model's own command text reads `$?`, the tool result says the line stopped before its `$?` capture ran and shows `cmd || ec=$?` (or running the capture as its own call); every fail-fast note names `|| ec=$?` beside `|| true`. The preamble bytes are unchanged.

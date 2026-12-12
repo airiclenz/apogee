@@ -319,7 +319,7 @@ func (t *PythonExec) Execute(ctx context.Context, call domain.ToolCall) (domain.
 	if err != nil {
 		return domain.ToolResult{}, err
 	}
-	return subprocessToolResult(call.ID, res, false, false), nil
+	return subprocessToolResult(call.ID, res, "", false, false), nil
 }
 
 // selectInterpreter picks the interpreter the snippet runs on, returning it with its probe
