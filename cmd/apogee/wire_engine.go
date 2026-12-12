@@ -266,8 +266,9 @@ func (e *lateEngine) Bind(cfg apogee.Config, construct func(apogee.Config, ...ap
 }
 
 // seedGeneration writes the Generation the settings surface last installed — the Floor enable set,
-// Bypass, the context-fill notice switch and both lanes in one value — onto cfg as the construction
-// seed (Config.Floor, Bypass, ContextFillNotice, Observe, Sync). It is how the file's `advise:` and
+// Bypass, the context-fill notice switch, the three ship-off keys and both lanes in one value — onto
+// cfg as the construction seed (Config.Floor, Bypass, ContextFillNotice, RetryCarriesReasoning,
+// StableSystemMessage, GitToolsNeedRepo, Observe, Sync). It is how the file's `advise:` and
 // `gate:` entries FIRST reach a session's Agent: the composition root seeds them here
 // (seedReactions, wire_live.go), and so is an edit made while unbound. A nil pending Generation
 // leaves cfg as the caller built it.
@@ -300,6 +301,9 @@ func (e *lateEngine) seedGeneration(cfg *apogee.Config) (restoreRunner func() er
 		restoreRunner = func() error { return runner.Replace(built) }
 	}
 	cfg.Floor, cfg.Bypass, cfg.ContextFillNotice = gen.Floor, gen.Bypass, gen.ContextFillNotice
+	cfg.RetryCarriesReasoning = gen.RetryCarriesReasoning
+	cfg.StableSystemMessage = gen.StableSystemMessage
+	cfg.GitToolsNeedRepo = gen.GitToolsNeedRepo
 	cfg.Observe, cfg.Sync = gen.Observe, gen.Sync
 	return restoreRunner, nil
 }

@@ -292,6 +292,40 @@ func TestLateEngineReplaysTheContextFillNoticeAtTheBind(t *testing.T) {
 	}
 }
 
+// Each ship-off key rides the same contract: an edit made while the engine is unbound is replayed
+// at the bind (lateEngine.seedGeneration) OVER the Config's own construction value, and a bound
+// edit moves it on the Agent.
+func TestLateEngineReplaysTheShipOffKeysAtTheBind(t *testing.T) {
+	t.Parallel()
+	for _, k := range shipOffSettingKeys {
+		t.Run(k.key, func(t *testing.T) {
+			t.Parallel()
+			engine := newLateEngine(domain.ModeAskBefore, true)
+			t.Cleanup(func() { _ = engine.Close() })
+
+			var pending apogee.Generation
+			k.setGen(&pending, true)
+			if err := engine.SetReactions(pending); err != nil {
+				t.Fatalf("SetReactions: %v", err)
+			}
+			// Constructed with the key OFF: only the replayed seed can switch it on.
+			if err := engine.Bind(validCfg(t), apogee.New); err != nil {
+				t.Fatalf("Bind: %v", err)
+			}
+			if got := engine.bound().Generation(); !k.getGen(got) {
+				t.Errorf("the bound Agent's generation = %+v; want %s held for the bind", got, k.key)
+			}
+
+			if err := engine.SetReactions(apogee.Generation{}); err != nil {
+				t.Fatalf("SetReactions: %v", err)
+			}
+			if got := engine.bound().Generation(); k.getGen(got) {
+				t.Errorf("the bound Agent's generation after a bound edit = %+v; want %s off", got, k.key)
+			}
+		})
+	}
+}
+
 // ---------------------------------------------------------------------------
 // The one generation swap (ADR 0076 A8)
 // ---------------------------------------------------------------------------

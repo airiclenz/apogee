@@ -175,6 +175,15 @@ type Config struct {
 	// surface swaps whole; a child inherits the parent's LIVE value at spawn.
 	ContextFillNotice bool
 
+	// RetryCarriesReasoning, StableSystemMessage and GitToolsNeedRepo are the construction seeds
+	// of the live Generation's members of the same names: three model-facing switches that ship
+	// OFF until a bench arm turns them on, each taken away by Bypass through its Generation
+	// accessor (Generation.RetryCarriesReasoningOn and its siblings). A child inherits the
+	// parent's LIVE values at spawn, as it does ContextFillNotice.
+	RetryCarriesReasoning bool
+	StableSystemMessage   bool
+	GitToolsNeedRepo      bool
+
 	// Unconfined tunes Auto's blast radius (ADR 0012), and fences argv reactions in every mode.
 	// false — the zero value, so a Config that omits it confines, as FloorConfig's Disable
 	// fields keep their guard on — fences subprocess writes to the workspace under OS

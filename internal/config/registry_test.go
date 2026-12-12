@@ -662,12 +662,12 @@ func TestToolsFoldOverRejectsNegative(t *testing.T) {
 	}
 }
 
-// The context-fill notice's row is a bool that defaults OFF (ADR 0077): the one top-level boolean
-// beside the seven Floor keys that a config naming nothing leaves off, because the notice steers
-// the model rather than correcting it and ships off until bench evidence turns it on. The row reads
-// back what THIS session resolved rather than the declared default, and its description says out
-// loud that the key is not a Floor guard — the condition ADR 0077 put on giving a builtin a
-// top-level key at all.
+// The context-fill notice's row is a bool that defaults OFF (ADR 0077): a top-level boolean
+// beside the seven Floor keys that a config naming nothing leaves off, as the ship-off keys are,
+// because the notice steers the model rather than correcting it and ships off until bench evidence
+// turns it on. The row reads back what THIS session resolved rather than the declared default, and
+// its description says out loud that the key is not a Floor guard — the condition ADR 0077 put on
+// giving a builtin a top-level key at all.
 func TestContextFillNoticeRowIsABoolDefaultingOff(t *testing.T) {
 	t.Parallel()
 
@@ -690,6 +690,41 @@ func TestContextFillNoticeRowIsABoolDefaultingOff(t *testing.T) {
 	}
 	if got := row.Read(Options{}); got != "false" {
 		t.Errorf("read of an unconfigured session = %q, want \"false\"", got)
+	}
+}
+
+// The three ship-off keys' rows are editable bools that default OFF and say they are not Floor
+// guards, the context-fill notice row's terms; each reads back what this session resolved.
+func TestRegistryShipOffKeyRowsAreBoolsDefaultingOff(t *testing.T) {
+	t.Parallel()
+
+	rows := []struct {
+		key string
+		on  Options
+	}{
+		{key: "retry-carries-reasoning", on: Options{RetryCarriesReasoning: true}},
+		{key: "stable-system-message", on: Options{StableSystemMessage: true}},
+		{key: "git-tools-need-repo", on: Options{GitToolsNeedRepo: true}},
+	}
+	for _, r := range rows {
+		row, ok := LookupKey(r.key)
+		if !ok {
+			t.Errorf("no registry row for %s; /settings could not show the key at all", r.key)
+			continue
+		}
+		if row.Kind != KindBool || row.Default != "false" || !row.Editable {
+			t.Errorf("%s: kind %q default %q editable %v, want an editable bool defaulting to \"false\"",
+				r.key, row.Kind, row.Default, row.Editable)
+		}
+		if !strings.Contains(row.Desc, "Not a Floor guard") {
+			t.Errorf("%s: desc = %q, want it to say the key is not a Floor guard", r.key, row.Desc)
+		}
+		if got := row.Read(r.on); got != "true" {
+			t.Errorf("%s: read of a session with the key on = %q, want \"true\"", r.key, got)
+		}
+		if got := row.Read(Options{}); got != "false" {
+			t.Errorf("%s: read of an unconfigured session = %q, want \"false\"", r.key, got)
+		}
 	}
 }
 
@@ -1118,7 +1153,9 @@ func TestRegistrySetIsTheInverseOfRead(t *testing.T) {
 		"tool-call-repair": "ToolCallRepair", "tool-call-salvage": "ToolCallSalvage",
 		"tool-loop-breaker": "ToolLoopBreaker", "tool-result-cap": "ToolResultCap",
 		"read-cache": "ReadCache", "context-fill-notice": "ContextFillNotice",
-		"delegate-max-steps": "DelegateMaxSteps", "delegate-fanout-rounds": "DelegateFanOutRounds",
+		"retry-carries-reasoning": "RetryCarriesReasoning", "stable-system-message": "StableSystemMessage",
+		"git-tools-need-repo": "GitToolsNeedRepo",
+		"delegate-max-steps":  "DelegateMaxSteps", "delegate-fanout-rounds": "DelegateFanOutRounds",
 		"delegate-max-depth": "DelegateMaxDepth", "delegate-max-tokens": "DelegateMaxTokens",
 		"delegate-timeout": "DelegateTimeout", "stream-idle-timeout": "StreamIdleTimeout",
 		"re-stream-budget": "RestreamBudget", "undo-snapshots": "UndoSnapshots",

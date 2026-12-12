@@ -165,6 +165,94 @@ func TestSetReactionsSwapsFloorAndBypassAtomically(t *testing.T) {
 	}
 }
 
+// shipOffKeys names the three ship-off keys' Generation and Config fields for the tests that carry
+// them along the live and construction paths: each key reaches the Agent as one field, and
+// nothing in this build reads it yet.
+var shipOffKeys = []struct {
+	name   string
+	setGen func(*domain.Generation, bool)
+	getGen func(domain.Generation) bool
+	setCfg func(*domain.Config, bool)
+}{
+	{
+		name:   "retry-carries-reasoning",
+		setGen: func(g *domain.Generation, on bool) { g.RetryCarriesReasoning = on },
+		getGen: func(g domain.Generation) bool { return g.RetryCarriesReasoning },
+		setCfg: func(c *domain.Config, on bool) { c.RetryCarriesReasoning = on },
+	},
+	{
+		name:   "stable-system-message",
+		setGen: func(g *domain.Generation, on bool) { g.StableSystemMessage = on },
+		getGen: func(g domain.Generation) bool { return g.StableSystemMessage },
+		setCfg: func(c *domain.Config, on bool) { c.StableSystemMessage = on },
+	},
+	{
+		name:   "git-tools-need-repo",
+		setGen: func(g *domain.Generation, on bool) { g.GitToolsNeedRepo = on },
+		getGen: func(g domain.Generation) bool { return g.GitToolsNeedRepo },
+		setCfg: func(c *domain.Config, on bool) { c.GitToolsNeedRepo = on },
+	},
+}
+
+// TestAgentShipOffKeySeedsTheGeneration proves each ship-off key's construction Config field is
+// the live Generation's seed, and that a bare Config leaves it off.
+func TestAgentShipOffKeySeedsTheGeneration(t *testing.T) {
+	for _, key := range shipOffKeys {
+		t.Run(key.name, func(t *testing.T) {
+			bare, err := newAgent(baseConfig(&recordingSink{}), echoResponder(t, "ok"))
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+			if key.getGen(bare.Generation()) {
+				t.Errorf("a bare Config seeds %s on, want it off", key.name)
+			}
+			cfg := baseConfig(&recordingSink{})
+			key.setCfg(&cfg, true)
+			seeded, err := newAgent(cfg, echoResponder(t, "ok"))
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+			if !key.getGen(seeded.Generation()) {
+				t.Errorf("Config.%s on does not reach the Agent's Generation", key.name)
+			}
+		})
+	}
+}
+
+// TestAgentSetReactionsCarriesTheShipOffKey proves a live SetReactions swap moves each ship-off
+// key on the Agent's Generation, on and back off, beside the fields the swap already carried — and
+// leaves the builtin ladder exactly as it was, since none of the three is an enable-set input.
+func TestAgentSetReactionsCarriesTheShipOffKey(t *testing.T) {
+	for _, key := range shipOffKeys {
+		t.Run(key.name, func(t *testing.T) {
+			a, err := newAgent(baseConfig(&recordingSink{}), echoResponder(t, "ok"))
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+			ladder := builtinIDs(a)
+
+			gen := domain.Generation{Bypass: true, ContextFillNotice: true}
+			key.setGen(&gen, true)
+			mustSetReactions(t, a, gen)
+			got := a.Generation()
+			if !key.getGen(got) || !got.Bypass || !got.ContextFillNotice {
+				t.Errorf("Generation() = %+v, want %s on beside Bypass and the notice switch", got, key.name)
+			}
+
+			gen = domain.Generation{}
+			mustSetReactions(t, a, gen)
+			if key.getGen(a.Generation()) {
+				t.Errorf("Generation() still carries %s after a swap that switched it off", key.name)
+			}
+			key.setGen(&gen, true)
+			mustSetReactions(t, a, gen)
+			if ids := builtinIDs(a); !slices.Equal(ids, ladder) {
+				t.Errorf("ladder = %v after a %s-only swap, want it unchanged at %v", ids, key.name, ladder)
+			}
+		})
+	}
+}
+
 // TestAgentSetCompactionEnabledMovesTheAutoFoldGate proves the switch arms and disarms the
 // automatic, budget-driven fold for the NEXT boundary: an over-budget history folds once the gate
 // is switched on mid-session, and is sent whole once it is switched off — neither needs a rebuild.

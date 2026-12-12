@@ -120,11 +120,11 @@ func buildAgent(cfg domain.Config, seating seatBinding, d *delegation) (*Agent, 
 		cfg:                cfg,
 		seating:            seating, // the seat whole, as its constructor composed it (seatBinding)
 		tools:              resolveTools(cfg),
-		ownsToolSet:        composesDefaultRoster(cfg),                                                                        // …and whether the engine may RE-compose it when the model's roster axis changes (ADR 0057)
-		mode:               cfg.Mode,                                                                                          // seed the live, swappable mode from the construction config
-		confineToWorkspace: !cfg.Unconfined,                                                                                   // likewise the live, swappable blast-radius flag (/confine)
-		scratchDir:         cfg.ScratchDir,                                                                                    // and the live, session-following scratch root (SetScratchDir)
-		gen:                domain.Generation{Bypass: cfg.Bypass, Floor: cfg.Floor, ContextFillNotice: cfg.ContextFillNotice}, // and the live Generation the settings surface swaps whole: Bypass and the notice switch beside the Floor enable set (SetReactions, ADR 0076 A8, ADR 0077) …
+		ownsToolSet:        composesDefaultRoster(cfg), // …and whether the engine may RE-compose it when the model's roster axis changes (ADR 0057)
+		mode:               cfg.Mode,                   // seed the live, swappable mode from the construction config
+		confineToWorkspace: !cfg.Unconfined,            // likewise the live, swappable blast-radius flag (/confine)
+		scratchDir:         cfg.ScratchDir,             // and the live, session-following scratch root (SetScratchDir)
+		gen:                generationSeed(cfg),        // and the live Generation the settings surface swaps whole: Bypass, the notice switch and the ship-off keys beside the Floor enable set (SetReactions, ADR 0076 A8, ADR 0077) …
 		compaction:         cfg.Context.CompactionEnabled,
 		prune:              cfg.Context.PruneToolResults,
 		contextFileNames:   cfg.ContextFiles,
@@ -198,6 +198,20 @@ func buildAgent(cfg domain.Config, seating seatBinding, d *delegation) (*Agent, 
 		observer: a,
 	}
 	return a, nil
+}
+
+// generationSeed is the live Generation an Agent starts from: the Floor enable set, Bypass, the
+// context-fill notice switch and the three ship-off keys, read off the construction Config. The two
+// lanes are left empty: buildAgent clones them onto it after the literal and scopes the sync lane.
+func generationSeed(cfg domain.Config) domain.Generation {
+	return domain.Generation{
+		Bypass:                cfg.Bypass,
+		Floor:                 cfg.Floor,
+		ContextFillNotice:     cfg.ContextFillNotice,
+		RetryCarriesReasoning: cfg.RetryCarriesReasoning,
+		StableSystemMessage:   cfg.StableSystemMessage,
+		GitToolsNeedRepo:      cfg.GitToolsNeedRepo,
+	}
 }
 
 // exchangeClosed is the Agent's half of the exchangeObserver contract for an Exchange END

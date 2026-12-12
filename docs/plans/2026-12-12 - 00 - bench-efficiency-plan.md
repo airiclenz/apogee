@@ -78,7 +78,14 @@ NOTES (2026-12-12): `TestCappedReasoningReplyRetriesOnceAtTwiceTheCap` → `Test
 - `capcom check`
 **Commit:** `fix(agent): retry a capped reasoning-only reply at the cap that was sent`
 
-## 3. Wire the three ship-off keys
+## 3. Wire the three ship-off keys — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): the per-key Bypass-resolved accessors are named `Generation.RetryCarriesReasoningOn`, `StableSystemMessageOn` and `GitToolsNeedRepoOn` (internal/domain/reaction.go); items 4, 5, 6 and 10 read these.
+NOTES (2026-12-12): construct.go's inline Generation literal became a small `generationSeed(cfg)` helper so the six seeded fields stay readable; gofmt re-aligned the trailing comments of the four literal lines above it.
+NOTES (2026-12-12): the manual, the template and the registry descriptions describe what each key does once items 4, 5, 6 and 10 land; at this commit nothing reads the keys yet (every request is byte-identical either way).
+NOTES (2026-12-12): consequential edit — docs/manual/commands.md: made necessary by the three new `/settings` rows (the paragraph listing the rows beside the Floor guards now names them).
+NOTES (2026-12-12): consequential edit — internal/config/registry_test.go: the TestContextFillNoticeRowIsABoolDefaultingOff comment called the notice "the one top-level boolean" defaulting off, which the new keys made false (same fix in docs/manual/configuration.md's context-fill-notice section).
+NOTES (2026-12-12): extra tests beyond the plan's list: TestApplyConfigShipOffKeys (file load, template ships off), TestRegistryShipOffKeyRowsAreBoolsDefaultingOff, TestAgentShipOffKeySeedsTheGeneration.
 
 **What:** Recast at the regression check (2026-12-12).
 **Goal:** Three config keys — `retry-carries-reasoning`, `stable-system-message`, `git-tools-need-repo`, each bool, default false, set in the config file or on a settings row (no flag) — exist, are documented in `docs/manual/configuration.md`, reach the engine's Generation at boot and on a live settings edit, and reach a sub-agent's copy. The Generation has one accessor per key that returns key && !Bypass. Nothing reads the keys: every request is byte-identical with any of them on or off.

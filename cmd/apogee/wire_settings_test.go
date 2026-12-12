@@ -576,6 +576,109 @@ func TestContextFillNoticeRowAppliesOneGeneration(t *testing.T) {
 	}
 }
 
+// shipOffSettingKeys names the three ship-off keys' Options and Generation fields for the tests
+// that carry them from the file and the settings rows to the engine seam.
+var shipOffSettingKeys = []struct {
+	key    string
+	setOpt func(*config.Options, bool)
+	getOpt func(config.Options) bool
+	setGen func(*apogee.Generation, bool)
+	getGen func(apogee.Generation) bool
+	getCfg func(apogee.Config) bool
+}{
+	{
+		key:    "retry-carries-reasoning",
+		setOpt: func(o *config.Options, on bool) { o.RetryCarriesReasoning = on },
+		getOpt: func(o config.Options) bool { return o.RetryCarriesReasoning },
+		setGen: func(g *apogee.Generation, on bool) { g.RetryCarriesReasoning = on },
+		getGen: func(g apogee.Generation) bool { return g.RetryCarriesReasoning },
+		getCfg: func(c apogee.Config) bool { return c.RetryCarriesReasoning },
+	},
+	{
+		key:    "stable-system-message",
+		setOpt: func(o *config.Options, on bool) { o.StableSystemMessage = on },
+		getOpt: func(o config.Options) bool { return o.StableSystemMessage },
+		setGen: func(g *apogee.Generation, on bool) { g.StableSystemMessage = on },
+		getGen: func(g apogee.Generation) bool { return g.StableSystemMessage },
+		getCfg: func(c apogee.Config) bool { return c.StableSystemMessage },
+	},
+	{
+		key:    "git-tools-need-repo",
+		setOpt: func(o *config.Options, on bool) { o.GitToolsNeedRepo = on },
+		getOpt: func(o config.Options) bool { return o.GitToolsNeedRepo },
+		setGen: func(g *apogee.Generation, on bool) { g.GitToolsNeedRepo = on },
+		getGen: func(g apogee.Generation) bool { return g.GitToolsNeedRepo },
+		getCfg: func(c apogee.Config) bool { return c.GitToolsNeedRepo },
+	},
+}
+
+// Each ship-off key's row is one more writer of the same generation, on the context-fill notice
+// row's terms: its apply carries the Floor gates, the `bypass:` switch and the lanes it never names,
+// moves its own key positively, and leaves the other ship-off keys where they were.
+func TestShipOffKeyRowAppliesOneGeneration(t *testing.T) {
+	t.Parallel()
+	for _, k := range shipOffSettingKeys {
+		t.Run(k.key, func(t *testing.T) {
+			t.Parallel()
+			spy := &applySettingSpy{}
+			boot := []domain.Reaction{hookEntry("boot", reactions.TurnFinished)}
+			live := newLiveSettings(config.Options{
+				ToolUseEnforcer:       true,
+				EmptyResponseRecovery: true,
+				ToolCallRepair:        true,
+				ToolCallSalvage:       true,
+				ToolLoopBreaker:       true,
+				ToolResultCap:         true,
+				ReadCache:             false,
+				Bypass:                true,
+				ContextFillNotice:     true,
+				Reactions:             boot,
+			}, config.ProjectOffer{})
+			applier := fakeApplier(t)
+			applier.engine = spy
+			applier.live = live
+			apply := applySettingFor(applier)
+
+			if _, err := apply(k.key, "true"); err != nil {
+				t.Fatalf("apply %s=true: %v", k.key, err)
+			}
+			if len(spy.generations) != 1 {
+				t.Fatalf("SetReactions = %+v, want exactly one generation", spy.generations)
+			}
+			gen := spy.generations[0]
+			if !k.getGen(gen) {
+				t.Errorf("the generation carries %s off; want the key the row just moved", k.key)
+			}
+			for _, other := range shipOffSettingKeys {
+				if other.key != k.key && other.getGen(gen) {
+					t.Errorf("the generation carries %s on; the %s row moves no other key", other.key, k.key)
+				}
+			}
+			if want := (apogee.FloorConfig{DisableReadCache: true}); gen.Floor != want {
+				t.Errorf("Floor = %+v, want %+v — the guard the session had already opted out of", gen.Floor, want)
+			}
+			if !gen.Bypass || !gen.ContextFillNotice {
+				t.Errorf("Bypass = %v, ContextFillNotice = %v; the row moves neither", gen.Bypass, gen.ContextFillNotice)
+			}
+			if len(gen.Observe) != 1 || gen.Observe[0].ID != "boot" {
+				t.Errorf("Observe = %+v, want the list the session is firing", gen.Observe)
+			}
+
+			if _, err := apply(k.key, "false"); err != nil {
+				t.Fatalf("apply %s=false: %v", k.key, err)
+			}
+			if len(spy.generations) != 2 || k.getGen(spy.generations[1]) {
+				t.Errorf("SetReactions after the second apply = %+v, want a second generation with %s off",
+					spy.generations, k.key)
+			}
+			if got := live.options(); k.getOpt(got) || !got.Bypass || got.ReadCache {
+				t.Errorf("options() = %s:%v bypass:%v read-cache:%v, want false/true/false",
+					k.key, k.getOpt(got), got.Bypass, got.ReadCache)
+			}
+		})
+	}
+}
+
 // The step-budget notice has no row: it is structural for every delegate (ADR 0077, 2026-09-19
 // addendum), so the settings table carries no arm for its retired key and the pane cannot offer it.
 func TestStepBudgetNoticeHasNoSettingsRow(t *testing.T) {
@@ -4418,6 +4521,23 @@ func TestLiveSettingsGenerationCarriesTheContextFillNotice(t *testing.T) {
 		live := newLiveSettings(config.Options{ContextFillNotice: want}, config.ProjectOffer{})
 		if got := live.generation().ContextFillNotice; got != want {
 			t.Errorf("generation().ContextFillNotice = %v; want the seeded %v", got, want)
+		}
+	}
+}
+
+// The settings host's generation is seeded with each ship-off key the session resolved, the notice
+// switch's reason: the bind seeds this generation over the Config's own construction values.
+func TestLiveSettingsGenerationCarriesTheShipOffKeys(t *testing.T) {
+	t.Parallel()
+
+	for _, k := range shipOffSettingKeys {
+		for _, want := range []bool{false, true} {
+			var opts config.Options
+			k.setOpt(&opts, want)
+			live := newLiveSettings(opts, config.ProjectOffer{})
+			if got := k.getGen(live.generation()); got != want {
+				t.Errorf("generation().%s = %v; want the seeded %v", k.key, got, want)
+			}
 		}
 	}
 }

@@ -2076,12 +2076,16 @@ func (a *Agent) installGeneration(gen domain.Generation) {
 	}
 	a.gen.Floor, a.gen.Bypass, a.gen.Sync = gen.Floor, gen.Bypass, gen.Sync
 	a.gen.ContextFillNotice = gen.ContextFillNotice
+	a.gen.RetryCarriesReasoning = gen.RetryCarriesReasoning
+	a.gen.StableSystemMessage = gen.StableSystemMessage
+	a.gen.GitToolsNeedRepo = gen.GitToolsNeedRepo
 }
 
 // Generation reports the live Generation this Agent is running — the Floor enable set, Bypass,
-// the notice switch and the sync lane as SetReactions last installed them, and the observe lane
-// as the Runner was last handed it, seeded at construction from cfg.Floor, cfg.Bypass,
-// cfg.ContextFillNotice, cfg.Observe and the construction seed's cfg.Sync, scoped to the workspace
+// the notice switch, the three ship-off keys and the sync lane as SetReactions last installed them,
+// and the observe lane as the Runner was last handed it, seeded at construction from cfg.Floor,
+// cfg.Bypass, cfg.ContextFillNotice, the three ship-off keys' cfg fields, cfg.Observe and the
+// construction seed's cfg.Sync, scoped to the workspace
 // (Config.Reactions is the OTHER route and is not folded in here).
 //
 // It is the read half of the read-edit-hand-back idiom SetReactions documents, so a caller moving

@@ -809,9 +809,10 @@ func handlerKey(class Class) string {
 }
 
 // Generation is the whole live shape of the engine at one moment: the Floor enable set, Bypass,
-// the user-origin observe and sync lists, and the two engine notice switches. It is the ONE value
-// a live swap carries (ADR 0076 A8), replacing the three separate swap idioms — each with its own
-// setter and its own lock — that preceded it, so nothing downstream can read a half-swapped state.
+// the user-origin observe and sync lists, the engine notice switch and the three ship-off keys. It
+// is the ONE value a live swap carries (ADR 0076 A8), replacing the three separate swap idioms —
+// each with its own setter and its own lock — that preceded it, so nothing downstream can read a
+// half-swapped state.
 type Generation struct {
 	// Floor is the Floor guard enable set: which of the seven structural guards are switched off.
 	Floor FloorConfig
@@ -832,7 +833,33 @@ type Generation struct {
 	// the agent rebuilds its builtin ladder when it moves, so the notice is absent from the ladder
 	// rather than self-skipping while it is off.
 	ContextFillNotice bool
+	// RetryCarriesReasoning is the `retry-carries-reasoning` key: a reasoning-only retry carries
+	// the tail of the discarded reasoning. Off by default; read through RetryCarriesReasoningOn.
+	RetryCarriesReasoning bool
+	// StableSystemMessage is the `stable-system-message` key: the per-request context that would
+	// otherwise ride the system message moves to the conversation's tail, so the system message
+	// stays byte-identical within a session. Off by default; read through StableSystemMessageOn.
+	StableSystemMessage bool
+	// GitToolsNeedRepo is the `git-tools-need-repo` key: the git tools leave the menu when the
+	// session's workspace is not a repository. Off by default; read through GitToolsNeedRepoOn.
+	GitToolsNeedRepo bool
 }
+
+// RetryCarriesReasoningOn, StableSystemMessageOn and GitToolsNeedRepoOn are the ONE read of each
+// ship-off key: the key && !Bypass. Each shapes what the model is sent, so Bypass — the bare loop
+// every model-facing behaviour is measured against (ADR 0006) — takes it away. That is resolved
+// here, per key, rather than by Reaction class: none of the three is a classed Reaction the
+// dispatcher's Bypass gate would skip, so a reader that consulted the raw field would run the
+// behaviour under Bypass.
+
+// RetryCarriesReasoningOn reports whether a reasoning-only retry carries the discarded reasoning.
+func (g Generation) RetryCarriesReasoningOn() bool { return g.RetryCarriesReasoning && !g.Bypass }
+
+// StableSystemMessageOn reports whether the per-request context moves off the system message.
+func (g Generation) StableSystemMessageOn() bool { return g.StableSystemMessage && !g.Bypass }
+
+// GitToolsNeedRepoOn reports whether the git tools leave the menu outside a repository.
+func (g Generation) GitToolsNeedRepoOn() bool { return g.GitToolsNeedRepo && !g.Bypass }
 
 // ObserveRunner is the observe lane's door on the Driver-built Runner (apogee.ReactionRunner): the
 // four methods of it the Agent drives (Config.ObserveRunner).

@@ -1128,6 +1128,37 @@ func TestBootConfigCarriesTheContextFillNotice(t *testing.T) {
 	}
 }
 
+// The three ship-off keys ride the same trip as the notice, positively: a session that switched
+// one on arrives with its Config field true, one that said nothing with it off.
+func TestBootConfigCarriesTheShipOffKeys(t *testing.T) {
+	t.Parallel()
+	for _, k := range shipOffSettingKeys {
+		for _, want := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s=%v", k.key, want), func(t *testing.T) {
+				t.Parallel()
+				opts := config.Options{
+					Mode:      "ask-before",
+					Workspace: t.TempDir(),
+					ConfigDir: t.TempDir(),
+				}
+				k.setOpt(&opts, want)
+				roots, err := resolveRoots(opts.ConfigDir, opts.Workspace)
+				if err != nil {
+					t.Fatalf("resolveRoots: %v", err)
+				}
+				w := newRootWiring(opts, apogee.ModeAskBefore, roots)
+				t.Cleanup(w.close)
+				if err := w.resolveConfig(); err != nil {
+					t.Fatalf("resolveConfig: %v", err)
+				}
+				if got := k.getCfg(w.cfg); got != want {
+					t.Errorf("Config %s = %v; want the threaded %v", k.key, got, want)
+				}
+			})
+		}
+	}
+}
+
 // And the whole trip, as the TUI Driver walks it: a home whose file says `context-fill-notice: true`
 // resolves a Config with the switch on, the composition root seeds the engine holder's generation
 // from that Config and binds the startup server (wireSession), and that bind seeds the generation

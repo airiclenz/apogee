@@ -69,6 +69,9 @@ func fabricatedSettings() config.Options {
 		ToolResultCap:         true,
 		ReadCache:             false,
 		ContextFillNotice:     true,
+		RetryCarriesReasoning: true,
+		StableSystemMessage:   true,
+		GitToolsNeedRepo:      true,
 		UndoSnapshots:         true,
 		DelegateMaxSteps:      40,
 		DelegateFanOutRounds:  3,
@@ -465,6 +468,9 @@ func TestSettingsRowsFormatEffectiveValues(t *testing.T) {
 		"tool-result-cap":         "true",
 		"read-cache":              "false", // opted out in the fixture: a guard row reports the value, never the floor
 		"context-fill-notice":     "true",  // opted IN in the fixture: a default-off row reports the value, never the default
+		"retry-carries-reasoning": "true",  // the three ship-off keys likewise opted IN
+		"stable-system-message":   "true",
+		"git-tools-need-repo":     "true",
 		"undo-snapshots":          "true",
 		"delegate-max-steps":      "40",
 		"delegate-fanout-rounds":  "3",

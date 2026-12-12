@@ -729,6 +729,23 @@ tool-call-salvage: true
 # Set this to true to try it on your own work.
 context-fill-notice: false
 
+# Three more switches that change what the model is sent, and so — context-fill-notice's reason —
+# start off until a bench run shows a model does better with them; Bypass turns each one off.
+#
+# Hand a retry the reasoning it threw away. When a reply is only reasoning — no text, no tool call
+# — apogee asks again; with this on, the retry carries the tail of that reasoning and asks the
+# model to act on it, rather than reason the whole way from the start a second time.
+retry-carries-reasoning: false
+
+# Keep the system message the same, byte for byte, for the whole session. The task list and the
+# context apogee folds into it move to the end of the conversation instead, so a server that
+# caches the start of a request can keep reusing it.
+stable-system-message: false
+
+# Leave the git tools off the menu when the workspace is not a git repository, so the model is not
+# offered tools that can only fail there. Decided once, at the start of the session.
+git-tools-need-repo: false
+
 # =============================================================================
 # How far a delegated sub-agent may run. A sub-agent works its task in one exchange of its own, and
 # nothing about that exchange is yours to watch: it reads, greps and edits until it decides it is

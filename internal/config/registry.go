@@ -756,6 +756,30 @@ var KeyRegistry = bindRows([]Key{
 			func(fc fileConfig) *bool { return fc.ContextFillNotice }),
 	},
 	{
+		Path: "retry-carries-reasoning", Kind: KindBool, Default: "false",
+		Editable: true,
+		Desc: "Hand a reasoning-only retry the tail of the reasoning it discarded. Not a Floor " +
+			"guard: off until bench evidence turns it on.",
+		field: boolField(func(o *Options) *bool { return &o.RetryCarriesReasoning },
+			func(fc fileConfig) *bool { return fc.RetryCarriesReasoning }),
+	},
+	{
+		Path: "stable-system-message", Kind: KindBool, Default: "false",
+		Editable: true,
+		Desc: "Keep the system message byte-identical within a session, so a server can cache " +
+			"it. Not a Floor guard: off until bench evidence turns it on.",
+		field: boolField(func(o *Options) *bool { return &o.StableSystemMessage },
+			func(fc fileConfig) *bool { return fc.StableSystemMessage }),
+	},
+	{
+		Path: "git-tools-need-repo", Kind: KindBool, Default: "false",
+		Editable: true,
+		Desc: "Leave the git tools off the menu when the workspace is not a git repository. Not " +
+			"a Floor guard: off until bench evidence turns it on.",
+		field: boolField(func(o *Options) *bool { return &o.GitToolsNeedRepo },
+			func(fc fileConfig) *bool { return fc.GitToolsNeedRepo }),
+	},
+	{
 		Path: "delegate-max-steps", Kind: KindInt, Default: strconv.Itoa(defaultDelegateMaxSteps),
 		Editable: true,
 		Validate: validateDelegateMaxSteps,

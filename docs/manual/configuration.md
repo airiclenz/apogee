@@ -211,13 +211,39 @@ sees after its own mistake, or shapes the request without steering it; this noti
 and apogee's hard rule is that nothing which steers a model ships on until a bench run shows the
 model does better with it than without
 ([ADR 0077](../../.capcom/knowledge/decisions/adr-0077.md)). So the
-key is the one top-level boolean beside the seven Floor keys that an untouched config leaves off,
-and — unlike the Floor — `--bypass` turns it off together with every other advise reaction. It is
+key is a top-level boolean beside the seven Floor keys that an untouched config leaves off, like
+[the ship-off keys](#the-ship-off-keys) below, and — unlike the Floor — `--bypass` turns it off together with every other advise reaction. It is
 file-only (no flag, no environment variable) but live: the `/settings` row switches it for the
 running session. It is silent until a context window is known: with
 no window the percentage would be a guess, and apogee never fires on a guess. The line is
 never written into a session record — an advice fence is stripped before a snapshot is taken — so a
 reopened session is not told it was at 90 percent an hour ago.
+
+### The ship-off keys
+
+```yaml
+# ~/.apogee/config.yaml
+retry-carries-reasoning: false  # a reasoning-only retry carries the reasoning it threw away
+stable-system-message: false    # keep the system message byte-identical for the whole session
+git-tools-need-repo: false      # leave the git tools off the menu outside a git repository
+```
+
+Three more switches change what the model is sent, and so, for the
+[context-fill notice](#context-fill-notice)'s reason, each ships **off** until a bench run shows a
+model does better with it on. None of them is a Floor guard, and `--bypass` turns each one off. Each
+is file-only (no flag, no environment variable) and has its own `/settings` row.
+
+- **`retry-carries-reasoning`** — when a reply is only reasoning (no text and no tool call), apogee
+  asks again. With this on, the retry carries the last part of the reasoning it threw away and
+  tells the model to act on it now, so the model does not have to reason the whole way from the
+  start a second time.
+- **`stable-system-message`** — with this on, the task list and the context apogee would otherwise
+  fold into the system message are sent at the end of the conversation instead. The system message
+  then stays the same, byte for byte, for the whole session, so a server that caches the start of a
+  request can keep reusing it.
+- **`git-tools-need-repo`** — with this on, the git tools are left off the menu when the workspace
+  is not a git repository, so the model is not offered tools that can only fail there. apogee checks
+  once, when the session starts.
 
 Separately from all of this, every write tool appends its own in-process syntax verdict to the
 success result it hands the model: always on, not configurable, and neither a Floor guard nor a

@@ -261,6 +261,15 @@ type Options struct {
 	// with no negation.
 	ContextFillNotice bool
 
+	// RetryCarriesReasoning, StableSystemMessage and GitToolsNeedRepo are the three ship-off keys
+	// (`retry-carries-reasoning`, `stable-system-message`, `git-tools-need-repo`): model-facing
+	// switches above the Floor, so each is default FALSE until a bench arm turns it on, loaded from
+	// the config file or a settings row (no flag), and handed to the apogee.Config field of the same
+	// name as is. Bypass takes each away at the engine's per-key accessor, not here.
+	RetryCarriesReasoning bool
+	StableSystemMessage   bool
+	GitToolsNeedRepo      bool
+
 	// UndoSnapshots keeps the snapshot-backed undo store: the workspace imaged around each
 	// exchange in a git object database of the session's own, so `/undo` survives a relaunch and
 	// covers writes that never passed through apogee's write funnel (ADR 0074). Off leaves ADR

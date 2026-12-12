@@ -1370,6 +1370,61 @@ func TestLanesOfCarriesBothLanesAndNothingElse(t *testing.T) {
 	}
 }
 
+// TestGenerationShipOffKeyAccessorsResolveBypass pins the one read of each ship-off key: the key
+// on reads on, the key on under Bypass reads off — none of the three is a classed Reaction the
+// dispatcher's Bypass gate would skip, so the accessor is what takes it away — and the key off
+// reads off whatever Bypass says.
+func TestGenerationShipOffKeyAccessorsResolveBypass(t *testing.T) {
+	t.Parallel()
+
+	keys := []struct {
+		name string
+		set  func(*Generation)
+		read func(Generation) bool
+	}{
+		{
+			name: "retry-carries-reasoning",
+			set:  func(g *Generation) { g.RetryCarriesReasoning = true },
+			read: Generation.RetryCarriesReasoningOn,
+		},
+		{
+			name: "stable-system-message",
+			set:  func(g *Generation) { g.StableSystemMessage = true },
+			read: Generation.StableSystemMessageOn,
+		},
+		{
+			name: "git-tools-need-repo",
+			set:  func(g *Generation) { g.GitToolsNeedRepo = true },
+			read: Generation.GitToolsNeedRepoOn,
+		},
+	}
+	for _, key := range keys {
+		t.Run(key.name, func(t *testing.T) {
+			t.Parallel()
+			tests := []struct {
+				name   string
+				keyOn  bool
+				bypass bool
+				want   bool
+			}{
+				{name: "key on", keyOn: true, want: true},
+				{name: "key on under Bypass", keyOn: true, bypass: true, want: false},
+				{name: "key off", want: false},
+				{name: "key off under Bypass", bypass: true, want: false},
+			}
+			for _, tt := range tests {
+				gen := Generation{Bypass: tt.bypass}
+				if tt.keyOn {
+					key.set(&gen)
+				}
+				if got := key.read(gen); got != tt.want {
+					t.Errorf("%s: accessor = %v, want %v", tt.name, got, tt.want)
+				}
+			}
+		})
+	}
+}
+
 // TestSeamPayloadRevisionsForwardToTheWorkingValue pins the two paired payloads: the dispatcher
 // brackets a firing on the payload's Revision(), so each pair must report the revision of the
 // working value it wraps rather than one of its own.

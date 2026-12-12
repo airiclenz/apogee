@@ -657,6 +657,9 @@ func TestEveryConfigKeyReachesTheOptions(t *testing.T) {
 		"ToolCallSalvage": true,
 		"ToolLoopBreaker": true, "ToolResultCap": true, "ReadCache": true,
 		"ContextFillNotice":     true,
+		"RetryCarriesReasoning": true,
+		"StableSystemMessage":   true,
+		"GitToolsNeedRepo":      true,
 		"UndoSnapshots":         true,
 		"DelegateMaxSteps":      true,
 		"DelegateFanOutRounds":  true,
@@ -729,6 +732,9 @@ func everyKeyFileConfig() fileConfig {
 		ToolLoopBreaker: boolptr(false),
 		ToolResultCap:   boolptr(false), ReadCache: boolptr(false),
 		ContextFillNotice:     boolptr(true),
+		RetryCarriesReasoning: boolptr(true),
+		StableSystemMessage:   boolptr(true),
+		GitToolsNeedRepo:      boolptr(true),
 		UndoSnapshots:         boolptr(false),
 		UseShippedSkills:      boolptr(false),
 		UseDefaultPrompt:      boolptr(false),
@@ -2079,6 +2085,49 @@ func TestApplyConfigContextFillNotice(t *testing.T) {
 				t.Errorf("opts.ContextFillNotice = %v; want %v", opts.ContextFillNotice, tt.want)
 			}
 		})
+	}
+}
+
+// The three ship-off keys are context-fill-notice's shape: file-only pointers whose built-in
+// default is OFF, model-facing behaviour above the Floor that ships off until a bench arm turns it
+// on. The seeded template carries each as an ACTIVE `false` line, so a first run reads it off.
+func TestApplyConfigShipOffKeys(t *testing.T) {
+	t.Parallel()
+	keys := []struct {
+		key  string
+		read func(Options) bool
+	}{
+		{key: "retry-carries-reasoning", read: func(o Options) bool { return o.RetryCarriesReasoning }},
+		{key: "stable-system-message", read: func(o Options) bool { return o.StableSystemMessage }},
+		{key: "git-tools-need-repo", read: func(o Options) bool { return o.GitToolsNeedRepo }},
+	}
+	for _, k := range keys {
+		tests := []struct {
+			name     string
+			fileYAML string
+			want     bool
+		}{
+			{name: "absent key ⇒ off", want: false},
+			{name: "an explicit true opts in", fileYAML: k.key + ": true\n", want: true},
+			{name: "an explicit false stays off", fileYAML: k.key + ": false\n", want: false},
+			{name: "the seeded template ships it off", fileYAML: string(defaultConfigYAML), want: false},
+		}
+		for _, tt := range tests {
+			t.Run(k.key+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+				home := testConfigHome(t, "")
+				if tt.fileYAML != "" {
+					writeConfigHome(t, home, tt.fileYAML)
+				}
+				opts := Options{ConfigDir: home}
+				if err := ApplyConfig(&opts, func(string) bool { return false }, func(string) string { return "" }, os.ReadFile, noNotify); err != nil {
+					t.Fatalf("ApplyConfig: %v", err)
+				}
+				if got := k.read(opts); got != tt.want {
+					t.Errorf("%s = %v; want %v", k.key, got, tt.want)
+				}
+			})
+		}
 	}
 }
 

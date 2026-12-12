@@ -1424,6 +1424,43 @@ func TestSubAgent_ChildInheritsTheLiveNoticeSwitch(t *testing.T) {
 	}
 }
 
+// TestSubAgent_ChildInheritsTheLiveShipOffKey proves each ship-off key reaches a child the way the
+// notice switch does: read from the parent's LIVE Generation at spawn, so a key flipped on through
+// SetReactions after construction is what a child spawned after it carries, and one flipped back
+// off is not.
+func TestSubAgent_ChildInheritsTheLiveShipOffKey(t *testing.T) {
+	for _, key := range shipOffKeys {
+		t.Run(key.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			parent, err := newAgent(subAgentConfig(sink, domain.ModeAllowEdits), scriptedResponder(t, contentTurn("done")))
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+
+			gen := parent.Generation()
+			key.setGen(&gen, true)
+			mustSetReactions(t, parent, gen)
+			child, err := parent.newChildAgent("spawn-1", "survey the tree", "surveyor")
+			if err != nil {
+				t.Fatalf("newChildAgent: %v", err)
+			}
+			if !key.getGen(child.Generation()) {
+				t.Errorf("a child spawned after %s went ON does not carry it", key.name)
+			}
+
+			key.setGen(&gen, false)
+			mustSetReactions(t, parent, gen)
+			child, err = parent.newChildAgent("spawn-2", "survey the tree again", "surveyor")
+			if err != nil {
+				t.Fatalf("newChildAgent: %v", err)
+			}
+			if key.getGen(child.Generation()) {
+				t.Errorf("a child spawned after %s went OFF still carries it", key.name)
+			}
+		})
+	}
+}
+
 // TestSubAgent_DepthZeroReadsAsOne guards the engine's floor on the recursion bound: an embedder's
 // untouched Config (MaxDepth 0) delegates ONCE — the zero is the built-in default, never "no
 // delegation" — and a stated bound is read verbatim. Driven end to end: the depth-0 parent's
