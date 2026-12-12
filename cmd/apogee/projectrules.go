@@ -69,8 +69,14 @@ func (h configHost) RejectRules(proposals []apogee.Proposal) error {
 
 // RemoveRule takes a rule out of the file that holds it — a project rule out of the Project config,
 // its recorded answer first; a global rule out of the global config — and settles.
+//
+// Errors: a built-in rule (ADR 0115), refused before any file is touched — it is in no file, and
+// `builtin-allow-rules` is what switches it off; the removals' otherwise.
 func (h configHost) RemoveRule(rule apogee.AllowRule) error {
-	if rule.Layer == apogee.AllowRuleGlobal {
+	switch rule.Layer {
+	case apogee.AllowRuleBuiltIn:
+		return fmt.Errorf("the built-in rule `%s` is in no config file; set builtin-allow-rules to false to turn it off", rule.Text)
+	case apogee.AllowRuleGlobal:
 		return h.w.removeGlobalRule(rule)
 	}
 	return h.w.removeProjectRule(rule)

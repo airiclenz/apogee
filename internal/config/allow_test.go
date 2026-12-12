@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/airiclenz/apogee/internal/adoption"
+	"github.com/airiclenz/apogee/internal/domain"
 )
 
 // projectAllowYAML is a Project config stating one rule under each granting list.
@@ -61,6 +62,7 @@ func TestAllowRulesFromTheProjectAreProposedUntilAdopted(t *testing.T) {
 	want := OfferedAllowRules{
 		Rules:    []AllowRule{{Kind: AllowTerminal, Text: "make lint", Layer: SourceGlobal}},
 		Proposed: []AllowRule{projectGoTest, projectDocs},
+		BuiltIn:  domain.BuiltInAllowRules(),
 	}
 	if got := offeredAllowRules(o, offer); !reflect.DeepEqual(got, want) {
 		t.Errorf("allow rules = %+v; want %+v", got, want)
@@ -94,6 +96,7 @@ func TestAllowRulesFromTheProjectAreLiveOnceAdopted(t *testing.T) {
 			projectGoTest,
 		},
 		Rejected: []AllowRule{projectDocs},
+		BuiltIn:  domain.BuiltInAllowRules(),
 	}
 	if got := offeredAllowRules(o, offer); !reflect.DeepEqual(got, want) {
 		t.Errorf("allow rules = %+v; want %+v", got, want)
@@ -320,6 +323,7 @@ func TestResolveOptionsResolvesTheEffectiveAllowRules(t *testing.T) {
 			projectDocs,
 		},
 		Proposed: []AllowRule{projectGoTest},
+		BuiltIn:  domain.BuiltInAllowRules(),
 	}
 	if got := offeredAllowRules(opts, offer); !reflect.DeepEqual(got, want) {
 		t.Errorf("allow rules = %+v; want %+v", got, want)
@@ -338,10 +342,12 @@ func TestResolveOptionsReadsNoProjectAllowRulesWhenGlobalConfigOnly(t *testing.T
 	}
 }
 
-// The row's summary counts what grants and what waits on an answer, and is empty for no rules.
+// The row's summary counts what grants and what waits on an answer, names apogee's built-in rules
+// apart from the user's and the project's, and is empty for no rules.
 func TestAllowRulesSummary(t *testing.T) {
 	t.Parallel()
 	rule := AllowRule{Kind: AllowTerminal, Text: "go test", Layer: SourceGlobal}
+	builtIn := domain.BuiltInAllowRules()
 	for _, tc := range []struct {
 		name string
 		set  OfferedAllowRules
@@ -352,6 +358,9 @@ func TestAllowRulesSummary(t *testing.T) {
 		{"proposed only", OfferedAllowRules{Proposed: []AllowRule{rule}}, "1 proposed"},
 		{"both", OfferedAllowRules{Rules: []AllowRule{rule}, Proposed: []AllowRule{rule}, Rejected: []AllowRule{rule}},
 			"1 rule, 1 proposed"},
+		{"built-in only", OfferedAllowRules{BuiltIn: builtIn}, "1 built-in"},
+		{"every part", OfferedAllowRules{Rules: []AllowRule{rule}, Proposed: []AllowRule{rule}, BuiltIn: builtIn},
+			"1 rule, 1 built-in, 1 proposed"},
 	} {
 		if got := allowRulesSummary(tc.set); got != tc.want {
 			t.Errorf("%s: allowRulesSummary = %q; want %q", tc.name, got, tc.want)
@@ -368,5 +377,39 @@ func TestWorkspacesDir(t *testing.T) {
 	}
 	if got := WorkspacesDir(""); got != "" {
 		t.Errorf("WorkspacesDir(\"\") = %q; want empty — no home, no records", got)
+	}
+}
+
+// The built-in rules are in force exactly while `builtin-allow-rules` is on, and the `allow` row's
+// offered summary — the one a surface shows — follows the switch, while its bare Read stays the
+// key's own field.
+func TestLiveBuiltInAllowRulesFollowTheSwitch(t *testing.T) {
+	t.Parallel()
+	allow, ok := LookupKey("allow")
+	if !ok {
+		t.Fatal("no `allow` registry row")
+	}
+	rule := AllowRule{Kind: AllowTerminal, Text: "go test", Layer: SourceGlobal}
+	for _, tc := range []struct {
+		on   bool
+		want string
+	}{
+		{true, "1 rule, 1 built-in"},
+		{false, "1 rule"},
+	} {
+		o := Options{AllowRules: AllowRules{Rules: []AllowRule{rule}}, BuiltInAllowRules: tc.on}
+		got := LiveBuiltInAllowRules(o)
+		if tc.on && !reflect.DeepEqual(got, domain.BuiltInAllowRules()) {
+			t.Errorf("switched on, LiveBuiltInAllowRules = %+v; want every shipped rule", got)
+		}
+		if !tc.on && got != nil {
+			t.Errorf("switched off, LiveBuiltInAllowRules = %+v; want none", got)
+		}
+		if read := allow.ReadOf(o, ProjectOffer{}); read != tc.want {
+			t.Errorf("on=%v: allow row ReadOf = %q; want %q", tc.on, read, tc.want)
+		}
+		if read := allow.Read(o); read != "1 rule" {
+			t.Errorf("on=%v: allow row Read = %q; want the key's own %q", tc.on, read, "1 rule")
+		}
 	}
 }

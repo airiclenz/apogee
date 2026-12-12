@@ -128,7 +128,16 @@ NOTES (2026-12-12): the global-only/default/off resolution is pinned by TestBuil
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestManualDocumentsEverySettingsKey|BuiltIn|LiveSettings|TestProjectCmd|TestSettingsRows|TestSettingsTable|TestEveryEditableSettingKeyHasAnApply' ./cmd/apogee/`
 **Commit:** `feat(config): add builtin-allow-rules, on by default`
 
-## 5. Show the built-in rule in the `/settings` Allow rules section
+## 5. Show the built-in rule in the `/settings` Allow rules section — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): re-derived from "the section's source is settingsHost.Rows (wire_options.go)" — the live value the row reads lives in liveSettings.allowRules (cmd/apogee/wire_settings.go), which now fills a new config.OfferedAllowRules.BuiltIn from config.LiveBuiltInAllowRules(s.now); wire_options.go needed no change.
+NOTES (2026-12-12): re-derived from "allowRulesSummary alone is the count surface" — the `allow` row reads through offeredAllowRules / the registry row (internal/config/registry.go), so offeredAllowRules fills BuiltIn; the row's bare Read (no offer) stays the `allow:` field alone, because TestFieldCopyMovesOnlyItsOwnField pins that each row's Read moves only with its own key. Every surface reads ReadOf (ReadOffer), which names the built-in rule.
+NOTES (2026-12-12): consequential edit — internal/tui/settingsapply.go: made necessary by the new SettingRuleBuiltIn state; settingsRemoveRule does nothing for a non-removable rule, a backstop to settingsResettable.
+NOTES (2026-12-12): consequential edit — cmd/apogee/settingsedit_test.go: made necessary by the summary naming the built-in rule (default on); the pinned `allow` reload value "1 proposed" follows to "1 built-in, 1 proposed", as the item's "pinned strings follow" guard directs for allowRulesSummary.
+NOTES (2026-12-12): consequential edit — docs/layout/settings-screen-layout.md: made necessary by the built-in row; the Allow rules paragraph names the row, its value, mark, pointer, inert keys and legend, and keeps "a session with no rules shows no such section".
+NOTES (2026-12-12): the built-in row is Editable false with a new pointer `switch with builtin-allow-rules` (SettingRow's contract: EditPointer non-empty exactly when not Editable); new legend settingsRuleBuiltInHint ("↑/↓ select · esc close"); settingsResetArmedHint left as is, since the armed state is unreachable on that row.
+NOTES (2026-12-12): ruleRows (projectrules_test.go) skips the built-in state so the existing section maps stay about file rules; the built-in row is asserted by TestSettingsRowsListTheBuiltInAllowRuleWhileTheKeyIsOn (settingsrows_test.go) and TestProjectRuleRemoveRefusesABuiltInAllowRule.
+NOTES (2026-12-12): since the offered `allow` summary now moves with `builtin-allow-rules`, a hand edit that flips only that key also reports `allow` in the watched re-read's applied list; followReloadedAllowRules then re-installs the same set — harmless, but the journal shows an `allow` line beside the key's own.
 
 **What:** Recast at the regression check (2026-12-12).
 **Goal:** While `builtin-allow-rules` is true the `/settings` Allow rules section lists ``built-in rule `git fetch` `` with source "default", live; with the key off the row is absent (with no other rules, no section, per the layout spec) and the off state shows on the key's own settings row. The row offers neither adopt, reject nor remove, and the `allow` row's summary (`allowRulesSummary`) names it apart from the user's and the project's rules.

@@ -389,11 +389,13 @@ func writeGlobalRule(t *testing.T, w *rootWiring) {
 	}
 }
 
-// ruleRows is the *Allow rules* section of rows, keyed by row path, as "<state> <source>".
+// ruleRows is the *Allow rules* section of rows, keyed by row path, as "<state> <source>" — the
+// file rules alone: a built-in rule's row (ADR 0115), listed while `builtin-allow-rules` is on, is
+// no file's and is asserted by its own tests.
 func ruleRows(rows []tui.SettingRow) map[string]string {
 	out := map[string]string{}
 	for _, r := range rows {
-		if r.Kind == tui.SettingRule {
+		if r.Kind == tui.SettingRule && r.RuleState != tui.SettingRuleBuiltIn {
 			out[r.Path] = string(r.RuleState) + " " + string(r.Source)
 		}
 	}
@@ -430,6 +432,41 @@ func TestProjectRuleRemoveTakesAGlobalRuleOutOfTheGlobalConfig(t *testing.T) {
 		t.Errorf("live rules after the removal = %+v, want none", got)
 	}
 	assertNoReloadedKey(t, host)
+}
+
+// The built-in rule is in no file, so the /settings removal refuses it before touching one: the
+// global config, the holder's rules and the built-in rule in force all stand as they were.
+func TestProjectRuleRemoveRefusesABuiltInAllowRule(t *testing.T) {
+	t.Parallel()
+	srv := scriptedTerminalModel(t)
+	w := projectRuleWiring(t, srv.URL, &e2eApprover{}, &e2eSink{})
+	host := configHost{w: w}
+	writeGlobalRule(t, w)
+	w.live.update(func(o *config.Options) { o.BuiltInAllowRules = true })
+	before, err := os.ReadFile(w.configPath())
+	if err != nil {
+		t.Fatalf("read the global config: %v", err)
+	}
+
+	err = host.RemoveRule(domain.BuiltInAllowRules()[0])
+	if err == nil || !strings.Contains(err.Error(), "builtin-allow-rules") {
+		t.Fatalf("RemoveRule(built-in) = %v, want a refusal naming builtin-allow-rules", err)
+	}
+
+	after, err := os.ReadFile(w.configPath())
+	if err != nil {
+		t.Fatalf("read the global config: %v", err)
+	}
+	if string(after) != string(before) {
+		t.Errorf("the refused removal wrote the global config:\n%s", after)
+	}
+	set := w.live.allowRules()
+	if len(set.Rules) != 1 || set.Rules[0].Text != globalRule.Text {
+		t.Errorf("live rules after the refusal = %+v, want the global rule", set.Rules)
+	}
+	if !reflect.DeepEqual(set.BuiltIn, domain.BuiltInAllowRules()) {
+		t.Errorf("built-in rules after the refusal = %+v, want the shipped set", set.BuiltIn)
+	}
 }
 
 // The /settings section lists from the live holder: a rule added in the approval pane mid-session

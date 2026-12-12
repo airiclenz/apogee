@@ -1206,6 +1206,56 @@ func TestSettingsHostRowsKeepTheConfinementMarksAfterAReload(t *testing.T) {
 	}
 }
 
+// The built-in `git fetch` rule (ADR 0115) is listed under Allow rules while `builtin-allow-rules`
+// is on — read off the live holder, so a live flip of the key moves it with no restart — as a
+// read-only row of source default whose pointer names the key; switched off, the row is gone, a
+// session with no other rule shows no Allow rules section, and the key's own row reads false.
+func TestSettingsRowsListTheBuiltInAllowRuleWhileTheKeyIsOn(t *testing.T) {
+	t.Parallel()
+	applier := fakeApplier(t)
+	applier.live = newLiveSettings(config.Options{BuiltInAllowRules: true}, config.ProjectOffer{})
+	apply := applySettingFor(applier)
+	host := func(on bool) settingsHost {
+		return settingsHost{opts: config.Options{BuiltInAllowRules: on}, allowRules: applier.live.allowRules}
+	}
+	const path = "built-in rule `git fetch`"
+
+	rows := host(true).Rows()
+	row, ok := rowsByPath(t, rows)[path]
+	if !ok {
+		t.Fatalf("no %q row with the key on", path)
+	}
+	want := domain.BuiltInAllowRules()[0]
+	if row.Kind != tui.SettingRule || row.RuleState != tui.SettingRuleBuiltIn || row.Value != "built-in" ||
+		row.Source != tui.SettingFromDefault || row.Section != allowRulesSection || row.Rule != want {
+		t.Errorf("built-in row = %+v, want a built-in rule row of source default carrying %+v", row, want)
+	}
+	if row.Editable || row.EditPointer != pointerBuiltInRules || row.Desc == "" {
+		t.Errorf("built-in row = %+v, want read-only, pointing at the key, described", row)
+	}
+	if got := rowsByPath(t, rows)["builtin-allow-rules"].Value; got != "true" {
+		t.Errorf("builtin-allow-rules row with the key on = %q, want true", got)
+	}
+
+	if _, err := apply("builtin-allow-rules", "false"); err != nil {
+		t.Fatalf("apply builtin-allow-rules=false: %v", err)
+	}
+	rows = host(false).Rows()
+	if got := len(rows); got != len(settingsRows(config.Options{})) {
+		t.Errorf("rows with the key off and no rules = %d, want the registry rows alone — no Allow rules section", got)
+	}
+	if got := rowsByPath(t, rows)["builtin-allow-rules"].Value; got != "false" {
+		t.Errorf("builtin-allow-rules row with the key off = %q, want false", got)
+	}
+
+	if _, err := apply("builtin-allow-rules", "true"); err != nil {
+		t.Fatalf("apply builtin-allow-rules=true: %v", err)
+	}
+	if _, ok := rowsByPath(t, host(true).Rows())[path]; !ok {
+		t.Errorf("no %q row once the key is switched back on live", path)
+	}
+}
+
 // The registry rows project the BOOT resolution (settingsHost.opts), so the `allow` row counts the
 // boot snapshot's offer beside it, never the live holder's: an in-session adoption moves the
 // *Allow rules* section, which lists from the holder, while the row still reads the summary this
@@ -1222,7 +1272,7 @@ func TestSettingsHostRowsCountTheBootOfferAfterAnInSessionAdopt(t *testing.T) {
 	}
 	w.opts, w.offer, w.live = boot, offer, newLiveSettings(boot, offer)
 	settings := settingsHost{opts: w.opts, offer: w.bootSnapshot().Offer(), allowRules: w.live.allowRules}
-	const bootSummary = "1 rule, 1 proposed"
+	const bootSummary = "1 rule, 1 built-in, 1 proposed"
 	if got := rowsByPath(t, settings.Rows())[settingKeyAllow].Value; got != bootSummary {
 		t.Fatalf("allow row at boot = %q, want %q", got, bootSummary)
 	}

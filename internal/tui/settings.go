@@ -304,11 +304,13 @@ const (
 )
 
 // The legends of an Allow rule's row ([SettingRule]): the key list's while one is selected — ⏎ adopts
-// only an inert project rule, so a rule already in force drops it — and the armed removal's, worded
-// for the act it confirms rather than as a reset.
+// only an inert project rule, so a rule already in force drops it, and a built-in rule, in no file,
+// drops the removal too — and the armed removal's, worded for the act it confirms rather than as a
+// reset.
 const (
 	settingsRuleHint          = listFilterEntry + listLegendJoin + "↑/↓ select · ⏎ adopt · ⌫ remove · esc close"
 	settingsRuleInForceHint   = listFilterEntry + listLegendJoin + "↑/↓ select · ⌫ remove · esc close"
+	settingsRuleBuiltInHint   = listFilterEntry + listLegendJoin + "↑/↓ select · esc close"
 	settingsRuleRemoveArmHint = "⏎ confirm remove · esc cancel"
 )
 
@@ -1361,12 +1363,13 @@ func settingsBufferable(row SettingRow) bool {
 // override outranks what the file says.
 //
 // A kind that takes no reset AT ALL is refused before either question is asked (settingsResetKind).
-// An Allow rule's row always has something for it to do: its reset is the rule's removal, and the
-// rule is in a file for as long as the row is there to show it. A repo entry's row has something only
+// An Allow rule's row has something for it to do while its rule is in a file: its reset is the rule's
+// removal, and a file rule is there for as long as the row is there to show it — but a built-in rule
+// is in no file, so its row arms nothing (removable). A repo entry's row has something only
 // while the entry is proposed: its "reset" is the rejection, and no entry is ever removed from here.
 func (m Model) settingsResettable(row SettingRow) bool {
 	if row.Kind == SettingRule {
-		return true
+		return row.RuleState.removable()
 	}
 	if row.Kind == SettingProposal {
 		return row.RuleState.rejectable()
@@ -1654,6 +1657,8 @@ func (m Model) settingsPaneHint(rows []SettingRow) string {
 	switch {
 	case ok && row.Kind == SettingRule && row.RuleState.adoptable():
 		hint = settingsRuleHint
+	case ok && row.Kind == SettingRule && !row.RuleState.removable():
+		hint = settingsRuleBuiltInHint
 	case ok && row.Kind == SettingRule:
 		hint = settingsRuleInForceHint
 	case ok && row.Kind == SettingProposal:

@@ -655,7 +655,9 @@ var KeyRegistry = bindRows([]Key{
 		// Granting, the one class whose project entries the layered merge never applies: a project
 		// rule is carried apart (layer.go) and grants only once the user has adopted its exact text
 		// (allow.go, internal/adoption); a global rule is live as written. Structured and file-only,
-		// summarized by how many rules are live and how many wait on an answer.
+		// summarized by how many rules are live and how many wait on an answer. The offered read —
+		// the one every surface shows — also names the built-in rules riding beside them (ADR 0115);
+		// the bare Read is the `allow:` key's own field alone, so it moves with no other key's Copy.
 		Path: "allow", Kind: KindStructured,
 		Class: ClassGranting,
 		Desc:  "Commands and MCP servers that run without asking at an ordinary gate; a project config's rules count only once adopted.",
@@ -2344,9 +2346,13 @@ func (k Key) StructureOf(o Options, offer ProjectOffer) any {
 }
 
 // offeredAllowRules is the `allow` key's whole value with the offer beside the options: the
-// effective rules the options hold, and the proposed and rejected rules the offer holds.
+// effective rules the options hold, the proposed and rejected rules the offer holds, and the
+// built-in rules the options put in force.
 func offeredAllowRules(o Options, offer ProjectOffer) OfferedAllowRules {
-	return OfferedAllowRules{Rules: o.AllowRules.Rules, Proposed: offer.Proposed, Rejected: offer.Rejected}
+	return OfferedAllowRules{
+		Rules: o.AllowRules.Rules, Proposed: offer.Proposed, Rejected: offer.Rejected,
+		BuiltIn: LiveBuiltInAllowRules(o),
+	}
 }
 
 // admit is the row's admission: the validate hook first — the startup check itself, whose sentence

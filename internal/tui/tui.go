@@ -2064,7 +2064,8 @@ const (
 	// ([ConfigHost.AdoptRules]) and ⌫ then ⏎ removes it from the file that holds it
 	// ([ConfigHost.RemoveRule]) — never [SettingsHost.Reset], because what goes is a list entry and
 	// not a key's line. Neither act is journaled: the row's next paint, re-derived from the session's
-	// rules in force, is the whole report.
+	// rules in force, is the whole report. A built-in rule's row ([SettingRuleBuiltIn]) offers
+	// neither: it is in force already and in no file.
 	SettingRule SettingKind = "rule"
 	// SettingProposal is one repo MCP server or repo reaction a Project config states (ADR 0104 §12)
 	// — a row spliced under the `mcp-servers` or `reactions` key, not a config key of its own. The
@@ -2080,7 +2081,8 @@ const (
 
 // SettingRuleState is where a [SettingRule] row's rule stands: a global rule is live as written, and
 // a project rule is live only by Adoption — adopted, proposed (no answer recorded for its text) or
-// rejected (ADR 0096 §4). A [SettingProposal] row's repo entry stands in one of the last three (ADR
+// rejected (ADR 0096 §4); a built-in rule is apogee's own, in force while its switch is on (ADR
+// 0115). A [SettingProposal] row's repo entry stands in one of adopted, proposed or rejected (ADR
 // 0104 §12).
 type SettingRuleState string
 
@@ -2089,6 +2091,7 @@ const (
 	SettingRuleAdopted  SettingRuleState = "adopted"  // a project rule the human adopted: in force
 	SettingRuleProposed SettingRuleState = "proposed" // a project rule no answer is recorded for: inert
 	SettingRuleRejected SettingRuleState = "rejected" // a project rule the human turned down: inert
+	SettingRuleBuiltIn  SettingRuleState = "built-in" // a rule apogee ships: in force while `builtin-allow-rules` is on
 )
 
 // adoptable reports whether a rule in this state is one ⏎ adopts: an inert project rule.
@@ -2101,6 +2104,13 @@ func (s SettingRuleState) adoptable() bool {
 // force — taking it back is an edit to the project file, which this pane does not make.
 func (s SettingRuleState) rejectable() bool {
 	return s == SettingRuleProposed
+}
+
+// removable reports whether a [SettingRule] row's rule is one ⌫ then ⏎ removes: every rule a file
+// holds. A built-in rule is in no file — it is switched off with `builtin-allow-rules`, on that key's
+// own row — so there is nothing for a removal to take out.
+func (s SettingRuleState) removable() bool {
+	return s != SettingRuleBuiltIn
 }
 
 // SettingSource is which precedence source supplied the value a row shows, in the order they rank:

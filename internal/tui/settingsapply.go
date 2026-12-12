@@ -100,8 +100,12 @@ func (m Model) settingsReset(row SettingRow) (tea.Model, tea.Cmd) {
 // settingsRemoveRule is the armed reset's answer on an Allow rule's row: the rule taken out of the file
 // that holds it through [ConfigHost.RemoveRule], never [SettingsHost.Reset] — what goes is a list
 // entry, not a key's line. A refusal stays on the row; a removal that lands needs no report of its
-// own, because the row leaves the section on the next paint, re-derived from the rules in force.
+// own, because the row leaves the section on the next paint, re-derived from the rules in force. A
+// built-in rule is in no file, so it reaches no host and the keypress does nothing.
 func (m Model) settingsRemoveRule(row SettingRow) (tea.Model, tea.Cmd) {
+	if !row.RuleState.removable() {
+		return m, nil
+	}
 	if err := m.configHostOrNoop().RemoveRule(row.Rule); err != nil {
 		return m.settingsFailed(row, err.Error())
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/airiclenz/apogee/internal/adoption"
+	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/sanitize"
 )
 
@@ -65,11 +66,24 @@ func (r AllowRules) Clone() AllowRules {
 // OfferedAllowRules is the `allow:` key's whole value with the Project config's offer read beside
 // the options: Rules, the effective set the options hold (AllowRules.Rules), then the project rules
 // no answer is recorded for (Proposed) and the ones the user turned down (Rejected), which the offer
-// holds — inert, reported so a surface can offer or list them. The zero value is no rules at all.
+// holds — inert, reported so a surface can offer or list them. BuiltIn is apogee's own rules in force
+// beside them (LiveBuiltInAllowRules): no file states them, so they are no layer's `allow:` entry,
+// and a surface lists and counts them apart. The zero value is no rules at all.
 type OfferedAllowRules struct {
 	Rules    []AllowRule
 	Proposed []AllowRule
 	Rejected []AllowRule
+	BuiltIn  []domain.AllowRule
+}
+
+// LiveBuiltInAllowRules is the built-in Allow rules o puts in force (ADR 0115): every rule apogee
+// ships (domain.BuiltInAllowRules) while the global `builtin-allow-rules` key leaves them on, and
+// nil while it is off.
+func LiveBuiltInAllowRules(o Options) []domain.AllowRule {
+	if !o.BuiltInAllowRules {
+		return nil
+	}
+	return domain.BuiltInAllowRules()
 }
 
 // allowConfig is the on-disk `allow:` block: the terminal word prefixes and the MCP server names
@@ -246,11 +260,15 @@ func (p projectAllowRules) effective(global []AllowRule) AllowRules {
 }
 
 // allowRulesSummary summarizes `allow:` by what it grants and what waits on an answer — "3 rules,
-// 1 proposed"; empty when there are no rules at all.
+// 1 built-in, 1 proposed": the user's and the project's rules in force, apogee's built-in rules
+// named apart from them, then the proposed ones; empty when there are no rules at all.
 func allowRulesSummary(set OfferedAllowRules) string {
-	parts := make([]string, 0, 2)
+	parts := make([]string, 0, 3)
 	if live := countSummary(len(set.Rules), "rule"); live != "" {
 		parts = append(parts, live)
+	}
+	if builtIn := len(set.BuiltIn); builtIn > 0 {
+		parts = append(parts, fmt.Sprintf("%d built-in", builtIn))
 	}
 	if proposed := len(set.Proposed); proposed > 0 {
 		parts = append(parts, fmt.Sprintf("%d proposed", proposed))

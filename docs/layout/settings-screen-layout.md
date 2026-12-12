@@ -129,7 +129,12 @@ the value (`live` for a global rule, `adopted`, `proposed`, `rejected`) and its 
 mark. ⏎ adopts a proposed or rejected rule; ⌫ (or ⌦, whatever the filter holds) arms its removal
 from the file that holds it and ⏎ confirms (`⏎ confirm remove · esc cancel`). The legend on a
 rule's row reads `type to filter · ↑/↓ select · ⏎ adopt · ⌫ remove · esc close`, dropping
-`⏎ adopt` on a rule already in force. A session with no rules shows no such section.
+`⏎ adopt` on a rule already in force. While `builtin-allow-rules` is on, the rules in force end with
+apogee's built-in rule (ADR 0115), keyed as the transcript names it (``built-in rule `git fetch` ``)
+with `built-in` as the value, the `(default)` mark and the `switch with builtin-allow-rules` pointer:
+it is in no file, so ⏎, ⌫ and ⌦ do nothing on it and its legend reads
+`type to filter · ↑/↓ select · esc close`. Switched off, the row is gone and the key's own row reads
+`false`. A session with no rules shows no such section.
 
 A Project config's repo MCP servers and repo reactions (ADR 0104 §12) are listed in their key's own
 section, one row each spliced in right after the `mcp-servers` or `reactions` row — the adopted first,

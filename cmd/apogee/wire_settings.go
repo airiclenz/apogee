@@ -232,7 +232,8 @@ func (s *liveSettings) update(fn func(*config.Options)) {
 // allowRules reports the effective Allow rules and the inert ones beside them as they stand NOW —
 // the resolution an act's settling (installSnapshot) or a watched re-read (installAllowRules) last
 // put here (projectrules.go): the effective rules off now, the proposed and rejected ones off the
-// held snapshot's offer. It is the `/settings` *Allow rules* section's whole source: Rows is asked
+// held snapshot's offer, and the built-in rules the `builtin-allow-rules` switch on now puts in force
+// — the live value, which a settling and that key's live apply both move. It is the `/settings` *Allow rules* section's whole source: Rows is asked
 // on every paint and reads no disk, so the section lists from this holder, which every rule act
 // settles into before it returns. The effective list is shared with the holder; nobody edits it in
 // place, because every writer replaces the field whole. A nil holder — a Driver composed without
@@ -244,7 +245,10 @@ func (s *liveSettings) allowRules() config.OfferedAllowRules {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	offer := s.adoption.Offer()
-	return config.OfferedAllowRules{Rules: s.now.AllowRules.Rules, Proposed: offer.Proposed, Rejected: offer.Rejected}
+	return config.OfferedAllowRules{
+		Rules: s.now.AllowRules.Rules, Proposed: offer.Proposed, Rejected: offer.Rejected,
+		BuiltIn: config.LiveBuiltInAllowRules(s.now),
+	}
 }
 
 // proposals reports the Project config's repo MCP servers and reactions — adopted, proposed and

@@ -4931,6 +4931,54 @@ func TestSettingsPaneRuleRemovalRoutesToRemoveRuleNeverReset(t *testing.T) {
 	}
 }
 
+// A built-in rule's row (ADR 0115) is in force already and in no file: ⏎, ⌫ and ⌦ on it arm and
+// reach nothing — no adoption, no rejection, no removal, no reset — and its legend offers neither
+// "⏎ adopt" nor "⌫ remove".
+func TestSettingRuleBuiltInArmsNothing(t *testing.T) {
+	t.Parallel()
+	builtIn := SettingRow{
+		Path: "built-in rule `git fetch`", Section: "Allow rules", Kind: SettingRule,
+		Value: string(SettingRuleBuiltIn), Source: SettingFromDefault,
+		EditPointer: "switch with builtin-allow-rules", Desc: "A rule apogee ships.",
+		Rule:      domain.BuiltInAllowRules()[0],
+		RuleState: SettingRuleBuiltIn,
+	}
+	rows := []SettingRow{settingsBoolRow(), builtIn}
+	var calls []string
+	host := fakeConfigHost{
+		adoptRules:  func([]domain.Proposal) error { calls = append(calls, "adopt"); return nil },
+		rejectRules: func([]domain.Proposal) error { calls = append(calls, "reject"); return nil },
+		removeRule:  func(domain.AllowRule) error { calls = append(calls, "remove"); return nil },
+	}
+	log := &settingsWriteLog{}
+	m := step(t, settingsRuleModel(t, &rows, host, log), keyDown())
+
+	hint := m.settingsPaneHint(m.settingRows())
+	if hint != settingsRuleBuiltInHint || strings.Contains(hint, "⌫ remove") || strings.Contains(hint, "⏎ adopt") {
+		t.Errorf("the legend on a built-in rule = %q, want %q", hint, settingsRuleBuiltInHint)
+	}
+	if m.settingsResettable(builtIn) {
+		t.Error("a built-in rule's row is resettable; it is in no file")
+	}
+	for _, key := range []tea.KeyPressMsg{keyEnter(), keyBackspace(), keyDelete()} {
+		after := step(t, m, key)
+		if after.settings.kind != settingsKeyList {
+			t.Errorf("%q on the built-in row left the pane at %v, want the key list", key.String(), after.settings.kind)
+		}
+		if confirmed := step(t, after, keyEnter()); confirmed.settings.kind != settingsKeyList {
+			t.Errorf("%q then ⏎ on the built-in row left the pane at %v", key.String(), confirmed.settings.kind)
+		}
+	}
+	removed, _ := m.settingsRemoveRule(builtIn)
+	if removed.(Model).settings.failure != (settingFailure{}) {
+		t.Errorf("a removal on the built-in row reported %+v, want nothing", removed.(Model).settings.failure)
+	}
+	if len(calls) != 0 || len(log.resets) != 0 || len(log.targeted) != 0 || len(log.writes) != 0 {
+		t.Errorf("the built-in row reached a host: config %v, resets %+v, targeted %+v, writes %+v",
+			calls, log.resets, log.targeted, log.writes)
+	}
+}
+
 // A removal the host refuses leaves the rule listed and says why on its row.
 func TestSettingsPaneRuleRemovalRefusedStaysOnTheRow(t *testing.T) {
 	t.Parallel()

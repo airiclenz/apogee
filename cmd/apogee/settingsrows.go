@@ -59,6 +59,7 @@ const (
 	pointerExternalEdit = "⏎ opens $EDITOR"
 	pointerConfine      = "use /confine"
 	pointerProject      = "set in the project config"
+	pointerBuiltInRules = "switch with builtin-allow-rules"
 )
 
 // The two registry paths whose value the ENGINE holds rather than the resolution — the pair
@@ -346,18 +347,23 @@ func externallyEdited(k config.Key) bool {
 const allowRulesSection = "Allow rules"
 
 // allowRuleRows is the *Allow rules* section: one row per rule the session holds — the rules in
-// force first (every global rule, then every adopted project rule, each in file order), then the
-// proposed and the rejected project rules — each carrying its layer as the source mark and where it
-// stands as its value. No rules, no rows: the section is a list of rules, and an empty one has
-// nothing under its header to act on.
+// force first (every global rule, then every adopted project rule, each in file order, then the
+// built-in rules `builtin-allow-rules` leaves on — the installed set's order, allowRulesFromOptions),
+// then the proposed and the rejected project rules — each carrying its layer as the source mark and
+// where it stands as its value. No rules, no rows: the section is a list of rules, and an empty one
+// has nothing under its header to act on — which is also a session whose only rule is a built-in
+// one switched off, since set.BuiltIn is then empty.
 func allowRuleRows(set config.OfferedAllowRules) []tui.SettingRow {
-	rows := make([]tui.SettingRow, 0, len(set.Rules)+len(set.Proposed)+len(set.Rejected))
+	rows := make([]tui.SettingRow, 0, len(set.Rules)+len(set.BuiltIn)+len(set.Proposed)+len(set.Rejected))
 	for _, r := range set.Rules {
 		state := tui.SettingRuleAdopted
 		if r.Layer != config.SourceProject {
 			state = tui.SettingRuleLive
 		}
 		rows = append(rows, allowRuleRow(r, state))
+	}
+	for _, r := range set.BuiltIn {
+		rows = append(rows, builtInRuleRow(r))
 	}
 	for _, r := range set.Proposed {
 		rows = append(rows, allowRuleRow(r, tui.SettingRuleProposed))
@@ -386,6 +392,25 @@ func allowRuleRow(r config.AllowRule, state tui.SettingRuleState) tui.SettingRow
 		Desc:      allowRuleDesc(r, state),
 		Rule:      rule,
 		RuleState: state,
+	}
+}
+
+// builtInRuleRow is a built-in rule's row (ADR 0115): keyed as the transcript names the rule when it
+// answers a call ("built-in rule `git fetch`"), marked default because no file states it, and
+// read-only — the rule is in no file, so the row offers neither adopt nor remove, and its pointer
+// names the key that switches it, whose own row shows it off.
+func builtInRuleRow(r apogee.AllowRule) tui.SettingRow {
+	return tui.SettingRow{
+		Path:        "built-in rule `" + r.Text + "`",
+		Section:     allowRulesSection,
+		Kind:        tui.SettingRule,
+		Value:       string(tui.SettingRuleBuiltIn),
+		Source:      tui.SettingFromDefault,
+		EditPointer: pointerBuiltInRules,
+		Desc: "A rule apogee ships, live while builtin-allow-rules is on: a plain `" + r.Text +
+			"` of a remote this repository configures runs without asking, with git's hooks and remote programs switched off.",
+		Rule:      r,
+		RuleState: tui.SettingRuleBuiltIn,
 	}
 }
 

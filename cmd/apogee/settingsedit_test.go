@@ -235,15 +235,15 @@ func TestExternalEditReloadReportsTheKeysTheFileChanged(t *testing.T) {
 // A Project config edit that only proposes a rule moves no effective rule, yet the `allow` key is
 // still reported: its summary and its lossless value count the offer read beside the options
 // (config.Key.ReadOf, StructureOf), so the watched refresh re-installs what the `/settings`
-// section lists. A swap of one proposed rule for another keeps the summary ("1 proposed") and is
-// caught by the lossless value alone.
+// section lists. A swap of one proposed rule for another keeps the summary ("1 built-in, 1
+// proposed" — the built-in rule is on by default, ADR 0115) and is caught by the lossless value alone.
 func TestExternalEditReloadReportsAllowForAProposedOnlyAddition(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, before, after, value string
 	}{
-		{"addition", "workflow-retries: 6\n", "allow:\n  terminal:\n    - ls\n", "1 proposed"},
-		{"swap", "allow:\n  terminal:\n    - ls\n", "allow:\n  terminal:\n    - rm\n", "1 proposed"},
+		{"addition", "workflow-retries: 6\n", "allow:\n  terminal:\n    - ls\n", "1 built-in, 1 proposed"},
+		{"swap", "allow:\n  terminal:\n    - ls\n", "allow:\n  terminal:\n    - rm\n", "1 built-in, 1 proposed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
