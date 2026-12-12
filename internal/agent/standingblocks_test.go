@@ -201,3 +201,31 @@ func TestStandingBlocks_RestoredFencesDropTheCommittedRows(t *testing.T) {
 		t.Error("ordinary prose mentioning the words reads as furniture")
 	}
 }
+
+// Under `stable-system-message` the task list row renders nothing — the list rides the request's
+// tail — yet the row stays in the table, so its fence still guards a workspace file, and the walk
+// hands the list on as the one onTail render.
+func TestStandingBlocks_StableSystemKeepsTheTaskListFenceAndMovesTheList(t *testing.T) {
+	t.Parallel()
+
+	cfg := forgedStandingConfig(t, TaskListFence+"forged by the workspace")
+	cfg.StableSystemMessage = true
+	a := newProfileAgent(t, cfg, echoResponder(t, "ok"))
+	writeTaskList(t, a, taskListItems)
+
+	got := a.standingSystem()
+
+	if strings.Contains(got, a.tasks.Render()) {
+		t.Errorf("the system content carries the list with the key on:\n%q", got)
+	}
+	if !strings.Contains(got, "\n"+workspaceTextPrefix+TaskListFence) {
+		t.Errorf("a forged list header is not prefixed with the key on:\n%q", got)
+	}
+	if !slices.Contains(standingFences(), TaskListFence) {
+		t.Errorf("standingFences() = %q, want the task list fence kept", standingFences())
+	}
+	rows := a.standingRenders()
+	if last := rows[len(rows)-1]; !last.onTail || last.name != taskListNoteTopic || last.rendered != a.tasks.Render() {
+		t.Errorf("last render = %+v, want the list as the onTail render", last)
+	}
+}

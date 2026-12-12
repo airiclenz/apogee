@@ -19,6 +19,14 @@ package agent
 // and recorded (ADR 0072): a model that re-reads its own checklist after a compaction is worth
 // more than the re-encode of the standing tail, and a run that never calls the tool pays nothing
 // because the block stays "".
+//
+// THE TAIL, under `stable-system-message` (ADR 0072 and ADR 0023 amendments of 2026-12-12). With the
+// live accessor on (the key, and Bypass off) the block renders "" and the same render rides the
+// conversation's tail instead (taskListNote, stamped by stampRequestTail in loop.go): an engine note
+// on a tool-result tail, a request-scoped note on a user or assistant tail. The system message then
+// never changes when the list does, and the list is no longer a ride-along part: a session with no
+// prompt and no context files carries it too. Its bytes stay counted — standingRenders adds them as
+// a tail row, so ContextCost reports them and the Budget reserves them.
 
 import "github.com/airiclenz/apogee/internal/tasklist"
 
@@ -38,6 +46,29 @@ const TaskListFence = tasklist.Fence
 //
 // The render lives in internal/tasklist, not here: the block, the tool's confirmation and the
 // session snapshot all read one surface, so the text a model sees has a single author.
+//
+// Under `stable-system-message` it renders "" too: the list rides the tail (taskListNote). The skip is
+// here, in the render, and never by dropping the standingBlocks row — the row's fence must stay on the
+// list a workspace file is checked against.
 func (a *Agent) taskListBlock() string {
+	if a.stableSystem() {
+		return ""
+	}
 	return a.tasks.Render()
+}
+
+// taskListNoteTopic is the engine-note topic the task list rides a request's tail under with
+// `stable-system-message` on (taskListNote).
+const taskListNoteTopic = "task list"
+
+// taskListNote returns the task list as the request's tail carries it under `stable-system-message`
+// — the list's own render, the bytes taskListBlock would otherwise put in the system message — and
+// true, when the live accessor is on (the key, and Bypass off) and the list holds a task; otherwise
+// false, and the list rides the system message (taskListBlock) or nowhere.
+func (a *Agent) taskListNote() (string, bool) {
+	if !a.stableSystem() {
+		return "", false
+	}
+	list := a.tasks.Render()
+	return list, list != ""
 }

@@ -2,7 +2,8 @@ package main
 
 // The task list end to end (ADR 0072): the model writes its checklist down with task_list, and the
 // list is re-rendered into the standing system content of every request that follows — including the
-// requests of a session that was quit and resumed with `--continue`.
+// requests of a session that was quit and resumed with `--continue` — or, under
+// `stable-system-message`, onto every request's tail instead.
 //
 // Every seam below this is pinned one layer down — the list and its render in internal/tasklist, the
 // tool in internal/tools, the block's composition in internal/agent, the card in internal/tui. None
@@ -15,10 +16,12 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/airiclenz/apogee"
+	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/stubllm"
 	"github.com/airiclenz/apogee/internal/tuitest"
 )
@@ -53,6 +56,11 @@ const (
 	taskListCardFolded = "✦ Tasks (1/3) ▶"
 	// taskListFoldedConfig is the config line that starts every task-list card folded.
 	taskListFoldedConfig = "ui:\n  task-list-open: false\n"
+	// taskListStableConfig turns `stable-system-message` on, moving the list to the request's tail.
+	taskListStableConfig = "stable-system-message: true\n"
+	// taskListTailFence is the header of the engine note the list rides the tail in under
+	// `stable-system-message` (topic `task list`).
+	taskListTailFence = domain.EngineNoteFencePrefix + "task list]"
 )
 
 // TestE2ETaskListReachesTheWireAndSurvivesAResume drives one session that writes a three-task list,
@@ -61,20 +69,59 @@ const (
 func TestE2ETaskListReachesTheWireAndSurvivesAResume(t *testing.T) {
 	t.Parallel()
 
+	written, resumed := taskListSessionRequests(t, taskListStandingPrompt)
+	assertCarriesTheTaskList(t, written, "the request following the task_list result")
+	assertCarriesTheTaskList(t, resumed, "the resumed session's request")
+}
+
+// TestE2ETaskListRidesTheTailUnderStableSystem is the `stable-system-message` twin: the same session
+// and resume, with the key on. No request carries the list in its system content; the request after
+// the call carries it as an engine note on the tail, and the resumed session's request carries it in
+// a non-system message ahead of the prompt.
+func TestE2ETaskListRidesTheTailUnderStableSystem(t *testing.T) {
+	t.Parallel()
+
+	written, resumed := taskListSessionRequests(t, taskListStandingPrompt+taskListStableConfig)
+	for _, req := range []stubllm.Request{written, resumed} {
+		if system := seatSystemText(req); strings.Contains(system, apogee.TaskListFence) {
+			t.Errorf("request %d carries the task list in its system content with the key on:\n%s", req.N, system)
+		}
+	}
+	if tail := written.Messages[len(written.Messages)-1]; !strings.Contains(tail.Content, taskListTailFence) {
+		t.Errorf("the request following the task_list result (request %d) carries no %q note on its tail:\n%s",
+			written.N, taskListTailFence, tail.Content)
+	}
+
+	prompt := len(resumed.Messages) - 1
+	at := slices.IndexFunc(resumed.Messages[:prompt], func(m stubllm.Message) bool {
+		return m.Role != "system" && strings.Contains(m.Content, taskListTailFence) &&
+			strings.Contains(m.Content, apogee.TaskListFence) && strings.Contains(m.Content, taskListDoneRow)
+	})
+	if at < 0 {
+		t.Errorf("the resumed session's request (request %d) carries no task list note ahead of the prompt: %+v",
+			resumed.N, resumed.Messages)
+	}
+}
+
+// taskListSessionRequests drives one session configured with extraConfig that writes a three-task
+// list, quits, resumes it with `--continue` and asks it something, and returns the request that
+// followed the task_list result and the resumed session's request.
+func taskListSessionRequests(t *testing.T, extraConfig string) (written, resumed stubllm.Request) {
+	t.Helper()
+
 	stub := stubllm.New(t, loadScript(t, "tasklist"))
 	drv := tuitest.NewDriver(t, e2eSize)
-	sess := launchTUIConfigured(t, drv, stub, taskListStandingPrompt)
+	sess := launchTUIConfigured(t, drv, stub, extraConfig)
 
 	// The call is made, presented, and answered. The wrap-up turn is keyed on the task_list tool
 	// result, so a frame carrying it is a list that actually reached the engine — which is what
-	// keeps the block assertions below from passing over a run that never called the tool.
+	// keeps the block assertions from passing over a run that never called the tool.
 	submit(drv, taskListPrompt)
 	drv.WaitText(taskListCardLabel)
 	drv.WaitText(taskListWrapUp)
 	awaitRecorded(t, drv, sess.Home(), taskListWrapUp)
 
-	written := taskListRequestAfterAResult(t, stub.Requests())
-	assertCarriesTheTaskList(t, written, "the request following the task_list result")
+	written = taskListRequestAfterAResult(t, stub.Requests())
 
 	// The resume. The session record is written on the way out, so the run has to END before it can
 	// be reopened — and the reopened run is asked something, because a session that is merely
@@ -90,13 +137,13 @@ func TestE2ETaskListReachesTheWireAndSurvivesAResume(t *testing.T) {
 	next.WaitText(taskListResumeReply)
 	waitIdle(next)
 
-	resumed := taskListRequestCarrying(t, stub.Requests()[before:], taskListResumePrompt)
-	assertCarriesTheTaskList(t, resumed, "the resumed session's request")
+	resumed = taskListRequestCarrying(t, stub.Requests()[before:], taskListResumePrompt)
 
 	stub.AssertConsumed(t)
 	if err := sess.Quit(); err != nil {
 		t.Fatalf("the resumed run returned %v; want a clean quit", err)
 	}
+	return written, resumed
 }
 
 // assertCarriesTheTaskList fails t unless req's system content holds the block's fence and the

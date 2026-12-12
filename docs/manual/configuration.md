@@ -240,7 +240,8 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
 - **`stable-system-message`** — with this on, the task list and the context apogee would otherwise
   fold into the system message are sent at the end of the conversation instead. The system message
   then stays the same, byte for byte, for the whole session, so a server that caches the start of a
-  request can keep reusing it.
+  request can keep reusing it. The task list is then sent even when no system message goes out at
+  all ([the task list](#the-task-list)).
 - **`git-tools-need-repo`** — with this on, the git tools are left off the menu when the workspace
   is not a git repository, so the model is not offered tools that can only fail there. apogee checks
   once, when the session starts.
@@ -3427,7 +3428,9 @@ Once the model has written itself a **task list** ([below](#the-task-list)), tha
 re-rendered as a third block of apogee's own — after the orientation and delegate blocks,
 still ahead of any workspace context files — so the checklist is in front of the model on
 every request, however long the run gets. A model that never calls the tool sends nothing
-extra, and here too the block is engine-written, not part of your prompt.
+extra, and here too the block is engine-written, not part of your prompt. With
+[`stable-system-message`](#the-ship-off-keys) on, the list is not a block of the system
+message: it is sent at the end of each request instead.
 
 ```yaml
 # ~/.apogee/config.yaml
@@ -4154,7 +4157,10 @@ A long run forgets what it set out to do. apogee's own reducers are part of why:
 summarises older turns and drops the messages behind them, so the eight-step plan a model wrote in
 its third reply comes back as a sentence. The **task list** is the answer — a checklist the *model*
 keeps for itself, which apogee holds for the session and re-renders into that first system message
-on every request, where nothing the reducers do can reach it.
+on every request, where nothing the reducers do can reach it. With
+[`stable-system-message`](#the-ship-off-keys) on, apogee sends it at the end of every request
+instead — inside the newest tool result, or as a short message of its own just before your
+question — and sends it even when no system message goes out at all.
 
 `task_list` is the tool, and it is the only thing that can write the list. apogee never adds a row,
 you have no command that edits one, and nothing infers a checklist from what you asked for: a model
@@ -4181,7 +4187,9 @@ The tool ships **on** for every model and has no setting of its own; it is turne
 other tool, with `tools.disabled: [task_list]` globally or on one model's `model-profiles:` roster.
 The one cost worth knowing about: because the block changes whenever the list changes, a
 `task_list` call invalidates your server's prefix cache from that point in the prompt onward. That
-is a re-encode the model chose to spend, and a run that never touches the list never pays it.
+is a re-encode the model chose to spend, and a run that never touches the list never pays it. With
+`stable-system-message` on, the list sits at the end of the request instead, so a change to it
+leaves the system message as it was and the server can keep reusing the cached start of the request.
 
 **A sub-agent keeps its own list.** A delegation starts with an empty list of its own, cannot see
 the parent's and cannot write to it, and its list disappears when the delegation ends. What comes

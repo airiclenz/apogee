@@ -699,6 +699,7 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 			a.cfg.Events.Emit(domain.StreamResetEvent{EventBase: a.base(turn)})
 			if carry, ok := a.reasoningCarry(resp); ok {
 				placeReasoningCarry(req, resp, carry)
+				a.carryTaskListOnRetry(req)
 			}
 			continue
 		}
@@ -834,6 +835,9 @@ func (a *Agent) yieldsLoadingWait() bool {
 // the system message InjectContext would fold it into: model reasoning never reaches the system
 // message (ADR 0076 decision 6). Any other correction is placed by injectCorrection, which keeps it
 // out of the system message too under `stable-system-message`.
+//
+// Either way the task list follows the retry exchange under `stable-system-message`
+// (carryTaskListOnRetry), so a retry that appended a superseded reply still carries the list after it.
 func (a *Agent) applyRetry(turn int, req *domain.Request, resp *domain.Response, inject string) {
 	a.cfg.Events.Emit(domain.StreamResetEvent{EventBase: a.base(turn)})
 	if inject == "" {
@@ -841,10 +845,24 @@ func (a *Agent) applyRetry(turn int, req *domain.Request, resp *domain.Response,
 	}
 	if isReasoningCarry(resp, inject) {
 		placeReasoningCarry(req, resp, inject)
-		return
+	} else {
+		req.AppendSupersededAssistant(resp.Text(), resp.ToolCalls())
+		injectCorrection(req, inject, a.stableSystem())
 	}
-	req.AppendSupersededAssistant(resp.Text(), resp.ToolCalls())
-	injectCorrection(req, inject, a.stableSystem())
+	a.carryTaskListOnRetry(req)
+}
+
+// carryTaskListOnRetry moves the task list the request carries on its tail under
+// `stable-system-message` into the user message that now ends the retry exchange — the correction
+// after a superseded assistant message, or the note-only message a reasoning carry rode in — so that
+// one request-scoped message holds the correction and the list, after the superseded reply, and the
+// system message stays as it was (Request.MoveNoteToRetryTail). A retry that appended no such message
+// (an empty superseded reply on a tool-result tail) leaves the list where stampRequestTail put it, and
+// a request that carries no tail list — the key off, or Bypass on — is left alone.
+func (a *Agent) carryTaskListOnRetry(req *domain.Request) {
+	if list, ok := a.taskListNote(); ok {
+		req.MoveNoteToRetryTail(taskListNoteTopic, list)
+	}
 }
 
 // injectCorrection places one request-scoped correction — a retry's correction, a recovery nudge,
@@ -1506,8 +1524,8 @@ func requestMessages(standing string, conv []domain.Message) []domain.Message {
 }
 
 // stampRequestTail stamps the per-request notes the engine itself places on a request, in their
-// one fixed order: the delegation-ledger note, the wrap-up directive, then each of deferred
-// injected role-safely. buildRequest stamps them over the corrections it drains, and
+// one fixed order: the task list under `stable-system-message`, the delegation-ledger note, the
+// wrap-up directive, then each of deferred injected role-safely. buildRequest stamps them over the corrections it drains, and
 // requestContents over the ones it peeks, so the note order has one copy.
 //
 // The wrap-up directive (subagent.go) is stamped at the same moment and for the same reason as
@@ -1537,7 +1555,19 @@ func requestMessages(standing string, conv []domain.Message) []domain.Message {
 // The deferred corrections are stamped last, through injectCorrection: under
 // `stable-system-message` a correction on a tool-result tail is fenced ahead of the wrap-up
 // directive, so the directive still ends the tail.
+//
+// The task list (taskListNote) is stamped FIRST, under `stable-system-message` only, so the ledger
+// and the wrap-up directive follow it and the directive still ends the tail. It takes the list's
+// own render through Request.ReplaceNoteOnTail, recorded at MomentPreRequest so the tool-loop
+// breaker's result key stops at it: on a tool-result tail an engine note inside that result, on a
+// user tail a note-only user message before the Exchange's opening ask, and on an assistant tail (the
+// faulted-then-retried shape) a note-only user message after it, which a deferred correction then
+// joins (Request.InjectContextOnTail) — one request-scoped message holding both. It has no system
+// fallback: the list never reaches the system message with the key on.
 func (a *Agent) stampRequestTail(req *domain.Request, deferred []string) {
+	if list, ok := a.taskListNote(); ok {
+		req.ReplaceNoteOnTail(taskListNoteTopic, list, "")
+	}
 	if note, ok := a.delegations.note(); ok {
 		if !req.NoteOnTail(delegationsNoteTopic, note) {
 			req.AppendToSystem(delegationsNoteHead, note)
@@ -1558,8 +1588,8 @@ func (a *Agent) stampRequestTail(req *domain.Request, deferred []string) {
 // be appended is committed — the contents the fresh-result bound weighs (freshResultBound): the
 // standing system, the conversation, a stand-in for the pending result, and the tail notes stamped
 // over the deferred corrections as they stand. It is built from buildRequest's own two halves
-// (requestMessages, stampRequestTail), so it carries exactly what that request will: the ledger
-// note, the wrap-up directive and every pending injection.
+// (requestMessages, stampRequestTail), so it carries exactly what that request will: the task list
+// under `stable-system-message`, the ledger note, the wrap-up directive and every pending injection.
 //
 // The stand-in is an empty tool message: it weighs nothing itself (domain.PromptChars counts
 // content), but it is the tail the committed result will be, so NoteOnTail and InjectContext take
@@ -1592,14 +1622,14 @@ func (a *Agent) standingSystem() string {
 
 // joinStanding joins one standing render's non-empty rows with a blank line — the seeded system
 // content standingSystem returns and a request room carries (requestRoom.standing) — or "" when the
-// render seeded nothing (nil rows).
+// render seeded nothing (nil rows, or only the onTail task list, which the request's tail carries).
 func joinStanding(rows []standingRender) string {
 	if rows == nil {
 		return ""
 	}
 	parts := make([]string, 0, len(rows))
 	for _, row := range rows {
-		if row.rendered != "" {
+		if row.rendered != "" && !row.onTail {
 			parts = append(parts, row.rendered)
 		}
 	}
@@ -2210,7 +2240,9 @@ func workingLimit(config domain.ContextConfig) int {
 // seat, ReadMounts.Roots and every task_list call, so a cached measurement would reserve room for a
 // render the request no longer carries. When nothing seeds the message the table renders nothing
 // (the ride-along rule), and both parts measure zero — MEASURED zero, which floors at its 2%
-// share, never the unmeasured fallback.
+// share, never the unmeasured fallback. The task list the request's tail carries under
+// `stable-system-message` (the onTail render) is measured with the system-prompt part, so the room
+// it takes is reserved wherever it rides.
 func (a *Agent) standingMeasured(rows []standingRender) apogeectx.Measured {
 	system, files := 0, 0
 	for _, row := range rows {

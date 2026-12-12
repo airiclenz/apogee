@@ -212,16 +212,19 @@ func (r *Request) ReplaceNoteOnTail(topic, text, aheadOf string) {
 }
 
 // dropRequestNote removes every engine note on topic the request stamped on itself
-// (ReplaceNoteOnTail): the fence is cut out of a tool message, and a user message that existed only
-// to hold the note is dropped whole, with the retry boundary kept on the same logical history.
+// (ReplaceNoteOnTail, MoveNoteToRetryTail): the fence is cut out of the message that holds it, and a
+// user message that existed only to hold the note is dropped whole, with the retry boundary kept on
+// the same logical history. A user message holding more than the note — a retry's correction, or
+// another request note — keeps the rest.
 func (r *Request) dropRequestNote(topic string) {
 	for i := len(r.messages) - 1; i >= 0; i-- {
 		row := r.messages[i].requestNoteRow(topic)
 		if row < 0 {
 			continue
 		}
-		if r.messages[i].Role != RoleUser {
-			r.messages[i] = r.messages[i].withoutTrailingFence(row)
+		cut := r.messages[i].withoutTrailingFence(row)
+		if r.messages[i].Role != RoleUser || cut.Content != "" {
+			r.messages[i] = cut
 			continue
 		}
 		r.messages = slices.Delete(r.messages, i, i+1)
@@ -446,20 +449,101 @@ const CorrectionNoteTopic = "correction"
 // InjectContext's placement unchanged (a user message after an assistant tail, before the
 // Exchange's opening ask on a user tail).
 //
-// The note is fenced ahead of the tail's standing engine note on aheadOf when one stands there (so
-// a wrap-up directive stays last), else after everything the message holds. It is not idempotent on
+// A tail that is a user message past the frozen retry boundary holding a request-stamped engine note
+// (a note-only message ReplaceNoteOnTail appended after an assistant tail, such as the task list, or
+// a retry's correction a note was moved into — MoveNoteToRetryTail) takes the text inside that
+// message, as plain text ahead of its first such note, so the request carries one user message
+// holding the correction and the note rather than a second request-scoped message elsewhere.
+//
+// On a tool tail the note is fenced ahead of the tail's standing engine note on aheadOf when one
+// stands there (so a wrap-up directive stays last), else after everything the message holds. It is not idempotent on
 // topic: two corrections in one request both land, in call order. It is recorded at
 // MomentPreRequest, as ReplaceNoteOnTail records its note, so ContentBeforeRequestAdvice cuts at it
 // and a reader keying the tool result across Turns never reads the correction as part of the
 // result. It is request-scoped like InjectContext, and bumps the revision once.
 func (r *Request) InjectContextOnTail(text, aheadOf string) {
 	n := len(r.messages)
+	if r.retryTail() {
+		if row := r.messages[n-1].firstRequestNoteRow(); row >= 0 {
+			r.messages[n-1] = r.messages[n-1].withTextBeforeRow(row, text)
+			r.revision++
+			return
+		}
+	}
 	if n == 0 || r.messages[n-1].Role != RoleTool {
 		r.InjectContext(text)
 		return
 	}
 	r.messages[n-1] = r.messages[n-1].withRequestNote(CorrectionNoteTopic, text, aheadOf)
 	r.revision++
+}
+
+// MoveNoteToRetryTail moves the request's engine note on topic into the user message that ends the
+// retry exchange, when the request has one: a user message past the frozen retry boundary — the
+// correction InjectContext appended after a superseded assistant message, or a note-only message
+// ReplaceNoteOnTail appended there. The note is cut from wherever the request stamped it (dropped
+// whole from a user message it alone filled) and rendered from text after everything the tail
+// message holds, recorded at MomentPreRequest as ReplaceNoteOnTail records it. It is the placement
+// for a note the request carries on every attempt, such as the task list (internal/agent): a retry
+// that appends a superseded assistant message and its correction keeps that note where the model
+// reads last — one request-scoped user message holding the correction and the note — rather than
+// behind the superseded reply.
+//
+// It reports whether the note rides the tail message. It does nothing and reports false when the
+// request carries no note on topic (nothing to move) or its tail is not such a message; a tail
+// already holding the note is left as it is and reports true. A move bumps the revision once.
+func (r *Request) MoveNoteToRetryTail(topic, text string) bool {
+	if !r.retryTail() || !slices.ContainsFunc(r.messages, func(m Message) bool { return m.requestNoteRow(topic) >= 0 }) {
+		return false
+	}
+	if r.messages[len(r.messages)-1].requestNoteRow(topic) >= 0 {
+		return true
+	}
+	r.dropRequestNote(topic)
+	n := len(r.messages)
+	r.messages[n-1] = r.messages[n-1].withRequestNote(topic, text, "")
+	r.revision++
+	return true
+}
+
+// retryTail reports whether the request ends in a user message past its frozen retry boundary
+// (committedLen): a message the request appended after an assistant message on its own behalf — a
+// retry's correction or a note-only message — and never part of the history View() shows.
+func (r *Request) retryTail() bool {
+	n := len(r.messages)
+	return r.committedLen >= 0 && n > r.committedLen && r.messages[n-1].Role == RoleUser
+}
+
+// firstRequestNoteRow is the index of m's first ledger row for an engine note a request stamped on
+// itself (recorded at MomentPreRequest) whose fence still stands, or -1.
+func (m Message) firstRequestNoteRow() int {
+	return slices.IndexFunc(m.Advice, func(row AdviceSpan) bool {
+		return row.Topic != "" && row.Moment == MomentPreRequest && m.fenceStands(row)
+	})
+}
+
+// withTextBeforeRow returns a copy of m with text inserted where the fence of its ledger row at
+// index row opens — parted from content ahead of it by a blank line, so a second correction reads
+// as its own paragraph — and every row at or past that point moved with the bytes it fences. The
+// caller has checked that row's fence stands. The ledger is copied.
+func (m Message) withTextBeforeRow(row int, text string) Message {
+	at := m.Advice[row].Offset
+	if at > 0 {
+		text = fenceSeparator + text
+	}
+	ledger := make([]AdviceSpan, len(m.Advice))
+	for i, other := range m.Advice {
+		if other.Offset >= at {
+			other.Offset += len(text)
+			if other.Leading {
+				other.End += len(text)
+			}
+		}
+		ledger[i] = other
+	}
+	m.Content = m.Content[:at] + text + m.Content[at:]
+	m.Advice = ledger
+	return m
 }
 
 // insertBeforeOpening inserts msg immediately before the message that opens the current Exchange

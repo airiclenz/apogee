@@ -18,6 +18,9 @@ package agent
 // put something in the message and never on its own. standingSystem takes the empty check on the
 // configured rows BEFORE any ride-along row renders, which is what keeps the documented "delete it
 // to send no system prompt" configuration byte-identical on the wire, and with it the Bypass floor.
+// Under `stable-system-message` the task list is not a ride-along part (ADR 0023 amendment of
+// 2026-12-12): its row renders "" and the list rides the request's tail whether or not anything
+// seeds (tasklistblock.go), so a session with no prompt and no context files carries it there.
 //
 // POSITION (F-19, orientation.go). Every engine-owned block precedes the workspace blocks: those are
 // repo-controlled text, so nothing a repo ships can be read as preceding — and thereby overriding —
@@ -83,9 +86,15 @@ func standingBlocks() []standingBlock {
 
 // standingRender is one standingBlocks row together with what it rendered for this Agent — the
 // unit standingSystem joins and ContextCost counts.
+//
+// onTail marks the one render that is not a row of the system message: the task list as the
+// request's tail carries it under `stable-system-message` (taskListNote). joinStanding leaves it out
+// of the seeded message, while ContextCost and the Budget's measure (standingMeasured) count it, so
+// the list's bytes are reported and reserved wherever they ride.
 type standingRender struct {
 	name     string
 	rendered string
+	onTail   bool
 }
 
 // standingRenders renders the table for this Agent under the RIDE-ALONG rule above — the two
@@ -94,10 +103,24 @@ type standingRender struct {
 // nothing seeds. It is the ONE walk of the table: standingSystem (loop.go) joins its non-empty
 // renders into the seeded message and ContextCost (contextcost.go) counts them piece by piece,
 // so the two cannot disagree on which blocks a request carries.
+//
+// Under `stable-system-message` a non-empty task list is appended after the table's rows as the one
+// onTail render (taskListNote) — seeded or not, since the tail list rides along with nothing — so
+// the list's bytes are counted where the request now carries them.
 func (a *Agent) standingRenders() []standingRender {
 	if a.onStandingRender != nil {
 		a.onStandingRender()
 	}
+	rendered := a.tableRenders()
+	if list, ok := a.taskListNote(); ok {
+		rendered = append(rendered, standingRender{name: taskListNoteTopic, rendered: list, onTail: true})
+	}
+	return rendered
+}
+
+// tableRenders renders the standingBlocks table under the RIDE-ALONG rule — standingRenders' walk
+// of the rows alone, nil when nothing seeds.
+func (a *Agent) tableRenders() []standingRender {
 	rows := standingBlocks()
 	rendered := make([]standingRender, len(rows))
 	seeded := false

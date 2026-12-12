@@ -393,3 +393,37 @@ func TestTurnEndEmitsContextCostEvent(t *testing.T) {
 		})
 	}
 }
+
+// With `stable-system-message` on, the task list leaves the system message but not the report: its
+// bytes are a `task list` row after the standing rows, the seed no longer holds them, and the
+// Budget's measure of the standing content is what it is with the key off, so the room the list
+// takes is still reserved.
+func TestContextCostCountsTheTailTaskListUnderStableSystem(t *testing.T) {
+	t.Parallel()
+
+	off := newProfileAgent(t, contextCostConfig(t, &recordingSink{}), echoResponder(t, "ok"))
+	onCfg := contextCostConfig(t, &recordingSink{})
+	onCfg.StableSystemMessage = true
+	on := newProfileAgent(t, onCfg, echoResponder(t, "ok"))
+	writeTaskList(t, off, taskListItems)
+	writeTaskList(t, on, taskListItems)
+
+	report := on.ContextCost()
+
+	want := []string{"prompt", "orientation", "context files", taskListNoteTopic, contextCostToolMenu}
+	if got := rowNames(report); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("rows = %v, want %v (the standing rows, the tail list, then the tool menu)", got, want)
+	}
+	if got, _ := rowBytes(report, taskListNoteTopic); got != len(on.tasks.Render()) {
+		t.Errorf("task list row = %d bytes, want the list's render %d", got, len(on.tasks.Render()))
+	}
+	if strings.Contains(on.standingSystem(), TaskListFence) {
+		t.Errorf("the seeded system content carries the list with the key on:\n%q", on.standingSystem())
+	}
+	if got, want := on.standingMeasured(on.standingRenders()), off.standingMeasured(off.standingRenders()); got != want {
+		t.Errorf("standing measure with the key on = %+v, want the key-off measure %+v", got, want)
+	}
+	if got, want := report.Bytes, off.ContextCost().Bytes; got != want {
+		t.Errorf("report with the key on = %d bytes, want the key-off report's %d — the list moved, it did not vanish", got, want)
+	}
+}

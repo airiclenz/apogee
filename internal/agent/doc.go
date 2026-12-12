@@ -189,7 +189,8 @@
 // engine-owned block a DELEGATED agent additionally carries between the two — what its final
 // reply is for — and the forgery fence that keeps a repo file from spelling it.
 // tasklistblock.go is the last engine-owned block on that message: the model's own checklist
-// (internal/tasklist), the one part of the standing content that changes within a session.
+// (internal/tasklist), the one part of the standing content that changes within a session —
+// carried on the request's tail instead under `stable-system-message`.
 //
 // And doc.go this map.
 package agent

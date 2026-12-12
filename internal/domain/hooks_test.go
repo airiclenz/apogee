@@ -172,6 +172,34 @@ func TestRequestInjectContextOnTail(t *testing.T) {
 			t.Errorf("messages = %+v, want InjectContext's placement %+v", got, want)
 		}
 	})
+
+	t.Run("joins a note-only message on an assistant tail, ahead of its note", func(t *testing.T) {
+		msgs := []Message{{Role: RoleSystem, Content: "base"}, {Role: RoleUser, Content: "go"}, {Role: RoleAssistant, Content: "partial"}}
+		r := NewRequest("m", msgs, nil, Budget{}, 0)
+		r.ReplaceNoteOnTail("task list", "[ ] fix it", "")
+		before := r.Revision()
+
+		r.InjectContextOnTail("first", "wrap-up")
+		r.InjectContextOnTail("second", "wrap-up")
+
+		got := r.State().Messages
+		if len(got) != 4 {
+			t.Fatalf("len = %d, want the one request-scoped user message after the assistant tail: %+v", len(got), got)
+		}
+		want := "first\n\nsecond" + RenderEngineNote("task list", "[ ] fix it")
+		if tail := got[3]; tail.Role != RoleUser || tail.Content != want {
+			t.Errorf("tail = %+v, want one user message holding both corrections, then the note %q", tail, want)
+		}
+		if row := got[3].firstRequestNoteRow(); row < 0 || got[3].Advice[row].Offset != len("first\n\nsecond") {
+			t.Errorf("ledger = %+v, want the note's row moved past the corrections", got[3].Advice)
+		}
+		if n := r.View().Conversation().Len(); n != 3 {
+			t.Errorf("View holds %d messages, want 3 — the request-scoped message stays out of it", n)
+		}
+		if r.Revision() != before+2 {
+			t.Errorf("revision = %d, want one bump per correction (%d)", r.Revision(), before+2)
+		}
+	})
 }
 
 // equalContents reports whether two message lists agree on every role and content.

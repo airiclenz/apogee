@@ -310,6 +310,101 @@ func TestRequestReplaceNoteOnTail_PlacesTheNoteByTailRole(t *testing.T) {
 	})
 }
 
+// MoveNoteToRetryTail carries a request note into the user message that ends a retry exchange: cut
+// from the tool result it rode, rendered after the correction, and moved again — leaving the earlier
+// correction in place — when a second retry appends its own exchange.
+func TestRequestMoveNoteToRetryTail_FollowsTheRetryExchange(t *testing.T) {
+	t.Parallel()
+
+	const (
+		topic = "task list"
+		list  = "[ ] fix the parser"
+	)
+	history := adviseTailHistory(RoleTool)
+	req := NewRequest("m", history, nil, Budget{}, 3)
+	req.ReplaceNoteOnTail(topic, list, "")
+
+	if req.MoveNoteToRetryTail(topic, list) {
+		t.Fatal("moved the note on a tool tail — only a retry exchange's user message takes it")
+	}
+
+	req.AppendSupersededAssistant("draft one", nil)
+	req.InjectContext("fix one")
+	before := req.Revision()
+	if !req.MoveNoteToRetryTail(topic, list) {
+		t.Fatal("did not move the note onto the retry exchange's correction")
+	}
+	msgs := req.State().Messages
+	if got := msgs[len(history)-1].Content; got != history[len(history)-1].Content {
+		t.Errorf("tool result = %q, want the note cut from it", got)
+	}
+	if want := "fix one" + RenderEngineNote(topic, list); msgs[len(msgs)-1].Content != want {
+		t.Errorf("tail = %q, want the correction then the note %q", msgs[len(msgs)-1].Content, want)
+	}
+	assertLedgerStands(t, msgs[len(msgs)-1])
+	if req.Revision() != before+1 {
+		t.Errorf("revision = %d, want %d", req.Revision(), before+1)
+	}
+	if !req.MoveNoteToRetryTail(topic, list) || req.Revision() != before+1 {
+		t.Errorf("a tail already holding the note was moved again (revision %d)", req.Revision())
+	}
+
+	req.AppendSupersededAssistant("draft two", nil)
+	req.InjectContext("fix two")
+	req.MoveNoteToRetryTail(topic, list)
+	msgs = req.State().Messages
+	if got := msgs[len(msgs)-3].Content; got != "fix one" {
+		t.Errorf("first correction = %q, want it kept without the note", got)
+	}
+	if want := "fix two" + RenderEngineNote(topic, list); msgs[len(msgs)-1].Content != want {
+		t.Errorf("tail = %q, want the newest correction then the note %q", msgs[len(msgs)-1].Content, want)
+	}
+	if n := req.View().Conversation().Len(); n != len(history) {
+		t.Errorf("View holds %d messages, want %d — the retry exchange stays out of it", n, len(history))
+	}
+}
+
+// MoveNoteToRetryTail moves nothing when the request carries no note on the topic, so a key flipped
+// between the build and the retry cannot add a list the system message already carries.
+func TestRequestMoveNoteToRetryTail_NoNoteNoMove(t *testing.T) {
+	t.Parallel()
+
+	req := NewRequest("m", adviseTailHistory(RoleTool), nil, Budget{}, 3)
+	req.AppendSupersededAssistant("draft", nil)
+	req.InjectContext("fix it")
+	before := req.Revision()
+
+	if req.MoveNoteToRetryTail("task list", "[ ] fix the parser") || req.Revision() != before {
+		t.Errorf("moved a note the request never carried (revision %d, want %d)", req.Revision(), before)
+	}
+}
+
+// Replacing a note that shares a user message with another keeps the other: only a message the note
+// alone filled is dropped whole.
+func TestRequestReplaceNoteOnTail_KeepsWhatSharesItsMessage(t *testing.T) {
+	t.Parallel()
+
+	req := NewRequest("m", adviseTailHistory(RoleAssistant), nil, Budget{}, 3)
+	req.ReplaceNoteOnTail(carryTopic, carryOld, "")
+	req.ReplaceNoteOnTail("task list", "[ ] fix the parser", "")
+	req.MoveNoteToRetryTail("task list", "[ ] fix the parser")
+
+	req.ReplaceNoteOnTail(carryTopic, carryNew, "")
+
+	msgs := req.State().Messages
+	var list, carry int
+	for _, m := range msgs {
+		list += strings.Count(m.Content, EngineNoteFencePrefix+"task list]")
+		carry += strings.Count(m.Content, EngineNoteFencePrefix+carryTopic+"]")
+		if strings.Contains(m.Content, carryOld) {
+			t.Errorf("the replaced carry survives: %q", m.Content)
+		}
+	}
+	if list != 1 || carry != 1 {
+		t.Errorf("request carries %d task-list and %d carry notes, want one of each: %+v", list, carry, msgs)
+	}
+}
+
 // A second call replaces the first note wherever it landed — the same tail role, or a tail that
 // has moved since — so the request carries exactly one note on the topic, the newest.
 func TestRequestReplaceNoteOnTail_KeepsOnlyTheNewestNote(t *testing.T) {

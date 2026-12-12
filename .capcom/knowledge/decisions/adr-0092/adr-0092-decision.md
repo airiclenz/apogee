@@ -51,6 +51,11 @@ produced a reply and a later request, whatever caused it. The sources known toda
 churn, not removed:
 
 - the standing task-list block, which changes after a `task_list` call;
+
+  > **Amended 2026-12-12 (bench-efficiency plan, item 6).** With the `stable-system-message` key on
+  > (and Bypass off) the task list leaves the system message for the request's tail — an engine note
+  > on the newest tool result, or a request-scoped user message — so a `task_list` call no longer
+  > changes `system`; it still changes the tail message that carries it (`adr-0072-amend-1212`).
 - the orientation block, and the tool menu a mode change filters;
 - the tail notes (`Request.NoteOnTail`);
 - pruning and tool-result capping (`floor.CapToolResults` is one example);
