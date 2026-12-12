@@ -737,8 +737,9 @@ const (
 	AllowRuleMCPServer AllowRuleKind = "mcp-servers"
 )
 
-// AllowRuleLayer is the config file an AllowRule came from — what the transcript names when the
-// rule answers a call ("allowed by project rule `go test`").
+// AllowRuleLayer is where an AllowRule came from — a config file, or apogee itself for a built-in
+// rule — and what the transcript names when the rule answers a call ("allowed by project rule `go
+// test`").
 type AllowRuleLayer string
 
 const (
@@ -747,7 +748,24 @@ const (
 	// AllowRuleProject is a rule from the Project config, live only while its exact text is
 	// adopted (ADR 0096 §4).
 	AllowRuleProject AllowRuleLayer = "project"
+	// AllowRuleBuiltIn is a rule apogee itself ships (BuiltInAllowRules), live while the global
+	// `builtin-allow-rules` key leaves it on (ADR 0115). Its text names the rule; what it covers is
+	// a stricter match the engine owns, never the word prefix a user rule's text is read as.
+	AllowRuleBuiltIn AllowRuleLayer = "built-in"
 )
+
+// BuiltInGitFetchRule is the text of the built-in rule that answers a plain `git fetch` of a
+// remote the repository configures (ADR 0115).
+const BuiltInGitFetchRule = "git fetch"
+
+// BuiltInAllowRules is every Allow rule apogee ships, each of layer AllowRuleBuiltIn, in the order
+// a surface lists them: the one table the engine's matcher and the settings rows read. Each call
+// returns a fresh slice the caller may keep.
+func BuiltInAllowRules() []AllowRule {
+	return []AllowRule{
+		{Kind: AllowRuleTerminal, Text: BuiltInGitFetchRule, Layer: AllowRuleBuiltIn},
+	}
+}
 
 // AllowRule is one effective Allow rule (Config.AllowRules): the family it answers for, its text
 // exactly as the file spells it — a word prefix for a terminal rule, a server alias for an MCP one

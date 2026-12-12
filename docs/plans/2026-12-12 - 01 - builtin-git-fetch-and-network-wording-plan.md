@@ -58,7 +58,12 @@ NOTES (2026-12-12): ADR 0115 decision 3 states that any leading `cd`, even one i
 - `grep -n 'ADR 0115' .capcom/knowledge/decisions/adr-0113.md .capcom/knowledge/decisions/adr-0096.md .capcom/knowledge/decisions/adr-0012.md` hits all three Status lines
 **Commit:** `docs(adr): record built-in Allow rules as ADR 0115`
 
-## 2. Cover an escalated `git fetch` with a built-in rule in the engine
+## 2. Cover an escalated `git fetch` with a built-in rule in the engine — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): internal/eventjson/decode.go left unchanged — allowRulesFrom (and encode.go) carry an AllowRule's layer as a plain string with no validation, so `built-in` already round-trips; internal/sidepanel names no layer.
+NOTES (2026-12-12): consequential edit — internal/agent/doc.go: made necessary by the new internal/agent/builtinrules.go (the package map names every file's role).
+NOTES (2026-12-12): the built-in matcher also refuses a remote name holding anything but ASCII letters, digits, `-`, `_` and `.` (or led by `-`/`.`), mirroring git's valid_remote_nick so a positional can only be read as a nickname; a configured remote with such a name asks. The step-aside match lower-cases the config key before matching gitconfigkeys.WriteViewSource (via security.GitCommandConfigName), erring towards asking.
+NOTES (2026-12-12): the shared reader readAllowLine (allowmatch.go) now owns the empty-line and empty-command refusals allowCandidates did in its loop; MatchAllowRules/SuggestAllowRules answers are unchanged.
 
 **What:** Recast at the regression check (2026-12-12).
 **Goal:** With the installed allow-rule set including the built-in rule (`domain.BuiltInAllowRules()`) and no user or project rules, an escalated (`unconfined: true`) `terminal` call `git fetch -q origin` in a repository with a configured `origin` is answered without asking the Approver; its `ApprovalEvent` carries `Decision: domain.ApprovalAllowedByRule` and one rule whose `String()` is ``built-in rule `git fetch` ``. Every form the header's Match and Step-aside calls exclude is not answered by the built-in rule (an escalated one in a repository with a transport-trust key is refused by the trust guard first; any other gate asks). With the installed set excluding the built-in rule, nothing changes.

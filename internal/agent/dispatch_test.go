@@ -3631,6 +3631,72 @@ func TestAllowRuleAnswersAnEscalatedCall(t *testing.T) {
 	}
 }
 
+// An escalated `git fetch` in confined Auto (ADR 0115): with the built-in rule installed it is
+// answered without asking and runs with no box, the decided event naming the built-in rule `git
+// fetch`; over a repo-local transport-trust key the Escalation trust guard refuses it before any
+// rule is read; and with the built-in rule left out of the set it asks as before.
+func TestBuiltInRuleAnswersAnEscalatedGitFetch(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		rules       []domain.AllowRule
+		extraConfig []string
+		wantAsked   int
+		wantRan     int
+		wantByRule  bool
+		wantRefuse  bool
+	}{
+		{
+			name: "the built-in rule runs it unboxed", rules: domain.BuiltInAllowRules(),
+			wantAsked: 0, wantRan: 1, wantByRule: true,
+		},
+		{
+			name: "a local http.proxy is refused by the trust guard first", rules: domain.BuiltInAllowRules(),
+			extraConfig: []string{"http.proxy", trustProxy}, wantRefuse: true,
+		},
+		{
+			name: "a set without the built-in rule asks", rules: []domain.AllowRule{goTestRule},
+			wantAsked: 1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := newFetchWorkspace(t, tc.extraConfig...)
+			sink := &recordingSink{}
+			approver := &fakeApprover{decision: domain.ApprovalDeny}
+			ran := 0
+			confined := false
+			cfg := autoConfigWS(sink, &fakeConfiner{caps: capsBoth()}, true, root,
+				ruleTerminal{isPOSIX: true, root: root, ran: &ran, confined: &confined})
+			cfg.Approver = approver
+			cfg.AllowRules = tc.rules
+			a := newRuleAgent(t, cfg)
+
+			result, _ := prepareAndRun(a, terminalCall(t, "git fetch -q origin", "", true))
+
+			if approver.calls != tc.wantAsked || ran != tc.wantRan {
+				t.Fatalf("asked %d, ran %d — want asked %d, ran %d (result %q)",
+					approver.calls, ran, tc.wantAsked, tc.wantRan, result.Content)
+			}
+			if ran > 0 && confined {
+				t.Errorf("ran with a Confinement on ctx, want the escalated call unboxed")
+			}
+			if tc.wantByRule {
+				assertAnsweredBy(t, sink, builtInGitFetch)
+				if got := builtInGitFetch.String(); got != "built-in rule `git fetch`" {
+					t.Errorf("rule String() = %q, want built-in rule `git fetch`", got)
+				}
+			}
+			isRefused := result.IsError && strings.Contains(result.Content, "escalation trust guard")
+			if isRefused != tc.wantRefuse {
+				t.Errorf("refused by the trust guard = %v, want %v (result %q)", isRefused, tc.wantRefuse, result.Content)
+			}
+		})
+	}
+}
+
 // SetAllowRules reaches the whole tree: a sub-agent already running when the set lands answers its
 // next gate from the new rule.
 func TestAllowRuleSetReachesARunningSubAgent(t *testing.T) {

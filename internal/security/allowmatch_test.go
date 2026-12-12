@@ -451,3 +451,51 @@ func TestSuggestAllowRules(t *testing.T) {
 		})
 	}
 }
+
+// TestAllowCommandWords pins the exported word reader a built-in rule's stricter matcher builds
+// on: it returns every simple command's words in line order — a leading `cd` kept, a bare `$NAME`
+// kept as written — and refuses every line MatchAllowRules could never read, a workdir outside the
+// workspace and a non-POSIX shell included.
+func TestAllowCommandWords(t *testing.T) {
+	t.Parallel()
+
+	root := allowTestWorkspace(t)
+	cases := []struct {
+		name    string
+		command string
+		workdir string
+		isPOSIX bool
+		want    [][]string
+		wantOK  bool
+	}{
+		{name: "one command", command: "git fetch -q origin", isPOSIX: true,
+			want: [][]string{{"git", "fetch", "-q", "origin"}}, wantOK: true},
+		{name: "a leading cd is kept", command: "cd sub && git fetch origin", isPOSIX: true,
+			want: [][]string{{"cd", "sub"}, {"git", "fetch", "origin"}}, wantOK: true},
+		{name: "a second command is kept", command: "git fetch origin; rm -f x", isPOSIX: true,
+			want: [][]string{{"git", "fetch", "origin"}, {"rm", "-f", "x"}}, wantOK: true},
+		{name: "a bare variable is kept as written", command: "git fetch origin $X", isPOSIX: true,
+			want: [][]string{{"git", "fetch", "origin", "$X"}}, wantOK: true},
+		{name: "quotes are removed", command: "git fetch 'origin'", isPOSIX: true,
+			want: [][]string{{"git", "fetch", "origin"}}, wantOK: true},
+		{name: "an in-workspace workdir reads", command: "git fetch", workdir: "sub", isPOSIX: true,
+			want: [][]string{{"git", "fetch"}}, wantOK: true},
+		{name: "a substitution is refused", command: "git fetch $(echo origin)", isPOSIX: true},
+		{name: "a redirect is refused", command: "git fetch origin > log", isPOSIX: true},
+		{name: "an empty line is refused", command: "", isPOSIX: true},
+		{name: "a workdir outside the workspace is refused", command: "git fetch", workdir: "../outside", isPOSIX: true},
+		{name: "a non-POSIX shell is refused", command: "git fetch"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			site := AllowSite{Root: root, Workdir: tc.workdir, IsPOSIXShell: tc.isPOSIX}
+
+			got, ok := AllowCommandWords(tc.command, site)
+
+			if ok != tc.wantOK || !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("AllowCommandWords(%q) = %q, %v; want %q, %v", tc.command, got, ok, tc.want, tc.wantOK)
+			}
+		})
+	}
+}

@@ -310,7 +310,8 @@ type AllowRule = domain.AllowRule
 // AllowRuleKind is the tool family an AllowRule answers for.
 type AllowRuleKind = domain.AllowRuleKind
 
-// AllowRuleLayer is the config file an AllowRule came from: the global config or the Project config.
+// AllowRuleLayer is where an AllowRule came from: the global config, the Project config or apogee
+// itself (a built-in rule).
 type AllowRuleLayer = domain.AllowRuleLayer
 
 // Proposal is one granting entry of a Project config the user rules on — an Allow rule, a repo MCP
@@ -344,6 +345,7 @@ const (
 	AllowRuleMCPServer = domain.AllowRuleMCPServer
 	AllowRuleGlobal    = domain.AllowRuleGlobal
 	AllowRuleProject   = domain.AllowRuleProject
+	AllowRuleBuiltIn   = domain.AllowRuleBuiltIn
 )
 
 // ContextFilesReport is what a session's workspace context files (Config.ContextFiles)

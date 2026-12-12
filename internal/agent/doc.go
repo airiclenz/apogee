@@ -99,7 +99,10 @@
 // escalationguard.go is its twin for an escalated terminal call that runs git at all
 // (ADR 0113 decision 8, adr-0113-amend-1210): the trust guard that reads the repository's own
 // config at the call's workdir and refuses — before any gate — a line that moves first, a config
-// it could not read, or a repo-local transport-trust key.
+// it could not read, or a repo-local transport-trust key. builtinrules.go is the stricter matcher
+// a built-in Allow rule (ADR 0115) covers a gated `terminal` line by — the built-in `git fetch`
+// rule's words, configured remote and step-aside keys, read through the same repo-local config
+// read.
 // treesnapshot.go is the
 // tracked-file mutation floor around subprocess calls — the git-status snapshots taken before
 // and after each run and the warning line naming what changed (always on, ADR 0006 class).

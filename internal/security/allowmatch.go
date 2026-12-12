@@ -200,27 +200,14 @@ const shellExpansionChars = "$*?[]{}~"
 // to the next command by `&&`, every separator from the start of the line up to and including
 // the one after the last `cd` is `&&`: the `cd`s either all succeed in turn or the line stops.
 func allowCandidates(command string, site AllowSite) ([][]string, bool) {
-	if !site.IsPOSIXShell {
+	commands, separators, ok := readAllowLine(command, site)
+	if !ok {
 		return nil, false
-	}
-	if site.Workdir != "" && !isWorkdirInRoot(site) {
-		return nil, false
-	}
-	scanned, separators, isMatchable := scanMatchableShellLine(command)
-	if !isMatchable {
-		return nil, false
-	}
-	commands := splitSimpleCommands(command, workDir{})
-	if !isSameWordList(commands, scanned) {
-		return nil, false // the tokenizer read the line differently from the allowlist
 	}
 	var candidates [][]string
 	var cdDir string          // the physical directory the line's `cd`s have reached; "" before the first
 	isPastLeadingCds := false // a command other than `cd` has been seen: no `cd` may follow it
 	for i, cmd := range commands {
-		if len(cmd.words) == 0 {
-			return nil, false
-		}
 		leader := cmd.words[0]
 		if isPrefixAssignment(leader) || allowReservedWords[leader] || allowAskBuiltins[leader] ||
 			wrapperLeaders[path.Base(leader)] || allowWrapperLeaders[path.Base(leader)] {
@@ -245,6 +232,55 @@ func allowCandidates(command string, site AllowSite) ([][]string, bool) {
 		candidates = append(candidates, cmd.words)
 	}
 	return candidates, len(candidates) > 0
+}
+
+// AllowCommandWords reads a `terminal` command line the way MatchAllowRules does before it holds
+// any rule against it, and returns the words of every simple command in line order — a leading
+// `cd` included, nothing set aside and no leader judged. It reports false whenever
+// MatchAllowRules could never match the line at all: a non-POSIX shell, a non-empty site workdir
+// that is not an existing directory inside the root (ADR 0114 decision 5), a construct outside
+// the allowlist (scanMatchableShellLine), a line the tokenizer reads differently from the
+// allowlist, no command, or a command with no word. It is the one shell reader a stricter matcher
+// (a built-in Allow rule's) builds on, so that matcher never parses a line a second way.
+func AllowCommandWords(command string, site AllowSite) ([][]string, bool) {
+	commands, _, ok := readAllowLine(command, site)
+	if !ok {
+		return nil, false
+	}
+	words := make([][]string, len(commands))
+	for i, cmd := range commands {
+		words[i] = cmd.words
+	}
+	return words, true
+}
+
+// readAllowLine is the reading AllowCommandWords and allowCandidates share: the line's simple
+// commands, each holding at least one word, and the separators between them, or false when the
+// matcher cannot vouch for reading the line as the shell does (AllowCommandWords' reasons).
+func readAllowLine(command string, site AllowSite) ([]simpleCommand, []string, bool) {
+	if !site.IsPOSIXShell {
+		return nil, nil, false
+	}
+	if site.Workdir != "" && !isWorkdirInRoot(site) {
+		return nil, nil, false
+	}
+	scanned, separators, isMatchable := scanMatchableShellLine(command)
+	if !isMatchable {
+		return nil, nil, false
+	}
+	commands := splitSimpleCommands(command, workDir{})
+	if !isSameWordList(commands, scanned) {
+		return nil, nil, false // the tokenizer read the line differently from the allowlist
+	}
+	if len(commands) == 0 {
+		return nil, nil, false
+	}
+	for _, cmd := range commands {
+		if len(cmd.words) == 0 {
+			return nil, nil, false
+		}
+	}
+	return commands, separators, true
 }
 
 // allowedCdDestination resolves the `cd` whose words are words from the physical directory

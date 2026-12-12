@@ -1527,7 +1527,7 @@ func (a *Agent) approve(ctx context.Context, turn int, call domain.ToolCall, for
 		return false, nil, dispatchDone
 	}
 	if !force {
-		if covering := a.allowRulesCovering(call); len(covering) > 0 {
+		if covering := a.allowRulesCovering(ctx, call); len(covering) > 0 {
 			a.cfg.Events.Emit(domain.ApprovalEvent{
 				EventBase: a.base(turn),
 				Phase:     domain.ApprovalDecided,
@@ -1630,9 +1630,11 @@ type posixShellReporter interface {
 // alias (the mcpServerGrant marker, so a rule clears exactly the grain an allow-for-session would)
 // — for a repo-defined server, only a rule adopted in that project (ADR 0104 §10);
 // a `terminal` line by the rules the word-prefix matcher reports every simple command covered by,
-// read from the call's own command and workdir under the workspace root. Every other tool —
-// file edits included — and an unknown one are answered by no rule.
-func (a *Agent) allowRulesCovering(call domain.ToolCall) []domain.AllowRule {
+// read from the call's own command and workdir under the workspace root, and — only when no user
+// or project rule covers it — by a built-in rule's stricter matcher (builtInRuleCovering, ADR
+// 0115), which may read the repository's git config under ctx. Every other tool — file edits
+// included — and an unknown one are answered by no rule.
+func (a *Agent) allowRulesCovering(ctx context.Context, call domain.ToolCall) []domain.AllowRule {
 	rules := treeAllowRules(a.cfg.Approver).load()
 	if len(rules) == 0 {
 		return nil
@@ -1656,7 +1658,10 @@ func (a *Agent) allowRulesCovering(call domain.ToolCall) []domain.AllowRule {
 		return nil
 	}
 	site := security.AllowSite{Root: a.cfg.WorkspaceDir, Workdir: args.Workdir, IsPOSIXShell: shell.POSIXShell()}
-	return terminalRulesCovering(rules, args.Command, site)
+	if covering := terminalRulesCovering(rules, args.Command, site); len(covering) > 0 {
+		return covering
+	}
+	return a.builtInRuleCovering(ctx, rules, args.Command, site)
 }
 
 // mcpRuleCovering is the first MCP rule naming alias, or nil. An unnamed server's empty alias
@@ -1676,13 +1681,16 @@ func mcpRuleCovering(rules []domain.AllowRule, alias string, project bool) []dom
 	return nil
 }
 
-// terminalRulesCovering is the terminal rules that cover every simple command of command at site,
-// in first-use order, or nil when the line asks (security.MatchAllowRules).
+// terminalRulesCovering is the user's and the project's terminal rules that cover every simple
+// command of command at site, in first-use order, or nil when the line asks
+// (security.MatchAllowRules). A built-in rule never reaches the word-prefix matcher: its text only
+// names it, and only its own stricter matcher may cover a line (builtInRuleCovering) — read as a
+// prefix, `git fetch` would cover `git fetch <url>`.
 func terminalRulesCovering(rules []domain.AllowRule, command string, site security.AllowSite) []domain.AllowRule {
 	terminal := make([]domain.AllowRule, 0, len(rules))
 	texts := make([]string, 0, len(rules))
 	for _, r := range rules {
-		if r.Kind == domain.AllowRuleTerminal {
+		if r.Kind == domain.AllowRuleTerminal && r.Layer != domain.AllowRuleBuiltIn {
 			terminal = append(terminal, r)
 			texts = append(texts, r.Text)
 		}
