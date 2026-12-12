@@ -3,6 +3,7 @@ title: The model escalates curl and other network-only commands out of the sandb
 status: open
 type: bug
 priority: 2
+deps: [network-escalation-bench-arm]
 plan: 2026-12-12 - 01 - builtin-git-fetch-and-network-wording-plan.md
 created: 2026-12-12T14:12:55Z
 ---
@@ -40,3 +41,7 @@ it: the risk is a model that stops escalating `git push` and fails on the creden
 - The `unconfined` description (or another model-facing text the escalation path already uses) tells the model the network is open inside the box, wherever that holds for the session's backend
 - A drift or unit test pins the wording to the backend's network claim, so a network-deny box is never described as open
 - A bench comparison (apogee-sim) against the current wording shows fewer escalations of network-only commands and no drop in legitimate `git push`/`fetch` escalations
+
+## Log
+
+- 2026-12-12 Airic Lenz: The unconfined wording shipped in "fix(tools): say the network is open inside the box in the unconfined description" (plan 2026-12-12 - 01, item 8). The bench comparison this issue's Acceptance asks for is filed as network-escalation-bench-arm; this issue depends on it and stays open until the arm reports.

@@ -215,7 +215,7 @@ NOTES (2026-12-12): no domain test was added for `ConfinementBox.NetworkOpen` (t
 - `capcom check` reports no problems
 **Commit:** `fix(tools): say the network is open inside the box in the unconfined description`
 
-## 9. File the network-escalation bench arm
+## 9. File the network-escalation bench arm — ✅ DONE (2026-12-12)
 
 **What:**
 **Goal:** An open capcom issue `network-escalation-bench-arm` describes the apogee-sim arm comparing the item-8 wording against the base wording in confined Auto (a curl-only check task and a credentialed `git push`/`fetch` task), with an Acceptance of fewer `unconfined: true` network-only calls and no drop in `git push`/`fetch` escalations; `needless-network-escalation` depends on it and carries a log entry naming item 8's commit wording and the arm.
