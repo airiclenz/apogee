@@ -239,6 +239,14 @@ func TestRequestNoteOnTail(t *testing.T) {
 		if len(tail.Advice) != 1 || tail.Advice[0].Topic != "wrap-up" {
 			t.Errorf("tail ledger = %+v, want the one wrap-up row", tail.Advice)
 		}
+		// The note rides this request alone, so it is recorded at MomentPreRequest and the result
+		// key's cut stops at it: the tool-loop breaker reads the result, not the note.
+		if len(tail.Advice) == 1 && tail.Advice[0].Moment != MomentPreRequest {
+			t.Errorf("note Moment = %q, want %q — a request-scoped note", tail.Advice[0].Moment, MomentPreRequest)
+		}
+		if got := tail.ContentBeforeRequestAdvice(); got != "package main" {
+			t.Errorf("ContentBeforeRequestAdvice = %q, want the result alone %q", got, "package main")
+		}
 		for _, m := range msgs[:len(msgs)-1] {
 			if strings.Contains(m.Content, EngineNoteFencePrefix) {
 				t.Errorf("a non-tail message carries the note: %q", m.Content)

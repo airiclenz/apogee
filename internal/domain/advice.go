@@ -56,8 +56,8 @@ import (
 // directive, its step-, token- and time-budget notices (internal/agent, stepnotice.go) or the cut
 // a settled Exchange marks on its last tool result (internal/agent, turn.go). No Reaction
 // produced it, so Reaction and Turn are zero on that row and Origin is OriginEngine; Moment is zero
-// too, except on a note a request stamped on itself (Request.ReplaceNoteOnTail), which records
-// MomentPreRequest so the result key's cut finds it (ContentBeforeRequestAdvice). The fence it
+// too, except on a note a request stamped on itself (Request.NoteOnTail, Request.ReplaceNoteOnTail,
+// Request.InjectContextOnTail), which records MomentPreRequest so the result key's cut finds it (ContentBeforeRequestAdvice). The fence it
 // records is RenderEngineNote's, whose header names the topic, never a Reaction id. It shares the ledger so the one strip (recordContent) and the one
 // staleness guard (dropStaleAdvice) cover everything a message carries past its own content.
 type AdviceSpan struct {

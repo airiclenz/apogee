@@ -1557,6 +1557,8 @@ func requestMessages(standing string, conv []domain.Message) []domain.Message {
 // which delegates faulted or wrote their file; the trigger (two or more delegations, or any
 // that did not complete) is the ledger's own (delegationLedger.note). Structural like the
 // directive: no key, no Reaction, on under Bypass, and the system copy is the same fallback.
+// Both notes ride this request alone, so NoteOnTail records them at MomentPreRequest and the
+// tool-loop breaker's result key stops at them, as it does at the task list.
 //
 // The deferred corrections are stamped last, through injectCorrection: under
 // `stable-system-message` a correction on a tool-result tail is fenced ahead of the wrap-up

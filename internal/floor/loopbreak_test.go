@@ -355,6 +355,44 @@ func TestToolLoopBreakOnAnAlternatingRepeatUnderARequestStampedNote(t *testing.T
 	}
 }
 
+// The engine's own per-request tail notes — the delegation ledger and the wrap-up directive
+// (Request.NoteOnTail, stamped by internal/agent's stampRequestTail) — ride the request alone, never
+// the committed copy of the result, so with no other request-stamped note ahead of them the result
+// key must still stop at them and the alternation close on the bytes ahead.
+func TestToolLoopBreakOnAnAlternatingRepeatUnderATailNote(t *testing.T) {
+	t.Parallel()
+
+	notes := map[string][]string{
+		"delegations":          {"delegations"},
+		"wrap-up":              {"wrap-up"},
+		"delegations, wrap-up": {"delegations", "wrap-up"},
+	}
+	for name, topics := range notes {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			taskList := domaintest.Call("t", "task_list", map[string]string{})
+			noop := domaintest.Call("s", "sub_agent", map[string]string{"task": "noop"})
+			history := alternationHistory(taskList, noop, [2]string{"1. [ ] finish", "1. [ ] finish"})
+			req := domain.NewRequest("m", history, nil, domain.Budget{}, 0)
+			for _, topic := range topics {
+				if !req.NoteOnTail(topic, "a note the engine stamps on this request") {
+					t.Fatalf("NoteOnTail(%q) = false on the alternation's tool-result tail", topic)
+				}
+			}
+
+			directive, ok := ToolLoopBreak(domain.NewResponse("", "", []domain.ToolCall{noop}, domain.FinishToolCalls, req.View()))
+
+			if !ok {
+				t.Fatalf("ToolLoopBreak returned ok = false on an exact A-B-A-B alternation whose tail carries the %s note", name)
+			}
+			if !strings.Contains(directive, "sub_agent") {
+				t.Errorf("directive = %q, want the loop-breaking wording naming sub_agent", directive)
+			}
+		})
+	}
+}
+
 // The alternation rule needs the repeated pair's results to be byte-identical: a poll whose output
 // moves — console_read or read_file between other calls while a build runs (ADR 0059) — is
 // progress, not a loop, however identical its keys are.

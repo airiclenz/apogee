@@ -511,21 +511,27 @@ func TestRequestReplaceNoteOnTail_StaysAheadOfTheNamedNote(t *testing.T) {
 	}
 }
 
-// A note the request stamped on itself is cut off the result key (ContentBeforeRequestAdvice), as
-// request-tail advice is; an engine note recorded with no Moment (NoteOnTail) is not.
+// A note the request stamped on itself — ReplaceNoteOnTail's, and NoteOnTail's (the delegation
+// ledger, the wrap-up directive) — is cut off the result key (ContentBeforeRequestAdvice), as
+// request-tail advice is; an engine note committed with the message (Message.WithEngineNote, no
+// Moment) is not, since the committed copy of the result carries it too.
 func TestRequestReplaceNoteOnTail_CarryIsCutFromTheResultKey(t *testing.T) {
 	t.Parallel()
 
 	history := adviseTailHistory(RoleTool)
 	stamped := NewRequest("m", history, nil, Budget{}, 3)
 	stamped.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")
-	plain := NewRequest("m", history, nil, Budget{}, 3)
-	plain.NoteOnTail("wrap-up", "report back now")
+	tailNoted := NewRequest("m", history, nil, Budget{}, 3)
+	tailNoted.NoteOnTail("wrap-up", "report back now")
+	committed := history[2].WithEngineNote("step budget", "one step left")
 
 	if got := stamped.State().Messages[2].ContentBeforeRequestAdvice(); got != history[2].Content {
 		t.Errorf("ContentBeforeRequestAdvice = %q, want the committed result %q", got, history[2].Content)
 	}
-	if got, want := plain.State().Messages[2].ContentBeforeRequestAdvice(), plain.State().Messages[2].Content; got != want {
-		t.Errorf("ContentBeforeRequestAdvice = %q, want a NoteOnTail note kept %q", got, want)
+	if got := tailNoted.State().Messages[2].ContentBeforeRequestAdvice(); got != history[2].Content {
+		t.Errorf("ContentBeforeRequestAdvice = %q, want the committed result %q — a NoteOnTail note is cut", got, history[2].Content)
+	}
+	if got := committed.ContentBeforeRequestAdvice(); got != committed.Content {
+		t.Errorf("ContentBeforeRequestAdvice = %q, want a committed engine note kept %q", got, committed.Content)
 	}
 }

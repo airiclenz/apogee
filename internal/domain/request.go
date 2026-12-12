@@ -159,6 +159,11 @@ func (r *Request) AppendToSystem(marker, text string) (injected bool) {
 // the caller can fall back to AppendToSystem. Idempotent on topic: a tail already carrying a
 // note on topic is not noted twice and the revision is not bumped, yet true is still returned —
 // the note IS on the tail. A fresh note bumps the revision like every other mutation.
+//
+// The note rides the request alone, never the conversation it was built from, so it is recorded
+// at MomentPreRequest as ReplaceNoteOnTail records its note: ContentBeforeRequestAdvice cuts at
+// it, and a reader keying the tool result across Turns (the tool-loop breaker) never reads the
+// delegation ledger or the wrap-up directive as part of the result. The bytes are WithEngineNote's.
 func (r *Request) NoteOnTail(topic, text string) bool {
 	n := len(r.messages)
 	if n == 0 || r.messages[n-1].Role != RoleTool {
@@ -167,7 +172,7 @@ func (r *Request) NoteOnTail(topic, text string) bool {
 	if r.messages[n-1].hasEngineNote(topic) {
 		return true
 	}
-	r.messages[n-1] = r.messages[n-1].WithEngineNote(topic, text)
+	r.messages[n-1] = r.messages[n-1].withRequestNote(topic, text, "")
 	r.revision++
 	return true
 }
@@ -386,13 +391,14 @@ func (m Message) withFenceBeforeRow(row int, span AdviceSpan, fence string) Mess
 
 // ContentBeforeRequestAdvice is m's Content up to the first fence the request placed on it alone
 // — the request-tail advice fence Request.AdviseTail placed, or an engine note the request stamped
-// on itself (Request.ReplaceNoteOnTail, Request.InjectContextOnTail): the first trailing row at the pre-request or
+// on itself (Request.NoteOnTail, Request.ReplaceNoteOnTail, Request.InjectContextOnTail): the first trailing row at the pre-request or
 // post-response Moment whose fence still stands — or the whole Content when no such fence stands.
 // Everything else the content carries ahead of that fence (a post-tool-result trailer committed
 // with the result) is kept. It is what a reader comparing a tool result across Turns keys on
 // (internal/floor, computeToolResultKey): such a fence rides only the request's tail, never the
 // committed copy of the same result, so keying on it would make one result read as two. An engine
-// note recorded with no Moment (NoteOnTail, a note committed with the message) is not cut at.
+// note recorded with no Moment (Message.WithEngineNote, a note committed with the message, such as
+// a budget notice or a settled Exchange's cut) is not cut at: the committed copy carries it too.
 func (m Message) ContentBeforeRequestAdvice() string {
 	for _, row := range m.Advice {
 		if row.Leading || !requestTailMoment(row.Moment) {
