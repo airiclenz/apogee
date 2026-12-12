@@ -59,6 +59,12 @@ title: ADR 0113 decision
    outlasts its backstop refuses too, with a note saying why (fail closed). The guard reads the
    model's command line only; a script that runs git inside is what the user approved.
 
+   > **Amended 2026-12-12 (ADR 0114).** "The repository at the call's `workdir`" includes a
+   > `workdir` outside the workspace: an escalated call runs unconfined, so its `workdir` follows
+   > ADR 0114 decision 1 and may name any directory, and the guard reads the repository there.
+   > The inherited `GIT_DIR`, `GIT_WORK_TREE` and `GIT_COMMON_DIR` are read too
+   > (`adr-0113-amend-1210b`).
+
 9. **Confined calls fail fast and point at escalation.** Every confined spawn runs git with no
    askpass program (`GIT_ASKPASS` and `SSH_ASKPASS` set empty; git then skips `core.askPass` too),
    so a login nothing can answer in the box ends in seconds. When escalation is offered (decision

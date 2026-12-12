@@ -3774,6 +3774,19 @@ so a `/confine off` or `/confine on` shows up in the footer the moment it takes;
 lower rungs carry no word at all, because the flag is read by auto mode only. `/confine` is
 where it changes, and `/confine status` is the long form of the same fact.
 
+**Where a command may start follows the fence.** `terminal`, `console_open` and `python_exec` take
+an optional `workdir`, the directory the command starts in ([ADR 0114](../../.capcom/knowledge/decisions/adr-0114.md)).
+When the call runs unfenced — after `/confine off`, with `confine-to-workspace: false` or an
+`unconfined-hosts:` entry for this machine, as an approved call in `ask-before` or `allow-edits`
+or in an Auto that cannot fence, or as an approved [escalation](#one-call-may-leave-the-fence--escalation) —
+`workdir` may name any directory, a sibling repository beside the workspace included, just as a
+`cd` in the command could. When the call runs fenced, `workdir` must lie inside the workspace: a
+fenced call with a `workdir` outside it is refused before any approval prompt, so you are never
+asked to approve a call that could not run, and the refusal tells the model a route that works —
+for `terminal`, where escalation is offered, calling again with `unconfined: true` and a
+justification. A call an [Allow rule](#commands-that-run-without-asking--allow) would answer is
+not one you approved: with a `workdir` outside the workspace, it asks.
+
 ### One call may leave the fence — escalation
 
 Some commands need what the fence withholds: a `git push` or `fetch` with your login, a CLI that
@@ -3825,7 +3838,8 @@ one watching, when a rule answers. So before an escalated line that runs git at 
 prompt — any git command, not only `git push`, `fetch`, `pull`, `clone`, `ls-remote`,
 `remote update` or `submodule update`, since a repository's own alias (`alias.x = push`) can turn
 `git x` into a push — apogee reads the
-own config of the repository that git will use — the one at the call's `workdir`, or the one a
+own config of the repository that git will use — the one at the call's `workdir` (which may lie
+outside the workspace, a sibling repository say, since the call runs unfenced), or the one a
 `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` in the environment the run inherits names — and
 **refuses the call** — no prompt, no run — in three cases, each with a note to the model saying why:
 
@@ -4000,7 +4014,9 @@ ask. A shell builtin other than `cd`, `.`, `source`, `echo`, `pwd`, `true` and `
 `printf`, `export`, …) asks whatever rule names it. A `cd` counts as matched only at the very start
 of the line, with one plain relative folder (no `..`, `~` or `$`), joined to the next command by
 `&&` and landing in an existing folder inside the workspace: `cd .. && go test`, `cd x; go test`
-and `go vet && cd x && go test` ask, and a line of nothing but `cd`s matches no rule. There are no
+and `go vet && cd x && go test` ask, and a line of nothing but `cd`s matches no rule. A rule
+matches only a call whose `workdir` is empty or lies inside the workspace; a call with a `workdir`
+anywhere else asks, since a rule cannot vouch for a directory you never saw. There are no
 wildcards, and no rule applies on Windows `cmd`. File edits get no rules — `allow-edits` is that
 choice. A rule answers only the ordinary prompt — ask-before's, allow-edits', auto's for a call
 it cannot confine, and auto's for a call the model asked to run outside the fence (an

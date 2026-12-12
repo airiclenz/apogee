@@ -36,7 +36,11 @@
 - Any change to `security.ResolveInRoot` or the `ErrPathEscape` sentence.
 - Path fencing of the file tools (read/write/edit), which this plan does not touch.
 
-## 1. Record the workdir rule as ADR 0114
+## 1. Record the workdir rule as ADR 0114 — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): ADR 0114 carries a fourth child, `adr-0114-rejected`, beside context/decision/consequences, matching adr-0113's actual shape (it has a rejected section too).
+NOTES (2026-12-12): ADR 0113 got both blockquotes the guard names — under amend-1210b's bold "workdir the terminal tool resolves" paragraph and under decision 8 — and its Status line names ADR 0114 for both; the reading-order sentence is unchanged (blockquotes are not child Notes).
+NOTES (2026-12-12): no sentence in docs/manual/ stated where a `workdir` may point (grep found only the escalation trust-check lines), so configuration.md gains one paragraph stating the rule (before "One call may leave the fence"), a clause in the trust check that the `workdir` may be a sibling repository, and one sentence in the Allow-rules section that an out-of-root `workdir` asks; these describe the behaviour items 2-4 implement.
 
 **What:**
 **Goal:** A decision record `adr-0114` states that an exec tool's `workdir` follows the call's fence (anywhere unconfined, inside the workspace confined), names the three tools, says a confined call's out-of-root `workdir` is refused before the Approval gate, and says the Escalation trust guard reads the repository at an out-of-root `workdir`. ADR 0113's Status line names ADR 0114 as refining decision 8's workdir reading.
