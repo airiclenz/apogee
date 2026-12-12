@@ -58,6 +58,20 @@ func ResolveInRoot(input, root string) (string, error) {
 	return "", fmt.Errorf("%w: %q", ErrPathEscape, input)
 }
 
+// ResolveUnfenced resolves input (relative to root, or absolute) to a real path exactly as
+// ResolveInRoot does — the same volume anchoring, the same join, every symlink followed, a
+// not-yet-existing path resolved through its nearest existing ancestor — but with no containment
+// check: the result may lie anywhere. It is the resolution for a path that no fence binds, an
+// exec tool's `workdir` on a call that runs unconfined (ADR 0114), and never a substitute for
+// ResolveInRoot where a fence applies.
+func ResolveUnfenced(input, root string) string {
+	name := OnRootVolume(input, root)
+	if filepath.IsAbs(name) {
+		return EvalRealPath(filepath.Clean(name))
+	}
+	return EvalRealPath(filepath.Join(root, name))
+}
+
 // OnRootVolume returns input anchored on root's volume when input is rooted but names no volume:
 // `\x` or `/x` on Windows, which filepath.IsAbs reports as relative, so a plain Join would land
 // it INSIDE root (`C:\ws\x`) rather than at the `C:\x` the caller named. Such an input becomes

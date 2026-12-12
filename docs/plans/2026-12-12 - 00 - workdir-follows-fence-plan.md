@@ -56,7 +56,10 @@ NOTES (2026-12-12): no sentence in docs/manual/ stated where a `workdir` may poi
 - `capcom check` reports no problems.
 **Commit:** `docs(decisions): ADR 0114, an exec tool's workdir follows the call's fence`
 
-## 2. Resolve an unconfined call's workdir outside the workspace
+## 2. Resolve an unconfined call's workdir outside the workspace — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): deviation — internal/agent/testdata/contextcost.golden: the shared `workdir` description grows the Turn-1 tool menu by 128 bytes (terminal and python_exec are on the default menu; console_open is default-off), which TestContextCostGolden pins; the golden was regenerated with its documented `-update` flag after shortening the wording to the minimum that states the rule.
+NOTES (2026-12-12): the agent-level Allow-rule test lives in internal/agent/dispatch_test.go (TestAllowRuleAsksOnASiblingWorkdir), beside the matcher rows in allowmatch_test.go, since "ask-before … asks" is a dispatch outcome; escalationguard.go also gained compile-time assertions that *tools.Terminal is an escalationTarget and console_open / python_exec are workdirResolvers.
 
 **What:**
 Recast at the regression check (2026-12-12).

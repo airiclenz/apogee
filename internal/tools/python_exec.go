@@ -26,7 +26,7 @@ var pythonExecSpec = toolSpec{
   "required": ["code"],
   "properties": {
     "code": {"type": "string", "description": "The Python source to run. It is fed to the interpreter on standard input (a fresh interpreter per call). The workspace is not on sys.path: to import a project module, add it in the code (import sys; sys.path.append('.'))."},
-    "workdir": {"type": "string", "description": "Optional working directory (relative to the workspace root or absolute)"},
+    "workdir": {"type": "string", "description": "`+workdirDescription+`"},
     "timeout_seconds": {"type": "integer", "description": "Optional timeout in seconds (default %d, max %d)"}
   }
 }`,
@@ -235,7 +235,7 @@ type PythonExec struct {
 	host execHost
 }
 
-// NewPythonExec returns a python-exec tool whose working directory resolves within root and whose
+// NewPythonExec returns a python-exec tool whose working directory resolves against root and whose
 // interpreter environment drops the secretEnv variables on top of apogee's own credentials (nil ⇒
 // apogee's own alone — the scrub as it was before the host could name any). It runs on the real
 // operating system (defaultExecHost); builtinTools builds the five execution tools on one host
@@ -254,13 +254,20 @@ func newPythonExec(root string, secretEnv *domain.SecretEnv, host execHost) *Pyt
 // loop must gate/confine it rather than running it freely.
 func (t *PythonExec) ReadOnly() bool { return false }
 
+// ResolveWorkdir resolves a call's `workdir` in this tool's own root exactly as Execute does
+// (resolveWorkdir), confined or not as the caller says the call will run; a tool with no root is
+// an error (resolveToolWorkdir).
+func (t *PythonExec) ResolveWorkdir(workdir string, confined bool) (string, error) {
+	return resolveToolWorkdir(workdir, t.root, confined)
+}
+
 // Subprocess reports that python-exec launches an OS subprocess — the marker the disposition
 // keys on to confine it in Auto rather than gating it (domain.SubprocessTool).
 func (t *PythonExec) Subprocess() bool { return true }
 
 // Execute runs the script through a detected interpreter, honouring ctx cancellation and the
-// confinement handle the disposition installed (if any). A missing interpreter, an
-// out-of-root working directory, or a non-zero exit are surfaced as results; only ctx
+// confinement handle the disposition installed (if any). A missing interpreter, a confined
+// call's working directory outside the workspace, or a non-zero exit are surfaced as results; only ctx
 // cancellation or a confinement-unavailable demotion is a Go error.
 func (t *PythonExec) Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error) {
 	if err := ctx.Err(); err != nil {
@@ -275,9 +282,10 @@ func (t *PythonExec) Execute(ctx context.Context, call domain.ToolCall) (domain.
 		return errorResult(call.ID, "code is required"), nil
 	}
 
-	// The working directory is resolved before any candidate is probed, so an out-of-root
-	// workdir is refused with no subprocess — the version probe included — launched.
-	dir, err := resolveWorkdirInRoot(args.Workdir, t.root)
+	// The working directory is resolved before any candidate is probed, so a confined call's
+	// workdir outside the workspace is refused with no subprocess — the version probe included —
+	// launched (resolveWorkdir, ADR 0114).
+	dir, err := resolveWorkdir(args.Workdir, t.root, isConfinedCall(ctx))
 	if err != nil {
 		return errorResult(call.ID, err.Error()), nil
 	}

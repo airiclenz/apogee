@@ -15,6 +15,7 @@ import (
 
 	"github.com/airiclenz/apogee/internal/console"
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/security"
 )
 
 // consoleTestCtx returns a context carrying a fresh Console registry, closed when the test ends.
@@ -348,9 +349,16 @@ func TestConsoleOpen_RefusesAShellResolvingInsideTheWorkspace(t *testing.T) {
 	}
 }
 
+// TestConsoleOpen_WorkdirEscapeIsAnErrorResult pins the confined half of ADR 0114's workdir rule:
+// a call carrying a Confinement handle whose workdir escapes the root is refused as an error result
+// that opens with the ErrPathEscape sentence, and no Console is started.
 func TestConsoleOpen_WorkdirEscapeIsAnErrorResult(t *testing.T) {
 	t.Parallel()
-	ctx, _ := consoleTestCtx(t)
+	ctx, registry := consoleTestCtx(t)
+	ctx = domain.WithConfinement(ctx, domain.Confinement{
+		Confiner: &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+		Box:      domain.ConfinementBox{WorkspaceRoot: t.TempDir()},
+	})
 	call := domain.ToolCall{
 		ID:        "c1",
 		Tool:      "console_open",
@@ -362,8 +370,11 @@ func TestConsoleOpen_WorkdirEscapeIsAnErrorResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute err = %v, want nil", err)
 	}
-	if !res.IsError {
-		t.Errorf("result = %q, want a workdir escaping the root refused", res.Content)
+	if !res.IsError || !strings.HasPrefix(res.Content, security.ErrPathEscape.Error()) {
+		t.Errorf("result = %q (isError=%v), want a confined workdir escaping the root refused with the ErrPathEscape sentence", res.Content, res.IsError)
+	}
+	if ids := registry.OpenIDs(); len(ids) != 0 {
+		t.Errorf("OpenIDs() = %v, want none — a refused workdir must start nothing", ids)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/airiclenz/apogee/internal/gitconfigkeys"
 	"github.com/airiclenz/apogee/internal/gitexec"
 	"github.com/airiclenz/apogee/internal/security"
+	"github.com/airiclenz/apogee/internal/tools"
 )
 
 // The escalation trust guard (ADR 0113 decision 8, adr-0113-amend-1210): before an escalated
@@ -139,16 +140,34 @@ func (a *Agent) escalationTrustCheck(ctx context.Context, toolName, workdir stri
 	return escalationRefusal(fmt.Sprintf(escalationTrustKeysFormat, keys), keys), true
 }
 
-// escalationTarget is the optional interface a `terminal` tool resolves an escalated call's
-// workdir through ((*tools.Terminal).EscalationWorkdir): against the tool's OWN root, exactly as
-// its Execute will, so the guard reads the repository the command really runs in even where that
-// root and the Agent's WorkspaceDir differ. EscalationGitEnv states the GIT_DIR, GIT_WORK_TREE and
+// workdirResolver is the optional interface an execution tool (terminal, console_open,
+// python_exec) resolves a call's `workdir` through ((*tools.Terminal).ResolveWorkdir and its
+// siblings): against the tool's OWN root, exactly as its Execute will, confined or not as the
+// caller says the call will run (ADR 0114 — the workdir follows the call's fence: anywhere
+// unconfined, inside the workspace confined). A tool with no root answers an error.
+type workdirResolver interface {
+	ResolveWorkdir(workdir string, confined bool) (string, error)
+}
+
+// escalationTarget is the optional interface a `terminal` tool states for the Escalation trust
+// guard: its workdirResolver, through which the guard resolves an escalated call's workdir
+// unconfined (an approved escalation runs with no box, ADR 0113 decision 4), so it reads the
+// repository the command really runs in even where the tool's root and the Agent's WorkspaceDir
+// differ or the workdir leaves the workspace; and EscalationGitEnv, the GIT_DIR, GIT_WORK_TREE and
 // GIT_COMMON_DIR entries of the environment that run inherits, which point its git at another
 // repository than the workdir reaches.
 type escalationTarget interface {
-	EscalationWorkdir(workdir string) (string, error)
+	workdirResolver
 	EscalationGitEnv() []string
 }
+
+// The execution tools state these interfaces: a renamed method would otherwise drop the guard to
+// the workspace resolution without a word, so the compiler holds them to it.
+var (
+	_ escalationTarget = (*tools.Terminal)(nil)
+	_ workdirResolver  = (*tools.ConsoleOpen)(nil)
+	_ workdirResolver  = (*tools.PythonExec)(nil)
+)
 
 // escalationTargetOf reports the escalationTarget the tool named toolName states, if any.
 func (a *Agent) escalationTargetOf(toolName string) (escalationTarget, bool) {
@@ -172,14 +191,15 @@ func (a *Agent) escalationGitEnv(toolName string) []string {
 }
 
 // escalationWorkdir resolves the call's workdir the way the tool named toolName will run it: by
-// the tool's own resolution (escalationTarget) when it states one, otherwise in the workspace root
-// (an empty workdir is the root itself). Either way an unset root — an empty resolved directory,
-// which would read the process's own working directory — or a workdir outside the root is an
-// error, so the guard fails closed.
+// the tool's own unconfined resolution (escalationTarget) when it states one — an approved
+// escalation runs with no box, so its workdir may leave the workspace (ADR 0114) — otherwise in
+// the workspace root (an empty workdir is the root itself, and one that leaves the root is an
+// error there). Either way an unset root — an empty resolved directory, which would read the
+// process's own working directory — is an error, so the guard fails closed.
 func (a *Agent) escalationWorkdir(toolName, workdir string) (string, error) {
 	resolve := a.workspaceWorkdir
 	if target, ok := a.escalationTargetOf(toolName); ok {
-		resolve = target.EscalationWorkdir
+		resolve = func(workdir string) (string, error) { return target.ResolveWorkdir(workdir, false) }
 	}
 	dir, err := resolve(workdir)
 	if err != nil {

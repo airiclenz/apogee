@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -28,15 +27,16 @@ var terminalSpec = toolSpec{
 // fills and the plain variant leaves empty. The timeout_seconds description is RENDERED from
 // internal/subprocess's own constants, never restated by hand: the numbers the model is told are
 // the numbers the funnel actually applies, so a resized ceiling cannot leave the advertised one
-// behind. Keeping both variants in one literal is what keeps the plain schema byte-identical to
-// the one terminal published before escalation existed — it is prefill on every request of every
-// session outside confined Auto.
+// behind. The workdir description is the shared workdirDescription, the one wording of the
+// workdir rule (ADR 0114). Keeping both variants in one literal is what keeps the plain schema
+// identical with or without escalation — it is prefill on every request of every session outside
+// confined Auto, and it has moved once since escalation existed, for ADR 0114's workdir rule.
 const terminalSchemaTemplate = `{
   "type": "object",
   "required": ["command"],
   "properties": {
     "command": {"type": "string", "description": "The shell command line to run (POSIX sh on Unix, cmd on Windows). Supports pipes, redirection, and globs."},
-    "workdir": {"type": "string", "description": "Optional working directory (relative to the workspace root or absolute)"},
+    "workdir": {"type": "string", "description": "` + workdirDescription + `"},
     "timeout_seconds": {"type": "integer", "description": "Optional timeout in seconds (default %d, max %d)"}%s
   }
 }`
@@ -162,8 +162,9 @@ type terminalArgs struct {
 // (domain.SubprocessTool): the dispatch disposition runs it under Confiner.Confine in Auto
 // with confine-to-workspace on, and gates it through Approval when fs-confinement is
 // unavailable ("confine if you can, gate if you can't"). It is stateless across Turns
-// (ADR 0008) — a fresh process per call, no persistent shell — and is path-scoped to root
-// for its working directory. The command line runs in the operator's own environment, minus
+// (ADR 0008) — a fresh process per call, no persistent shell — and its working directory
+// follows the call's fence (resolveWorkdir, ADR 0114): anywhere when the call runs unconfined,
+// inside root when it runs confined. The command line runs in the operator's own environment, minus
 // apogee's own credentials and with its PATH scoped out of the workspace
 // (subprocessEnvScopedPath): a shell line the model chose has no use for the key apogee
 // authenticates to its inference server with, and must not resolve its programs out of the box
@@ -207,7 +208,7 @@ type Terminal struct {
 	host execHost
 }
 
-// NewTerminal returns a terminal tool whose working directory resolves within root and whose
+// NewTerminal returns a terminal tool whose working directory resolves against root and whose
 // child environment drops the secretEnv variables on top of apogee's own credentials (nil ⇒
 // apogee's own alone — the scrub as it was before the host could name any). It runs on the real
 // operating system (defaultExecHost); builtinTools builds the five execution tools on one host
@@ -238,15 +239,14 @@ func (t *Terminal) POSIXShell() bool {
 	return t.host.shell.CommandLine("") == ""
 }
 
-// EscalationWorkdir resolves an escalated call's `workdir` in this tool's own root exactly as
-// Execute does (resolveWorkdirInRoot — an empty workdir is the root itself), so the Escalation
-// trust guard reads the repository the command will really run in. A tool with no root is an
-// error: the guard fails closed rather than read the process's own working directory.
-func (t *Terminal) EscalationWorkdir(workdir string) (string, error) {
-	if t.root == "" {
-		return "", errors.New("no workspace root is set")
-	}
-	return resolveWorkdirInRoot(workdir, t.root)
+// ResolveWorkdir resolves a call's `workdir` in this tool's own root exactly as Execute does
+// (resolveWorkdir — an empty workdir is the root itself), confined or not as the caller says the
+// call will run: the Escalation trust guard asks for the unconfined resolution, since an approved
+// escalation runs with no box (ADR 0113 decision 4), and reads the repository the command will
+// really run in. A tool with no root is an error: the caller fails closed rather than read the
+// process's own working directory.
+func (t *Terminal) ResolveWorkdir(workdir string, confined bool) (string, error) {
+	return resolveToolWorkdir(workdir, t.root, confined)
 }
 
 // EscalationGitEnv returns the git repository variables (security.GitRepositoryEnv: GIT_DIR,
@@ -285,9 +285,9 @@ func (t *Terminal) SchemaForEscalation(offered bool) json.RawMessage {
 
 // Execute runs the command line through the platform shell, honouring ctx cancellation and
 // the confinement handle the disposition installed (if any). A command line the target shell
-// could not parse (preflightCommandLine — POSIX sh only), a working directory that escapes
-// the root, or a non-zero exit are surfaced to the model as results; only ctx cancellation
-// or a confinement-unavailable demotion is a Go error.
+// could not parse (preflightCommandLine — POSIX sh only), a confined call's working directory
+// that resolves outside the workspace (resolveWorkdir), or a non-zero exit are surfaced to the
+// model as results; only ctx cancellation or a confinement-unavailable demotion is a Go error.
 func (t *Terminal) Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.ToolResult{}, err
@@ -309,7 +309,7 @@ func (t *Terminal) Execute(ctx context.Context, call domain.ToolCall) (domain.To
 		return errorResult(call.ID, "could not parse command line: "+err.Error()), nil
 	}
 
-	dir, err := resolveWorkdirInRoot(args.Workdir, t.root)
+	dir, err := resolveWorkdir(args.Workdir, t.root, isConfinedCall(ctx))
 	if err != nil {
 		return errorResult(call.ID, err.Error()), nil
 	}

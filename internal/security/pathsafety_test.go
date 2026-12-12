@@ -74,6 +74,57 @@ func TestResolveInRoot_EscapesRoot_ReturnsErrPathEscape(t *testing.T) {
 	}
 }
 
+// TestResolveUnfenced pins the resolution of a path no fence binds (an unconfined exec call's
+// workdir, ADR 0114): a relative path joins the root, an absolute one stands, every symlink is
+// followed and a missing directory resolves through its nearest existing ancestor — as
+// ResolveInRoot reads them — and nothing is refused for leaving the root.
+func TestResolveUnfenced(t *testing.T) {
+	t.Parallel()
+
+	base := EvalRealPath(t.TempDir())
+	root := filepath.Join(base, "ws")
+	sib := filepath.Join(base, "sib")
+	for _, dir := range []string{root, sib} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("setup: %v", err)
+		}
+	}
+	hasSymlink := os.Symlink(sib, filepath.Join(root, "link")) == nil
+
+	cases := []struct {
+		name        string
+		in          string
+		want        string
+		needSymlink bool
+		windowsOnly bool
+	}{
+		{name: "a relative sibling", in: "../sib", want: sib},
+		{name: "a relative path inside the root", in: ".", want: root},
+		{name: "an absolute path outside the root", in: sib, want: sib},
+		{name: "a symlink is followed to its target", in: "link", want: sib, needSymlink: true},
+		{name: "a missing directory resolves through its existing ancestor", in: "../sib/missing", want: filepath.Join(sib, "missing")},
+		// On Windows `\x` names no volume, so filepath.IsAbs reads it as relative: it must land on
+		// the root's volume, never joined under the root.
+		{name: "a rooted path without a volume takes the root's", in: rootedWithoutVolume(sib), want: sib, windowsOnly: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if tc.windowsOnly && runtime.GOOS != "windows" {
+				t.Skip("a rooted path without a volume exists only on Windows")
+			}
+			if tc.needSymlink && !hasSymlink {
+				t.Skip("symlinks unsupported")
+			}
+
+			if got := ResolveUnfenced(tc.in, root); got != tc.want {
+				t.Errorf("ResolveUnfenced(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestOnRootVolume pins the rule every filepath.IsAbs gate on a model-supplied path shares: a
 // rooted path that names no volume takes the root's, and every other input is left as it is. The
 // rows that spell a volume run only on Windows, the one OS that has volumes; on POSIX every rooted

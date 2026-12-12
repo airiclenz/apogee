@@ -24,7 +24,7 @@ var consoleOpenSpec = toolSpec{
   "required": ["command"],
   "properties": {
     "command": {"type": "string", "description": "The command line to start, run through the platform shell inside a pseudo-terminal. Supports pipes, redirection, and globs."},
-    "workdir": {"type": "string", "description": "Optional working directory (relative to the workspace root or absolute)"},
+    "workdir": {"type": "string", "description": "` + workdirDescription + `"},
     "wait_ms": {"type": "integer", "description": "Optional milliseconds to collect the program's first output before returning (default 500, max 10000)"}
   }
 }`),
@@ -62,7 +62,7 @@ const consoleTermVar = "TERM=dumb"
 // Like terminal, the program runs in the operator's own environment minus apogee's credentials
 // and with its PATH scoped out of the workspace (subprocessEnvScopedPath), a line an Allow rule
 // answered (domain.RuleAnswered) also runs without CDPATH, BASH_ENV, ENV and exported bash
-// functions (scrubRuleAnsweredEnv), and its working directory is path-scoped to root. Unlike terminal there is NO fail-fast preamble: `set -e` ends
+// functions (scrubRuleAnsweredEnv), and its working directory follows the call's fence (resolveWorkdir, ADR 0114). Unlike terminal there is NO fail-fast preamble: `set -e` ends
 // a script at its first failure, and a shell that exits the moment a typed command fails is not a
 // console. The live kill-on-denial watch still applies to a confined Console, which is what stops
 // a fenced program that was denied instead of leaving it running blind (ADR 0056 §2).
@@ -79,7 +79,7 @@ type ConsoleOpen struct {
 	host execHost
 }
 
-// NewConsoleOpen returns a console_open tool whose working directory resolves within root and
+// NewConsoleOpen returns a console_open tool whose working directory resolves against root and
 // whose child environment drops the secretEnv variables on top of apogee's own credentials (nil ⇒
 // apogee's own alone) — the same construction terminal takes, for the same reasons. It runs on
 // the real operating system (defaultExecHost); builtinTools builds the five execution tools on
@@ -109,6 +109,13 @@ func (t *ConsoleOpen) ArgRoles() map[string]domain.ArgRole {
 	return map[string]domain.ArgRole{"command": domain.ArgRoleShellCommand}
 }
 
+// ResolveWorkdir resolves a call's `workdir` in this tool's own root exactly as Execute does
+// (resolveWorkdir), confined or not as the caller says the call will run; a tool with no root is
+// an error (resolveToolWorkdir).
+func (t *ConsoleOpen) ResolveWorkdir(workdir string, confined bool) (string, error) {
+	return resolveToolWorkdir(workdir, t.root, confined)
+}
+
 // DefaultOff reports that console_open ships registered but off the default menu (ADR 0057): the
 // Console family is enabled by configuration for the models that want it, not by every roster.
 func (t *ConsoleOpen) DefaultOff() bool { return true }
@@ -116,9 +123,9 @@ func (t *ConsoleOpen) DefaultOff() bool { return true }
 // Execute starts the command under a pseudo-terminal and registers it as a Console, returning the
 // id and whatever the program printed inside the wait window.
 //
-// A command line the shell could not parse, a working directory that escapes the root, a shell
-// that resolves inside the workspace, the open-console cap and a platform with no pseudo-terminal
-// backend are all surfaced to the model as error RESULTS — every one of them is something it can
+// A command line the shell could not parse, a confined call's working directory outside the
+// workspace, a shell that resolves inside the workspace, the open-console cap and a platform with
+// no pseudo-terminal backend are all surfaced to the model as error RESULTS — every one of them is something it can
 // act on. Only ctx cancellation and a confinement-unavailable demotion are Go errors, the
 // terminal convention: the second is what makes the disposition gate the call instead of leaving
 // an unfenced shell running past the Turn that asked for it. A cancel during the wait window,
@@ -145,7 +152,7 @@ func (t *ConsoleOpen) Execute(ctx context.Context, call domain.ToolCall) (domain
 		return errorResult(call.ID, "could not parse command line: "+err.Error()), nil
 	}
 
-	dir, err := resolveWorkdirInRoot(args.Workdir, t.root)
+	dir, err := resolveWorkdir(args.Workdir, t.root, isConfinedCall(ctx))
 	if err != nil {
 		return errorResult(call.ID, err.Error()), nil
 	}

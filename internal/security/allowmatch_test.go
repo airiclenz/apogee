@@ -211,6 +211,15 @@ func TestMatchAllowRules(t *testing.T) {
 		{"a workdir outside the root", "cd x && go test ./...", goTest, "../elsewhere", nil, false},
 		{"a workdir that does not exist", "cd x && go test ./...", goTest, "nope", nil, false},
 
+		// The call's workdir alone, with no cd (ADR 0114 decision 5): a covered line in a workdir
+		// that is not an existing directory inside the root asks.
+		{"a covered line in a workdir inside the root", "go test ./...", goTest, "internal", []int{0}, true},
+		{"a covered line in a sibling workdir", "go test ./...", goTest, "../outside", nil, false},
+		{"a covered line in an absolute workdir beside the root", "go test ./...", goTest, filepath.Join(filepath.Dir(root), "outside"), nil, false},
+		{"a covered line in a missing workdir", "go test ./...", goTest, "nope", nil, false},
+		{"a covered line in a workdir that is a file", "go test ./...", goTest, "notes.txt", nil, false},
+		{"a covered line in a workdir symlinked outside the root", "go test ./...", goTest, "link", nil, false},
+
 		// cd, read strictly: one plain relative operand, joined by && to the next command,
 		// landing in an existing workspace directory once every symlink is resolved.
 		{"a cd into a real directory", "cd sub && rm -rf build", rmBuild, "", []int{0}, true},
@@ -352,6 +361,25 @@ func TestMatchAllowRulesNeverOnANonPOSIXShell(t *testing.T) {
 // TestSuggestAllowRules pins the approval pane's suggested rules: the leader plus a plain next
 // word, an interpreter's script path, and nothing for a line no rule could ever let through.
 // Every suggestion it makes must cover its own line.
+// TestSuggestAllowRulesAsksOutsideTheWorkspaceWorkdir pins that the suggestion agrees with the
+// matcher on the call's workdir (ADR 0114 decision 5): a line in a workdir that is not an existing
+// directory inside the root is offered no rule, since no rule would answer it.
+func TestSuggestAllowRulesAsksOutsideTheWorkspaceWorkdir(t *testing.T) {
+	t.Parallel()
+
+	root := allowTestWorkspace(t)
+	for _, workdir := range []string{"../outside", "nope", "link"} {
+		site := AllowSite{Root: root, Workdir: workdir, IsPOSIXShell: true}
+		if got := SuggestAllowRules("go test ./...", site); got != nil {
+			t.Errorf("SuggestAllowRules in workdir %q = %q, want nil", workdir, got)
+		}
+	}
+	inside := AllowSite{Root: root, Workdir: "internal", IsPOSIXShell: true}
+	if got := SuggestAllowRules("go test ./...", inside); !slices.Equal(got, []string{"go test"}) {
+		t.Errorf("SuggestAllowRules in workdir internal = %q, want [go test]", got)
+	}
+}
+
 func TestSuggestAllowRules(t *testing.T) {
 	t.Parallel()
 

@@ -22,6 +22,7 @@ import (
 	"github.com/airiclenz/apogee/internal/gitexec"
 	"github.com/airiclenz/apogee/internal/gitlogin"
 	"github.com/airiclenz/apogee/internal/platform"
+	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/subprocess"
 	"github.com/airiclenz/apogee/internal/testtime"
 )
@@ -420,17 +421,32 @@ func executeTerminalLine(t *testing.T, h execHost, command string) (domain.ToolR
 	return newTerminal(t.TempDir(), nil, h).Execute(context.Background(), terminalCall("c1", command))
 }
 
+// TestTerminal_WorkdirEscapeRejected pins the confined half of ADR 0114's workdir rule: a call
+// carrying a Confinement handle whose workdir escapes the root is refused as an error result that
+// opens with the ErrPathEscape sentence, and nothing is spawned.
 func TestTerminal_WorkdirEscapeRejected(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	term := NewTerminal(root, nil)
+	ran := 0
+	h := defaultExecHost()
+	h.run = func(context.Context, subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+		ran++
+		return subprocess.SubprocessResult{}, nil
+	}
+	term := newTerminal(t.TempDir(), nil, h)
+	ctx := domain.WithConfinement(context.Background(), domain.Confinement{
+		Confiner: &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+		Box:      domain.ConfinementBox{WorkspaceRoot: t.TempDir()},
+	})
 	call := domain.ToolCall{ID: "c1", Tool: "terminal", Arguments: []byte(`{"command":"pwd","workdir":"../../etc"}`)}
-	res, err := term.Execute(context.Background(), call)
+	res, err := term.Execute(ctx, call)
 	if err != nil {
 		t.Fatalf("Execute err = %v", err)
 	}
-	if !res.IsError {
-		t.Error("a workdir escaping the root must be rejected as an error result")
+	if !res.IsError || !strings.HasPrefix(res.Content, security.ErrPathEscape.Error()) {
+		t.Errorf("result = %q (isError=%v), want a confined workdir escaping the root refused with the ErrPathEscape sentence", res.Content, res.IsError)
+	}
+	if ran != 0 {
+		t.Errorf("spawned %d times, want nothing spawned", ran)
 	}
 }
 
@@ -672,25 +688,29 @@ func TestTerminal_ResultOpensWithTheWorkingDirectory(t *testing.T) {
 }
 
 // TestTerminal_EscalationWorkdirMatchesExecute pins that the Escalation trust guard's read of the
-// workdir (EscalationWorkdir) lands where Execute runs the line: for the root itself, a relative
-// and an absolute directory inside it the resolved path is Execute's `cwd:` line, a workdir
-// escaping the root fails both, and a tool with no root refuses rather than resolving to "".
+// workdir (ResolveWorkdir, unconfined) lands where Execute runs the line with no Confinement
+// handle on its ctx: for the root itself, a relative and an absolute directory inside it and a
+// sibling `../sib` outside it (ADR 0114) the resolved path is Execute's `cwd:` line, and a tool
+// with no root refuses rather than resolving to "".
 func TestTerminal_EscalationWorkdirMatchesExecute(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell command; covered on unix")
 	}
 	t.Parallel()
-	root := tempRoot(t)
+	base := tempRoot(t)
+	root := filepath.Join(base, "ws")
 	sub := filepath.Join(root, "sub")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		t.Fatalf("setup: %v", err)
+	for _, dir := range []string{sub, filepath.Join(base, "sib")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("setup: %v", err)
+		}
 	}
 	term := NewTerminal(root, nil)
 
-	for _, workdir := range []string{"", "sub", sub} {
-		got, err := term.EscalationWorkdir(workdir)
+	for _, workdir := range []string{"", "sub", sub, "../sib"} {
+		got, err := term.ResolveWorkdir(workdir, false)
 		if err != nil {
-			t.Fatalf("EscalationWorkdir(%q) err = %v", workdir, err)
+			t.Fatalf("ResolveWorkdir(%q, false) err = %v", workdir, err)
 		}
 		res, err := term.Execute(context.Background(), callWith(t, "c1", map[string]any{"command": "true", "workdir": workdir}))
 		if err != nil {
@@ -698,15 +718,12 @@ func TestTerminal_EscalationWorkdirMatchesExecute(t *testing.T) {
 		}
 		first, _, _ := strings.Cut(res.Content, "\n")
 		if want := "cwd: " + got; first != want {
-			t.Errorf("workdir %q: Execute opens with %q, EscalationWorkdir resolved %q", workdir, first, got)
+			t.Errorf("workdir %q: Execute opens with %q, ResolveWorkdir resolved %q", workdir, first, got)
 		}
 	}
 
-	if _, err := term.EscalationWorkdir("../../etc"); err == nil {
-		t.Error("EscalationWorkdir accepted a workdir escaping the root")
-	}
-	if _, err := NewTerminal("", nil).EscalationWorkdir(""); err == nil || !strings.Contains(err.Error(), "no workspace root is set") {
-		t.Errorf("rootless EscalationWorkdir err = %v, want the no-root refusal", err)
+	if _, err := NewTerminal("", nil).ResolveWorkdir("", false); err == nil || !strings.Contains(err.Error(), "no workspace root is set") {
+		t.Errorf("rootless ResolveWorkdir err = %v, want the no-root refusal", err)
 	}
 }
 
@@ -1492,23 +1509,25 @@ func TestTerminalSchemaAdvertisesTheTimeoutItApplies(t *testing.T) {
 	}
 }
 
-// pinnedTerminalPlainSchema is terminal's schema as it was published before escalation existed,
-// copied by hand from that literal — deliberately NOT composed from terminalSchemaTemplate — with
-// only the two timeout figures left as holes (rendered from internal/subprocess, as the tool does).
-// The plain schema is prefill on every request outside confined Auto, so it must not move a byte.
+// pinnedTerminalPlainSchema is terminal's plain schema, copied by hand — deliberately NOT composed
+// from terminalSchemaTemplate or workdirDescription — with only the two timeout figures left as
+// holes (rendered from internal/subprocess, as the tool does). The plain schema is prefill on every
+// request outside confined Auto, so it must not move a byte by accident: it has moved once since
+// escalation existed, when ADR 0114 reworded the workdir description to state the workdir rule.
 const pinnedTerminalPlainSchema = `{
   "type": "object",
   "required": ["command"],
   "properties": {
     "command": {"type": "string", "description": "The shell command line to run (POSIX sh on Unix, cmd on Windows). Supports pipes, redirection, and globs."},
-    "workdir": {"type": "string", "description": "Optional working directory (relative to the workspace root or absolute)"},
+    "workdir": {"type": "string", "description": "Optional working directory (relative to the workspace root or absolute). Must lie inside the workspace only when the call runs confined"},
     "timeout_seconds": {"type": "integer", "description": "Optional timeout in seconds (default %d, max %d)"}
   }
 }`
 
 // TestTerminalPlainSchemaIsUnchanged pins the plain schema — what Schema and
-// SchemaForEscalation(false) both return — byte for byte to the one terminal published before the
-// escalation variant (ADR 0113 decision 3: elsewhere the schema is unchanged).
+// SchemaForEscalation(false) both return — byte for byte to pinnedTerminalPlainSchema: identical
+// with or without escalation offered (ADR 0113 decision 3: elsewhere the schema is unchanged), and
+// moved once since, for ADR 0114's workdir rule.
 func TestTerminalPlainSchemaIsUnchanged(t *testing.T) {
 	t.Parallel()
 

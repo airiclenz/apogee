@@ -3054,8 +3054,8 @@ func TestDispatch_SerialDelegationPanicRecoversAtTheChildBoundary(t *testing.T) 
 // ruleTerminal is a `terminal` double that states its shell the way *tools.Terminal does
 // (POSIXShell), so a test can put the matcher in front of a POSIX shell or of one it cannot read.
 // confined, when set, records whether its last run found a Confinement on its context — how a test
-// tells a boxed run from an unboxed one. root is the tool's own root, against which it resolves an
-// escalated call's workdir (EscalationWorkdir) the way *tools.Terminal does, and it states the
+// tells a boxed run from an unboxed one. root is the tool's own root, against which it resolves a
+// call's workdir (ResolveWorkdir) the way *tools.Terminal does, and it states the
 // process environment's git repository variables (EscalationGitEnv) as the run's inherited ones.
 type ruleTerminal struct {
 	isPOSIX  bool
@@ -3071,11 +3071,15 @@ func (t ruleTerminal) ReadOnly() bool          { return false }
 func (t ruleTerminal) Subprocess() bool        { return true }
 func (t ruleTerminal) POSIXShell() bool        { return t.isPOSIX }
 
-// EscalationWorkdir resolves workdir in the double's root as *tools.Terminal resolves it (an empty
-// workdir is the root itself); an empty root resolves to "", which the guard refuses.
-func (t ruleTerminal) EscalationWorkdir(workdir string) (string, error) {
+// ResolveWorkdir resolves workdir in the double's root as *tools.Terminal resolves it (an empty
+// workdir is the root itself; confined, it must lie inside the root, and unconfined it may lie
+// anywhere); an empty root resolves to "", which the guard refuses.
+func (t ruleTerminal) ResolveWorkdir(workdir string, confined bool) (string, error) {
 	if workdir == "" {
 		return t.root, nil
+	}
+	if !confined {
+		return security.ResolveUnfenced(workdir, t.root), nil
 	}
 	return security.ResolveInRoot(workdir, t.root)
 }
@@ -3176,6 +3180,37 @@ func TestAllowRuleAnswersAnOrdinaryGate(t *testing.T) {
 	}
 	if decisions := auditDecisions(sink.events); !slices.Equal(decisions, []string{string(security.AuditAllowedByRule)}) {
 		t.Errorf("audit decisions = %q, want one allowed-by-rule", decisions)
+	}
+}
+
+// An Allow rule answers only a call whose workdir is empty or an existing directory inside the
+// workspace (ADR 0114 decision 5): the same covered line with a sibling workdir asks the human,
+// since a rule never carries a call to a directory its author never saw.
+func TestAllowRuleAsksOnASiblingWorkdir(t *testing.T) {
+	t.Parallel()
+
+	sink := &recordingSink{}
+	approver := &fakeApprover{decision: domain.ApprovalDeny}
+	ran := 0
+	cfg := allowRuleConfig(t, sink, approver, []domain.AllowRule{goTestRule}, ruleTerminal{isPOSIX: true, ran: &ran})
+	if err := os.Mkdir(filepath.Join(filepath.Dir(cfg.WorkspaceDir), "sib"), 0o755); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	a := newRuleAgent(t, cfg)
+	call := domain.ToolCall{ID: "c1", Tool: shellToolName, Arguments: []byte(`{"command":"go test ./...","workdir":"../sib"}`)}
+
+	prepareAndRun(a, call)
+
+	if approver.calls != 1 {
+		t.Errorf("the Approver was consulted %d times, want 1 — the rule must not answer a sibling workdir", approver.calls)
+	}
+	if ran != 0 {
+		t.Errorf("ran %d times, want 0 — the human denied the call", ran)
+	}
+	for _, e := range approvalEvents(sink.events) {
+		if e.Decision == domain.ApprovalAllowedByRule {
+			t.Errorf("an ApprovalEvent reports allowed-by-rule: %+v", e)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/airiclenz/apogee/internal/console"
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/subprocess"
@@ -589,5 +591,136 @@ func TestRunHookSubprocessAppendsTheCallersExtraEnv(t *testing.T) {
 	}
 	if want := "event=[file-changed] name=[watcher]"; out != want {
 		t.Errorf("child saw %q, want %q — the caller's extras are appended last and win", out, want)
+	}
+}
+
+// TestExecToolsWorkdirSchemaDescriptionIsTheSharedConstant pins that the three execution tools
+// taking a `workdir` tell the model the one workdir rule (ADR 0114) in the one wording:
+// workdirDescription, spliced into each schema rather than restated by hand.
+func TestExecToolsWorkdirSchemaDescriptionIsTheSharedConstant(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, tool := range []domain.Tool{NewTerminal(root, nil), NewConsoleOpen(root, nil), NewPythonExec(root, nil)} {
+		var schema struct {
+			Properties map[string]struct {
+				Description string `json:"description"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal(tool.Schema(), &schema); err != nil {
+			t.Fatalf("%s schema is not valid JSON: %v", tool.Name(), err)
+		}
+		if got := schema.Properties["workdir"].Description; got != workdirDescription {
+			t.Errorf("%s workdir description = %q, want workdirDescription %q", tool.Name(), got, workdirDescription)
+		}
+	}
+}
+
+// workdirFenceTool is one execution tool under TestExecToolsWorkdirFollowsTheFence: built on a
+// host that records the working directory of every spawn instead of starting anything.
+type workdirFenceTool struct {
+	name string
+	// build returns the tool rooted at root on a host whose spawns append their Dir to dirs.
+	build func(root string, dirs *[]string) domain.Tool
+	// call is the tool's call with the given workdir.
+	call func(workdir string) domain.ToolCall
+}
+
+// workdirFenceTools lists the three execution tools that share the workdir rule (ADR 0114 decision
+// 2), each with a recording host: terminal and python_exec record through run (python_exec's
+// version probe answered, never recorded), console_open through openConsole, which then fails so
+// no Console is left running.
+func workdirFenceTools() []workdirFenceTool {
+	return []workdirFenceTool{
+		{
+			name: "terminal",
+			build: func(root string, dirs *[]string) domain.Tool {
+				h := defaultExecHost()
+				h.run = func(_ context.Context, spec subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+					*dirs = append(*dirs, spec.Dir)
+					return subprocess.SubprocessResult{}, nil
+				}
+				return newTerminal(root, nil, h)
+			},
+			call: func(workdir string) domain.ToolCall {
+				return domain.ToolCall{ID: "c1", Tool: "terminal", Arguments: []byte(fmt.Sprintf(`{"command":"pwd","workdir":%q}`, workdir))}
+			},
+		},
+		{
+			name: "console_open",
+			build: func(root string, dirs *[]string) domain.Tool {
+				h := defaultExecHost()
+				h.openConsole = func(_ *console.Registry, spec console.OpenSpec) (*console.Console, error) {
+					*dirs = append(*dirs, spec.Dir)
+					return nil, errors.New("recorded, not opened")
+				}
+				return newConsoleOpen(root, nil, h)
+			},
+			call: func(workdir string) domain.ToolCall {
+				return domain.ToolCall{ID: "c1", Tool: "console_open", Arguments: []byte(fmt.Sprintf(`{"command":"pwd","workdir":%q}`, workdir))}
+			},
+		},
+		{
+			name: "python_exec",
+			build: func(root string, dirs *[]string) domain.Tool {
+				h := fakeLookHost(true, hostAbs("/usr/bin/python3"))
+				h.run = func(_ context.Context, spec subprocess.SubprocessSpec) (subprocess.SubprocessResult, error) {
+					*dirs = append(*dirs, spec.Dir)
+					return subprocess.SubprocessResult{}, nil
+				}
+				return newPythonExec(root, nil, withFakePythonVersion(h, 3, 12, true))
+			},
+			call: func(workdir string) domain.ToolCall {
+				return domain.ToolCall{ID: "c1", Tool: "python_exec", Arguments: []byte(fmt.Sprintf(`{"code":"pass","workdir":%q}`, workdir))}
+			},
+		},
+	}
+}
+
+// TestExecToolsWorkdirFollowsTheFence pins ADR 0114's rule on each execution tool: with no
+// Confinement handle on the call's ctx a sibling `workdir` ("../sib") runs there, and with one the
+// same call is refused — the ErrPathEscape sentence first, then the clause saying the call runs
+// confined — before anything is spawned.
+func TestExecToolsWorkdirFollowsTheFence(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range workdirFenceTools() {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			base := tempRoot(t)
+			root := filepath.Join(base, "ws")
+			sib := filepath.Join(base, "sib")
+			for _, dir := range []string{root, sib} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatalf("setup: %v", err)
+				}
+			}
+			ctx, _ := consoleTestCtx(t)
+
+			var dirs []string
+			if _, err := tc.build(root, &dirs).Execute(ctx, tc.call("../sib")); err != nil {
+				t.Fatalf("unconfined Execute err = %v", err)
+			}
+			if !slices.Equal(dirs, []string{sib}) {
+				t.Errorf("unconfined run spawned in %q, want once in the sibling %q", dirs, sib)
+			}
+
+			var confinedDirs []string
+			confined := domain.WithConfinement(ctx, domain.Confinement{
+				Confiner: &fakeConfiner{caps: domain.ConfinementCaps{FSWrite: true}},
+				Box:      domain.ConfinementBox{WorkspaceRoot: root},
+			})
+			res, err := tc.build(root, &confinedDirs).Execute(confined, tc.call("../sib"))
+			if err != nil {
+				t.Fatalf("confined Execute err = %v", err)
+			}
+			if !res.IsError || !strings.HasPrefix(res.Content, security.ErrPathEscape.Error()) ||
+				!strings.Contains(res.Content, confinedWorkdirClause) {
+				t.Errorf("confined result = %q (isError=%v), want the ErrPathEscape sentence then the confined clause", res.Content, res.IsError)
+			}
+			if len(confinedDirs) != 0 {
+				t.Errorf("confined call spawned in %q, want nothing spawned", confinedDirs)
+			}
+		})
 	}
 }

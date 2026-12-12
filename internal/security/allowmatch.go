@@ -20,7 +20,11 @@ type AllowSite struct {
 	Root string
 	// Workdir is the call's workdir argument as the model wrote it — relative to Root or
 	// absolute, "" for Root itself. The line's first `cd` is resolved from it, exactly where the
-	// terminal tool would run the line (resolveWorkdirInRoot).
+	// terminal tool would run the line (resolveWorkdir). A non-empty Workdir must resolve
+	// (ResolveInRoot) to an existing directory inside Root or no rule matches: the terminal tool
+	// runs an unconfined call in a directory outside the workspace (ADR 0114), and a rule never
+	// carries a call to a directory its author never saw — the bound adr-0096-amend-1010 sets on a
+	// `cd`.
 	Workdir string
 	// IsPOSIXShell reports whether the line is handed to a POSIX shell. A shell apogee has no
 	// reader for (Windows cmd.exe) never matches a rule: the matcher cannot split its line.
@@ -50,7 +54,8 @@ type AllowSite struct {
 // inside Site.Root. Any other `cd` (`cd`, `cd -`, `cd -P x`, `cd $DIR`, `cd ..`, `cd x; …`,
 // `cd x || …`, a trailing `cd`, a `cd` after any other command) makes the line ask. A
 // line of nothing but `cd`s matches no rule and asks too, so an answer always names the rule
-// that gave it.
+// that gave it. A call whose non-empty Site.Workdir is not an existing directory inside
+// Site.Root asks whatever its line says (ADR 0114 decision 5).
 //
 // used lists the indices into rules of the rules that covered the line, in first-use order and
 // once each; it is nil whenever isAllowed is false.
@@ -188,13 +193,17 @@ const shellExpansionChars = "$*?[]{}~"
 // cover — every command but a vouched-for `cd` — and reports false when the line can never
 // match a rule: a non-POSIX shell, a construct outside the allowlist (scanMatchableShellLine), a
 // line the tokenizer splits into other commands or words than the allowlist read, no
-// command at all, a wrapper, reserved-word, unsafe-builtin (allowAskBuiltins) or assignment
+// command at all, a non-empty site workdir that is not an existing directory inside the root
+// (isWorkdirInRoot), a wrapper, reserved-word, unsafe-builtin (allowAskBuiltins) or assignment
 // leader, a `cd` outside the line's leading run of `cd`s or one the strict reading
 // (allowedCdDestination) cannot vouch for, or nothing left once the `cd`s are set aside. Since each `cd` of that leading run must be joined
 // to the next command by `&&`, every separator from the start of the line up to and including
 // the one after the last `cd` is `&&`: the `cd`s either all succeed in turn or the line stops.
 func allowCandidates(command string, site AllowSite) ([][]string, bool) {
 	if !site.IsPOSIXShell {
+		return nil, false
+	}
+	if site.Workdir != "" && !isWorkdirInRoot(site) {
 		return nil, false
 	}
 	scanned, separators, isMatchable := scanMatchableShellLine(command)
@@ -274,6 +283,16 @@ func allowedCdDestination(words []string, from string, site AllowSite) (string, 
 		return "", false
 	}
 	return dest, true
+}
+
+// isWorkdirInRoot reports whether the site's workdir resolves, symlinks resolved, to an existing
+// directory inside the site's root. An empty Root holds no directory, so it answers false.
+func isWorkdirInRoot(site AllowSite) bool {
+	if site.Root == "" {
+		return false
+	}
+	start, err := ResolveInRoot(site.Workdir, site.Root)
+	return err == nil && isDirectoryInRoot(start, realpath.ResolveLenient(site.Root))
 }
 
 // isSameWordList reports whether the tokenizer's simple commands hold exactly the words the

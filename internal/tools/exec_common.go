@@ -260,15 +260,52 @@ func gitLoginFailed(res subprocess.SubprocessResult, ranGitNetworkVerb bool) boo
 	})
 }
 
-// resolveWorkdirInRoot resolves an execution tool's optional working directory within root
-// (path-safe), or returns the root itself when none is given. Every tool taking a `workdir`
-// argument resolves it the one way, so a path that escapes the workspace is refused with the
-// same sentinel wherever the model tried it.
-func resolveWorkdirInRoot(workdir, root string) (string, error) {
+// workdirDescription is the schema description of the `workdir` argument every execution tool
+// taking one publishes (terminal, console_open, python_exec): one string, so the rule the model is
+// told is the rule resolveWorkdir applies, worded once (ADR 0114). It is spliced into JSON and
+// into fmt templates, so it carries no `"`, `\` or `%`.
+const workdirDescription = "Optional working directory (relative to the workspace root or absolute)." +
+	" Must lie inside the workspace only when the call runs confined"
+
+// confinedWorkdirClause follows the ErrPathEscape sentence when a confined call's workdir resolves
+// outside the workspace, so the refusal says why this call is fenced when another is not.
+const confinedWorkdirClause = "; this call runs confined to the workspace, so its workdir must lie inside it"
+
+// resolveWorkdir resolves an execution tool's optional working directory against root, or returns
+// the root itself when none is given. The workdir follows the call's fence (ADR 0114): a confined
+// call's must lie inside the workspace (security.ResolveInRoot — a path that escapes is refused
+// with the ErrPathEscape sentence, then confinedWorkdirClause), while an unconfined call's may name
+// any directory (security.ResolveUnfenced). Every tool taking a `workdir` argument resolves it this
+// one way, so a call is judged the same wherever the model tried it.
+func resolveWorkdir(workdir, root string, confined bool) (string, error) {
 	if workdir == "" {
 		return root, nil
 	}
-	return security.ResolveInRoot(workdir, root)
+	if !confined {
+		return security.ResolveUnfenced(workdir, root), nil
+	}
+	dir, err := security.ResolveInRoot(workdir, root)
+	if err != nil {
+		return "", fmt.Errorf("%w%s", err, confinedWorkdirClause)
+	}
+	return dir, nil
+}
+
+// isConfinedCall reports whether the call ctx carries runs confined: the dispatch disposition
+// installed a Confinement handle on it (domain.ConfinementFromContext).
+func isConfinedCall(ctx context.Context) bool {
+	_, confined := domain.ConfinementFromContext(ctx)
+	return confined
+}
+
+// resolveToolWorkdir is the ResolveWorkdir every execution tool states (internal/agent's
+// workdirResolver): resolveWorkdir in the tool's own root, failing closed when no root is set so a
+// caller never reads the process's own working directory.
+func resolveToolWorkdir(workdir, root string, confined bool) (string, error) {
+	if root == "" {
+		return "", errors.New("no workspace root is set")
+	}
+	return resolveWorkdir(workdir, root, confined)
 }
 
 // runSubprocess runs spec as a one-shot subprocess through internal/subprocess, the shared core
