@@ -4118,8 +4118,8 @@ command, a fetch in another repository (a `workdir` outside the workspace), or a
 own `local` or `worktree` git config sets a key that could run a program or redirect the transfer.
 A line it answers runs with git's hooks and program keys switched off. `git pull` and `git push`
 always ask. In `/settings` the rule closes the rules in force under *Allow rules*, as
-``built-in rule `git fetch` `` with `built-in` as its value and `switch with builtin-allow-rules`
-beside it: it is in no file, so it can be neither adopted nor removed there. Set the key to `false`
+``built-in rule `git fetch` `` with `built-in` as its value and `switch in Tools`
+beside it (this key's row sits under *Tools & skills*): it is in no file, so it can be neither adopted nor removed there. Set the key to `false`
 to switch every built-in rule off — the row then leaves the section, and the key's own row reads
 `false`. The key is global-only, so a Project config can neither set nor unset it, and you can flip
 it live in `/settings`.

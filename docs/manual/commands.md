@@ -988,8 +988,8 @@ rejected rule adopts it; `backspace` (or `⌦`) arms the rule's removal from the
 confirms (`⏎ confirm remove · esc cancel`). While
 [`builtin-allow-rules`](configuration.md#commands-that-run-without-asking--allow) is on, the rules in
 force end with apogee's built-in rule, ``built-in rule `git fetch` ``, valued `built-in`, marked
-`(default)` and pointing at `switch with builtin-allow-rules`: it is in no file, so `⏎`, `backspace`
-and `⌦` do nothing on it — the key's own row is where you switch it off, and the rule's row then
+`(default)` and pointing at `switch in Tools`, the section that holds the key: it is in no file, so
+`⏎`, `backspace` and `⌦` do nothing on it — the key's own row is where you switch it off, and the rule's row then
 leaves the section. A session with no rule to list — none of its own, and the built-in one switched
 off — shows no such section. Rules
 the project proposes are also asked about on their own, at start-up and from a shell with

@@ -4939,7 +4939,7 @@ func TestSettingRuleBuiltInArmsNothing(t *testing.T) {
 	builtIn := SettingRow{
 		Path: "built-in rule `git fetch`", Section: "Allow rules", Kind: SettingRule,
 		Value: string(SettingRuleBuiltIn), Source: SettingFromDefault,
-		EditPointer: "switch with builtin-allow-rules", Desc: "A rule apogee ships.",
+		EditPointer: "switch in Tools", Desc: "A rule apogee ships.",
 		Rule:      domain.BuiltInAllowRules()[0],
 		RuleState: SettingRuleBuiltIn,
 	}

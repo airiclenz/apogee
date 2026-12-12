@@ -131,8 +131,9 @@ from the file that holds it and ⏎ confirms (`⏎ confirm remove · esc cancel`
 rule's row reads `type to filter · ↑/↓ select · ⏎ adopt · ⌫ remove · esc close`, dropping
 `⏎ adopt` on a rule already in force. While `builtin-allow-rules` is on, the rules in force end with
 apogee's built-in rule (ADR 0115), keyed as the transcript names it (``built-in rule `git fetch` ``)
-with `built-in` as the value, the `(default)` mark and the `switch with builtin-allow-rules` pointer:
-it is in no file, so ⏎, ⌫ and ⌦ do nothing on it and its legend reads
+with `built-in` as the value, the `(default)` mark and the `switch in Tools` pointer (the key's row
+sits under `Tools & skills`; the pointer fits the note column the widest default note, `⏎ opens
+$EDITOR`, already sets): it is in no file, so ⏎, ⌫ and ⌦ do nothing on it and its legend reads
 `type to filter · ↑/↓ select · esc close`. Switched off, the row is gone and the key's own row reads
 `false`. A session with no rules shows no such section.
 

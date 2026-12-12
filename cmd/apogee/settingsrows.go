@@ -59,7 +59,7 @@ const (
 	pointerExternalEdit = "⏎ opens $EDITOR"
 	pointerConfine      = "use /confine"
 	pointerProject      = "set in the project config"
-	pointerBuiltInRules = "switch with builtin-allow-rules"
+	pointerBuiltInRules = "switch in Tools"
 )
 
 // The two registry paths whose value the ENGINE holds rather than the resolution — the pair
@@ -398,7 +398,10 @@ func allowRuleRow(r config.AllowRule, state tui.SettingRuleState) tui.SettingRow
 // builtInRuleRow is a built-in rule's row (ADR 0115): keyed as the transcript names the rule when it
 // answers a call ("built-in rule `git fetch`"), marked default because no file states it, and
 // read-only — the rule is in no file, so the row offers neither adopt nor remove, and its pointer
-// names the key that switches it, whose own row shows it off.
+// names the section that holds the key that switches it (builtin-allow-rules, under Tools & skills),
+// whose own row shows it off. The pointer stays within the note column's widest default note
+// ("⏎ opens $EDITOR"), so listing the rule costs the value column no cells; the description names
+// the key itself.
 func builtInRuleRow(r apogee.AllowRule) tui.SettingRow {
 	return tui.SettingRow{
 		Path:        "built-in rule `" + r.Text + "`",
