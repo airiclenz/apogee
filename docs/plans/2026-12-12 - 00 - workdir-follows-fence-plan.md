@@ -80,7 +80,10 @@ internal/agent/dispatch_test.go — ruleTerminal; internal/tools/terminal_test.g
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'EscalationTrustGuard|Escalation|Allow' ./internal/agent/`
 **Commit:** `fix(tools): let an unconfined exec call's workdir leave the workspace`
 
-## 3. The Escalation trust guard reads a repository outside the workspace
+## 3. The Escalation trust guard reads a repository outside the workspace — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): item 2 had already routed `escalationWorkdir` through the tool's `ResolveWorkdir(…, false)`; this item changed only the `workspaceWorkdir` fallback to `security.ResolveUnfenced` (with the two doc comments that described the old fenced fallback) and added the tests. `escalationMovesMessage` and `escalationReadFailedFormat` stay unchanged: both remain true.
+NOTES (2026-12-12): the tests are two new functions, not new rows in `TestEscalationTrustGuard`: `TestEscalationTrustGuardReadsASiblingRepository` and the journey `TestEscalationTrustGuardMovesRemedyLeadsToARead`. Each runs with a terminal that resolves the workdir itself (`ruleTerminal`) and with one that does not (`markRecordingTerminal`), which exercises the fallback. The sibling is a separate `t.TempDir()` reached as a `../…` relative workdir, so parallel subtests never share a directory. The fallback cases fail when the old `ResolveInRoot` fallback is restored.
 
 **What:**
 Recast at the regression check (2026-12-12).

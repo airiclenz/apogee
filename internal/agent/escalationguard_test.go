@@ -393,3 +393,111 @@ func TestEscalationTrustGuardFollowsAnInheritedGitDir(t *testing.T) {
 		})
 	}
 }
+
+// siblingRepoAgent builds the confined-Auto agent the sibling-repository tests drive: a workspace
+// repository and a sibling repository beside it — risky (a repo-local http.proxy) when risky is
+// set — and a terminal that resolves the workdir itself (ruleTerminal) or, when fallback is set,
+// one that states no resolution, so the guard falls back to the Agent's WorkspaceDir. It returns
+// the agent, its Approver and the workspace-relative workdir naming the sibling (`../<name>`).
+func siblingRepoAgent(t *testing.T, risky, fallback bool) (*Agent, *fakeApprover, string) {
+	t.Helper()
+	requireGit(t)
+	workspace, _ := newGitWorkspace(t)
+	sibling := t.TempDir()
+	mustGit(t, sibling, "init", "-q")
+	if risky {
+		mustGit(t, sibling, "config", "http.proxy", trustProxy)
+	}
+	workdir, err := filepath.Rel(workspace, sibling)
+	if err != nil || !strings.HasPrefix(workdir, "..") {
+		t.Fatalf("sibling %q is not outside workspace %q (rel %q, err %v)", sibling, workspace, workdir, err)
+	}
+	var tool domain.Tool = ruleTerminal{isPOSIX: true, root: workspace}
+	if fallback {
+		tool = markRecordingTerminal{marks: &[]bool{}}
+	}
+	cfg := autoConfigWS(&recordingSink{}, &fakeConfiner{caps: capsBoth()}, true, workspace, tool)
+	approver := &fakeApprover{decision: domain.ApprovalDeny}
+	cfg.Approver = approver
+	return newRuleAgent(t, cfg), approver, filepath.ToSlash(workdir)
+}
+
+// TestEscalationTrustGuardReadsASiblingRepository proves the guard reads the repository an
+// escalated call's workdir names outside the workspace (ADR 0114: an escalation runs unconfined,
+// so its workdir may lie anywhere): a sibling repository setting a transport-trust key is refused
+// with that key named and no gate reached, and a clean sibling reaches the gate — both where the
+// terminal resolves the workdir itself and where the guard falls back to the workspace root.
+func TestEscalationTrustGuardReadsASiblingRepository(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		risky      bool
+		fallback   bool
+		wantAsked  int
+		wantRefuse string
+	}{
+		{name: "a risky sibling is refused", risky: true, wantRefuse: "http.proxy (local)"},
+		{name: "a clean sibling reaches the gate", wantAsked: 1},
+		{name: "a risky sibling is refused on the workspace fallback", risky: true, fallback: true,
+			wantRefuse: "http.proxy (local)"},
+		{name: "a clean sibling reaches the gate on the workspace fallback", fallback: true, wantAsked: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a, approver, workdir := siblingRepoAgent(t, tc.risky, tc.fallback)
+
+			result, _ := prepareAndRun(a, terminalCall(t, "git commit -m x", workdir, true))
+
+			if approver.calls != tc.wantAsked {
+				t.Fatalf("asked %d, want %d (result %q)", approver.calls, tc.wantAsked, result.Content)
+			}
+			if tc.wantRefuse == "" {
+				if strings.Contains(result.Content, "escalation trust guard") {
+					t.Errorf("result = %q, want no trust-guard refusal", result.Content)
+				}
+				return
+			}
+			if !result.IsError || !strings.Contains(result.Content, "escalation trust guard") ||
+				!strings.Contains(result.Content, tc.wantRefuse) {
+				t.Errorf("result = %+v, want the trust guard's refusal naming %q", result, tc.wantRefuse)
+			}
+		})
+	}
+}
+
+// TestEscalationTrustGuardMovesRemedyLeadsToARead walks the guard's own remedy (ADR 0101: no
+// refusal may name a route the tool then refuses): a line that cds into a sibling repository is
+// refused with escalationMovesMessage, and the same command re-sent as that message says — the
+// sibling as `workdir`, no move in the line — is read and reaches the gate, not refused again.
+func TestEscalationTrustGuardMovesRemedyLeadsToARead(t *testing.T) {
+	t.Parallel()
+
+	for _, fallback := range []bool{false, true} {
+		name := "terminal resolves the workdir"
+		if fallback {
+			name = "workspace fallback"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, approver, workdir := siblingRepoAgent(t, false, fallback)
+
+			moved, _ := prepareAndRun(a, terminalCall(t, "cd "+workdir+" && git commit -m x", "", true))
+			if !moved.IsError || moved.Content != escalationMovesMessage {
+				t.Fatalf("moving line: result = %+v, want escalationMovesMessage", moved)
+			}
+			if approver.calls != 0 {
+				t.Fatalf("moving line: asked %d, want 0", approver.calls)
+			}
+
+			retried, _ := prepareAndRun(a, terminalCall(t, "git commit -m x", workdir, true))
+			if strings.Contains(retried.Content, "escalation trust guard") {
+				t.Fatalf("remedy: result = %q, want no trust-guard refusal", retried.Content)
+			}
+			if approver.calls != 1 {
+				t.Errorf("remedy: asked %d, want 1 — the call should reach its gate", approver.calls)
+			}
+		})
+	}
+}

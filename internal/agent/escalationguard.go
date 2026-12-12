@@ -190,12 +190,12 @@ func (a *Agent) escalationGitEnv(toolName string) []string {
 	return security.GitRepositoryEnv(os.Environ())
 }
 
-// escalationWorkdir resolves the call's workdir the way the tool named toolName will run it: by
-// the tool's own unconfined resolution (escalationTarget) when it states one — an approved
-// escalation runs with no box, so its workdir may leave the workspace (ADR 0114) — otherwise in
-// the workspace root (an empty workdir is the root itself, and one that leaves the root is an
-// error there). Either way an unset root — an empty resolved directory, which would read the
-// process's own working directory — is an error, so the guard fails closed.
+// escalationWorkdir resolves the call's workdir the way the tool named toolName will run it,
+// unconfined — an approved escalation runs with no box, so its workdir may leave the workspace
+// (ADR 0114): by the tool's own resolution (escalationTarget) when it states one, otherwise
+// against the workspace root (workspaceWorkdir). Either way an unset root — an empty resolved
+// directory, which would read the process's own working directory — is an error, so the guard
+// fails closed.
 func (a *Agent) escalationWorkdir(toolName, workdir string) (string, error) {
 	resolve := a.workspaceWorkdir
 	if target, ok := a.escalationTargetOf(toolName); ok {
@@ -214,8 +214,10 @@ func (a *Agent) escalationWorkdir(toolName, workdir string) (string, error) {
 // errNoWorkspaceRoot is the guard's fail-closed reason when no root resolves the call's workdir.
 var errNoWorkspaceRoot = errors.New("no workspace root is set")
 
-// workspaceWorkdir resolves workdir in the Agent's WorkspaceDir: the guard's resolution for a tool
-// that states none of its own.
+// workspaceWorkdir resolves workdir against the Agent's WorkspaceDir, unfenced as the escalated
+// run will resolve it (an empty workdir is the root itself, and one outside the root resolves to
+// where it lies — security.ResolveUnfenced): the guard's resolution for a tool that states none of
+// its own.
 func (a *Agent) workspaceWorkdir(workdir string) (string, error) {
 	root := a.cfg.WorkspaceDir
 	if root == "" {
@@ -224,7 +226,7 @@ func (a *Agent) workspaceWorkdir(workdir string) (string, error) {
 	if workdir == "" {
 		return root, nil
 	}
-	return security.ResolveInRoot(workdir, root)
+	return security.ResolveUnfenced(workdir, root), nil
 }
 
 // workdirLabel names a workdir the guard could not resolve in its refusal.
