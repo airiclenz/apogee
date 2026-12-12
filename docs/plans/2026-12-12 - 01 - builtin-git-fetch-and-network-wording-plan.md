@@ -157,7 +157,7 @@ NOTES (2026-12-12): since the offered `allow` summary now moves with `builtin-al
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'AllowRules' ./internal/config/`
 **Commit:** `feat(settings): list the built-in git fetch rule under Allow rules`
 
-## 6. Drive the built-in rule through the TUI and an unattended run
+## 6. Drive the built-in rule through the TUI and an unattended run — ✅ DONE (2026-12-12)
 
 **What:** Recast at the regression check (2026-12-12). Test-only. In `cmd/apogee/e2e_escalation_test.go`, beside `TestE2EEscalationAllowRuleAnswersWithoutAPane`: a workspace that is a git repository whose `origin` is a local bare repository; a stubllm script (new fixture under `cmd/apogee/testdata/stubllm/`) sends an escalated `git fetch -q origin` → no approval pane, the transcript shows the exact string ``approval allowed by built-in rule `git fetch`: terminal``, the call ran; the same script with `git push origin HEAD` → a pane appears; with `builtin-allow-rules: false` in the config → the fetch shows a pane. In `internal/run/run_test.go`, beside `TestOnceRunsAnEscalationACoveringRuleAnswers`: `Once` with `domain.BuiltInAllowRules()` as its only `spec.Config.AllowRules` runs an escalated fetch; with them left out the escalation is denied. POSIX only, like its neighbours.
 **Regression guard.** The internal/run test turns the rule on by putting `domain.BuiltInAllowRules()` in `spec.Config.AllowRules` and off by leaving it out — there is no Config bool.

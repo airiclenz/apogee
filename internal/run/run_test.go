@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -520,6 +521,130 @@ func TestOnceDeniesAnEscalationNoRuleCovers(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(ws, escalationMarker)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the escalated call ran (stat err %v); the denier must refuse it", err)
+	}
+}
+
+// fetchedRef is the remote-tracking ref gitFetchWorkspace's repository holds only once a fetch of
+// its origin has run.
+const fetchedRef = "refs/remotes/origin/main"
+
+// escalatedFetchArgs is a `terminal` call that asks to run `git fetch` of the workspace's own
+// remote outside workspace confinement (ADR 0113): the line the built-in `git fetch` Allow rule
+// covers (ADR 0115).
+const escalatedFetchArgs = `{"command":"git fetch -q origin","unconfined":true,"justification":"fetching reaches the network, which the box may not allow"}`
+
+// gitFetchSpec is escalationSpec's confined Auto Firing in ws with a model that sends
+// escalatedFetchArgs once and then answers.
+func gitFetchSpec(t *testing.T, ws string) Spec {
+	t.Helper()
+	up := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{
+		{When: &stubllm.Match{ToolResult: "terminal"}, Text: "done"},
+		{ToolCalls: []stubllm.ToolCall{{ID: "call_1", Name: "terminal", Arguments: escalatedFetchArgs}}},
+	}})
+	spec := planSpec(up.URL, "fetch from origin")
+	spec.Config.Mode = domain.ModeAuto
+	spec.Config.Unconfined = false // confined: the zero value, named for the reader
+	spec.Config.Confiner = stubConfiner{}
+	spec.Config.WorkspaceDir = ws
+	return spec
+}
+
+// gitFetchWorkspace is a git repository whose `origin` is a local bare repository holding one
+// commit the workspace has never fetched, so fetchedRef appears only once a fetch runs. It skips
+// the test where git is not on PATH.
+func gitFetchWorkspace(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git on PATH; the built-in git fetch rule has no repository to fetch into")
+	}
+	remotes := t.TempDir()
+	source := filepath.Join(remotes, "source")
+	runGit(t, remotes, "init", "-q", "-b", "main", source)
+	if err := os.WriteFile(filepath.Join(source, "a.txt"), []byte("hello\n"), 0o600); err != nil {
+		t.Fatalf("seed the source repository: %v", err)
+	}
+	runGit(t, source, "add", "a.txt")
+	// The identity and signing are set on the command line so the commit never depends on the
+	// machine's global git config.
+	runGit(t, source, "-c", "user.name=apogee test", "-c", "user.email=test@apogee.test",
+		"-c", "commit.gpgsign=false", "commit", "-q", "-m", "the upstream commit")
+	bare := filepath.Join(remotes, "origin.git")
+	runGit(t, remotes, "clone", "-q", "--bare", source, bare)
+
+	ws := t.TempDir()
+	runGit(t, ws, "init", "-q", "-b", "main")
+	runGit(t, ws, "remote", "add", "origin", bare)
+	return ws
+}
+
+// runGit runs one git command in dir, failing the test on a non-zero exit.
+func runGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// hasRef reports whether the repository at dir resolves ref.
+func hasRef(dir, ref string) bool {
+	cmd := exec.Command("git", "rev-parse", "--verify", "-q", ref)
+	cmd.Dir = dir
+	return cmd.Run() == nil
+}
+
+// TestOnceRunsAGitFetchEscalationTheBuiltInRuleAnswers: an unattended run whose only Allow rules
+// are the built-in ones (domain.BuiltInAllowRules — what a Driver installs while
+// `builtin-allow-rules` is on, ADR 0115) answers an escalated `git fetch` of the workspace's own
+// remote before its denier is asked, and the fetch runs.
+//
+// POSIX only: on Windows `terminal` hands its line to cmd.exe, which no Allow rule matches.
+func TestOnceRunsAGitFetchEscalationTheBuiltInRuleAnswers(t *testing.T) {
+	t.Parallel()
+	skipWithoutPOSIXShell(t)
+
+	ws := gitFetchWorkspace(t)
+	spec := gitFetchSpec(t, ws)
+	spec.Config.AllowRules = domain.BuiltInAllowRules()
+
+	ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(30*time.Second))
+	defer cancel()
+
+	res, err := Once(ctx, spec)
+	if err != nil {
+		t.Fatalf("Once: %v", err)
+	}
+	if res.Denied != 0 {
+		t.Errorf("Result.Denied = %d, want 0 — the built-in rule answers the gate before the denier is asked", res.Denied)
+	}
+	if !hasRef(ws, fetchedRef) {
+		t.Errorf("the workspace has no %s after the run; want the escalated fetch to have run", fetchedRef)
+	}
+}
+
+// TestOnceDeniesAGitFetchEscalationWithoutTheBuiltInRules is the other half: with the built-in
+// rules left out of the Config — `builtin-allow-rules` switched off — the same escalated fetch
+// reaches the denier, which refuses it, and the fetch does not run.
+func TestOnceDeniesAGitFetchEscalationWithoutTheBuiltInRules(t *testing.T) {
+	t.Parallel()
+	skipWithoutPOSIXShell(t)
+
+	ws := gitFetchWorkspace(t)
+	spec := gitFetchSpec(t, ws)
+
+	ctx, cancel := context.WithTimeout(context.Background(), testtime.Budget(30*time.Second))
+	defer cancel()
+
+	res, err := Once(ctx, spec)
+	if err != nil {
+		t.Fatalf("Once: %v", err)
+	}
+	if res.Denied != 1 {
+		t.Errorf("Result.Denied = %d, want 1", res.Denied)
+	}
+	if hasRef(ws, fetchedRef) {
+		t.Errorf("the workspace holds %s after the run; the denier must refuse the fetch", fetchedRef)
 	}
 }
 

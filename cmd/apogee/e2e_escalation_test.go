@@ -14,6 +14,7 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -186,6 +187,151 @@ func TestE2EEscalationAllowRuleAnswersWithoutAPane(t *testing.T) {
 	if err := sess.Quit(); err != nil {
 		t.Fatalf("the run returned %v; want a clean quit", err)
 	}
+}
+
+// The prompts testdata/stubllm/escalation-builtin.yaml answers with an escalated git line, and what
+// the transcript reads when the built-in rule answers the fetch's gate.
+const (
+	builtInFetchPrompt = "Fetch the latest refs from origin."
+	builtInPushPrompt  = "Push the branch to origin."
+
+	// builtInFetchNote is the transcript note a call the built-in `git fetch` rule answered leaves
+	// (internal/tui transcript.go, addApproval; domain.AllowRule.String).
+	builtInFetchNote = "approval allowed by built-in rule `git fetch`: terminal"
+
+	// builtInRulesOff is the global config line that switches every built-in Allow rule off.
+	builtInRulesOff = "builtin-allow-rules: false\n"
+
+	// builtInFetchedRef is the remote-tracking ref the workspace holds only once the scripted fetch
+	// of origin has run.
+	builtInFetchedRef = "refs/remotes/origin/" + gitStatusBranch
+)
+
+// TestE2EEscalationBuiltInRuleAnswersAGitFetchWithoutAPane: with no Allow rule of the user's own,
+// the built-in `git fetch` rule (ADR 0115), on by default, answers an escalated fetch of a remote
+// the workspace configures — no pane appears, the transcript names the rule, and the fetch ran:
+// the remote-tracking ref it writes is there.
+//
+// POSIX only: on Windows `terminal` hands its line to cmd.exe, which no Allow rule matches
+// (internal/security AllowSite.IsPOSIXShell).
+func TestE2EEscalationBuiltInRuleAnswersAGitFetchWithoutAPane(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a cmd.exe line never matches an Allow rule (AllowSite.IsPOSIXShell)")
+	}
+
+	ws := builtInFetchWorkspace(t)
+	deps, _ := installFenceableConfiner(t)
+	stub := stubllm.New(t, loadScript(t, "escalation-builtin"))
+	drv := tuitest.NewDriver(t, tuitest.Size{W: 140, H: 30})
+	sess := launchTUIInWith(t, drv, stub, ws, sidePanelOffConfig, deps, "--mode", "auto")
+	panes := watchApprovalPanes(t, drv)
+
+	// The wrap-up arriving is the claim: a pane would have held the call until somebody answered.
+	submit(drv, builtInFetchPrompt)
+	drv.WaitText(escalationRanWrapUp)
+	drv.WaitText(builtInFetchNote)
+	drv.WaitQuiet(settled)
+
+	if n := panes(); n != 0 {
+		t.Errorf("the run raised %d approval pane(s); want none — the built-in rule answers the gate", n)
+	}
+	assertEscalationRan(t, stub)
+	if !gitRefExists(ws, builtInFetchedRef) {
+		t.Errorf("the workspace has no %s after the fetch; want the fetch to have run", builtInFetchedRef)
+	}
+
+	if err := sess.Quit(); err != nil {
+		t.Fatalf("the run returned %v; want a clean quit", err)
+	}
+}
+
+// TestE2EEscalationBuiltInRuleLeavesAGitPushToThePane: the built-in rule covers `git fetch` alone,
+// so an escalated `git push` in the same workspace still raises the escalation pane.
+func TestE2EEscalationBuiltInRuleLeavesAGitPushToThePane(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a cmd.exe line never matches an Allow rule (AllowSite.IsPOSIXShell)")
+	}
+
+	ws := builtInFetchWorkspace(t)
+	deps, _ := installFenceableConfiner(t)
+	stub := stubllm.New(t, loadScript(t, "escalation-builtin"))
+	drv := tuitest.NewDriver(t, tuitest.Size{W: 140, H: 30})
+	sess := launchTUIInWith(t, drv, stub, ws, sidePanelOffConfig, deps, "--mode", "auto")
+
+	submit(drv, builtInPushPrompt)
+	pane := awaitApprovalPane(drv)
+	if flat := paneText(pane); !strings.Contains(flat, escalationReason) {
+		t.Errorf("the push's pane does not read %q:\n%s", escalationReason, pane)
+	}
+	decide(drv, "d")
+	drv.WaitText(escalationDeniedWrapUp)
+
+	if err := sess.Quit(); err != nil {
+		t.Fatalf("the run returned %v; want a clean quit", err)
+	}
+}
+
+// TestE2EEscalationBuiltInRuleOffLeavesAGitFetchToThePane: with `builtin-allow-rules: false` in the
+// global config the built-in rule is out of the set, so the same escalated fetch raises the pane,
+// and a deny leaves the workspace without the ref the fetch would have written.
+func TestE2EEscalationBuiltInRuleOffLeavesAGitFetchToThePane(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("windows: a cmd.exe line never matches an Allow rule (AllowSite.IsPOSIXShell)")
+	}
+
+	ws := builtInFetchWorkspace(t)
+	deps, _ := installFenceableConfiner(t)
+	stub := stubllm.New(t, loadScript(t, "escalation-builtin"))
+	drv := tuitest.NewDriver(t, tuitest.Size{W: 140, H: 30})
+	sess := launchTUIInWith(t, drv, stub, ws, sidePanelOffConfig+builtInRulesOff, deps, "--mode", "auto")
+
+	submit(drv, builtInFetchPrompt)
+	awaitApprovalPane(drv)
+	decide(drv, "d")
+	drv.WaitText(escalationDeniedWrapUp)
+
+	if gitRefExists(ws, builtInFetchedRef) {
+		t.Errorf("the workspace holds %s after a denied fetch; a deny must not run it", builtInFetchedRef)
+	}
+
+	if err := sess.Quit(); err != nil {
+		t.Fatalf("the run returned %v; want a clean quit", err)
+	}
+}
+
+// builtInFetchWorkspace is the scratch workspace (e2eWorkspace) made a git repository whose `origin`
+// is a local bare repository holding one commit — and which the workspace has never fetched, so
+// builtInFetchedRef appears only once the scripted fetch runs. The branch tracks no upstream, so
+// the footer's own fetch (internal/tui gitFetchWanted) never runs beside the model's and races it
+// on the refs lock. It skips the test where git is not on PATH.
+func builtInFetchWorkspace(t *testing.T) string {
+	t.Helper()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git on PATH; the built-in git fetch rule has no repository to fetch into")
+	}
+	remotes := readFenceRealDir(t)
+	source := filepath.Join(remotes, "source")
+	gitOutput(t, remotes, "init", "-q", "-b", gitStatusBranch, source)
+	gitCommitFile(t, source, "b.txt", "upstream\n", "the upstream commit")
+	bare := filepath.Join(remotes, "origin.git")
+	gitOutput(t, remotes, "clone", "-q", "--bare", source, bare)
+
+	ws := e2eWorkspace(t)
+	gitOutput(t, ws, "init", "-q", "-b", gitStatusBranch)
+	gitOutput(t, ws, "remote", "add", "origin", bare)
+	return ws
+}
+
+// gitRefExists reports whether the repository at dir resolves ref. A ref git cannot resolve is an
+// answer here, not a broken fixture, so it never fails the test.
+func gitRefExists(dir, ref string) bool {
+	cmd := exec.Command("git", "rev-parse", "--verify", "-q", ref)
+	cmd.Dir = dir
+	return cmd.Run() == nil
 }
 
 // The prompt testdata/stubllm/workdir-sibling.yaml answers with a terminal call whose `workdir` names

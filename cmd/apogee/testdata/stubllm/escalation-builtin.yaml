@@ -1,0 +1,54 @@
+# The upstream TestE2EEscalationBuiltInRule* talks to: a model in a confined Auto session that asks,
+# through the escalation arguments of ADR 0113 (`unconfined: true` and a `justification`), to run a
+# git line outside the workspace confinement — the line apogee's built-in `git fetch` Allow rule
+# covers (ADR 0115), and one it does not.
+#
+# The fetch is one plain `git fetch -q origin`: a single simple command, an allowlisted flag, and a
+# first positional naming a remote the workspace's own git config defines — every condition the
+# built-in rule's matcher asks for. The push is `git push origin HEAD`, which no built-in rule
+# covers, so it keeps asking.
+#
+# POSIX only, like every Allow-rule journey: on Windows `terminal` hands its line to cmd.exe, which
+# no Allow rule matches (internal/security AllowSite.IsPOSIXShell).
+#
+# Every turn repeats: apogee's own asides (the title, a summary) would otherwise consume a turn.
+model: escalation-builtin-model
+turns:
+    # The session title. apogee asks for one off the first prompt, so this has to be matched BEFORE
+    # the prompt's own turn or it would take it (see smoke.yaml).
+    - when:
+        last_message: The user's first request
+      repeat: true
+      text: Escalated git calls
+    # The wrap-up once a DENIED call has come back, matched BEFORE the generic wrap-up below: the
+    # denial is a terminal tool result like any other, told apart by its own text.
+    - when:
+        tool_result: terminal
+        last_message: ^tool call denied by approver
+      repeat: true
+      text: The escalation was refused.
+    # The wrap-up once a call that RAN has come back. Matched BEFORE the prompt turns below so a
+    # result can never be answered as a fresh request.
+    - when:
+        tool_result: terminal
+      repeat: true
+      text: The escalated command ran.
+    # The fetch the built-in rule covers.
+    - when:
+        last_message: ^Fetch the latest refs from origin
+      repeat: true
+      tool_calls:
+        - id: escalate-fetch
+          name: terminal
+          arguments: '{"command":"git fetch -q origin","unconfined":true,"justification":"fetching reaches the network, which the box may not allow"}'
+    # The push no built-in rule covers.
+    - when:
+        last_message: ^Push the branch to origin
+      repeat: true
+      tool_calls:
+        - id: escalate-push
+          name: terminal
+          arguments: '{"command":"git push origin HEAD","unconfined":true,"justification":"pushing reaches the network, which the box may not allow"}'
+    # Anything apogee asks on its own account.
+    - repeat: true
+      text: Nothing else to add.
