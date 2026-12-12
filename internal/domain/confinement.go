@@ -400,3 +400,24 @@ func RuleAnswered(ctx context.Context) bool {
 	marked, _ := ctx.Value(ruleAnsweredCtxKey{}).(bool)
 	return marked
 }
+
+// builtInRuleAnsweredCtxKey is the unexported context key under which the built-in-rule marker
+// rides.
+type builtInRuleAnsweredCtxKey struct{}
+
+// WithBuiltInRuleAnswered returns a context marking the tool execution that runs under it as
+// cleared by a built-in Allow rule (AllowRuleBuiltIn, ADR 0115) — a rule apogee ships rather than
+// one the user wrote. Only the engine installs it, beside WithRuleAnswered, and only where a
+// covering rule has layer AllowRuleBuiltIn. A tool reads it to run the line it answered under the
+// hardened environment that rule's narrow match was cut for.
+func WithBuiltInRuleAnswered(ctx context.Context) context.Context {
+	return context.WithValue(ctx, builtInRuleAnsweredCtxKey{}, true)
+}
+
+// BuiltInRuleAnswered reports whether ctx carries the marker WithBuiltInRuleAnswered installs. It
+// is false on any context nobody marked, so a call a user or project rule answered, or a human
+// approved, keeps its ordinary environment.
+func BuiltInRuleAnswered(ctx context.Context) bool {
+	marked, _ := ctx.Value(builtInRuleAnsweredCtxKey{}).(bool)
+	return marked
+}

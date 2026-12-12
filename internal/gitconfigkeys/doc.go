@@ -13,7 +13,10 @@
 //
 // The git hosts — internal/gitexec's global options and cmd/apogee's fetch, push and action
 // argvs — build the per-call neutralisers of the [WriteViewSuffix] keys from [Neutralisers] and
-// restate none of them; each [WriteViewKeys] entry no row names says why it needs none.
+// restate none of them; each [WriteViewKeys] entry no row names says why it needs none. So does
+// internal/tools's terminal for a line a built-in Allow rule answered, which carries the
+// EveryCall and NetworkCall rows as command-scope config ([ConfigPairsFromArgs],
+// [CommandScopeEnv]) because it does not build the line's argv.
 //
 // Which key belongs on which side is one rule (ADR 0049, amendments 1103 and 1114): a key
 // apogee's own git can reach goes in [Source]; a key the git hosts already neutralise goes in
@@ -39,7 +42,8 @@
 // the credential.*helper entries [CredentialHelperListArgs] lists into the command-scope
 // environment entries that make a git child skip Git Credential Manager and keep every other
 // helper. It returns config pairs only: the rest of a confined git child's login env (the empty
-// askpass entries, GIT_TERMINAL_PROMPT=0) is internal/gitlogin's.
+// askpass entries, GIT_TERMINAL_PROMPT=0) is internal/gitlogin's. It numbers its entries through
+// [CommandScopeEnv], the one writer of command-scope config after the pairs a child inherits.
 //
 // The package is a leaf: it imports the standard library and nothing else. internal/gitexec
 // imports internal/security, so neither of them could hold the catalogue for the other.

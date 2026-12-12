@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/gitconfigkeys"
 	"github.com/airiclenz/apogee/internal/gitlogin"
 	"github.com/airiclenz/apogee/internal/platform"
 	"github.com/airiclenz/apogee/internal/security"
@@ -133,6 +134,34 @@ func scrubRuleAnsweredEnv(env []string) []string {
 		kept = append(kept, entry)
 	}
 	return kept
+}
+
+// builtInGitSettings are the git settings a line a built-in rule answered runs with beside the
+// gitconfigkeys neutralisers. None neutralises a program key, so they are not in that table
+// (gitconfigkeys.Neutralisers), but each keeps a fetch from starting work the rule never matched:
+// an automatic gc or maintenance run, or a fetch recursing into submodules.
+var builtInGitSettings = []gitconfigkeys.ConfigPair{
+	{Key: "gc.auto", Value: "0"},
+	{Key: "maintenance.auto", Value: "false"},
+	{Key: "fetch.recurseSubmodules", Value: "false"},
+}
+
+// builtInGitEnv returns env with git command-scope config appended (gitconfigkeys.CommandScopeEnv)
+// that sets every gitconfigkeys.NeutraliserArgs pair of EveryCall and NetworkCall — git's hooks,
+// fsmonitor and ext transport off — and then builtInGitSettings, numbered after any pairs env
+// already carries. Terminal.Execute applies it only to a call a built-in Allow rule answered
+// (domain.BuiltInRuleAnswered, ADR 0115): that rule's stricter matcher read the repository's
+// config, but a hook it cannot see would still run code nobody approved on the fetch's ref
+// updates. A user's or project's rule, and a human approval, leave git's config as the operator
+// set it. env is returned unchanged when it carries a GIT_CONFIG_COUNT git rejects as bogus: every
+// git the line starts then fails on it before reaching a hook.
+func builtInGitEnv(env []string) []string {
+	args := slices.Concat(
+		gitconfigkeys.NeutraliserArgs(gitconfigkeys.EveryCall),
+		gitconfigkeys.NeutraliserArgs(gitconfigkeys.NetworkCall),
+	)
+	pairs := append(gitconfigkeys.ConfigPairsFromArgs(args), builtInGitSettings...)
+	return slices.Concat(env, gitconfigkeys.CommandScopeEnv(pairs, env))
 }
 
 // confinementDenialLabel is the line a FAILED confined result whose output looks like an OS

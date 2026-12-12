@@ -85,7 +85,12 @@ NOTES (2026-12-12): the shared reader readAllowLine (allowmatch.go) now owns the
 - `go build ./...`
 **Commit:** `feat(agent): answer an escalated git fetch with a built-in Allow rule`
 
-## 3. Run a built-in-answered git line with the git neutralisers
+## 3. Run a built-in-answered git line with the git neutralisers — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): gitconfigkeys gains exported `ConfigPair`, `ConfigPairsFromArgs` (turns `-c key=value` argv into pairs; a bare `-c key` reads as `true`, as git reads it) and `CommandScopeEnv` (numbers pairs after the inherited GIT_CONFIG_COUNT via inheritedConfigCount); CredentialManagerOverride now numbers its entries through CommandScopeEnv (overridePairs returns []ConfigPair) — same output, one writer, rather than exporting inheritedConfigCount and re-writing the numbering in internal/tools.
+NOTES (2026-12-12): tests added beyond the plan's Files: internal/gitconfigkeys/credhelper_test.go (TestConfigPairsFromArgs, TestCommandScopeEnv) and internal/agent/dispatch_test.go (TestBuiltInRuleMarksTheCallContext; ruleTerminal gains a `builtIn` recorder) — the latter pins that only a built-in-rule answer carries the new marker into the tool, which the `-run 'BuiltIn' ./internal/agent/` Acceptance runs.
+NOTES (2026-12-12): consequential edit — internal/gitconfigkeys/doc.go: made necessary by internal/tools now building neutralisers from the Neutralisers table and by the new CommandScopeEnv builder (the package doc names every consumer and builder).
+NOTES (2026-12-12): the marker is a second context key (domain.WithBuiltInRuleAnswered / BuiltInRuleAnswered), installed in executeGate beside WithRuleAnswered when a covering rule has layer `built-in`; only Terminal reads it (the built-in rule covers `terminal` alone, never console_open). A bogus inherited GIT_CONFIG_COUNT leaves the env unchanged, as CredentialManagerOverride does: every git the line starts fails on it before any hook.
 
 **What:**
 **Goal:** A `terminal` call whose covering rules include a built-in rule runs with an environment whose `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_<n>`/`GIT_CONFIG_VALUE_<n>` pairs carry every `gitconfigkeys.NeutraliserArgs(EveryCall)` and `NeutraliserArgs(NetworkCall)` setting plus `gc.auto=0`, `maintenance.auto=false`, `fetch.recurseSubmodules=false`, appended after any pairs the inherited environment already carries; a call answered only by user or project rules, or by the user, gets no such pairs.

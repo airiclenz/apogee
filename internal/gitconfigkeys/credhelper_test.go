@@ -423,3 +423,56 @@ func runGit(t *testing.T, dir string, env []string, args ...string) []byte {
 	}
 	return out
 }
+
+// TestConfigPairsFromArgs pins how a `-c` argv reads as config pairs: each `-c key=value` in
+// order, an empty value kept empty, a `-c key` with no `=` read as git reads it (true), and a
+// verb flag passed over.
+func TestConfigPairsFromArgs(t *testing.T) {
+	t.Parallel()
+	args := []string{"-c", "core.hooksPath=", "--recurse-submodules=no", "-c", "a.b=c=d", "-c", "x.flag"}
+
+	got := gitconfigkeys.ConfigPairsFromArgs(args)
+
+	want := []gitconfigkeys.ConfigPair{{Key: "core.hooksPath", Value: ""}, {Key: "a.b", Value: "c=d"}, {Key: "x.flag", Value: "true"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("ConfigPairsFromArgs(%q) = %+v, want %+v", args, got, want)
+	}
+}
+
+// TestCommandScopeEnv pins the command-scope entries: numbered after the inherited count, the
+// count raised to cover both, and nothing at all for no pairs or a count git rejects.
+func TestCommandScopeEnv(t *testing.T) {
+	t.Parallel()
+	pairs := []gitconfigkeys.ConfigPair{{Key: "gc.auto", Value: "0"}, {Key: "core.hooksPath", Value: ""}}
+
+	cases := []struct {
+		name    string
+		pairs   []gitconfigkeys.ConfigPair
+		environ []string
+		want    []string
+	}{
+		{
+			name: "no inherited pairs", pairs: pairs, environ: []string{"HOME=/h"},
+			want: []string{"GIT_CONFIG_KEY_0=gc.auto", "GIT_CONFIG_VALUE_0=0",
+				"GIT_CONFIG_KEY_1=core.hooksPath", "GIT_CONFIG_VALUE_1=", "GIT_CONFIG_COUNT=2"},
+		},
+		{
+			name: "after one inherited pair", pairs: pairs, environ: []string{"GIT_CONFIG_COUNT=1"},
+			want: []string{"GIT_CONFIG_KEY_1=gc.auto", "GIT_CONFIG_VALUE_1=0",
+				"GIT_CONFIG_KEY_2=core.hooksPath", "GIT_CONFIG_VALUE_2=", "GIT_CONFIG_COUNT=3"},
+		},
+		{name: "no pairs", pairs: nil, environ: nil, want: nil},
+		{name: "bogus inherited count", pairs: pairs, environ: []string{"GIT_CONFIG_COUNT=x"}, want: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := gitconfigkeys.CommandScopeEnv(tc.pairs, tc.environ)
+
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("CommandScopeEnv = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

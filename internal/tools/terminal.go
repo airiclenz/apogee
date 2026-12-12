@@ -170,7 +170,9 @@ type terminalArgs struct {
 // authenticates to its inference server with, and must not resolve its programs out of the box
 // the model can write. A line an Allow rule answered (domain.RuleAnswered) also runs without
 // CDPATH, BASH_ENV, ENV and exported bash functions (scrubRuleAnsweredEnv), which the matcher that
-// cleared it cannot see.
+// cleared it cannot see; a line a built-in Allow rule answered (domain.BuiltInRuleAnswered)
+// further runs with git's hooks and program keys neutralised through command-scope config
+// (builtInGitEnv).
 //
 // On the POSIX path every script runs under a fail-fast preamble
 // (platform.FailFastPreamble: `set -e`, plus `set -o pipefail` where the host sh accepts
@@ -366,6 +368,11 @@ func (t *Terminal) Execute(ctx context.Context, call domain.ToolCall) (domain.To
 		// No human saw this line: an Allow rule cleared it by its words alone, so nothing the line
 		// inherits may redirect a `cd` or run code ahead of it (scrubRuleAnsweredEnv).
 		spec.Env = scrubRuleAnsweredEnv(spec.Env)
+	}
+	if domain.BuiltInRuleAnswered(ctx) {
+		// A rule apogee ships answered this line, so git runs it with hooks and program keys
+		// neutralised: the rule read the repository's config, never the hooks a fetch fires.
+		spec.Env = builtInGitEnv(spec.Env)
 	}
 	res, err := t.host.run(ctx, spec)
 	if err != nil {

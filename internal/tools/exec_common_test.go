@@ -17,6 +17,7 @@ import (
 
 	"github.com/airiclenz/apogee/internal/console"
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/gitconfigkeys"
 	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/subprocess"
 )
@@ -720,6 +721,174 @@ func TestExecToolsWorkdirFollowsTheFence(t *testing.T) {
 			}
 			if len(confinedDirs) != 0 {
 				t.Errorf("confined call spawned in %q, want nothing spawned", confinedDirs)
+			}
+		})
+	}
+}
+
+// lastEnvValue returns the value of the last key entry in env, as os/exec resolves a duplicate.
+func lastEnvValue(env []string, key string) (string, bool) {
+	value, present := "", false
+	for _, entry := range env {
+		if v, ok := strings.CutPrefix(entry, key+"="); ok {
+			value, present = v, true
+		}
+	}
+	return value, present
+}
+
+// wantBuiltInGitPairs is the config a built-in-rule line must carry, in order: the
+// gitconfigkeys neutralisers of EveryCall and NetworkCall, then the three settings that keep a
+// fetch from starting other work.
+func wantBuiltInGitPairs(t *testing.T) []gitconfigkeys.ConfigPair {
+	t.Helper()
+	pairs := gitconfigkeys.ConfigPairsFromArgs(slices.Concat(
+		gitconfigkeys.NeutraliserArgs(gitconfigkeys.EveryCall),
+		gitconfigkeys.NeutraliserArgs(gitconfigkeys.NetworkCall),
+	))
+	return append(pairs,
+		gitconfigkeys.ConfigPair{Key: "gc.auto", Value: "0"},
+		gitconfigkeys.ConfigPair{Key: "maintenance.auto", Value: "false"},
+		gitconfigkeys.ConfigPair{Key: "fetch.recurseSubmodules", Value: "false"},
+	)
+}
+
+// TestBuiltInGitEnv pins the command-scope config a line a built-in rule answered runs with:
+// every neutraliser pair, core.hooksPath= first, then gc.auto, maintenance.auto and
+// fetch.recurseSubmodules, numbered after the pairs the inherited environment already carries,
+// which stay as they are, with the count raised to cover both. A bogus inherited count leaves the
+// environment alone, since every git the line starts fails on it.
+func TestBuiltInGitEnv(t *testing.T) {
+	t.Parallel()
+
+	inherited := []string{"GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=Operator",
+		"GIT_CONFIG_KEY_1=color.ui", "GIT_CONFIG_VALUE_1=never"}
+	cases := []struct {
+		name       string
+		env        []string
+		firstIndex int
+	}{
+		{name: "no inherited pairs", env: []string{"PATH=/usr/bin"}, firstIndex: 0},
+		{name: "two inherited pairs", env: append([]string{"PATH=/usr/bin"}, inherited...), firstIndex: 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			want := wantBuiltInGitPairs(t)
+
+			got := builtInGitEnv(tc.env)
+
+			if !slices.Equal(got[:len(tc.env)], tc.env) {
+				t.Errorf("builtInGitEnv changed the inherited entries: got %q, want %q first", got, tc.env)
+			}
+			if count, _ := lastEnvValue(got, "GIT_CONFIG_COUNT"); count != strconv.Itoa(tc.firstIndex+len(want)) {
+				t.Errorf("GIT_CONFIG_COUNT = %q, want %d", count, tc.firstIndex+len(want))
+			}
+			if want[0] != (gitconfigkeys.ConfigPair{Key: "core.hooksPath", Value: ""}) {
+				t.Errorf("first pair = %+v, want core.hooksPath= first", want[0])
+			}
+			for offset, pair := range want {
+				index := strconv.Itoa(tc.firstIndex + offset)
+				key, _ := lastEnvValue(got, "GIT_CONFIG_KEY_"+index)
+				value, hasValue := lastEnvValue(got, "GIT_CONFIG_VALUE_"+index)
+				if key != pair.Key || !hasValue || value != pair.Value {
+					t.Errorf("pair %s = %q=%q (value set %v), want %q=%q", index, key, value, hasValue, pair.Key, pair.Value)
+				}
+			}
+		})
+	}
+
+	t.Run("bogus inherited count", func(t *testing.T) {
+		t.Parallel()
+		env := []string{"PATH=/usr/bin", "GIT_CONFIG_COUNT=-1"}
+
+		got := builtInGitEnv(env)
+
+		if !slices.Equal(got, env) {
+			t.Errorf("builtInGitEnv(%q) = %q, want it unchanged", env, got)
+		}
+	})
+}
+
+// TestTerminal_BuiltInGitEnvOnlyForABuiltInRule pins who gets the git neutralisers: a line a
+// built-in rule answered carries GIT_CONFIG_COUNT in its spec, while a line a user or project rule
+// answered, or a human approved, inherits git's config untouched.
+func TestTerminal_BuiltInGitEnvOnlyForABuiltInRule(t *testing.T) {
+	// Not parallel: t.Setenv.
+	t.Setenv("GIT_CONFIG_COUNT", "")
+
+	cases := []struct {
+		name        string
+		ctx         context.Context
+		wantPresent bool
+	}{
+		{name: "built-in rule answered", ctx: domain.WithBuiltInRuleAnswered(domain.WithRuleAnswered(context.Background())), wantPresent: true},
+		{name: "user rule answered", ctx: domain.WithRuleAnswered(context.Background()), wantPresent: false},
+		{name: "human approved", ctx: context.Background(), wantPresent: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, captured := capturedRunHost(t)
+
+			if _, err := newTerminal(t.TempDir(), nil, h).Execute(tc.ctx, terminalCall("c1", "git fetch")); err != nil {
+				t.Fatalf("Execute err = %v, want nil", err)
+			}
+
+			if count, _ := lastEnvValue(captured.Env, "GIT_CONFIG_COUNT"); (count != "") != tc.wantPresent {
+				t.Errorf("GIT_CONFIG_COUNT = %q, want it set %v", count, tc.wantPresent)
+			}
+		})
+	}
+}
+
+// TestTerminal_BuiltInGitFetchSkipsRepositoryHooks runs a real `git fetch` from a local bare
+// remote in a repository with an executable reference-transaction hook, which git fires on the
+// remote-tracking ref the fetch writes. Answered by a built-in rule, the hook never runs; answered
+// by a user rule, it does — the control that proves the fixture would catch a hook that ran.
+func TestTerminal_BuiltInGitFetchSkipsRepositoryHooks(t *testing.T) {
+	// Not parallel: t.Setenv.
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX hook script; the neutraliser config itself is pinned by TestBuiltInGitEnv")
+	}
+	emptyGlobal := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(emptyGlobal, nil, 0o600); err != nil {
+		t.Fatalf("write empty global config: %v", err)
+	}
+	// The operator's own git config must not decide whether the hook runs.
+	t.Setenv("GIT_CONFIG_GLOBAL", emptyGlobal)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_COUNT", "")
+
+	cases := []struct {
+		name        string
+		ctx         context.Context
+		wantHookRan bool
+	}{
+		{name: "built-in rule answered", ctx: domain.WithBuiltInRuleAnswered(domain.WithRuleAnswered(context.Background())), wantHookRan: false},
+		{name: "user rule answered", ctx: domain.WithRuleAnswered(context.Background()), wantHookRan: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root, runIn := gitRepoWithBareRemote(t, "origin")
+			// Drop the tracking ref the push wrote, so the fetch has a ref to update.
+			runIn("update-ref", "-d", "refs/remotes/origin/main")
+			marker := filepath.Join(t.TempDir(), "hook-ran")
+			hook := filepath.Join(root, ".git", "hooks", "reference-transaction")
+			script := "#!/bin/sh\necho ran >> '" + marker + "'\n"
+			if err := os.WriteFile(hook, []byte(script), 0o700); err != nil {
+				t.Fatalf("write hook: %v", err)
+			}
+
+			res, err := newTerminal(root, nil, defaultExecHost()).Execute(tc.ctx, terminalCall("c1", "git fetch -q origin"))
+			if err != nil || res.IsError {
+				t.Fatalf("Execute = %q, err %v; want a clean fetch", res.Content, err)
+			}
+
+			// Fails the test unless the fetch wrote the ref the hook fires on.
+			gitOutputInRepo(t, root, "rev-parse", "--verify", "refs/remotes/origin/main")
+			if _, statErr := os.Stat(marker); (statErr == nil) != tc.wantHookRan {
+				t.Errorf("hook ran = %v, want %v", statErr == nil, tc.wantHookRan)
 			}
 		})
 	}

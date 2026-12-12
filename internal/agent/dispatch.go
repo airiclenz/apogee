@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -1290,6 +1291,11 @@ func (a *Agent) executeGate(ctx context.Context, turn int, tool domain.Tool, cal
 		// that cleared it cannot see. A confineOnAllow gate is always forced and a rule answers no
 		// forced gate, so the marker never reaches executeConfineFallback's demote run.
 		ctx = domain.WithRuleAnswered(ctx)
+		if slices.ContainsFunc(rules, func(r domain.AllowRule) bool { return r.Layer == domain.AllowRuleBuiltIn }) {
+			// A built-in rule answered it: the line runs with git's hooks and program keys
+			// neutralised, the hardening its narrow match was cut for (ADR 0115).
+			ctx = domain.WithBuiltInRuleAnswered(ctx)
+		}
 	}
 	if verdict.confineOnAllow {
 		return a.executeConfine(ctx, turn, tool, call, verdict)

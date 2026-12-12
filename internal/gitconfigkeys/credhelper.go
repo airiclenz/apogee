@@ -85,11 +85,54 @@ func CredentialManagerOverride(helpers []CredentialHelper, environ []string) []s
 	if !slices.ContainsFunc(helpers, CredentialHelper.isCredentialManager) {
 		return nil
 	}
+	return CommandScopeEnv(overridePairs(helpers), environ)
+}
+
+// ConfigPair is one git config entry: a key and the value set for it.
+type ConfigPair struct {
+	Key   string
+	Value string
+}
+
+// ConfigPairsFromArgs reads the `-c key=value` options of a git argv — such as
+// [NeutraliserArgs] returns — into entries, in argv order. A word that is not the value of a
+// `-c` (a verb flag) is passed over, and a `-c key` with no `=` reads as `key=true`, as git
+// reads it.
+func ConfigPairsFromArgs(args []string) []ConfigPair {
+	var pairs []ConfigPair
+	for index := 0; index+1 < len(args); index++ {
+		if args[index] != "-c" {
+			continue
+		}
+		index++
+		key, value, hasValue := strings.Cut(args[index], "=")
+		if !hasValue {
+			value = "true"
+		}
+		pairs = append(pairs, ConfigPair{Key: key, Value: value})
+	}
+	return pairs
+}
+
+// CommandScopeEnv returns the "KEY=value" environment entries that set pairs as git
+// command-scope config (GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n, GIT_CONFIG_VALUE_n), which git reads
+// after every config file. The new entries are numbered after the GIT_CONFIG_COUNT entries
+// environ already carries, which stay as they are, and the count is raised to cover both.
+//
+// It returns nil when pairs is empty, and when environ carries a GIT_CONFIG_COUNT git would
+// reject as bogus (not a non-negative decimal): every git the child starts already fails on it,
+// and the entries must not hide it.
+//
+// The entries are meant to be APPENDED to the child's environment: os/exec resolves a duplicate
+// key last-wins, so the raised count overrides the inherited one.
+func CommandScopeEnv(pairs []ConfigPair, environ []string) []string {
+	if len(pairs) == 0 {
+		return nil
+	}
 	firstIndex, isCountValid := inheritedConfigCount(environ)
 	if !isCountValid {
 		return nil
 	}
-	pairs := overridePairs(helpers)
 	env := make([]string, 0, 2*len(pairs)+1)
 	for offset, pair := range pairs {
 		index := strconv.Itoa(firstIndex + offset)
@@ -112,21 +155,21 @@ func CredentialManagerOverride(helpers []CredentialHelper, environ []string) []s
 //
 // Keys compare by their exact string: credential.helper and each credential.<url>.helper are
 // separate keys.
-func overridePairs(helpers []CredentialHelper) []CredentialHelper {
-	pairs := make([]CredentialHelper, 0, 2*len(helpers))
+func overridePairs(helpers []CredentialHelper) []ConfigPair {
+	pairs := make([]ConfigPair, 0, 2*len(helpers))
 	seen := make(map[string]bool, len(helpers))
 	for _, helper := range helpers {
 		if seen[helper.Key] {
 			continue
 		}
 		seen[helper.Key] = true
-		pairs = append(pairs, CredentialHelper{Key: helper.Key})
+		pairs = append(pairs, ConfigPair{Key: helper.Key})
 	}
 	for index, helper := range helpers {
 		if helper.isCredentialManager() || isResetOnlyForCredentialManager(helpers, index) {
 			continue
 		}
-		pairs = append(pairs, helper)
+		pairs = append(pairs, ConfigPair(helper))
 	}
 	return pairs
 }

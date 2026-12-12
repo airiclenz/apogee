@@ -3054,7 +3054,8 @@ func TestDispatch_SerialDelegationPanicRecoversAtTheChildBoundary(t *testing.T) 
 // ruleTerminal is a `terminal` double that states its shell the way *tools.Terminal does
 // (POSIXShell), so a test can put the matcher in front of a POSIX shell or of one it cannot read.
 // confined, when set, records whether its last run found a Confinement on its context — how a test
-// tells a boxed run from an unboxed one. root is the tool's own root, against which it resolves a
+// tells a boxed run from an unboxed one — and builtIn, when set, whether it found the built-in-rule
+// marker (domain.BuiltInRuleAnswered). root is the tool's own root, against which it resolves a
 // call's workdir (ResolveWorkdir) the way *tools.Terminal does, and it states the
 // process environment's git repository variables (EscalationGitEnv) as the run's inherited ones.
 type ruleTerminal struct {
@@ -3062,6 +3063,7 @@ type ruleTerminal struct {
 	root     string
 	ran      *int
 	confined *bool
+	builtIn  *bool
 }
 
 func (t ruleTerminal) Name() string            { return shellToolName }
@@ -3096,6 +3098,9 @@ func (t ruleTerminal) Execute(ctx context.Context, call domain.ToolCall) (domain
 	}
 	if t.confined != nil {
 		_, *t.confined = domain.ConfinementFromContext(ctx)
+	}
+	if t.builtIn != nil {
+		*t.builtIn = domain.BuiltInRuleAnswered(ctx)
 	}
 	return domain.ToolResult{CallID: call.ID, Content: "ok"}, nil
 }
@@ -3692,6 +3697,52 @@ func TestBuiltInRuleAnswersAnEscalatedGitFetch(t *testing.T) {
 			isRefused := result.IsError && strings.Contains(result.Content, "escalation trust guard")
 			if isRefused != tc.wantRefuse {
 				t.Errorf("refused by the trust guard = %v, want %v (result %q)", isRefused, tc.wantRefuse, result.Content)
+			}
+		})
+	}
+}
+
+// Only a call a built-in rule answered carries the built-in-rule marker the terminal tool hardens
+// git's environment on (ADR 0115): the same `git fetch` answered by a user rule, or approved by a
+// human, runs without it.
+func TestBuiltInRuleMarksTheCallContext(t *testing.T) {
+	t.Parallel()
+
+	globalFetch := domain.AllowRule{Kind: domain.AllowRuleTerminal, Text: "git fetch", Layer: domain.AllowRuleGlobal}
+	cases := []struct {
+		name        string
+		rules       []domain.AllowRule
+		decision    domain.ApprovalDecision
+		wantAsked   int
+		wantBuiltIn bool
+	}{
+		{name: "built-in rule answer", rules: domain.BuiltInAllowRules(), decision: domain.ApprovalDeny, wantBuiltIn: true},
+		{
+			name: "user rule answer", rules: append(domain.BuiltInAllowRules(), globalFetch),
+			decision: domain.ApprovalDeny, wantBuiltIn: false,
+		},
+		{name: "human approval", rules: nil, decision: domain.ApprovalAllow, wantAsked: 1, wantBuiltIn: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := newFetchWorkspace(t)
+			sink := &recordingSink{}
+			approver := &fakeApprover{decision: tc.decision}
+			ran := 0
+			builtIn := false
+			cfg := allowRuleConfig(t, sink, approver, tc.rules,
+				ruleTerminal{isPOSIX: true, root: root, ran: &ran, builtIn: &builtIn})
+			cfg.WorkspaceDir = root
+			a := newRuleAgent(t, cfg)
+
+			result, _ := prepareAndRun(a, terminalCall(t, "git fetch -q origin", "", false))
+
+			if approver.calls != tc.wantAsked || ran != 1 {
+				t.Fatalf("asked %d, ran %d — want asked %d, ran 1 (result %q)", approver.calls, ran, tc.wantAsked, result.Content)
+			}
+			if builtIn != tc.wantBuiltIn {
+				t.Errorf("built-in-rule marker = %v, want %v", builtIn, tc.wantBuiltIn)
 			}
 		})
 	}
