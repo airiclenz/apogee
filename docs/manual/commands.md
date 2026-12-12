@@ -613,8 +613,16 @@ the marker and is handed `path` relative to it, so `path=checkouts/tool` with it
 runs `go test ./...` inside `checkouts/tool`, and a nested Go module is tested as itself rather than
 from an outer root that cannot build it. A Go file `path` runs that file's package, so
 `path=internal/foo/foo_test.go` runs `go test ./internal/foo`. A run off the root ends its condensed result with
-``run `<command>` with terminal (workdir <dir>) for the full log``, and when no directory on the
-way up holds a marker the refusal names each one it searched, nearest first.
+``run `<command>` with terminal (workdir <dir>) for the full log``.
+
+When no directory on the way up holds a marker, `run_tests` looks for JavaScript test files at
+`path` itself (only there, never above or below it): files named `*.test.js`, `*.test.mjs` or
+`*_test.js`, and the `.js` files in a `test/` directory. Finding any, it runs `node --test` from that
+directory on exactly those files, with a filter passed as `--test-name-pattern`. A file `path` runs
+only when that file is one of them. A marker still wins wherever it sits on the way up, and a
+`package.json` there or above that names jest, vitest or mocha keeps node out, because those
+suites need their own runner. With neither markers nor test files, the refusal names each
+directory it searched, nearest first.
 
 **What the read tools may read.** The roots those tools accept are the workspace, the session's
 scratch directory, the skill libraries, and — when `go` is on your PATH — the Go toolchain's own two

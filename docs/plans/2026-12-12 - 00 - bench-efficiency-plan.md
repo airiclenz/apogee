@@ -202,7 +202,12 @@ Placement: the capture note is its own line ABOVE the exit-code line (as `failFa
 **Closes:** failfast-exit-status-idioms
 **Commit:** `feat(tools): name the exit-status capture when fail-fast stops a line`
 
-## 8. Detect `node --test` projects in run_tests
+## 8. Detect `node --test` projects in run_tests — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): node is also passed `--test-reporter=tap`, so its output has the `not ok` / `# fail N` shape the failure blocks and summary read on every node version, whatever node's default reporter is on that terminal.
+NOTES (2026-12-12): when the start directory is itself named `test`, its `.js` files count as test files (they are ".js files under test/"), so `path=test` and `path=test/a.js` run rather than refuse; still the start directory only.
+NOTES (2026-12-12): a package.json "names" a framework when jest, vitest or mocha is a dependency, a dev dependency or a top-level config key; file names beginning with "-" or holding a glob metacharacter are never handed to node (option / glob-expansion safety).
+NOTES (2026-12-12): consequential edit — internal/tools/run_tests.go: the condenseTestOutput and collectFailureBlocks comments said "all three runners", made false by the fourth (node) runner.
 
 **What:** Recast at the regression check (2026-12-12).
 **Goal:** `run_tests` whose nearest-marker walk reached the workspace root with no marker, in a directory with JavaScript test files (`*.test.js`, `*.test.mjs`, `*_test.js`, or `.js` files under `test/`), runs `node --test`, passing a filter as `--test-name-pattern=<f>`; node is handed exactly the test files the detection matched in the start directory and runs from that directory, and a file target must itself match the patterns. A marker anywhere on the walk — a package.json `test` script included — still wins over test files nearer. A directory whose package.json names jest, vitest or mocha keeps the refusal.

@@ -180,7 +180,9 @@
 //
 // run_tests (2026-08-10) asks diagnostics' question of the whole project instead of one file:
 // it DETECTS the runner from project markers — go.mod ⇒ `go test`, a pytest config ⇒ `pytest`,
-// a package.json test script ⇒ `npm test`, in that order — and returns a CONDENSED verdict, never
+// a package.json test script ⇒ `npm test`, in that order, and with no marker up to the root a
+// second pass that finds JavaScript test files in the start directory ⇒ `node --test` on exactly
+// those files (2026-12-12) — and returns a CONDENSED verdict, never
 // the log: PASS/FAIL, the counts the runner reports (or the failing count derived from the blocks
 // recognised), and the first failing tests with their first error lines, the whole result
 // hard-capped at 8 KiB with a closing note naming the full output size and the command to re-run

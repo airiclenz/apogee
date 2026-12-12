@@ -335,6 +335,197 @@ func TestRunTestsRunsFromTheMarkerDirectory(t *testing.T) {
 	}
 }
 
+// TestRunTestsRunsNodeOnMarkerlessTestFiles pins the second pass: a walk that reaches the root with
+// no marker runs `node --test` from the start directory, handed exactly the test files it matched
+// there — never a bare directory, a glob, or no argument (node would then recurse below its cwd) —
+// while a marker anywhere on the walk still beats test files nearer.
+func TestRunTestsRunsNodeOnMarkerlessTestFiles(t *testing.T) {
+	t.Parallel()
+
+	tap := []string{"--test", "--test-reporter=tap"}
+	cases := []struct {
+		name     string
+		files    map[string]string
+		path     string
+		filter   string
+		wantDir  string // workspace-relative slash path, "" for the root
+		wantArgv []string
+	}{
+		{
+			name:     "a *.test.js file is detected",
+			files:    map[string]string{"a.test.js": ""},
+			wantArgv: append(slices.Clone(tap), "a.test.js"),
+		},
+		{
+			name:     "a *.test.mjs file is detected",
+			files:    map[string]string{"a.test.mjs": ""},
+			wantArgv: append(slices.Clone(tap), "a.test.mjs"),
+		},
+		{
+			name:     "a *_test.js file is detected",
+			files:    map[string]string{"a_test.js": ""},
+			wantArgv: append(slices.Clone(tap), "a_test.js"),
+		},
+		{
+			name:     "a .js file in test/ is detected",
+			files:    map[string]string{"test/a.js": ""},
+			wantArgv: append(slices.Clone(tap), "test/a.js"),
+		},
+		{
+			name: "every match is handed by name, nothing nested or non-test",
+			files: map[string]string{
+				"b.test.js": "", "a_test.js": "", "c.test.mjs": "", "test/d.js": "", "test/notes.md": "",
+				"plain.js": "", "sub/b.test.js": "", "test/unit/e.js": "", "-x.test.js": "",
+			},
+			wantArgv: append(slices.Clone(tap), "a_test.js", "b.test.js", "c.test.mjs", "test/d.js"),
+		},
+		{
+			name:     "a directory target runs from that directory on its files",
+			files:    map[string]string{"web/a.test.js": "", "web/lib.js": "", "b.test.js": ""},
+			path:     "web",
+			wantDir:  "web",
+			wantArgv: append(slices.Clone(tap), "a.test.js"),
+		},
+		{
+			name:     "a test/ directory target takes its .js files",
+			files:    map[string]string{"test/a.js": "", "test/b.js": ""},
+			path:     "test",
+			wantDir:  "test",
+			wantArgv: append(slices.Clone(tap), "a.js", "b.js"),
+		},
+		{
+			name:     "a file target that matches runs alone",
+			files:    map[string]string{"web/a.test.js": "", "web/b.test.js": ""},
+			path:     "web/a.test.js",
+			wantDir:  "web",
+			wantArgv: append(slices.Clone(tap), "a.test.js"),
+		},
+		{
+			name:     "a filter maps to --test-name-pattern",
+			files:    map[string]string{"a.test.js": ""},
+			filter:   "adds",
+			wantArgv: append(slices.Clone(tap), "--test-name-pattern=adds", "a.test.js"),
+		},
+		{
+			name:     "a package.json with no test script and no framework is no obstacle",
+			files:    map[string]string{"package.json": `{"name":"x","devDependencies":{"typescript":"5"}}`, "a.test.js": ""},
+			wantArgv: append(slices.Clone(tap), "a.test.js"),
+		},
+		{
+			name:     "a marker above beats test files nearer",
+			files:    map[string]string{"web/package.json": `{"name":"x","scripts":{"test":"jest"}}`, "web/src/x.test.js": ""},
+			path:     "web/src/x.test.js",
+			wantDir:  "web",
+			wantArgv: []string{"test", "--", "src/x.test.js"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			program := filepath.Join(t.TempDir(), "runner")
+			h, captured := capturedRunHost(t)
+			h.look = fakeLook(true, program)
+			args := map[string]any{}
+			if tc.path != "" {
+				args["path"] = tc.path
+			}
+			if tc.filter != "" {
+				args["filter"] = tc.filter
+			}
+
+			root := writeProject(t, tc.files)
+			res := runTestsCallOn(t, root, h, args)
+
+			if len(captured.Argv) == 0 {
+				t.Fatalf("no spec reached the host's run: %q", res.Content)
+			}
+			if want := filepath.Join(root, filepath.FromSlash(tc.wantDir)); captured.Dir != want {
+				t.Errorf("spec.Dir = %q, want %q", captured.Dir, want)
+			}
+			if got := captured.Argv[1:]; !slices.Equal(got, tc.wantArgv) {
+				t.Errorf("argv after the program = %q, want %q", got, tc.wantArgv)
+			}
+		})
+	}
+}
+
+// TestRunTestsSecondPassKeepsTheRefusal pins where the second pass declines: it inspects the start
+// directory alone, runs a file target only when that file is itself a test file, and stands aside
+// for a suite on jest, vitest or mocha — whose files lean on that runner and fail under node's.
+func TestRunTestsSecondPassKeepsTheRefusal(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		files map[string]string
+		path  string
+	}{
+		{
+			name:  "a non-test file target beside test files",
+			files: map[string]string{"notes.py": "", "x.test.js": ""},
+			path:  "notes.py",
+		},
+		{
+			name:  "test files only in a directory above the start",
+			files: map[string]string{"x.test.js": "", "sub/README.md": ""},
+			path:  "sub",
+		},
+		{
+			name:  "test files only below the start",
+			files: map[string]string{"sub/x.test.js": ""},
+		},
+		{
+			name:  "a package.json beside them depending on jest",
+			files: map[string]string{"package.json": `{"devDependencies":{"jest":"29"}}`, "x.test.js": ""},
+		},
+		{
+			name:  "a package.json one searched directory up depending on vitest",
+			files: map[string]string{"package.json": `{"dependencies":{"vitest":"1"}}`, "web/x.test.js": ""},
+			path:  "web",
+		},
+		{
+			name:  "a package.json configuring mocha",
+			files: map[string]string{"package.json": `{"mocha":{"spec":"test"}}`, "test/a.js": ""},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, captured := capturedRunHost(t)
+			h.look = fakeLook(true, filepath.Join(t.TempDir(), "runner"))
+			var args map[string]any
+			if tc.path != "" {
+				args = map[string]any{"path": tc.path}
+			}
+
+			res := runTestsCallOn(t, writeProject(t, tc.files), h, args)
+
+			if len(captured.Argv) != 0 {
+				t.Fatalf("no runner may start, got argv %q", captured.Argv)
+			}
+			if !res.IsError || !strings.HasPrefix(res.Content, "no test runner detected in ") {
+				t.Errorf("want the no-runner refusal, got %q", res.Content)
+			}
+		})
+	}
+}
+
+// TestRunTestsMissingNodeNamesTheTestFiles pins the second pass's degradation: a missing node is
+// reported as the test files having selected it, never as markers the project does not have.
+func TestRunTestsMissingNodeNamesTheTestFiles(t *testing.T) {
+	t.Parallel()
+	root := writeProject(t, map[string]string{"web/a.test.js": ""})
+
+	res := runTestsCallOn(t, root, fakeLookHost(false, ""), map[string]any{"path": "web"})
+
+	want := `node --test not available: the test files found in web select node --test, but no "node" executable was found on PATH`
+	if !res.IsError || res.Content != want {
+		t.Errorf("unavailable result = %q (error %v), want %q", res.Content, res.IsError, want)
+	}
+}
+
 // TestRunTestsRefusesABadPathBeforeDetection pins the order: detection starts FROM the path, so a
 // path that is not there is refused as itself — never reported as a project with no runner, which
 // would send the model looking for a marker instead of fixing its path.
@@ -404,9 +595,14 @@ func TestRunTestsFullLogHintNamesTheMarkerWorkdir(t *testing.T) {
 func TestRunTestsNoMarkerIsAnErrorNamingTheMarkers(t *testing.T) {
 	t.Parallel()
 
-	const lookedFor = ": looked for go.mod (go test); " +
-		"pytest.ini, or a pyproject.toml carrying a [tool.pytest…] section (pytest); " +
-		`package.json with a "test" script (npm test). Use terminal to run this project's own test command.`
+	lookedFor := func(start string) string {
+		return ": looked for go.mod (go test); " +
+			"pytest.ini, or a pyproject.toml carrying a [tool.pytest…] section (pytest); " +
+			`package.json with a "test" script (npm test); and, in ` + start + " itself, " +
+			"JavaScript test files named *.test.js, *.test.mjs or *_test.js, or .js files in test/, " +
+			"when no package.json names jest, vitest or mocha (node --test). " +
+			"Use terminal to run this project's own test command."
+	}
 	cases := []struct {
 		name string
 		args map[string]any
@@ -415,17 +611,17 @@ func TestRunTestsNoMarkerIsAnErrorNamingTheMarkers(t *testing.T) {
 		{
 			name: "a nested path two levels down names both levels and the root",
 			args: map[string]any{"path": "a/b"},
-			want: "no test runner detected in a/b, a, and the workspace root" + lookedFor,
+			want: "no test runner detected in a/b, a, and the workspace root" + lookedFor("a/b"),
 		},
 		{
 			name: "a one-directory path names it and the root",
 			args: map[string]any{"path": "sub"},
-			want: "no test runner detected in sub and the workspace root" + lookedFor,
+			want: "no test runner detected in sub and the workspace root" + lookedFor("sub"),
 		},
 		{
 			name: "no path names only the root",
 			args: nil,
-			want: "no test runner detected in the workspace root" + lookedFor,
+			want: "no test runner detected in the workspace root" + lookedFor("the workspace root"),
 		},
 	}
 	for _, tc := range cases {
@@ -497,6 +693,16 @@ func TestRunTestsCommandConstructionPerRunner(t *testing.T) {
 		{
 			name: "npm: a file target stays the file", runner: npmTestRunner,
 			target: testTarget{path: "src/x.test.js", isFile: true}, want: []string{"test", "--", "src/x.test.js"},
+		},
+		{
+			name: "node: the matched files follow the TAP reporter", runner: nodeTestRunner.runner,
+			target: testTarget{files: []string{"a.test.js", "test/b.js"}},
+			want:   []string{"--test", "--test-reporter=tap", "a.test.js", "test/b.js"},
+		},
+		{
+			name: "node: filter maps to --test-name-pattern", runner: nodeTestRunner.runner,
+			target: testTarget{files: []string{"a.test.js"}}, filter: "adds",
+			want: []string{"--test", "--test-reporter=tap", "--test-name-pattern=adds", "a.test.js"},
 		},
 	}
 
@@ -909,6 +1115,13 @@ func TestRunTestsCondensesRunnerReportedCounts(t *testing.T) {
 			runner: npmTestRunner,
 			output: "● adds numbers\n\n    expected 1 to equal 2\n\nTests:       1 failed, 2 passed, 3 total\n",
 			want:   []string{"Tests:       1 failed, 2 passed, 3 total", "● adds numbers", "expected 1 to equal 2"},
+		},
+		{
+			name:   "node quotes its TAP tally and its not ok blocks",
+			runner: nodeTestRunner.runner,
+			output: "TAP version 13\n# Subtest: adds\nnot ok 1 - adds\n  ---\n  error: 'expected 1 to equal 2'\n  ...\n" +
+				"# Subtest: subtracts\nok 2 - subtracts\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 1\n",
+			want: []string{"tests 2, pass 1, fail 1", "not ok 1 - adds", "error: 'expected 1 to equal 2'"},
 		},
 	}
 

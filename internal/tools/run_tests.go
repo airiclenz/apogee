@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +41,13 @@ import (
 // file's package directory instead) — so a project in a subdirectory (a clone under checkouts/,
 // a nested Go module) is tested as itself, with its own module or config, rather than refused or
 // driven from an outer root that cannot build it.
+//
+// A walk that reaches the workspace root with no marker is followed by a SECOND pass
+// (2026-12-12): fileTestRunners, a separate list consulted only then, looks for test files in the
+// start directory alone — JavaScript test files ⇒ `node --test`, handed exactly the files it
+// matched and run from that directory. The marker walk keeps its precedence: a marker anywhere on
+// the way up, a package.json test script included, beats test files nearer, so the second pass
+// only ever turns a refusal into a run.
 //
 // It is a SubprocessTool with terminal's disposition (not read-only: a test suite runs the
 // project's own code, which writes): the dispatch disposition confines it in Auto and gates
@@ -85,7 +93,7 @@ var runTestsSpec = toolSpec{
 	// rather than to a second run_tests call that returns the same summary. It also says WHERE
 	// detection looks and where the runner runs (2026-11-05), so a model testing a project in a
 	// subdirectory passes that directory as path instead of falling back to terminal.
-	description: "Run the project's test suite and get a CONDENSED summary — never the full log. The runner is detected from project markers at path or the nearest directory above it (up to the workspace root): go.mod ⇒ 'go test', pytest.ini or a pyproject.toml pytest section ⇒ 'pytest', package.json with a test script ⇒ 'npm test'. It runs from the directory holding the marker. The result gives PASS/FAIL, the counts the runner reports, and the first failing tests with their first error lines, capped at 8 KB. Use terminal when you need the complete output.",
+	description: "Run the project's test suite and get a CONDENSED summary — never the full log. The runner is detected from project markers at path or the nearest directory above it (up to the workspace root): go.mod ⇒ 'go test', pytest.ini or a pyproject.toml pytest section ⇒ 'pytest', package.json with a test script ⇒ 'npm test'. It runs from the directory holding the marker. With no marker up to the root, JavaScript test files at path itself (*.test.js, *.test.mjs, *_test.js, or .js files in test/) ⇒ 'node --test' on exactly those files, run from that directory — unless a package.json there or above names jest, vitest or mocha. The result gives PASS/FAIL, the counts the runner reports, and the first failing tests with their first error lines, capped at 8 KB. Use terminal when you need the complete output.",
 	// The timeout_seconds description is RENDERED from this tool's own default and
 	// internal/subprocess's ceiling, never restated by hand: the numbers the model is told are
 	// the numbers the run actually applies, so a resized budget cannot leave the advertised one
@@ -94,7 +102,7 @@ var runTestsSpec = toolSpec{
   "type": "object",
   "properties": {
     "path": {"type": "string", "description": "Optional subtree to test, relative to the workspace root (default: the whole project). The runner is detected at this path or the nearest directory above it that holds a marker; it runs from that directory and is handed this path relative to it, in its own native form"},
-    "filter": {"type": "string", "description": "Optional test-name pattern, mapped to the detected runner's own filter flag (go: -run, pytest: -k, npm: -t)"},
+    "filter": {"type": "string", "description": "Optional test-name pattern, mapped to the detected runner's own filter flag (go: -run, pytest: -k, npm: -t, node: --test-name-pattern)"},
     "timeout_seconds": {"type": "integer", "description": "Optional timeout in seconds for the whole run (default %d, max %d). Raise it when the suite is slow rather than re-running a timed-out one"}
   }
 }`,
@@ -121,9 +129,9 @@ func runTestsBudget(requested int) time.Duration {
 }
 
 // testRunner describes one supported test runner: how it is detected, how its argv is built
-// from the two optional arguments, and how its output is read back. The three shipped runners
-// are values of this type (ratified call 6), so a fourth is a table entry rather than another
-// branch inside Execute.
+// from the two optional arguments, and how its output is read back. The marker runners (ratified
+// call 6) and the second pass's file-detected runners are values of this type, so another runner
+// is a table entry rather than another branch inside Execute.
 type testRunner struct {
 	// name is the runner as the model is told about it, and what the verdict line states.
 	name string
@@ -132,7 +140,8 @@ type testRunner struct {
 	// marker is the sentence naming what detection looked for, quoted back when nothing matched.
 	marker string
 	// detect reports whether this runner's marker is present in dir — a workspace-relative slash
-	// path, "" for the root — read through the fence of the workspace at root.
+	// path, "" for the root — read through the fence of the workspace at root. It is nil for a
+	// second-pass runner (fileTestRunner), which is found by its test files instead.
 	detect func(root, dir string) bool
 	// args builds the argv AFTER the program for an optional target — the call's path, rebased
 	// onto the marker directory — and an optional test-name filter, each in this runner's native
@@ -155,6 +164,10 @@ type testTarget struct {
 	// isFile reports that path names a file rather than a directory. pytest and jest take a file
 	// natively; go test does not, so its runner narrows a file to the file's own package.
 	isFile bool
+	// files is set by the second pass alone: the test files it matched, relative to the directory
+	// the runner runs from — every match for a directory target, the file itself for a file
+	// target. A runner of that pass is handed these rather than a directory to discover from.
+	files []string
 }
 
 // testRunners is the detection order (ratified call 6): the first marker that matches wins, so
@@ -228,6 +241,43 @@ var npmTestRunner = testRunner{
 	summary:     npmSummary,
 }
 
+// fileTestRunner is a runner of the second pass: one found by the test files in the start
+// directory rather than by a marker, consulted only after the marker walk reached the workspace
+// root with nothing. Its runner's marker field holds the sentence naming the files looked for.
+type fileTestRunner struct {
+	runner testRunner
+	// find returns the test files this runner takes in dir — a workspace-relative slash directory,
+	// "" for the root — relative to it and in a stable order, or nil when there are none or a
+	// marker in the searched directories (the marker walk's list) rules this runner out.
+	find func(root, dir string, searched []string) []string
+}
+
+// fileTestRunners is the second pass, in order; the first runner that finds test files wins.
+var fileTestRunners = []fileTestRunner{nodeTestRunner}
+
+// nodeTestRunner runs node's built-in test runner over the JavaScript test files it found. The
+// TAP reporter is asked for by name, so the output read back has one shape on every node version
+// and terminal, whatever node's default reporter is there.
+var nodeTestRunner = fileTestRunner{
+	runner: testRunner{
+		name:    "node --test",
+		program: "node",
+		marker:  "JavaScript test files named *.test.js, *.test.mjs or *_test.js, or .js files in test/, when no package.json names jest, vitest or mocha (node --test)",
+		args: func(target testTarget, filter string) []string {
+			argv := []string{"--test", "--test-reporter=tap"}
+			if filter != "" {
+				argv = append(argv, "--test-name-pattern="+filter)
+			}
+			// Exactly the matched files: node handed none recurses below its cwd, and node 18/20
+			// take no glob (argv reaches node with no shell to expand one).
+			return append(argv, target.files...)
+		},
+		failureHead: npmFailureHead,
+		summary:     nodeSummary,
+	},
+	find: nodeTestFiles,
+}
+
 // RunTests runs the workspace's own test suite through a detected runner and reports a
 // condensed verdict. It is a SubprocessTool (domain.SubprocessTool) sharing terminal's
 // disposition: confined in Auto, gated when fs-confinement is unavailable, and not read-only —
@@ -289,6 +339,13 @@ func (t *RunTests) Execute(ctx context.Context, call domain.ToolCall) (domain.To
 	}
 
 	runner, markerDir, searched, ok := detectTestRunner(t.root, start)
+	var testFiles []string
+	if !ok {
+		// The second pass runs only now, and from the start directory alone: a marker anywhere
+		// on the walk already won above.
+		runner, testFiles, ok = detectByTestFiles(t.root, start, relativeToMarker(subtree, start), searched)
+		markerDir = start
+	}
 	if !ok {
 		return errorResult(call.ID, noTestRunnerMessage(searched)), nil
 	}
@@ -312,13 +369,13 @@ func (t *RunTests) Execute(ctx context.Context, call domain.ToolCall) (domain.To
 		}
 		// Graceful degradation (§3a): the marker says which runner this project uses, so a
 		// missing program is a clear, actionable result rather than a crash or a hard dep.
-		return errorResult(call.ID, fmt.Sprintf("%s not available: the project's markers select %s, but no %q executable was found on PATH", runner.name, runner.name, runner.program)), nil
+		return errorResult(call.ID, runnerUnavailableMessage(runner, markerDir, len(testFiles) > 0)), nil
 	}
 
 	// The program is still judged against the workspace root above — the fence is the
 	// workspace's, wherever inside it the runner starts.
 	// subtree's start is its parent exactly when the path names a file (t.subtree).
-	target := testTarget{path: relativeToMarker(subtree, markerDir), isFile: subtree != start}
+	target := testTarget{path: relativeToMarker(subtree, markerDir), isFile: subtree != start, files: testFiles}
 	runnerArgs := runner.args(target, filter)
 	// The environment is the caller's MINUS the credential variables (plain subprocessEnv, with
 	// PATH left unscoped — unlike terminal and python_exec, which take subprocessEnvScopedPath,
@@ -443,18 +500,57 @@ func detectTestRunner(root, start string) (runner testRunner, markerDir string, 
 	}
 }
 
+// detectByTestFiles is the second pass, run once the marker walk found nothing: the first
+// fileTestRunners entry that finds test files in start — the directory the walk began at — wins.
+// fileTarget is the call's file relative to start, "" for a directory target; a file target is
+// run only when that file is itself one the runner found, and then alone. files is what the
+// runner is handed, relative to start; searched is the walk's list, which a runner's find may
+// consult for a marker that rules it out.
+func detectByTestFiles(root, start, fileTarget string, searched []string) (runner testRunner, files []string, ok bool) {
+	for _, candidate := range fileTestRunners {
+		found := candidate.find(root, start, searched)
+		if fileTarget != "" {
+			if !slices.Contains(found, fileTarget) {
+				continue
+			}
+			found = []string{fileTarget}
+		}
+		if len(found) > 0 {
+			return candidate.runner, found, true
+		}
+	}
+	return testRunner{}, nil, false
+}
+
+// runnerUnavailableMessage reports a detected runner whose program is not on PATH, naming what
+// selected it — the project's markers, or the test files the second pass found in dir — so the
+// result says why that runner was expected.
+func runnerUnavailableMessage(runner testRunner, dir string, byTestFiles bool) string {
+	selection := "the project's markers select " + runner.name
+	if byTestFiles {
+		selection = "the test files found in " + searchedDirsPhrase([]string{dir}) + " select " + runner.name
+	}
+	return fmt.Sprintf("%s not available: %s, but no %q executable was found on PATH", runner.name, selection, runner.program)
+}
+
 // noTestRunnerMessage tells the model exactly which markers were looked for, in which directories
-// — searched is detectTestRunner's list, nearest first, "" naming the root — and where to go
-// instead: a project with a Makefile target or a bespoke script is not a broken project, it is
-// one whose test command only the user's own tooling knows. Naming the directories keeps a miss
-// from reading as "nothing anywhere" when the marker sits beside or below the searched ones.
+// — searched is detectTestRunner's list, nearest first, "" naming the root — which test files the
+// second pass looked for in the first of them, and where to go instead: a project with a Makefile
+// target or a bespoke script is not a broken project, it is one whose test command only the
+// user's own tooling knows. Naming the directories keeps a miss from reading as "nothing
+// anywhere" when the marker sits beside or below the searched ones.
 func noTestRunnerMessage(searched []string) string {
 	markers := make([]string, 0, len(testRunners))
 	for _, runner := range testRunners {
 		markers = append(markers, runner.marker)
 	}
+	testFiles := make([]string, 0, len(fileTestRunners))
+	for _, candidate := range fileTestRunners {
+		testFiles = append(testFiles, candidate.runner.marker)
+	}
 	return "no test runner detected in " + searchedDirsPhrase(searched) + ": looked for " +
-		strings.Join(markers, "; ") + ". Use terminal to run this project's own test command."
+		strings.Join(markers, "; ") + "; and, in " + searchedDirsPhrase(searched[:1]) + " itself, " +
+		strings.Join(testFiles, "; ") + ". Use terminal to run this project's own test command."
 }
 
 // searchedDirsPhrase reads the searched directories out as the refusal spells them: workspace-
@@ -535,6 +631,107 @@ func detectNPMTest(root, dir string) bool {
 	return strings.TrimSpace(pkg.Scripts.Test) != ""
 }
 
+// nodeTestDirName is the directory whose .js files node --test takes as test files.
+const nodeTestDirName = "test"
+
+// nodeTestFiles returns the JavaScript test files node --test is handed in dir — a workspace-
+// relative slash directory, "" for the root — relative to it, in a stable order: the files in dir
+// named *.test.js, *.test.mjs or *_test.js (every .js file when dir is itself a test/ directory),
+// then the .js files directly in dir/test. Nothing deeper is listed, so node runs no file the
+// model did not point it at. It returns nil when a package.json in any searched directory names
+// jest, vitest or mocha: such a suite leans on that runner's globals and fails under node's own.
+func nodeTestFiles(root, dir string, searched []string) []string {
+	isTestDir := path.Base(dir) == nodeTestDirName
+	var files []string
+	for _, name := range regularFileNames(root, dir) {
+		if isNodeTestFileName(name) || (isTestDir && strings.HasSuffix(name, ".js")) {
+			files = append(files, name)
+		}
+	}
+	for _, name := range regularFileNames(root, path.Join(dir, nodeTestDirName)) {
+		if strings.HasSuffix(name, ".js") {
+			files = append(files, nodeTestDirName+"/"+name)
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	if slices.ContainsFunc(searched, func(d string) bool { return namesJSTestFramework(root, d) }) {
+		return nil
+	}
+	return files
+}
+
+// isNodeTestFileName reports whether a file name follows one of the JavaScript test-file naming
+// conventions node --test is handed by name.
+func isNodeTestFileName(name string) bool {
+	for _, suffix := range []string{".test.js", ".test.mjs", "_test.js"} {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// jsTestFrameworks are the JS test runners whose suites node --test cannot run: their test files
+// call the framework's globals (describe, it, expect) or import the framework itself.
+var jsTestFrameworks = []string{"jest", "vitest", "mocha"}
+
+// namesJSTestFramework reports whether dir's package.json names one of jsTestFrameworks — as a
+// dependency, a dev dependency, or a top-level config key ("jest": {…}). An absent or unparsable
+// package.json names none.
+func namesJSTestFramework(root, dir string) bool {
+	var pkg map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(readMarkerFile(markerPath(dir, "package.json"), root)), &pkg); err != nil {
+		return false
+	}
+	var dependencies, devDependencies map[string]json.RawMessage
+	// A dependency table of the wrong shape names nothing; the key check below still applies.
+	_ = json.Unmarshal(pkg["dependencies"], &dependencies)
+	_ = json.Unmarshal(pkg["devDependencies"], &devDependencies)
+	for _, framework := range jsTestFrameworks {
+		_, isConfig := pkg[framework]
+		_, isDependency := dependencies[framework]
+		_, isDevDependency := devDependencies[framework]
+		if isConfig || isDependency || isDevDependency {
+			return true
+		}
+	}
+	return false
+}
+
+// globMetacharacters are the characters a test runner that takes globs (node 22+) would expand
+// in a file argument.
+const globMetacharacters = "*?[]{}"
+
+// regularFileNames lists the names of the regular files directly in dir — a workspace-relative
+// slash directory, "" for the root — sorted, the directory opened THROUGH the fence. A directory
+// that is missing, unreadable, not a directory, or refused by the fence lists nothing, and a
+// symlink is never a regular file here. A name an argv cannot carry as a plain path is left out:
+// one beginning with "-" would be read as an option, one with a glob metacharacter expanded.
+func regularFileNames(root, dir string) []string {
+	d, err := security.SafeOpen(root, filepath.FromSlash(dir))
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = d.Close() }()
+	entries, err := d.ReadDir(-1)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.Type().IsRegular() || looksLikeOption(name) || strings.ContainsAny(name, globMetacharacters) {
+			continue
+		}
+		names = append(names, name)
+	}
+	// A directory HANDLE yields entries in filesystem order; the argv must not depend on it.
+	slices.Sort(names)
+	return names
+}
+
 // displayCommand renders the command that produced a result, as the model would type it into
 // terminal — the closing note names it so "I need the whole log" has an obvious next step.
 func displayCommand(runner testRunner, args []string) string {
@@ -550,8 +747,8 @@ func displayCommand(runner testRunner, args []string) string {
 // reach for terminal when it needs everything; the whole result is capped.
 //
 // A failing run with no recognisable failing test — a compile error, a pytest collection error —
-// falls back to the HEAD of the log, because that is where all three runners report the failure
-// that stopped them before any test ran.
+// falls back to the HEAD of the log, because that is where every supported runner reports the failure
+// that stopped it before any test ran.
 func condenseTestOutput(runner testRunner, display, workdir string, res subprocess.SubprocessResult, budget time.Duration) string {
 	// The command echo is model-supplied text (a filter is copied into it verbatim), so it is
 	// clipped like any other quoted line BEFORE the footer reserves room for it. Unclipped, a
@@ -635,8 +832,8 @@ func (r testRunner) tally(out string, failures int) string {
 // clipped. A block ends at the next failure headline, so a long stack trace cannot swallow the
 // next test's name.
 //
-// Indentation is what separates a failure's own message from the log around it: all three runners
-// indent the assertion they report under the test that failed, while a line at column 0 is the log
+// Indentation is what separates a failure's own message from the log around it: every supported runner
+// indents the assertion it reports under the test that failed, while a line at column 0 is the log
 // moving on — the suite's own stdout, a package summary, the next section's rule. Without that
 // rule a test that prints while it runs donates its noise to the previous failure's block. Lines
 // before the first headline belong to no block and are dropped; the fallback path is what covers a
@@ -754,7 +951,8 @@ func pytestSummary(out string) string {
 }
 
 // npmFailureHead recognises the failure marks the common JS runners print: jest's "●" block
-// heading and "✕" test line, and a TAP "not ok" line.
+// heading and "✕" test line, and a TAP "not ok" line — the one node --test's TAP reporter prints,
+// which is why nodeTestRunner shares it.
 func npmFailureHead(line string) bool {
 	trimmed := strings.TrimSpace(line)
 	for _, mark := range []string{"●", "✕", "✗", "not ok "} {
@@ -776,6 +974,32 @@ func npmSummary(out string) string {
 		}
 	}
 	return ""
+}
+
+// nodeTapCounts are the tally lines node's TAP reporter ends a run with ("# tests 3"), in the order
+// the counts line states them.
+var nodeTapCounts = []string{"tests", "pass", "fail"}
+
+// nodeSummary returns node's own TAP tally — its "# tests N", "# pass N" and "# fail N" lines,
+// read as "tests 3, pass 2, fail 1" — or "" when the output carries none. The LAST of each is the
+// run's.
+func nodeSummary(out string) string {
+	counts := make(map[string]string, len(nodeTapCounts))
+	for _, line := range strings.Split(out, "\n") {
+		trimmed := strings.TrimSpace(line)
+		for _, key := range nodeTapCounts {
+			if count, ok := strings.CutPrefix(trimmed, "# "+key+" "); ok {
+				counts[key] = strings.TrimSpace(count)
+			}
+		}
+	}
+	tally := make([]string, 0, len(nodeTapCounts))
+	for _, key := range nodeTapCounts {
+		if count, ok := counts[key]; ok {
+			tally = append(tally, key+" "+count)
+		}
+	}
+	return clipLine(strings.Join(tally, ", "))
 }
 
 // plural returns the "s" a count needs, so a one-failure result does not read "1 failing tests".
