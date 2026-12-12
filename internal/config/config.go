@@ -1360,6 +1360,10 @@ type fileConfig struct {
 	// without asking at an ordinary gate. A pointer so an absent block reads as no rules. File-only:
 	// the global file's rules are live as written, a Project config's only once adopted (allow.go).
 	Allow *allowConfig `yaml:"allow"`
+	// BuiltInAllowRules keeps the Allow rules apogee itself ships (domain.BuiltInAllowRules, ADR
+	// 0115) among the effective rules. A pointer so an absent key falls through to the default,
+	// true. Global-only and file-only: a project config cannot switch a built-in rule on or off.
+	BuiltInAllowRules *bool `yaml:"builtin-allow-rules"`
 	// ModelProfiles describes how a model speaks the wire (CONTEXT: Model profile) — its tool-call
 	// format and inline thinking-channel style — keyed by a PATTERN the model name contains
 	// (ADR 0044) — and, since ADR 0057, the tool roster that model is offered. File-only, no

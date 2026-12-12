@@ -456,6 +456,7 @@ func TestSettingsRowsFormatEffectiveValues(t *testing.T) {
 		"url-safety.deny-hosts":   "[]", // unset: a list row's empty spelling, and every host is still floored
 		"dangerous-rules":         "1 rule added, 1 removed",
 		"allow":                   "2 rules, 1 proposed",
+		"builtin-allow-rules":     "false", // unset in the fixture: the row reports the value, never the default
 		"use-project-skills":      "false",
 		"use-shipped-skills":      "false",
 		"auto-compact":            "true",

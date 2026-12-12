@@ -442,6 +442,7 @@ func wantDefaults() Options {
 		ToolCallSalvage: true,
 		ToolLoopBreaker: true, ToolResultCap: true, ReadCache: true,
 		UndoSnapshots:         true,
+		BuiltInAllowRules:     true,
 		SubAgentsChoice:       SubAgentsChoiceFixed,
 		UseShippedSkills:      true,
 		UseDefaultPrompt:      true,
@@ -679,7 +680,7 @@ func TestEveryConfigKeyReachesTheOptions(t *testing.T) {
 		"AutoTitle":             true, "RememberModel": true, "UpdateCheck": true,
 		"ContextWindow": true, "WorkingWindow": true, "ResponseReserve": true, "MCPServers": true, "Reactions": true,
 		"ToolsDisabled": true,
-		"URLAllowHosts": true, "URLDenyHosts": true, "DangerousRules": true, "AllowRules": true, "ModelProfiles": true,
+		"URLAllowHosts": true, "URLDenyHosts": true, "DangerousRules": true, "AllowRules": true, "BuiltInAllowRules": true, "ModelProfiles": true,
 		"Present":      true,
 		"SystemPrompt": true, "ContextFiles": true, "UI": true, "CursorShape": true,
 		"ToolsEnabled": true, "Sessions": true, "Currency": true,
@@ -735,6 +736,7 @@ func everyKeyFileConfig() fileConfig {
 		RetryCarriesReasoning: boolptr(true),
 		StableSystemMessage:   boolptr(true),
 		GitToolsNeedRepo:      boolptr(true),
+		BuiltInAllowRules:     boolptr(false),
 		UndoSnapshots:         boolptr(false),
 		UseShippedSkills:      boolptr(false),
 		UseDefaultPrompt:      boolptr(false),
@@ -8495,5 +8497,42 @@ func TestServerEntryFallbackRoundTrips(t *testing.T) {
 	}
 	if strings.Contains(string(plain), "fallback") {
 		t.Errorf("an entry with no fallback rendered %q", plain)
+	}
+}
+
+// TestBuiltInAllowRulesIsGlobalOnly pins `builtin-allow-rules` (ADR 0115): absent it resolves on,
+// the global file switches it off, and a project file that states it — either way — changes nothing
+// but earns the global-only notice that names it.
+func TestBuiltInAllowRulesIsGlobalOnly(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, global, project string
+		want, wantNotice      bool
+	}{
+		{name: "absent everywhere resolves on", want: true},
+		{name: "the global file switches it off", global: "builtin-allow-rules: false\n"},
+		{
+			name: "a project file cannot switch it off", project: "builtin-allow-rules: false\n",
+			want: true, wantNotice: true,
+		},
+		{
+			name: "a project file cannot switch it back on", global: "builtin-allow-rules: false\n",
+			project: "builtin-allow-rules: true\n", wantNotice: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			globalPath, projectRoot := layerFixture(t, tt.global, tt.project)
+
+			o, notices := loadLayered(t, globalPath, projectRoot)
+
+			if o.BuiltInAllowRules != tt.want {
+				t.Errorf("BuiltInAllowRules = %v; want %v", o.BuiltInAllowRules, tt.want)
+			}
+			named := len(notices) == 1 && strings.Contains(notices[0], `"builtin-allow-rules"`)
+			if named != tt.wantNotice {
+				t.Errorf("notices = %q; want a global-only notice naming the key: %v", notices, tt.wantNotice)
+			}
+		})
 	}
 }

@@ -4087,6 +4087,17 @@ that project does, and so does a session approval. Allowing `go test` or `make l
 the repository's code does when you run it, and in `allow-edits` the model may edit that code. The
 key is file-only (no flag, no environment variable).
 
+**`builtin-allow-rules`** (default `true`) keeps the Allow rules apogee itself ships live beside
+yours. Today there is one, `git fetch`: a plain fetch of a remote the repository configures, with
+no git global options and only the `-q`, `-v`, `--all`, `-p`, `-P`, `-t` and `-n` flags (and their
+long forms), runs without asking wherever a `git fetch` rule of yours would answer — the transcript
+reads ``approval allowed by built-in rule `git fetch`: terminal``. A URL or a path as the remote, any
+other flag, a second command, a fetch in another repository, or a repository whose own git config
+sets a key that could run a program or redirect the transfer still asks, and a line it answers runs
+with git's hooks and program keys switched off. `git pull` and `git push` always ask. Set the key to
+`false` to switch every built-in rule off; it is global-only, so a Project config can neither set
+nor unset it, and you can flip it live in `/settings`.
+
 ## The Console family
 
 Nearly every tool apogee gives a model is one shot: `terminal` runs a command, the command ends,

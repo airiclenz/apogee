@@ -18,6 +18,7 @@ import (
 
 	"github.com/airiclenz/apogee"
 	"github.com/airiclenz/apogee/internal/config"
+	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/project"
 	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/skills"
@@ -247,11 +248,18 @@ func runningExecutable() string {
 	return executable
 }
 
-// allowRulesFromOptions is the `allow:` key's effective rules in the engine's spelling, each tagged
-// with the layer it came from — what the transcript names when a rule answers a call. Nil when the
-// key grants nothing.
+// allowRulesFromOptions is the installed Allow-rule set in the engine's spelling, each rule tagged
+// with the layer it came from — what the transcript names when a rule answers a call: the `allow:`
+// key's effective rules (global, then adopted project ones), then apogee's built-in rules
+// (domain.BuiltInAllowRules, ADR 0115) while `builtin-allow-rules` is on. Every Driver installs
+// this one set — the TUI's settlings and live applies, headless, the daemon and a Firing through
+// projectConfig. Nil when neither grants anything.
 func allowRulesFromOptions(opts config.Options) []apogee.AllowRule {
-	return engineAllowRules(opts.AllowRules.Rules)
+	rules := engineAllowRules(opts.AllowRules.Rules)
+	if opts.BuiltInAllowRules {
+		rules = append(rules, domain.BuiltInAllowRules()...)
+	}
+	return rules
 }
 
 // engineAllowRules is rules in the engine's spelling (project.EngineAllowRules), each tagged with the

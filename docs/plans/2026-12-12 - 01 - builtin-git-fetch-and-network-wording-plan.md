@@ -106,7 +106,11 @@ NOTES (2026-12-12): the marker is a second context key (domain.WithBuiltInRuleAn
 - `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/gitconfigkeys/`
 **Commit:** `feat(tools): run a built-in-answered git line with hooks and program keys neutralised`
 
-## 4. Add the `builtin-allow-rules` config key and wire it to every Driver
+## 4. Add the `builtin-allow-rules` config key and wire it to every Driver — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): the live-apply test (TestBuiltInAllowRulesRowReinstallsTheSet) lives in cmd/apogee/wire_settings_test.go beside the other settings-row apply tests, a file the item's Files line did not name.
+NOTES (2026-12-12): liveSettings.holdInForce (wire_settings.go) now also carries the `builtin-allow-rules` switch onto the holder, and installSnapshot (projectrules.go) re-installs the set when that switch moved even though project.Diff's Allow did not, so a settling keeps the holder a Firing composes from and the engine on one set.
+NOTES (2026-12-12): the global-only/default/off resolution is pinned by TestBuiltInAllowRulesIsGlobalOnly (internal/config/config_test.go); headless's installed set by TestProjectCmdHeadlessInstallsTheBuiltInAllowRules; the settings-row fixture leaves the key unset, so its row reads `false`.
 
 **What:** Recast at the regression check (2026-12-12).
 **Goal:** `builtin-allow-rules` is a registry key (bool, default `true`, editable, global-only), documented in the template and the manual, live-applied from `/settings`, and every Driver's installed allow-rule set (`projectConfig` for the TUI, headless and firings) includes `domain.BuiltInAllowRules()` while it is true; a project config that sets it is ignored like every global-only key.

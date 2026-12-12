@@ -285,7 +285,10 @@ func (w *rootWiring) installSnapshot(old, next project.Snapshot) error {
 	if w.live != nil {
 		w.live.holdInForce(next)
 	}
-	if moved.Allow && w.engine != nil {
+	// The built-in rules ride the installed set but not the `allow:` key project.Diff compares, so
+	// a moved `builtin-allow-rules` re-installs the set on its own.
+	builtInMoved := old.Options().BuiltInAllowRules != opts.BuiltInAllowRules
+	if (moved.Allow || builtInMoved) && w.engine != nil {
 		w.engine.SetAllowRules(allowRulesFromOptions(opts))
 	}
 	return w.applyMovedKinds(moved, opts)

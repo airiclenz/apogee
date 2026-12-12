@@ -576,6 +576,45 @@ func TestContextFillNoticeRowAppliesOneGeneration(t *testing.T) {
 	}
 }
 
+// TestBuiltInAllowRulesRowReinstallsTheSet: a live `builtin-allow-rules` edit pushes the whole
+// effective Allow-rule set at the engine — the user's rules kept, the built-in rules (ADR 0115)
+// joining or leaving — and the holder a Firing composes from says the same.
+func TestBuiltInAllowRulesRowReinstallsTheSet(t *testing.T) {
+	t.Parallel()
+	userRule := config.AllowRule{Kind: config.AllowTerminal, Text: "go test", Layer: config.SourceGlobal}
+	spy := &applySettingSpy{}
+	live := newLiveSettings(config.Options{
+		AllowRules:        config.AllowRules{Rules: []config.AllowRule{userRule}},
+		BuiltInAllowRules: true,
+	}, config.ProjectOffer{})
+	applier := fakeApplier(t)
+	applier.engine = spy
+	applier.live = live
+	apply := applySettingFor(applier)
+	userOnly := engineAllowRules([]config.AllowRule{userRule})
+	withBuiltIn := append(engineAllowRules([]config.AllowRule{userRule}), domain.BuiltInAllowRules()...)
+
+	if _, err := apply("builtin-allow-rules", "false"); err != nil {
+		t.Fatalf("apply builtin-allow-rules=false: %v", err)
+	}
+	if _, err := apply("builtin-allow-rules", "true"); err != nil {
+		t.Fatalf("apply builtin-allow-rules=true: %v", err)
+	}
+
+	if len(spy.allowRules) != 2 {
+		t.Fatalf("SetAllowRules = %+v, want one set per apply", spy.allowRules)
+	}
+	if !slices.Equal(spy.allowRules[0], userOnly) {
+		t.Errorf("switched off, the engine got %+v; want the user's rules alone %+v", spy.allowRules[0], userOnly)
+	}
+	if !slices.Equal(spy.allowRules[1], withBuiltIn) {
+		t.Errorf("switched on, the engine got %+v; want %+v", spy.allowRules[1], withBuiltIn)
+	}
+	if got := allowRulesFromOptions(live.options()); !slices.Equal(got, withBuiltIn) {
+		t.Errorf("the holder installs %+v; want the set the engine got %+v", got, withBuiltIn)
+	}
+}
+
 // shipOffSettingKeys names the three ship-off keys' Options and Generation fields for the tests
 // that carry them from the file and the settings rows to the engine seam.
 var shipOffSettingKeys = []struct {

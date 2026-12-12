@@ -670,6 +670,13 @@ var KeyRegistry = bindRows([]Key{
 		fromFile:       fileAllowRules,
 	},
 	{
+		Path: "builtin-allow-rules", Kind: KindBool, Default: "true",
+		Editable: true,
+		Desc:     "Run the Allow rules apogee ships (a plain `git fetch` of a configured remote) without asking.",
+		field: boolField(func(o *Options) *bool { return &o.BuiltInAllowRules },
+			func(fc fileConfig) *bool { return fc.BuiltInAllowRules }),
+	},
+	{
 		Path: "use-project-skills", Kind: KindBool, Default: "true",
 		Class:    ClassProjectParam,
 		Editable: true,

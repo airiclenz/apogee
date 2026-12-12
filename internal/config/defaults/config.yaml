@@ -618,11 +618,25 @@ context-files:
 # Rules written here are yours and live as written. A project's .apogee/config.yaml may carry rules
 # too, but each one grants nothing until you adopt its exact text; an edited rule is proposed
 # again. Allowing `go test` runs whatever the repository's tests do. Config-file only (no flag or
-# env). Default: no rules.
+# env). Default: no rules of yours; apogee's built-in `git fetch` rule is live while
+# builtin-allow-rules (below) leaves it on.
 #
 # allow:
 #   terminal: [go test, make lint]
 #   mcp-servers: [docs]
+
+# =============================================================================
+# Built-in Allow rules: rules apogee itself ships, answered like a rule of yours before anyone is
+# asked. Today there is one, `git fetch`: a plain fetch of a remote the repository configures, with
+# no git global options and only the quiet, verbose, all, prune, prune-tags, tags and no-tags flags,
+# runs without asking wherever a `git fetch` rule of yours would answer. A URL or a path as the
+# remote, any other flag, a second command, a fetch in another repository, or a
+# repository whose own git config sets a key that could run a program or redirect the transfer
+# still asks, and a line it answers runs with git's hooks and program keys switched off. It never
+# answers `git pull` or `git push`. Set this to false to switch every built-in rule off; a
+# project's .apogee/config.yaml can neither set nor unset it. Config-file only (no flag or env).
+# Default: true.
+# builtin-allow-rules: true
 
 # =============================================================================
 # Discover skills from the workspace's bare skills/ folder and from the project's .claude/skills

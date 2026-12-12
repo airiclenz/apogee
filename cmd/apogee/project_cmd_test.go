@@ -379,8 +379,49 @@ func TestProjectCmdHeadlessIsSilentAboutProposedRules(t *testing.T) {
 	}
 
 	assertNoAdoptionNotice(t, "headless", out.String()+errOut.String())
-	if rules := stub.spec.Config.AllowRules; len(rules) != 0 {
-		t.Errorf("headless handed the engine %+v; a proposed rule grants nothing", rules)
+	for _, r := range stub.spec.Config.AllowRules {
+		if r.Layer == apogee.AllowRuleProject {
+			t.Errorf("headless handed the engine %+v; a proposed rule grants nothing", stub.spec.Config.AllowRules)
+		}
+	}
+}
+
+// TestProjectCmdHeadlessInstallsTheBuiltInAllowRules: headless hands the engine apogee's built-in
+// rules (ADR 0115) while `builtin-allow-rules` is on, its default, and leaves them out when the
+// global file switches it off.
+func TestProjectCmdHeadlessInstallsTheBuiltInAllowRules(t *testing.T) {
+	for _, tt := range []struct {
+		name, extra string
+		want        bool
+	}{
+		{name: "on by default", want: true},
+		{name: "switched off in the global file", extra: "builtin-allow-rules: false\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			stub := &stubRunner{res: run.Result{SessionID: "s-1", FinalText: "done", Turns: 1}}
+			t.Setenv(config.EnvMode, "")
+			configDir := testConfigHomeOn(t, headlessBeatServer(t), tt.extra)
+
+			cmd := newHeadlessCommandWith(headlessDeps{runner: stub.once})
+			var out, errOut bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&errOut)
+			cmd.SetIn(strings.NewReader(""))
+			cmd.SetArgs([]string{"--config", configDir, "--workspace", t.TempDir(), "a prompt"})
+			if err := cmd.ExecuteContext(context.Background()); err != nil {
+				t.Fatalf("headless: %v\n%s", err, errOut.String())
+			}
+
+			got := slices.Equal(stub.spec.Config.AllowRules, domain.BuiltInAllowRules())
+			if tt.want && !got {
+				t.Errorf("headless handed the engine %+v; want the built-in rules %+v",
+					stub.spec.Config.AllowRules, domain.BuiltInAllowRules())
+			}
+			if !tt.want && len(stub.spec.Config.AllowRules) != 0 {
+				t.Errorf("headless handed the engine %+v; the switched-off built-in rules must not ride it",
+					stub.spec.Config.AllowRules)
+			}
+		})
 	}
 }
 

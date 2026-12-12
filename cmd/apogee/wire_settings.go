@@ -282,12 +282,15 @@ func (s *liveSettings) holdOffer(snap project.Snapshot) {
 
 // holdInForce is holdOffer that also puts snap's effective Allow rules on now, under the one lock:
 // a settling's or a watched rule refresh's install (rootWiring.installSnapshot, installAllowRulesFrom).
+// The `builtin-allow-rules` switch travels with them, since it decides whether the built-in rules
+// join the set installed from now (allowRulesFromOptions).
 func (s *liveSettings) holdInForce(snap project.Snapshot) {
-	rules := snap.Options().AllowRules.Rules
+	opts := snap.Options()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.adoption = snap
-	s.now.AllowRules = config.AllowRules{Rules: rules}
+	s.now.AllowRules = config.AllowRules{Rules: opts.AllowRules.Rules}
+	s.now.BuiltInAllowRules = opts.BuiltInAllowRules
 }
 
 // pin reports the context-window pin in force right now — what a first binding and a server move
@@ -1317,6 +1320,10 @@ var settingsTable = slices.Concat([]settingsEntry{
 		},
 	},
 	{
+		key:   "builtin-allow-rules",
+		apply: applyBuiltInAllowRules,
+	},
+	{
 		key: "use-project-skills",
 		apply: func(a settingsApplier, key, value string) (string, error) {
 			return applySkillSourceGate(a, key, value, func(src *skills.Sources, landed config.Options) {
@@ -1852,6 +1859,22 @@ func mirrorSetting(a settingsApplier, key, value string) (config.Options, error)
 		a.live.update(func(o *config.Options) { row.Copy(o, &landed) })
 	}
 	return landed, nil
+}
+
+// applyBuiltInAllowRules is `builtin-allow-rules:` (ADR 0115), live: the switch is mirrored onto
+// the holder and the installed Allow-rule set is rebuilt from the holder's options and pushed at
+// the engine (allowRulesFromOptions), so the built-in rules join or leave the set the moment this
+// returns, and a Firing composed from the holder after it takes the same set. A nil holder holds no
+// effective rules to rebuild the set from, so there is nothing to push.
+func applyBuiltInAllowRules(a settingsApplier, key, value string) (string, error) {
+	if _, err := mirrorSetting(a, key, value); err != nil {
+		return "", err
+	}
+	if a.live == nil {
+		return "", nil
+	}
+	a.engine.SetAllowRules(allowRulesFromOptions(a.live.options()))
+	return "", nil
 }
 
 // applyServerStats is `server-stats:` (ADR 0085), live: the holder takes the flip so the next Firing

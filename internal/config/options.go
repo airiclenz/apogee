@@ -420,6 +420,11 @@ type Options struct {
 	// env: a rule widens what runs unasked, so only the user's own answers build it.
 	AllowRules AllowRules
 
+	// BuiltInAllowRules keeps the Allow rules apogee ships (domain.BuiltInAllowRules, ADR 0115)
+	// live: the `builtin-allow-rules` key, default true, global-only. AllowRules never carries them;
+	// the composition root appends them to the installed set while this is true.
+	BuiltInAllowRules bool
+
 	// modelProfiles is the user's `model-profiles:` map (ADR 0044) — the Model profiles they keyed
 	// by a pattern the model name contains — ordered by pattern, loaded from the config file only
 	// (default-empty). ApplyConfig sets it from settings; the composition root matches the BOUND
