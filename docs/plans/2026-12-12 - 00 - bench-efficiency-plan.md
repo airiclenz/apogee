@@ -59,7 +59,10 @@ Every Acceptance `go test` line in the plan (items 1, 3, 4, 5, 6, 10 and any oth
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Usage|Attempt|FinishReason|SpawnStamps' ./internal/agent/`
 **Commit:** `feat(events): record the upstream finish reason on usage and upstream_attempt`
 
-## 2. Retry a capped reasoning-only reply at the same cap
+## 2. Retry a capped reasoning-only reply at the same cap — ✅ DONE (2026-12-12)
+
+NOTES (2026-12-12): the retry no longer calls `req.SetSampling` at all — the request is re-sent untouched, so it carries exactly the cap the first attempt sent (loop stamp or pre-request Reaction override); `sentOutputCap` still supplies the cap named in the fault.
+NOTES (2026-12-12): `TestCappedReasoningReplyRetriesOnceAtTwiceTheCap` → `TestCappedReasoningReplyRetriesOnceAtTheSentCap` (now asserts every request's max_tokens equals the sent cap), `TestCappedReasoningReplyFaultsNamingTheRaisedCap` → `TestCappedReasoningReplyFaultsNamingTheSentCap`; the new retry test was confirmed to fail against the pre-item loop.go.
 
 **What:**
 **Goal:** A reply that hits the output cap with reasoning only is retried exactly once at the output cap the first request sent (not a raised cap); the fault after a second capped reasoning-only reply names that cap; ADR 0046 carries a dated amendment recording the change and the benchmark evidence (4 of 5 retry replies fit the original cap).

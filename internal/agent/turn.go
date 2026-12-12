@@ -206,11 +206,11 @@ type turnRun struct {
 	restreamsSpent int
 
 	// capRetrySpent is the one-cap-retry-per-Turn latch: it flips once this Turn has re-sent its
-	// request at a raised output cap after a reply the engine's own ceiling cut off with reasoning
+	// request at the same output cap after a reply the engine's own ceiling cut off with reasoning
 	// but no visible text and no tool call — a reasoning model that spent the whole cap thinking
-	// (ADR 0046 decision 4 as amended 2026-09-19). One re-send at twice the cap is cheap next to
-	// the Turn faulting for a reply an identical retry has been seen to answer (30a3b2df); a second
-	// cut-off is not a spend that varies, so it faults naming the raised cap it hit too. Its own
+	// (ADR 0046 decision 4 as amended 2026-09-19 and 2026-12-12). One identical re-send is cheap
+	// next to the Turn faulting for a reply an identical retry has been seen to answer (30a3b2df);
+	// a second cut-off is not a spend that varies, so it faults naming the cap it hit again. Its own
 	// budget for the same reason restreamsSpent is: a blip, a cap and a Reaction's Outcome{Retry}
 	// are different remedies, and none may spend another's.
 	capRetrySpent bool

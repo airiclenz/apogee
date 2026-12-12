@@ -13,7 +13,8 @@ package agent
 // MORE than emptiness: on a delegate, a capped reply that carries visible text but no tool call
 // faults, because a truncated answer reaches a parent MODEL that cannot see the cut. A fifth pins
 // the one retry the loop runs before any of that judgment: a capped reply that REASONED is re-sent
-// once at twice the cap (apogee-tfp), on its own latch, and only a second cut-off reaches the fault.
+// once at the cap it was sent with (apogee-tfp; ADR 0046 amend-1212), on its own latch, and only a
+// second cut-off reaches the fault.
 
 import (
 	"context"
@@ -194,9 +195,9 @@ func cutOffScript() stubllm.Turn {
 // The depth arm pins that this reading is not the main agent's alone: a CHILD that reasons itself
 // silent is the run whose spend a parent most needs named, and the delegate wording (which reports
 // no number) must not claim it just because the reply came from depth 1. The reasoning rows script
-// TWO cut-off replies because a reasoning reply is re-sent once at twice the cap before it faults
-// (apogee-tfp), and the fault then names the raised cap too; the no-reasoning row is never retried
-// and keeps the one call and the plain remedy.
+// TWO cut-off replies because a reasoning reply is re-sent once at the same cap before it faults
+// (apogee-tfp), and the fault then names the cap it was retried at too; the no-reasoning row is
+// never retried and keeps the one call and the plain remedy.
 func TestCutOffReplyNamesTheOutputCap(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -277,16 +278,17 @@ func TestCutOffReplyNamesTheOutputCap(t *testing.T) {
 			if got := a.conv.Len(); got != 1 {
 				t.Errorf("conv.Len() = %d, want 1 — only the user message survives a faulted Turn", got)
 			}
-			// Only a reply that reasoned is re-sent — once, at twice the cap — and only then does
-			// the fault name the raised cap; the no-reasoning row is one call and no such clause.
+			// Only a reply that reasoned is re-sent — once, at the cap it was sent with — and only
+			// then does the fault name the retry's cap; the no-reasoning row is one call and no such
+			// clause.
 			reqs := responder.requests()
 			if got := len(reqs); got != len(tc.scripts) {
 				t.Fatalf("provider was called %d times, want %d", got, len(tc.scripts))
 			}
-			retriedTail := fmt.Sprintf(cappedReplyRetriedTail, 2*19660)
+			retriedTail := fmt.Sprintf(cappedReplyRetriedTail, 19660)
 			if tc.wantReasoning {
-				if sent := reqs[1].Sampling.MaxTokens; sent == nil || *sent != 2*19660 {
-					t.Errorf("retry max_tokens = %v, want twice the cap sent (%d)", sent, 2*19660)
+				if sent := reqs[1].Sampling.MaxTokens; sent == nil || *sent != 19660 {
+					t.Errorf("retry max_tokens = %v, want the cap the first request sent (%d)", sent, 19660)
 				}
 				if !strings.HasSuffix(got, retriedTail) {
 					t.Errorf("ErrorEvent.Err = %q, want it to end with %q", got, retriedTail)
@@ -298,19 +300,20 @@ func TestCutOffReplyNamesTheOutputCap(t *testing.T) {
 	}
 }
 
-// TestCappedReasoningReplyRetriesOnceAtTwiceTheCap pins the remedy the 30a3b2df incident asked for:
+// TestCappedReasoningReplyRetriesOnceAtTheSentCap pins the remedy the 30a3b2df incident asked for:
 // a reasoning reply the engine's own cap cut off before its first visible token is re-sent once,
-// identical, at twice the cap the request carried — the loop's derived cap or a pre-request
-// Reaction's own — and a reply that arrives on the retry commits with no fault at all. The
+// identical, at the very cap the first request carried — the loop's derived cap or a pre-request
+// Reaction's own, never a raised one (ADR 0046 amend-1212: 4 of 5 benchmark retries fit the
+// original cap) — and a reply that arrives on the retry commits with no fault at all. The
 // StreamResetEvent is what tells a streaming Driver the first attempt's reasoning is superseded.
-func TestCappedReasoningReplyRetriesOnceAtTwiceTheCap(t *testing.T) {
+func TestCappedReasoningReplyRetriesOnceAtTheSentCap(t *testing.T) {
 	tests := []struct {
 		name      string
 		reactions []domain.Reaction
 		wantCap   int
 	}{
-		{name: "twice the loop's derived cap", wantCap: 2 * 19660},
-		{name: "twice a pre-request Reaction's cap", reactions: []domain.Reaction{cappingReaction(77)}, wantCap: 2 * 77},
+		{name: "the loop's derived cap", wantCap: 19660},
+		{name: "a pre-request Reaction's cap", reactions: []domain.Reaction{cappingReaction(77)}, wantCap: 77},
 	}
 
 	for _, tc := range tests {
@@ -327,8 +330,11 @@ func TestCappedReasoningReplyRetriesOnceAtTwiceTheCap(t *testing.T) {
 			if len(reqs) != 2 {
 				t.Fatalf("provider was called %d times, want 2 (the capped reply and its one retry)", len(reqs))
 			}
-			if sent := reqs[1].Sampling.MaxTokens; sent == nil || *sent != tc.wantCap {
-				t.Errorf("retry max_tokens = %v, want %d", sent, tc.wantCap)
+			for i, r := range reqs {
+				if sent := r.Sampling.MaxTokens; sent == nil || *sent != tc.wantCap {
+					t.Errorf("request %d max_tokens = %v, want %d — the retry re-sends the cap the first request sent",
+						i, sent, tc.wantCap)
+				}
 			}
 			if got := countEvents[domain.StreamResetEvent](sink.events); got != 1 {
 				t.Errorf("StreamResetEvents = %d, want 1 — the retry supersedes the first attempt's reasoning", got)
@@ -346,12 +352,12 @@ func TestCappedReasoningReplyRetriesOnceAtTwiceTheCap(t *testing.T) {
 	}
 }
 
-// TestCappedReasoningReplyFaultsNamingTheRaisedCap pins the give-up: a second cut-off after the one
+// TestCappedReasoningReplyFaultsNamingTheSentCap pins the give-up: a second cut-off after the one
 // retry faults the Turn as every empty capped reply always did, and the fault's last clause now says
-// what the loop did about it — retried once, at which cap — in place of the 2026-09-15 wording that
-// left the retry to the reader ("a retry may succeed on a reasoning model"). The remedy key and the
-// reasoning spend stay ahead of it.
-func TestCappedReasoningReplyFaultsNamingTheRaisedCap(t *testing.T) {
+// what the loop did about it — retried once, at the cap the request was sent with — in place of the
+// 2026-09-15 wording that left the retry to the reader ("a retry may succeed on a reasoning model").
+// The remedy key and the reasoning spend stay ahead of it.
+func TestCappedReasoningReplyFaultsNamingTheSentCap(t *testing.T) {
 	sink := &recordingSink{}
 	cfg := baseConfig(sink)
 	cfg.Context.MaxContextTokens = 98304
@@ -365,7 +371,7 @@ func TestCappedReasoningReplyFaultsNamingTheRaisedCap(t *testing.T) {
 	}
 	got := errs[0].Err
 	wantTail := " — raise max-output-tokens: for this server or narrow the task" +
-		fmt.Sprintf(cappedReplyRetriedTail, 2*19660)
+		fmt.Sprintf(cappedReplyRetriedTail, 19660)
 	if !strings.HasSuffix(got, wantTail) {
 		t.Errorf("ErrorEvent.Err = %q, want it to end with %q", got, wantTail)
 	}
