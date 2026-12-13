@@ -24,3 +24,7 @@ A user who deletes a session, or sets a retention limit, reasonably expects its 
 - The manual (sessions.md and the configuration reference) documents the recall store: path, contents, cap.
 - An owner decision on a setting to turn recall off, and on whether session deletion and the retention sweep prune recall; implemented and tested if yes.
 - `PRIVACY.md` section 2 and 5 still match the code.
+
+## Log
+
+- 2026-12-13 Airic Lenz: Documented in docs/manual/sessions.md (Prompt history section) and PRIVACY.md. Open: the owner decision on an off switch and on pruning recall with session deletion / the retention sweep.

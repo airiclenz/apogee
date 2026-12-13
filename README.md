@@ -32,7 +32,7 @@ API. One small binary for Windows, macOS and Linux.
 |---|---|
 | **What** | A terminal AI coding agent: reads, edits, runs, tests, uses git, searches the web, delegates to sub-agents |
 | **Models** | Any OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM, Splash, OpenRouter, …) and Claude via `wire: anthropic` |
-| **Privacy** | Fully local with a local model. On its own, apogee only checks github.com for a newer release at start-up and runs a background `git fetch` against your repo's remote — [`update-check: false`](docs/manual/configuration.md#the-start-up-release-check--update-check) and `ui.git-fetch: false` turn them off |
+| **Privacy** | Fully local with a local model; no telemetry. On its own, apogee only checks github.com for a newer release at start-up and runs a background `git fetch` against your repo's remote — [`update-check: false`](docs/manual/configuration.md#the-start-up-release-check--update-check) and `ui.git-fetch: false` turn them off. The model's web tools reach the internet too (search goes to DuckDuckGo by default): they ask first, except in `auto` mode. With a remote model server, your prompts and the code the agent reads go to that server. Full detail: [PRIVACY.md](PRIVACY.md) |
 | **Safety** | Four autonomy modes; the unsupervised one is fenced by the operating system |
 | **Platforms** | Windows, macOS, Linux — `amd64` and `arm64`, one static binary, no runtime |
 | **Install** | Homebrew, Scoop, a release archive, or `go install` |
@@ -306,7 +306,11 @@ The full tour is in [the manual](docs/manual/README.md).
 **Does apogee work offline?**
 Yes. With a local model server, your code and prompts stay on your machine. Set
 `update-check: false` (start-up release check) and `ui.git-fetch: false` (background
-`git fetch`) and apogee makes no network request of its own.
+`git fetch`) and apogee makes no network request of its own. The model can still reach
+the internet through its web tools — `web_search` (DuckDuckGo by default; set
+`web-search-endpoint: off`), `web_fetch` and `http_request` — which ask before each request
+in every mode but `auto`; `tools.disabled:` removes them. [PRIVACY.md](PRIVACY.md) lists
+everything apogee stores and sends.
 
 **Which models work best?**
 Any model with tool calling works natively; models without it work through a profile.

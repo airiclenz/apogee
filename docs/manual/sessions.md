@@ -168,6 +168,16 @@ the session you are resuming, and never a file it cannot read. See
 [keeping the session store bounded](configuration.md#keeping-the-session-store-bounded--sessions)
 for the two keys.
 
+## Prompt history — up-arrow recall
+
+Separately from session records, apogee keeps the prompts you type so `↑` can recall
+them: one file per workspace under `~/.apogee/prompts/` (named by a hash of the workspace
+path), each line a prompt with the workspace path and when you sent it. It keeps the
+newest 1000 prompts per workspace, readable only by you (0600). The history belongs to the
+workspace, not to a session: deleting a session in `/sessions` and the `max-age` /
+`max-count` sweep leave it as it is, and there is no key that turns it off. To clear it,
+delete the workspace's file, or the whole `~/.apogee/prompts/` folder.
+
 ## What a session record stores
 
 Every tool card in a record keeps a bounded copy of the arguments the model sent

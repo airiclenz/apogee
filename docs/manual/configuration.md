@@ -3530,8 +3530,12 @@ opened for you just says `opened on your machine`.
 
 The built-in server hands out one random-token URL per presented document — no directory
 listing, no other file reachable — re-reads the file per request, starts only when a
-document is actually served, and stops when apogee exits. Five **file-only** keys tune
-all of this:
+document is actually served, and stops when apogee exits. It **listens on every network
+interface** of the remote box, not just loopback, because the browser that opens the link
+runs on another machine: anyone who can reach that port and holds a document's link can
+read that document, so treat a printed URL like the document itself. On a network you do
+not trust, fix `port:` and let the box's firewall decide who reaches it. Five
+**file-only** keys tune all of this:
 
 ```yaml
 # ~/.apogee/config.yaml
