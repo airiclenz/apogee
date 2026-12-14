@@ -296,6 +296,15 @@ func (a *Agent) seedTopLevel(cfg domain.Config) {
 // spells or removes it. A delegate never builds its own: it shares this one read-only
 // (Guards.ForSubAgent), so the floor cannot be re-derived one level down.
 func guardsFor(cfg domain.Config) security.Guards {
+	userHome, _ := os.UserHomeDir()
+	return guardsUnderHome(cfg, userHome)
+}
+
+// guardsUnderHome is guardsFor with the user's home directory named, so a test can hand it a
+// linked home: the `write-apogee-control-plane` forced look also matches `<userHome>/.apogee` in
+// every absolute spelling apogeeHomeSpellings finds for it (security.WithApogeeHomeSpellings). An
+// empty userHome adds no spelling.
+func guardsUnderHome(cfg domain.Config, userHome string) security.Guards {
 	guards := security.NewDefaultGuards()
 	rules := security.DefaultDangerousRules()
 	if cfg.DangerousRules != nil {
@@ -304,8 +313,32 @@ func guardsFor(cfg domain.Config) security.Guards {
 	if rule, ok := projectConfigRule(cfg); ok {
 		rules = append(rules, rule)
 	}
+	rules = security.WithApogeeHomeSpellings(rules, apogeeHomeSpellings(userHome))
 	guards.Dangerous = security.NewDangerousActionGuard(rules)
 	return guards
+}
+
+// apogeeHomeSpellings is the user's `~/.apogee` under userHome in every absolute spelling the file
+// system vouches for: as written, with the home's own links resolved, and with every link resolved
+// (realpath.ResolveLenient, so a missing `.apogee` still names where it would be). The guard reads
+// no disk, so a dotfiles setup that links `~/.apogee` — or the home — elsewhere reaches it only
+// through these. None when userHome is empty.
+func apogeeHomeSpellings(userHome string) []string {
+	if userHome == "" {
+		return nil
+	}
+	home := filepath.Join(userHome, apogeeHomeDirName)
+	var spellings []string
+	for _, spelling := range []string{
+		home,
+		filepath.Join(realpath.ResolveLenient(userHome), apogeeHomeDirName),
+		realpath.ResolveLenient(home),
+	} {
+		if !slices.Contains(spellings, spelling) {
+			spellings = append(spellings, spelling)
+		}
+	}
+	return spellings
 }
 
 // projectConfigRule is security.ProjectConfigRule for cfg's Project root and workspace, in every
@@ -341,6 +374,9 @@ const (
 	projectConfigDirName = ".apogee"
 	configFileName       = "config.yaml"
 )
+
+// apogeeHomeDirName is the apogee home's folder in the user's home directory (ADR 0100).
+const apogeeHomeDirName = ".apogee"
 
 // isGlobalConfigFile reports whether projectRoot's config is the global config file reached through
 // another name: its `.apogee/` is the apogee home at configDir, or its `config.yaml` is the global

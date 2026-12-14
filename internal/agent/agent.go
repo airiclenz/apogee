@@ -23,6 +23,7 @@ import (
 	"github.com/airiclenz/apogee/internal/provider"
 	"github.com/airiclenz/apogee/internal/reactions"
 	"github.com/airiclenz/apogee/internal/reactions/scope"
+	"github.com/airiclenz/apogee/internal/realpath"
 	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/tasklist"
 	"github.com/airiclenz/apogee/internal/undo"
@@ -1682,13 +1683,19 @@ func (a *Agent) ScratchDir() string {
 // for THIS agent's calls: today exactly the session's own scratch dir, read live so it follows
 // a SetScratchDir move like every other per-call read. The confinement box already declares
 // that dir writable (ADR 0056), so the `~/.apogee` forced look (ADR 0049 §4) would answer
-// nothing there while prompting on every scratch-routed command. nil when there is no scratch
+// nothing there while prompting on every scratch-routed command. The dir is named as the host
+// spells it and, when that differs, with its links resolved, so a `~/.apogee` linked into a
+// dotfiles folder keeps its scratch exempt under the target's spelling too — the spelling the
+// forced look also matches (security.WithApogeeHomeSpellings). nil when there is no scratch
 // dir — the guard as it was. Each agent, root or sub-agent, passes its OWN: the guard itself is
 // shared read-only, so the exemption travels as a per-call argument and never as guard state.
 func (a *Agent) guardExemptions() []string {
 	dir := a.ScratchDir()
 	if dir == "" {
 		return nil
+	}
+	if resolved := realpath.ResolveLenient(dir); resolved != dir {
+		return []string{dir, resolved}
 	}
 	return []string{dir}
 }

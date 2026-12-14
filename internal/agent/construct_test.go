@@ -515,6 +515,71 @@ func TestProjectConfigControlPlanePathsAreTheLeafsSpellings(t *testing.T) {
 	}
 }
 
+// TestControlPlaneLookFollowsASymlinkedHome pins the home-symlink-guard-gap fix end to end through
+// the guard the engine builds and the exemptions an agent passes: with `~/.apogee` linked into a
+// dotfiles folder, or the home itself a link, a terminal write naming any spelling of the apogee
+// home — the link target included — forces the look, while the session's own scratch dir stays
+// exempt under every spelling and another session's does not.
+func TestControlPlaneLookFollowsASymlinkedHome(t *testing.T) {
+	t.Parallel()
+	base := security.EvalRealPath(t.TempDir())
+	dotfiles := filepath.Join(base, "dotfiles", "apogee")
+	linkedDotdirHome := filepath.Join(base, "jo")
+	realHome := filepath.Join(base, "data", "kim")
+	for _, dir := range []string{dotfiles, linkedDotdirHome, filepath.Join(realHome, ".apogee")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(dotfiles, filepath.Join(linkedDotdirHome, ".apogee")); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	linkedHome := filepath.Join(base, "kim")
+	if err := os.Symlink(realHome, linkedHome); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+
+	cases := []struct {
+		name     string
+		userHome string
+		resolved string // the apogee home with every link resolved
+	}{
+		{"a linked ~/.apogee", linkedDotdirHome, dotfiles},
+		{"a linked home", linkedHome, filepath.Join(realHome, ".apogee")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			guard := guardsUnderHome(domain.Config{}, tc.userHome).Dangerous
+			home := filepath.Join(tc.userHome, ".apogee")
+			a := &Agent{scratchDir: filepath.Join(home, "scratch", "s1")}
+			terminal := tools.NewTerminal(base, nil)
+
+			commands := []struct {
+				command string
+				want    security.Tier
+			}{
+				{"echo x > " + filepath.Join(home, "config.yaml"), security.TierForceApproval},
+				{"echo x > " + filepath.Join(tc.resolved, "config.yaml"), security.TierForceApproval},
+				{"touch " + filepath.Join(tc.resolved, "scratch", "other", "x"), security.TierForceApproval},
+				{"touch " + filepath.Join(home, "scratch", "s1", "x"), security.TierNone},
+				{"touch " + filepath.Join(tc.resolved, "scratch", "s1", "x"), security.TierNone},
+			}
+			for _, c := range commands {
+				args, _ := json.Marshal(map[string]string{"command": c.command})
+				call := domain.ToolCall{ID: "c1", Tool: terminal.Name(), Arguments: args}
+				d := guard.Inspect(call, terminal, a.guardExemptions())
+				if d.Tier != c.want {
+					t.Errorf("%q: tier = %d (rule %q), want %d", c.command, d.Tier, d.RuleID, c.want)
+				}
+				if c.want == security.TierForceApproval && d.RuleID != security.ApogeeControlPlaneRuleID {
+					t.Errorf("%q: rule = %q, want %q", c.command, d.RuleID, security.ApogeeControlPlaneRuleID)
+				}
+			}
+		})
+	}
+}
+
 // TestNewDialsTheConfiguredAPIPrefix pins the dial seam end of `api-prefix:`: the prefix the host
 // puts on domain.Config reaches the session's provider Client, so the first Turn against a server
 // whose API has no prefix posts to /chat/completions, and a Config that names none keeps /v1. Each

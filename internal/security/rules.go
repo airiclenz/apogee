@@ -60,6 +60,11 @@ var homeSpellings = []string{
 // byte-for-byte, which is how a test finds every home-anchored rule in the rule set.
 var homeBranch = strings.Join(homeSpellings, "|")
 
+// apogeeControlPlanePattern is the shipped `write-apogee-control-plane` pattern: the home's
+// `.apogee` in every home spelling homeAnchor knows. WithApogeeHomeSpellings extends a rule only
+// while it still carries this pattern.
+var apogeeControlPlanePattern = homeAnchor + `/\.apogee\b`
+
 // homeAnchor matches the start of a user's home directory in the normalized text the guard
 // inspects: any homeSpellings entry, plus the closing quote of a quoted home
 // (`"$HOME"/.ssh`, `"${HOME}"/.bashrc`) — the opening quote sits before the anchor, where
@@ -247,9 +252,10 @@ func DefaultDangerousRules() []Rule {
 		// copy: a project's own `<workspace>/.apogee/skills` is workspace territory and never
 		// matches, and a home relocated by `--config` / `APOGEE_CONFIG` is out of a text
 		// pattern's reach (this is a footgun-guard, not a boundary — see doc.go). The home
-		// spellings it accepts are homeAnchor's, above. WritesOnly is load-bearing here, not
-		// hygiene: the home skill
-		// library lives under `~/.apogee/skills` and is a sanctioned extra READ root — every
+		// spellings it accepts are homeAnchor's, above, plus the absolute spellings the host
+		// resolves for a `~/.apogee` that is, or sits under, a symlink (WithApogeeHomeSpellings,
+		// below), so a command naming the link's target meets the same look. WritesOnly is
+		// load-bearing here, not hygiene: the home skill library lives under `~/.apogee/skills` and is a sanctioned extra READ root — every
 		// skill run starts by listing its own skill directory and copy_file-ing resources
 		// out of it, and without the class this rule refused that first step outright. The Hint
 		// exists because WritesOnly only helps tools that DECLARE read-source keys — the
@@ -268,13 +274,13 @@ func DefaultDangerousRules() []Rule {
 		// the model routes through its sanctioned scratch space. Other sessions' scratch dirs, and
 		// every other control-plane path, keep the look.
 		{
-			ID:     "write-apogee-control-plane",
+			ID:     ApogeeControlPlaneRuleID,
 			Tier:   TierForceApproval,
 			Reason: "write or delete under apogee's own control plane (~/.apogee)",
 			Hint: "a terminal command naming ~/.apogee needs approval, even for a read; " +
 				"list, read or copy from there with the dedicated tools instead (list_dir, " +
 				"read_file, grep, find_files, or copy_file's source argument)",
-			Pattern:    homeAnchor + `/\.apogee\b`,
+			Pattern:    apogeeControlPlanePattern,
 			WritesOnly: true,
 		},
 		// Piping a remote download straight into a privileged disk-write (dd of=/dev/…)
@@ -318,6 +324,53 @@ func DefaultDangerousRules() []Rule {
 			Pattern: `\bsudo\s+\S`,
 		},
 	}
+}
+
+// ApogeeControlPlaneRuleID is the id of the forced look on writes under `~/.apogee` (ADR 0049 §4).
+const ApogeeControlPlaneRuleID = "write-apogee-control-plane"
+
+// apogeeHomeTail ends a WithApogeeHomeSpellings spelling: the path goes on with a `/` or ends at
+// any character a name cannot carry — whitespace, a quote, a shell metacharacter, a glob — so a
+// sibling that merely extends the name (`<home>2`, `<home>.bak`) is no match.
+const apogeeHomeTail = `(?:[^a-z0-9._-]|$)`
+
+// WithApogeeHomeSpellings returns rules with the `write-apogee-control-plane` forced look also
+// matching each of homes — absolute spellings of the user's `~/.apogee` that homeAnchor cannot
+// know: the link target when `~/.apogee` or the home itself is a symlink (a dotfiles folder), and
+// a home outside the spellings homeSpellings lists. This package reads no disk, so the host hands
+// them in already resolved, as it hands ProjectConfigRule its root's spellings.
+//
+// Only a rule under that id that still carries the shipped pattern is extended: a rule the global
+// config removed stays absent, and one it replaced keeps the pattern the user wrote. rules itself
+// is never modified; with no homes the result is rules unchanged. An empty or duplicate spelling
+// is skipped.
+//
+// The session's own scratch dir stays exempt under these spellings only when the caller also
+// names its resolved spelling as an exemption (maskExempt masks a literal path, and generalises
+// only the `~/.apogee` spellings homeAnchor knows).
+func WithApogeeHomeSpellings(rules []Rule, homes []string) []Rule {
+	var alternates []string
+	for _, home := range homes {
+		spelling := strings.TrimRight(normalize(home), "/")
+		if spelling == "" {
+			continue
+		}
+		alternate := regexp.QuoteMeta(spelling) + apogeeHomeTail
+		if !slices.Contains(alternates, alternate) {
+			alternates = append(alternates, alternate)
+		}
+	}
+	if len(alternates) == 0 {
+		return rules
+	}
+	pattern := `(?:` + apogeeControlPlanePattern + `|` + strings.Join(alternates, "|") + `)`
+	out := slices.Clone(rules)
+	for i := range out {
+		if out[i].ID == ApogeeControlPlaneRuleID && out[i].Pattern == apogeeControlPlanePattern {
+			out[i].Pattern = pattern
+		}
+	}
+	return out
 }
 
 // ProjectConfigRuleID is the id of the rule ProjectConfigRule builds.

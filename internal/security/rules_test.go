@@ -983,3 +983,81 @@ func TestProjectConfigControlPlaneNeedsAProjectRoot(t *testing.T) {
 		t.Errorf("ProjectConfigRule with no root built %+v; want no rule", rule)
 	}
 }
+
+// linkedApogeeHome is the issue's dotfiles setup: `~/.apogee` is a symlink to this folder, so a
+// command that spells the target names the control plane without any home spelling homeAnchor
+// knows.
+const linkedApogeeHome = "/Users/jo/dotfiles/apogee"
+
+// TestWithApogeeHomeSpellingsGuardsALinkTarget pins the home-symlink-guard-gap fix: a command
+// that names the link target of `~/.apogee` meets the same forced look as one that spells
+// `~/.apogee`, a sibling whose name merely extends the target does not, and the session's own
+// scratch dir stays exempt under the target's spelling when the caller names it.
+func TestWithApogeeHomeSpellingsGuardsALinkTarget(t *testing.T) {
+	t.Parallel()
+	g := NewDangerousActionGuard(WithApogeeHomeSpellings(DefaultDangerousRules(), []string{linkedApogeeHome}))
+	scratch := linkedApogeeHome + "/scratch/20261214T000000Z-0123abcd"
+	exempt := []string{"/Users/jo/.apogee/scratch/20261214T000000Z-0123abcd", scratch}
+
+	cases := []struct {
+		name     string
+		command  string
+		wantTier Tier
+	}{
+		{"the home spelling", "echo x > ~/.apogee/config.yaml", TierForceApproval},
+		{"the link target", "echo x > " + linkedApogeeHome + "/config.yaml", TierForceApproval},
+		{"the link target itself", "rm -r " + linkedApogeeHome, TierForceApproval},
+		{"the link target, quoted", `echo x > "` + linkedApogeeHome + `/config.yaml"`, TierForceApproval},
+		{"a glob over the link target", "rm -r " + linkedApogeeHome + "*", TierForceApproval},
+		{"another session's scratch under the target", "touch " + linkedApogeeHome + "/scratch/20260101T000000Z-deadbeef/x", TierForceApproval},
+		{"a sibling that extends the target's name", "echo x > " + linkedApogeeHome + "2/config.yaml", TierNone},
+		{"a backup beside the target", "cp -r ~/notes " + linkedApogeeHome + ".bak", TierNone},
+		{"the own scratch under the target", "go build -o " + scratch + "/bin ./...", TierNone},
+		{"the own scratch under the home spelling", "touch ~/.apogee/scratch/20261214T000000Z-0123abcd/x", TierNone},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := g.Inspect(terminalCall(tc.command), shellTool, exempt)
+			if d.Tier != tc.wantTier {
+				t.Fatalf("%q: tier = %d (rule %q), want %d", tc.command, d.Tier, d.RuleID, tc.wantTier)
+			}
+			if tc.wantTier == TierForceApproval && d.RuleID != ApogeeControlPlaneRuleID {
+				t.Errorf("%q: rule = %q, want %q", tc.command, d.RuleID, ApogeeControlPlaneRuleID)
+			}
+		})
+	}
+}
+
+// TestWithApogeeHomeSpellingsHonoursTheConfiguredRule pins what the extension leaves alone: a
+// rule the global config removed stays absent, one it replaced keeps the user's pattern, the
+// other rules and the input slice are untouched, and no spelling is the ruleset unchanged.
+func TestWithApogeeHomeSpellingsHonoursTheConfiguredRule(t *testing.T) {
+	t.Parallel()
+	homes := []string{linkedApogeeHome}
+
+	removed := MergeDangerousRules(DefaultDangerousRules(), nil, []string{ApogeeControlPlaneRuleID}, nil)
+	if _, ok := ruleIDs(WithApogeeHomeSpellings(removed, homes))[ApogeeControlPlaneRuleID]; ok {
+		t.Error("a globally removed control-plane rule came back")
+	}
+
+	replacement := Rule{ID: ApogeeControlPlaneRuleID, Pattern: `\bmy-own\b`, Tier: TierForceApproval}
+	replaced := MergeDangerousRules(DefaultDangerousRules(), []Rule{replacement}, nil, nil)
+	if got := ruleIDs(WithApogeeHomeSpellings(replaced, homes))[ApogeeControlPlaneRuleID].Pattern; got != replacement.Pattern {
+		t.Errorf("replaced rule pattern = %q, want the user's %q", got, replacement.Pattern)
+	}
+
+	base := DefaultDangerousRules()
+	extended := WithApogeeHomeSpellings(base, homes)
+	if !reflect.DeepEqual(base, DefaultDangerousRules()) {
+		t.Error("WithApogeeHomeSpellings modified its input")
+	}
+	for i, r := range extended {
+		if r.ID != ApogeeControlPlaneRuleID && !reflect.DeepEqual(r, base[i]) {
+			t.Errorf("rule %q changed; only %q may", r.ID, ApogeeControlPlaneRuleID)
+		}
+	}
+	if got := WithApogeeHomeSpellings(base, []string{"", "/"}); !reflect.DeepEqual(got, base) {
+		t.Error("empty spellings changed the ruleset")
+	}
+}

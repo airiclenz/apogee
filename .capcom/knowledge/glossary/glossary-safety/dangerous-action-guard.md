@@ -10,7 +10,8 @@ the project's own directory included — only a relative target passes; fork bom
 `~/.ssh`/credential/persistence files or to a repository's git control plane (`.git/hooks`,
 `.git/config`, `.git/modules`); a raw `dd` write to a block device — no per-call override) and
 **force-approval** (`curl | bash`-class — sometimes a legit installer — `sudo` of any command, a write under
-`~/.apogee`, apogee's own control plane, which the operator legitimately curates by hand
+`~/.apogee` — by any spelling, a symlink's target included, which the host resolves and hands the
+guard (`security.WithApogeeHomeSpellings`) — apogee's own control plane, which the operator legitimately curates by hand
 (ADR 0049 §4) — except the session's own scratch dir, which the box already declares writable
 (ADR 0049 amendment 2026-08-28), and `commit-secrets` — a `git_commit` whose shadow-staged diff or
 staged file names carry secret material (ADR 0080): a speed-bump that forces the Approver even in Auto, carrying the rule's way out to

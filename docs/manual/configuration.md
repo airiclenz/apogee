@@ -3968,11 +3968,14 @@ These are the idioms that are usually legitimate and occasionally catastrophic: 
 sh`, `sudo`, and a terminal command naming apogee's own `~/.apogee` control plane — where a
 mere read trips the rule as readily as a write, because the terminal declares no read sources for
 the guard to spare (the hint it carries names `list_dir`, `read_file`, `grep`, `find_files` and
-`copy_file` as the route that does not ask). The one path under `~/.apogee` that never trips it
-is the session's own scratch directory, `~/.apogee/scratch/<session-id>/`: its spellings are
-masked out of the command before any rule runs, because the fence already declares that
-directory writable and a look there would answer nothing — another session's scratch
-directory, and every other path under `~/.apogee`, keep the look.
+`copy_file` as the route that does not ask). The rule knows `~/.apogee` by every name it goes
+by: when `~/.apogee` or your home folder is a symbolic link (a dotfiles folder, say), a command
+that names the link's target asks just as `~/.apogee` does. The one path under `~/.apogee` that
+never trips it is the session's own scratch directory, `~/.apogee/scratch/<session-id>/`: its
+spellings, the link target's included, are masked out of the command before any rule runs,
+because the fence already declares that directory writable and a look there would answer
+nothing — another session's scratch directory, and every other path under `~/.apogee`, keep the
+look.
 The one member that reads content rather than a command is `commit-secrets`: before a
 `git_commit` resolves, apogee stages the call's files into a shadow copy of the index and
 scans the staged diff's added lines for private-key blocks, AWS, GitHub and Slack tokens

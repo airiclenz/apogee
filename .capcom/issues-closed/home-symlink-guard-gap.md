@@ -1,9 +1,11 @@
 ---
 title: A symlinked ~/.apogee lets a terminal command skip the control-plane guard by naming the target
-status: open
+status: done
 type: bug
 priority: 2
 created: 2026-12-14T08:47:46Z
+closed: 2026-12-14T11:31:37Z
+reason: The write-apogee-control-plane look now matches every absolute spelling of ~/.apogee the host resolves (security.WithApogeeHomeSpellings, agent.apogeeHomeSpellings), and the session scratch dir is exempt under its resolved spelling too; covered by TestWithApogeeHomeSpellings* and TestControlPlaneLookFollowsASymlinkedHome.
 ---
 
 When `~/.apogee` is a symlink to another directory, a terminal command that spells the
