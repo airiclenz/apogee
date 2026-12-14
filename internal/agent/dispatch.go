@@ -1902,7 +1902,7 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 	// coverage ADR 0051 shipped, and the call proceeds. Failing the tool call over apogee's own
 	// bookkeeping is the one thing this must never do.
 	if a.journal != nil && !domain.IsReadOnly(tool) {
-		if err := a.journal.MarkPre(floorCtx); err != nil {
+		if _, err := a.journal.MarkPre(floorCtx); err != nil {
 			a.cfg.Events.Emit(domain.ErrorEvent{EventBase: a.base(turn), Source: "undo", Err: err.Error()})
 		}
 	}

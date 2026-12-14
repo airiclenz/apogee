@@ -30,12 +30,18 @@ const sha256HexLen = 2 * sha256.Size
 // ADR 0051 gave it — internal/security and the standard library — and the object store that
 // implements it (internal/snapshot) depends on the journal rather than the other way round.
 //
+// Capture returns, beside the image, the workspace-relative paths it left out for their size:
+// files the store keeps no copy of. Like the unreadable paths above they are absent from the
+// image without being absent from the disk, so Diff leaves them out too; unlike those, the
+// journal hands them on so a caller can name them to the human (see [Journal.MarkPre]). A
+// capture that fails reports none.
+//
 // Capture, Diff and ListBlobs take a context because they run at exchange boundaries, where
 // there is one to bound them. Content does not: its callers are [Journal.Preview] and
 // [Journal.Revert], whose ctx-free signatures are the human protocol of ADR 0051 decision 7,
 // so an implementation bounds that call internally instead.
 type Snapshotter interface {
-	Capture(ctx context.Context) (string, error)
+	Capture(ctx context.Context) (tree string, skipped []string, err error)
 	Diff(ctx context.Context, a, b string) ([]string, error)
 	ListBlobs(ctx context.Context, tree string) (map[string]string, error)
 	Content(tree, path string) ([]byte, bool, error)
@@ -117,28 +123,54 @@ func (j *Journal) snapshots() bool { return j.snap != nil && j.workspace != "" }
 // Called while a revert or a redo walks, it waits for that walk to land before it opens a
 // group or captures anything, so a pre-image is never taken over a half-walked tree; it
 // returns ctx.Err(), having done nothing, when ctx ends first.
-func (j *Journal) MarkPre(ctx context.Context) error {
+//
+// A capture that succeeds returns the paths it left out for their size which this journal has
+// not returned before (see [Journal.newlySkipped]), so a caller that names every path it is
+// handed names each one once per session — a session opens a journal of its own. Every call
+// that runs no capture, and every capture that fails or is cancelled, returns none.
+func (j *Journal) MarkPre(ctx context.Context) ([]string, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 
 	if err := j.awaitWalk(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	if !j.snapshots() {
-		return nil
+		return nil, nil
 	}
 	current := j.openGroup()
 	if current.pre != "" || current.preFailed {
-		return nil
+		return nil, nil
 	}
 
-	tree, err := j.snap.Capture(ctx)
+	tree, skipped, err := j.snap.Capture(ctx)
 	if err != nil {
 		current.preFailed = ctx.Err() == nil
-		return fmt.Errorf("undo: capture the pre-image of %s: %w", j.workspace, err)
+		return nil, fmt.Errorf("undo: capture the pre-image of %s: %w", j.workspace, err)
 	}
 	current.pre = tree
-	return nil
+	return j.newlySkipped(skipped), nil
+}
+
+// newlySkipped returns the paths of skipped this journal has not returned before, in their
+// order, and marks them returned. It is the one place a path joins the told set, and its
+// result always reaches a caller, so a path is never marked told without being handed on: a
+// file an exchange grows past the bound is first skipped by the closing capture, and
+// [Journal.Close] returns it rather than letting the next pre-image swallow it. Callers hold
+// the lock.
+func (j *Journal) newlySkipped(skipped []string) []string {
+	var fresh []string
+	for _, rel := range skipped {
+		if _, told := j.told[rel]; told {
+			continue
+		}
+		if j.told == nil {
+			j.told = map[string]struct{}{}
+		}
+		j.told[rel] = struct{}{}
+		fresh = append(fresh, rel)
+	}
+	return fresh
 }
 
 // Close ends the current exchange's group: it captures the post image where a pre image was
@@ -186,55 +218,64 @@ func (j *Journal) MarkPre(ctx context.Context) error {
 // revert with the agent's. So that close leaves every group, the redo stack and the generation
 // exactly as they were, and only saves. The boundary is read AFTER the wait, because the walk
 // being waited on is itself one of the things that marks it.
-func (j *Journal) Close(ctx context.Context) error {
+//
+// Its closing capture feeds the same told set as [Journal.MarkPre]: the paths that capture left
+// out for their size and this journal has not returned before come back here. They come back
+// whenever that capture succeeded — alongside an error, too, when a later step of the close or
+// the save failed — because they are already marked told and no later call names them again.
+// A close that runs no capture, or whose capture fails, returns none.
+func (j *Journal) Close(ctx context.Context) ([]string, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 
 	if err := j.awaitWalk(ctx); err != nil {
-		return incomplete("wait for the running undo or redo to land: %w", err)
+		return nil, incomplete("wait for the running undo or redo to land: %w", err)
 	}
 	if j.pending {
-		return j.persist()
+		return nil, j.persist()
 	}
-	return errors.Join(j.closeGroup(ctx), j.persist())
+	skipped, err := j.closeGroup(ctx)
+	return skipped, errors.Join(err, j.persist())
 }
 
 // closeGroup is the closing work itself, with the save left to [Journal.Close] so that every way
 // out of here — the four early ones included — is followed by one. It acts on the last group on
 // the stack, which [Journal.Close] only lets it reach when the exchange ending now opened that
-// group: never with a boundary outstanding. Callers hold the lock.
-func (j *Journal) closeGroup(ctx context.Context) error {
+// group: never with a boundary outstanding. It returns the newly skipped paths of its closing
+// capture, whenever that capture succeeded (see [Journal.Close]). Callers hold the lock.
+func (j *Journal) closeGroup(ctx context.Context) ([]string, error) {
 	if len(j.groups) == 0 {
-		return nil
+		return nil, nil
 	}
 	current := j.groups[len(j.groups)-1]
 	if current.pre == "" || !j.snapshots() {
 		j.dropIfEmpty(current)
-		return nil
+		return nil, nil
 	}
 
-	post, err := j.snap.Capture(ctx)
+	post, skipped, err := j.snap.Capture(ctx)
 	if err != nil {
 		j.dropIfEmpty(current)
-		return incomplete("capture the post-image of %s: %w", j.workspace, err)
+		return nil, incomplete("capture the post-image of %s: %w", j.workspace, err)
 	}
+	fresh := j.newlySkipped(skipped)
 	diff, err := j.snap.Diff(ctx, current.pre, post)
 	if err != nil {
 		j.dropIfEmpty(current)
-		return incomplete("diff the exchange's images: %w", err)
+		return fresh, incomplete("diff the exchange's images: %w", err)
 	}
 	if len(diff) == 0 && len(current.entries) == 0 {
 		j.dropIfEmpty(current)
-		return nil
+		return fresh, nil
 	}
 
 	preBlobs, err := j.snap.ListBlobs(ctx, current.pre)
 	if err != nil {
-		return incomplete("read the pre-image: %w", err)
+		return fresh, incomplete("read the pre-image: %w", err)
 	}
 	postBlobs, err := j.snap.ListBlobs(ctx, post)
 	if err != nil {
-		return incomplete("read the post-image: %w", err)
+		return fresh, incomplete("read the post-image: %w", err)
 	}
 
 	current.post, current.preBlobs, current.postBlobs, current.touched = post, preBlobs, postBlobs, diff
@@ -243,7 +284,7 @@ func (j *Journal) closeGroup(ctx context.Context) error {
 		j.generation++
 	}
 	current.generation = j.generation
-	return nil
+	return fresh, nil
 }
 
 // dropIfEmpty removes a group that never became a step — opened by [Journal.MarkPre] for an

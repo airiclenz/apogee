@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ type fakeSnapshotter struct {
 	root      string
 	trees     map[string]map[string][]byte
 	ignore    map[string]bool // rel paths the "add pipeline" leaves out (ADR 0074 decision 12)
+	oversize  map[string]bool // rel paths left out for their size and returned as skipped
 	fail      error           // when set, every Capture refuses
 	failDiff  error           // when set, every Diff refuses
 	failBlobs error           // when set, every ListBlobs refuses
@@ -39,19 +41,26 @@ type fakeSnapshotter struct {
 }
 
 func newFakeSnapshotter(root string) *fakeSnapshotter {
-	return &fakeSnapshotter{root: root, trees: map[string]map[string][]byte{}, ignore: map[string]bool{}}
+	return &fakeSnapshotter{
+		root:     root,
+		trees:    map[string]map[string][]byte{},
+		ignore:   map[string]bool{},
+		oversize: map[string]bool{},
+	}
 }
 
-// Capture images every file under the workspace, keyed by its slash-separated relative path.
-func (f *fakeSnapshotter) Capture(_ context.Context) (string, error) {
+// Capture images every file under the workspace, keyed by its slash-separated relative path,
+// and returns the oversize paths it met, sorted, as the ones it left out for their size.
+func (f *fakeSnapshotter) Capture(_ context.Context) (string, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.captures++
 	if f.fail != nil {
-		return "", f.fail
+		return "", nil, f.fail
 	}
 	image := map[string][]byte{}
+	var skipped []string
 	err := filepath.WalkDir(f.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -64,6 +73,10 @@ func (f *fakeSnapshotter) Capture(_ context.Context) (string, error) {
 		if f.ignore[slashed] {
 			return nil
 		}
+		if f.oversize[slashed] {
+			skipped = append(skipped, slashed)
+			return nil
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -72,12 +85,13 @@ func (f *fakeSnapshotter) Capture(_ context.Context) (string, error) {
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	id := fakeTreeID(image)
 	f.trees[id] = image
-	return id, nil
+	sort.Strings(skipped)
+	return id, skipped, nil
 }
 
 func (f *fakeSnapshotter) Diff(_ context.Context, a, b string) ([]string, error) {
@@ -257,11 +271,11 @@ func exchange(t *testing.T, journal *Journal, body func()) {
 	t.Helper()
 
 	journal.BeginGroup()
-	if err := journal.MarkPre(context.Background()); err != nil {
+	if _, err := journal.MarkPre(context.Background()); err != nil {
 		t.Fatalf("MarkPre: %v", err)
 	}
 	body()
-	if err := journal.Close(context.Background()); err != nil {
+	if _, err := journal.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 }
@@ -392,11 +406,11 @@ func TestClose_GroupWhoseCaptureFailed_IsKeptAsAFunnelOnlyStep(t *testing.T) {
 	path := seedFile(t, root, "notes.md", "before")
 
 	journal.BeginGroup()
-	if err := journal.MarkPre(context.Background()); err == nil {
+	if _, err := journal.MarkPre(context.Background()); err == nil {
 		t.Fatal("MarkPre reported no error although the capture refused")
 	}
 	funnelWrite(t, journal, root, "notes.md", "after")
-	if err := journal.Close(context.Background()); err != nil {
+	if _, err := journal.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -428,7 +442,7 @@ func TestClose_SnapshotThatDidNotComplete_MatchesErrSnapshotIncomplete(t *testin
 		t.Run(tt.name, func(t *testing.T) {
 			journal, snap, root := snapshotJournal(t)
 			journal.BeginGroup()
-			if err := journal.MarkPre(context.Background()); err != nil {
+			if _, err := journal.MarkPre(context.Background()); err != nil {
 				t.Fatalf("MarkPre: %v", err)
 			}
 			subprocessWrite(t, root, "one.txt", "first")
@@ -436,7 +450,7 @@ func TestClose_SnapshotThatDidNotComplete_MatchesErrSnapshotIncomplete(t *testin
 			tt.fail(snap)
 			snap.mu.Unlock()
 
-			err := journal.Close(context.Background())
+			_, err := journal.Close(context.Background())
 			if !errors.Is(err, ErrSnapshotIncomplete) {
 				t.Errorf("Close returned %v, want it to match ErrSnapshotIncomplete", err)
 			}
@@ -459,12 +473,12 @@ func TestClose_SaveFailureAfterACompleteSnapshot_DoesNotMatchErrSnapshotIncomple
 	}
 	journal := New(WithSnapshotter(snap), WithWorkspace(root), WithIndexPath(path))
 	journal.BeginGroup()
-	if err := journal.MarkPre(context.Background()); err != nil {
+	if _, err := journal.MarkPre(context.Background()); err != nil {
 		t.Fatalf("MarkPre: %v", err)
 	}
 	subprocessWrite(t, root, "one.txt", "first")
 
-	err := journal.Close(context.Background())
+	_, err := journal.Close(context.Background())
 	if err == nil {
 		t.Fatal("Close reported no error where the index could not be written")
 	}
@@ -485,21 +499,21 @@ func TestMarkPre_AfterAFailedCapture_IsNotRetriedUntilTheNextExchange(t *testing
 	snap.fail = errors.New("git is wedged")
 
 	journal.BeginGroup()
-	if err := journal.MarkPre(context.Background()); err == nil {
+	if _, err := journal.MarkPre(context.Background()); err == nil {
 		t.Fatal("MarkPre reported no error although the capture refused")
 	}
-	if err := journal.MarkPre(context.Background()); err != nil {
+	if _, err := journal.MarkPre(context.Background()); err != nil {
 		t.Errorf("the second MarkPre of the Exchange = %v, want nil: the failure is reported once", err)
 	}
 	if got := snap.captureCount(); got != 1 {
 		t.Fatalf("captures in one Exchange = %d, want 1: a failed capture was retried", got)
 	}
-	if err := journal.Close(context.Background()); err != nil {
+	if _, err := journal.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
 	journal.BeginGroup()
-	if err := journal.MarkPre(context.Background()); err == nil {
+	if _, err := journal.MarkPre(context.Background()); err == nil {
 		t.Error("the next Exchange's MarkPre reported no error although the capture still refuses")
 	}
 	if got := snap.captureCount(); got != 2 {
@@ -514,14 +528,14 @@ func TestMarkPre_AfterACancelledCapture_CapturesOnTheNextLiveCall(t *testing.T) 
 	cancel()
 
 	journal.BeginGroup()
-	if err := journal.MarkPre(cancelled); err == nil {
+	if _, err := journal.MarkPre(cancelled); err == nil {
 		t.Fatal("MarkPre reported no error although the capture refused")
 	}
 	snap.mu.Lock()
 	snap.fail = nil
 	snap.mu.Unlock()
 
-	if err := journal.MarkPre(context.Background()); err != nil {
+	if _, err := journal.MarkPre(context.Background()); err != nil {
 		t.Fatalf("MarkPre on a live ctx: %v", err)
 	}
 	if got := snap.captureCount(); got != 2 {
@@ -532,6 +546,122 @@ func TestMarkPre_AfterACancelledCapture_CapturesOnTheNextLiveCall(t *testing.T) 
 	journal.mu.Unlock()
 	if pre == "" {
 		t.Error("the live MarkPre took no pre-image")
+	}
+}
+
+func TestMarkPre_SkippedPath_IsReturnedOnceOnTheSameJournal(t *testing.T) {
+	journal, snap, root := snapshotJournal(t)
+	subprocessWrite(t, root, "big.bin", "too big to keep")
+	snap.oversize["big.bin"] = true
+
+	journal.BeginGroup()
+	skipped, err := journal.MarkPre(context.Background())
+	if err != nil {
+		t.Fatalf("MarkPre: %v", err)
+	}
+	if !slices.Equal(skipped, []string{"big.bin"}) {
+		t.Fatalf("the first MarkPre's skipped paths = %q, want [big.bin]", skipped)
+	}
+	skipped, err = journal.Close(context.Background())
+	if err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if len(skipped) != 0 {
+		t.Errorf("Close's skipped paths = %q, want none: big.bin was already returned", skipped)
+	}
+
+	journal.BeginGroup()
+	skipped, err = journal.MarkPre(context.Background())
+	if err != nil {
+		t.Fatalf("the next Exchange's MarkPre: %v", err)
+	}
+	if len(skipped) != 0 {
+		t.Errorf("the next Exchange's skipped paths = %q, want none: big.bin was already returned", skipped)
+	}
+}
+
+func TestMarkPre_SkippedPath_IsReturnedAgainOnAFreshJournal(t *testing.T) {
+	journal, snap, root := snapshotJournal(t)
+	subprocessWrite(t, root, "big.bin", "too big to keep")
+	snap.oversize["big.bin"] = true
+
+	journal.BeginGroup()
+	if _, err := journal.MarkPre(context.Background()); err != nil {
+		t.Fatalf("MarkPre: %v", err)
+	}
+
+	fresh := New(WithSnapshotter(snap), WithWorkspace(root))
+	fresh.BeginGroup()
+	skipped, err := fresh.MarkPre(context.Background())
+	if err != nil {
+		t.Fatalf("the fresh journal's MarkPre: %v", err)
+	}
+	if !slices.Equal(skipped, []string{"big.bin"}) {
+		t.Errorf("the fresh journal's skipped paths = %q, want [big.bin]: the told set is per journal", skipped)
+	}
+}
+
+func TestMarkPre_CancelledCapture_ReturnsNoSkippedPathsAndMarksNoneTold(t *testing.T) {
+	journal, snap, root := snapshotJournal(t)
+	subprocessWrite(t, root, "big.bin", "too big to keep")
+	snap.oversize["big.bin"] = true
+	snap.fail = context.Canceled
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	journal.BeginGroup()
+	skipped, err := journal.MarkPre(cancelled)
+	if err == nil {
+		t.Fatal("MarkPre reported no error although the capture refused")
+	}
+	if len(skipped) != 0 {
+		t.Errorf("the cancelled MarkPre's skipped paths = %q, want none", skipped)
+	}
+
+	snap.mu.Lock()
+	snap.fail = nil
+	snap.mu.Unlock()
+	skipped, err = journal.MarkPre(context.Background())
+	if err != nil {
+		t.Fatalf("MarkPre on a live ctx: %v", err)
+	}
+	if !slices.Equal(skipped, []string{"big.bin"}) {
+		t.Errorf("the live MarkPre's skipped paths = %q, want [big.bin]: the cancelled capture marked it told", skipped)
+	}
+}
+
+func TestClose_PathFirstSkippedAtClose_IsReturnedByThatCloseOnce(t *testing.T) {
+	journal, snap, root := snapshotJournal(t)
+	subprocessWrite(t, root, "grown.bin", "small at first")
+
+	journal.BeginGroup()
+	skipped, err := journal.MarkPre(context.Background())
+	if err != nil {
+		t.Fatalf("MarkPre: %v", err)
+	}
+	if len(skipped) != 0 {
+		t.Fatalf("MarkPre's skipped paths = %q, want none before the file grew", skipped)
+	}
+
+	subprocessWrite(t, root, "grown.bin", "grown past the bound")
+	snap.mu.Lock()
+	snap.oversize["grown.bin"] = true
+	snap.mu.Unlock()
+	skipped, err = journal.Close(context.Background())
+	if err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if !slices.Equal(skipped, []string{"grown.bin"}) {
+		t.Fatalf("Close's skipped paths = %q, want [grown.bin]", skipped)
+	}
+
+	journal.BeginGroup()
+	skipped, err = journal.MarkPre(context.Background())
+	if err != nil {
+		t.Fatalf("the next Exchange's MarkPre: %v", err)
+	}
+	if len(skipped) != 0 {
+		t.Errorf("the next Exchange's skipped paths = %q, want none: Close already returned grown.bin", skipped)
 	}
 }
 
@@ -638,7 +768,7 @@ func TestRedo_MaterialisedGroupClearsTheStack_BareBeginGroupDoesNot(t *testing.T
 		}
 
 		journal.BeginGroup()
-		if err := journal.MarkPre(context.Background()); err != nil {
+		if _, err := journal.MarkPre(context.Background()); err != nil {
 			t.Fatalf("MarkPre: %v", err)
 		}
 
@@ -690,7 +820,7 @@ func TestClose_ExchangeThatOpenedNoGroup_ClosesNone(t *testing.T) {
 		before := journal.Generation()
 
 		journal.BeginGroup()
-		if err := journal.Close(context.Background()); err != nil {
+		if _, err := journal.Close(context.Background()); err != nil {
 			t.Fatalf("Close: %v", err)
 		}
 
@@ -710,7 +840,7 @@ func TestClose_ExchangeThatOpenedNoGroup_ClosesNone(t *testing.T) {
 		subprocessWrite(t, root, "b.md", "b-human")
 
 		journal.BeginGroup()
-		if err := journal.Close(context.Background()); err != nil {
+		if _, err := journal.Close(context.Background()); err != nil {
 			t.Fatalf("Close: %v", err)
 		}
 
@@ -837,12 +967,12 @@ func TestSnapshotSurface_ConcurrentCaptureRecordAndPreview_IsRaceClean(t *testin
 		work.Add(1)
 		go func(n int) {
 			defer work.Done()
-			_ = journal.MarkPre(context.Background())
+			_, _ = journal.MarkPre(context.Background())
 			journal.Record(Mutation{
 				Fence: security.WorkspaceFence(root), Path: filepath.Join(root, fmt.Sprintf("f%d.txt", n)),
 				Post: []byte("x"), PostExists: true,
 			})
-			_ = journal.Close(context.Background())
+			_, _ = journal.Close(context.Background())
 		}(i)
 	}
 	work.Wait()
@@ -893,7 +1023,7 @@ func TestMarkPre_WhileARevertWalks_WaitsAndLeavesTheRedo(t *testing.T) {
 
 	journal.BeginGroup()
 	marked := make(chan error, 1)
-	go func() { marked <- journal.MarkPre(context.Background()) }()
+	go func() { _, err := journal.MarkPre(context.Background()); marked <- err }()
 	assertStillWaiting(t, marked, "MarkPre")
 
 	gate.unblock()
@@ -905,7 +1035,7 @@ func TestMarkPre_WhileARevertWalks_WaitsAndLeavesTheRedo(t *testing.T) {
 	// Taken after the walk, the pre-image is the reverted tree, so an exchange that then writes
 	// nothing diffs to nothing and leaves the reverted group on the redo stack. A pre-image of
 	// the half-walked tree would diff against the finished revert and clear it.
-	if err := journal.Close(context.Background()); err != nil {
+	if _, err := journal.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	if _, ok := journal.RedoPreview(); !ok {
@@ -929,7 +1059,7 @@ func TestClose_WhileARevertWalks_WaitsAndKeepsThePreviousPostImage(t *testing.T)
 	reverted := parkRevert(t, journal, gate)
 
 	closed := make(chan error, 1)
-	go func() { closed <- journal.Close(context.Background()) }()
+	go func() { _, err := journal.Close(context.Background()); closed <- err }()
 	assertStillWaiting(t, closed, "Close")
 
 	gate.unblock()
@@ -956,7 +1086,7 @@ func TestClose_ContextEndsWhileARevertWalks_ReturnsTheContextError(t *testing.T)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	closed := make(chan error, 1)
-	go func() { closed <- journal.Close(ctx) }()
+	go func() { _, err := journal.Close(ctx); closed <- err }()
 	cancel()
 
 	err := waitOn(t, closed, "Close to give up once its context ended")

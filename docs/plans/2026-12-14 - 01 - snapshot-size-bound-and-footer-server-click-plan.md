@@ -65,7 +65,12 @@ NOTES (2026-12-14): CLOSES names snapshot-unbounded-workspace although items 2�
 - `GOMEMLIMIT=2GiB go test -race -count=1 ./internal/security/`
 **Commit:** `fix(snapshot): leave files over 64 MiB out of the undo snapshot`
 
-## 2. Undo journal reports newly skipped paths
+## 2. Undo journal reports newly skipped paths — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): re-derived from the assumption that the per-Journal told set lives in internal/undo/snapshot.go — the `Journal` struct is declared in internal/undo/journal.go, so the `told` field is added there; the logic (`newlySkipped`) stays in snapshot.go.
+NOTES (2026-12-14): `Snapshotter.Capture` gains an extra return (`tree string, skipped []string, err error`), mirroring `snapshot.Store.Capture`, rather than a result struct.
+NOTES (2026-12-14): `Journal.Close` returns its newly skipped paths whenever its closing capture succeeded, even alongside an error from the later diff/blob read/save, because those paths are already marked told; item 6's `closeUndoGroup` must name them on its error path too.
+NOTES (2026-12-14): the told set is not persisted, so a process that reopens a saved session's index (`undo.Load`) names its skipped paths again — per Journal, as the plan's guard states.
 
 Depends on item 1.
 **What:** Recast at the regression check (2026-12-14). **Goal:** `undo.Snapshotter.Capture` returns the capture's skipped paths alongside its tree, and `Journal.MarkPre` returns the paths not yet reported in this session (a per-Journal told set; a new session opens a new Journal), so a caller can name each skipped path once. A cancelled or failed capture reports none.

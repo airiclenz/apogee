@@ -1863,7 +1863,7 @@ func (a *Agent) closeUndoGroup(ctx context.Context) {
 	if a.journal == nil || a.isDelegate() {
 		return
 	}
-	if err := a.journal.Close(ctx); err != nil {
+	if _, err := a.journal.Close(ctx); err != nil {
 		a.cfg.Events.Emit(domain.ErrorEvent{
 			EventBase: a.base(a.turns.index),
 			Source:    "undo",

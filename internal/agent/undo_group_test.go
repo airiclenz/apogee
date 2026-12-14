@@ -381,12 +381,12 @@ type failingSnapshotter struct {
 	took int
 }
 
-func (f *failingSnapshotter) Capture(context.Context) (string, error) {
+func (f *failingSnapshotter) Capture(context.Context) (string, []string, error) {
 	f.took++
 	if f.took > f.ok {
-		return "", errors.New("git is wedged")
+		return "", nil, errors.New("git is wedged")
 	}
-	return strings.Repeat("a", 40), nil
+	return strings.Repeat("a", 40), nil, nil
 }
 
 func (f *failingSnapshotter) Diff(context.Context, string, string) ([]string, error) { return nil, nil }
@@ -524,10 +524,10 @@ func newHoldingSnapshotter(hold chan struct{}) *holdingSnapshotter {
 	return &holdingSnapshotter{hold: hold, entered: make(chan struct{})}
 }
 
-func (h *holdingSnapshotter) Capture(ctx context.Context) (string, error) {
+func (h *holdingSnapshotter) Capture(ctx context.Context) (string, []string, error) {
 	h.captures++
 	if h.captures == 1 {
-		return strings.Repeat("a", 40), nil
+		return strings.Repeat("a", 40), nil, nil
 	}
 	h.deadline, h.hasDeadline = ctx.Deadline()
 	close(h.entered)
@@ -535,10 +535,10 @@ func (h *holdingSnapshotter) Capture(ctx context.Context) (string, error) {
 		select {
 		case <-h.hold:
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return "", nil, ctx.Err()
 		}
 	}
-	return strings.Repeat("b", 40), nil
+	return strings.Repeat("b", 40), nil, nil
 }
 
 func (h *holdingSnapshotter) Diff(context.Context, string, string) ([]string, error) {
@@ -709,10 +709,10 @@ type handleRecordingSnapshotter struct {
 	sawHandle []bool
 }
 
-func (h *handleRecordingSnapshotter) Capture(ctx context.Context) (string, error) {
+func (h *handleRecordingSnapshotter) Capture(ctx context.Context) (string, []string, error) {
 	_, ok := domain.ConfinementFromContext(ctx)
 	h.sawHandle = append(h.sawHandle, ok)
-	return strings.Repeat("a", 40), nil
+	return strings.Repeat("a", 40), nil, nil
 }
 
 func (h *handleRecordingSnapshotter) Diff(context.Context, string, string) ([]string, error) {

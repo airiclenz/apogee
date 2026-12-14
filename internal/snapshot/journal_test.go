@@ -113,11 +113,11 @@ func TestOpenJournalOpensAStoreAndReloadsItsIndex(t *testing.T) {
 	}
 
 	journal.BeginGroup()
-	if err := journal.MarkPre(ctx); err != nil {
+	if _, err := journal.MarkPre(ctx); err != nil {
 		t.Fatalf("MarkPre: %v", err)
 	}
 	writeFile(t, workspace, "wrote.txt", "by a subprocess the funnel never saw\n")
-	if err := journal.Close(ctx); err != nil {
+	if _, err := journal.Close(ctx); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -218,11 +218,11 @@ func TestOpenStoredReadsTheWorkspaceFromTheIndex(t *testing.T) {
 		t.Fatalf("OpenJournal: err=%v reason=%q", err, reason)
 	}
 	journal.BeginGroup()
-	if err := journal.MarkPre(ctx); err != nil {
+	if _, err := journal.MarkPre(ctx); err != nil {
 		t.Fatalf("MarkPre: %v", err)
 	}
 	writeFile(t, workspace, "note.txt", "written\n")
-	if err := journal.Close(ctx); err != nil {
+	if _, err := journal.Close(ctx); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -459,11 +459,11 @@ func requireUndoKeepsWhatTheCaptureCouldNotRead(t *testing.T, home, workspace st
 	exchange := func(during func()) {
 		t.Helper()
 		journal.BeginGroup()
-		if err := journal.MarkPre(ctx); err != nil {
+		if _, err := journal.MarkPre(ctx); err != nil {
 			t.Fatalf("MarkPre: %v", err)
 		}
 		during()
-		if err := journal.Close(ctx); err != nil {
+		if _, err := journal.Close(ctx); err != nil {
 			t.Fatalf("Close: %v", err)
 		}
 	}

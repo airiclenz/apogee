@@ -248,6 +248,12 @@ type Journal struct {
 	workspace  string
 	indexPath  string
 
+	// told holds every path a capture left out for its size that [Journal.MarkPre] or
+	// [Journal.Close] has already returned, so each is returned once per journal — once per
+	// session, since a session opens a journal of its own. It is never persisted: a process
+	// that loads the index names its skipped paths afresh.
+	told map[string]struct{}
+
 	// walkDone is non-nil while a revert or a redo walks with the lock released, and is
 	// closed — then cleared — when that walk lands. [Journal.awaitWalk] parks on it.
 	walkDone chan struct{}

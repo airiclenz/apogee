@@ -304,12 +304,12 @@ func TestClose_SaveThatCannotComplete_IsReportedAndLeavesNoPartialFile(t *testin
 
 	journal := New(WithSnapshotter(snap), WithWorkspace(root), WithIndexPath(path))
 	journal.BeginGroup()
-	if err := journal.MarkPre(context.Background()); err != nil {
+	if _, err := journal.MarkPre(context.Background()); err != nil {
 		t.Fatalf("MarkPre: %v", err)
 	}
 	subprocessWrite(t, root, "one.txt", "first")
 
-	if err := journal.Close(context.Background()); err == nil {
+	if _, err := journal.Close(context.Background()); err == nil {
 		t.Fatal("Close reported no error where the index could not be written")
 	}
 
@@ -378,7 +378,7 @@ func TestClose_EarlyExitAfterARecordClearedTheRedoStack_StillWritesTheIndex(t *t
 			// close leaves by the path under test.
 			journal.BeginGroup()
 			if testCase.markPre {
-				if err := journal.MarkPre(context.Background()); err != nil {
+				if _, err := journal.MarkPre(context.Background()); err != nil {
 					t.Fatalf("MarkPre: %v", err)
 				}
 			}
@@ -387,7 +387,7 @@ func TestClose_EarlyExitAfterARecordClearedTheRedoStack_StillWritesTheIndex(t *t
 				testCase.arm(snap)
 			}
 
-			err := journal.Close(context.Background())
+			_, err := journal.Close(context.Background())
 			if testCase.wantErr && err == nil {
 				t.Fatal("Close reported no error although the capture path refused")
 			}

@@ -45,13 +45,13 @@ func undoStore(t *testing.T, home, id string, change func(workspace string)) {
 	if reason != "" {
 		t.Fatalf("OpenJournal fell back to the in-memory journal: %s", reason)
 	}
-	if err := journal.MarkPre(context.Background()); err != nil {
+	if _, err := journal.MarkPre(context.Background()); err != nil {
 		t.Fatalf("MarkPre: %v", err)
 	}
 
 	change(workspace)
 
-	if err := journal.Close(context.Background()); err != nil {
+	if _, err := journal.Close(context.Background()); err != nil {
 		t.Fatalf("Close the exchange: %v", err)
 	}
 }
@@ -163,13 +163,13 @@ func TestUndoVerbRestoresAFileTheExchangeChanged(t *testing.T) {
 	if err != nil || reason != "" {
 		t.Fatalf("reopen the store: %v (%s)", err, reason)
 	}
-	if err := journal.MarkPre(context.Background()); err != nil {
+	if _, err := journal.MarkPre(context.Background()); err != nil {
 		t.Fatalf("MarkPre: %v", err)
 	}
 	if err := os.WriteFile(file, []byte("what the agent replaced it with"), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	if err := journal.Close(context.Background()); err != nil {
+	if _, err := journal.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -398,13 +398,13 @@ func TestUndoVerbRefusesAStaleGeneration(t *testing.T) {
 	if err != nil || reason != "" {
 		t.Fatalf("reopen the store: %v (%s)", err, reason)
 	}
-	if err := journal.MarkPre(context.Background()); err != nil {
+	if _, err := journal.MarkPre(context.Background()); err != nil {
 		t.Fatalf("MarkPre: %v", err)
 	}
 	if err := os.WriteFile(second, []byte("the second exchange"), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	if err := journal.Close(context.Background()); err != nil {
+	if _, err := journal.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
