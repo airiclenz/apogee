@@ -1721,15 +1721,16 @@ func TestClientStreamIdleTimeoutDefaultsAndOverrides(t *testing.T) {
 
 // assertDripHoldsWindow pins that bytes of the given kind reset the window: a server dripping
 // line at an interval well inside a window shorter than the span it drips over is never cut,
-// and ends in a Done. The drip is far inside the window so a scheduling hiccup on a loaded box
-// cannot fail the check; wantKind, when set, is a delta kind the drip must have yielded.
+// and ends in a Done. The window is a budget — the longest gap between two drips the check
+// tolerates — so it scales with testtime and stays fifty intervals wide: a scheduling stall on a
+// loaded runner (a 100ms window once cut the drip on Windows CI under -race) cannot fail the
+// check. The span is twice the window, so only the resets keep the stream alive. wantKind, when
+// set, is a delta kind the drip must have yielded.
 func assertDripHoldsWindow(t *testing.T, line string, wantKind DeltaKind) {
 	t.Helper()
-	const (
-		window   = 100 * time.Millisecond
-		interval = 10 * time.Millisecond
-		span     = 300 * time.Millisecond
-	)
+	const interval = 10 * time.Millisecond
+	window := testtime.Budget(500 * time.Millisecond)
+	span := 2 * window
 	srv := dripServer(line, interval, span)
 	defer srv.Close()
 
