@@ -162,7 +162,10 @@ Depends on items 2 and 4.
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Undo|Snapshot|Capture' ./internal/agent/`
 **Commit:** `fix(agent): announce a slow undo snapshot and stop cleanly when it is cancelled`
 
-## 7. Driven test: a slow snapshot is visible and esc ends it
+## 7. Driven test: a slow snapshot is visible and esc ends it — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): the over-bound case uses the real snapshot store (snapshot.OpenJournal over gitexec.OS(), skipped when no git is found) with a sparse file one byte past security.MaxSafeReadBytes, so it proves the store's leave-out end to end; the slow case injects a blocking undo.Snapshotter through Agent.SetJournal, as the plan's Regression guard says.
+NOTES (2026-12-14): the slow case waits out the engine's real 2 s notice grace (snapshotNoticeGrace; its test-only override is an unexported internal/agent field, out of reach from internal/tui), bounded by a testtime.Budget(60 s) backstop; runExchangeReacting, a hooked copy of uiHarness.runExchange, lives in the new file so e2e_test.go is untouched.
 
 Depends on items 5 and 6.
 **What:** test-only. A `tuitest` + `stubllm` e2e: the scripted model asks for a write-capable call, the snapshot blocks, the transcript shows the `capturing` note's exact sentence, esc twice stops the run, the tool never ran, no red `undo` line appears. A second case: a workspace with a sparse over-bound file shows the `skipped` note naming it.
