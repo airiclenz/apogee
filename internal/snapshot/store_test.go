@@ -771,26 +771,27 @@ func indexed(t *testing.T, store *Store) []string {
 
 // A file over the size bound is never staged: it is absent from the image and the index, git
 // never hashed it into an object, and the capture names it. The exclusion is literal, so a path
-// holding glob characters leaves out itself alone and every other file is captured.
+// holding glob characters leaves out itself alone (the class "[x]", since Windows refuses "*" in a
+// name) and every other file is captured.
 func TestCaptureLeavesOutAFileOverTheSizeBound(t *testing.T) {
 	requireGit(t)
 	store, workspace := newStore(t)
 	writeFile(t, workspace, "kept.txt", "kept\n")
 	writeFile(t, workspace, "bx.bin", "matches the glob below\n")
 	writeSparse(t, workspace, "big.bin", security.MaxSafeReadBytes+1)
-	writeSparse(t, workspace, "b*.bin", security.MaxSafeReadBytes+1)
+	writeSparse(t, workspace, "b[x].bin", security.MaxSafeReadBytes+1)
 
 	tree, skipped := captureSkipping(t, store)
 
 	slices.Sort(skipped)
-	if want := []string{"b*.bin", "big.bin"}; !slices.Equal(skipped, want) {
+	if want := []string{"b[x].bin", "big.bin"}; !slices.Equal(skipped, want) {
 		t.Errorf("skipped = %v, want %v", skipped, want)
 	}
 	blobs, err := store.ListBlobs(context.Background(), tree)
 	if err != nil {
 		t.Fatalf("ListBlobs: %v", err)
 	}
-	for _, path := range []string{"big.bin", "b*.bin"} {
+	for _, path := range []string{"big.bin", "b[x].bin"} {
 		if _, ok := blobs[path]; ok {
 			t.Errorf("ListBlobs holds %s, want the over-bound file absent", path)
 		}
