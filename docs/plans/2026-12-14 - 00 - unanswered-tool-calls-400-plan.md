@@ -70,7 +70,10 @@ internal/agent/wave1delivery_test.go — wireMessageContaining
 
 **Commit:** `fix(agent): send a retried reply's text without its unanswered tool calls`
 
-## 2. Headless run survives a loop-breaker firing end to end
+## 2. Headless run survives a loop-breaker firing end to end — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): the new test `TestHeadlessToolLoopBreakerRetryKeepsEveryToolCallAnswered` also checks that the retried request carries the loop breaker's directive ("you just called [read_file]", any role), the plan Goal's second half; the pairing helper is `assertToolCallsAnswered`, applied to all three captured requests.
+NOTES (2026-12-14): confirmed the test fails against the pre-item-1 sources (request.go, loop.go, correction.go checked out from acf7fdeeb~1, then restored): "request 3: assistant message 4's tool call call_2 (read_file) has no tool result before the next user or assistant message".
 
 **What:** Depends on item 1. The journey test for `unanswered-tool-calls-400`: the bench saw the defect as a faulted headless run, so drive that surface.
 

@@ -5415,3 +5415,114 @@ func TestHeadlessSaysNothingForAShadowedSkill(t *testing.T) {
 		t.Errorf("stdout = %q; want the model's answer alone", out)
 	}
 }
+
+// loopBreakScript is the upstream a tool-loop-breaker retry is driven through: the model reads the
+// workspace's file, then asks for the byte-identical read again — the repeat the breaker answers
+// with a retry inside that Turn, never executing it — and then answers. The two calls carry ids of
+// their own, since the stub numbers an unset id by its position in the reply and both one-call
+// replies would otherwise send `call_1`.
+func loopBreakScript() stubllm.Script {
+	return stubllm.Script{
+		Model: "loopbreak-model",
+		Turns: []stubllm.Turn{
+			{ToolCalls: []stubllm.ToolCall{{ID: "call_1", Name: "read_file", Arguments: `{"path":"a.txt"}`}}},
+			{ToolCalls: []stubllm.ToolCall{{ID: "call_2", Name: "read_file", Arguments: `{"path":"a.txt"}`}}},
+			{Text: loopBreakAnswer},
+		},
+	}
+}
+
+// loopBreakAnswer is loopBreakScript's third Turn: the answer a run that survived the retry prints.
+const loopBreakAnswer = "The file says hello."
+
+// assertToolCallsAnswered fails unless every assistant tool call in the captured request is
+// answered by a tool message before the next user or assistant message — the pairing a strict
+// Chat Completions or Messages provider demands, which answers anything else with HTTP 400
+// ("assistant tool calls must be answered before the next message").
+func assertToolCallsAnswered(t *testing.T, req stubllm.Request) {
+	t.Helper()
+	msgs := req.Messages
+	for i, m := range msgs {
+		if m.Role != "assistant" || len(m.ToolCalls) == 0 {
+			continue
+		}
+		answered := map[string]bool{}
+		for _, next := range msgs[i+1:] {
+			if next.Role != "tool" {
+				break
+			}
+			answered[next.ToolCallID] = true
+		}
+		for _, call := range m.ToolCalls {
+			if !answered[call.ID] {
+				t.Errorf("request %d: assistant message %d's tool call %s (%s) has no tool result before "+
+					"the next user or assistant message; a strict provider refuses it:\n%+v",
+					req.N, i, call.ID, call.Name, msgs)
+			}
+		}
+	}
+}
+
+// The journey the bench saw fault (unanswered-tool-calls-400): a headless run whose model repeats
+// its previous tool call draws a tool-loop-breaker retry, and the retried request must still be
+// one a strict provider accepts. The run exits 0, the event stream records the breaker's retry and
+// no error, every request the upstream received pairs each assistant tool call with its result,
+// and the breaker's directive reaches the model.
+func TestHeadlessToolLoopBreakerRetryKeepsEveryToolCallAnswered(t *testing.T) {
+	srv := stubllm.New(t, loopBreakScript())
+	assertNoAmbientApogeeConfig(t)
+	t.Setenv(config.EnvMode, "")
+	home := eventLinesHome(t, srv.URL, srv.Model)
+
+	cmd := newHeadlessCommandWith(headlessDeps{
+		runner:   run.Once,
+		confiner: func() apogee.Confiner { return fenceableHost },
+	})
+	var outBuf, errBuf bytes.Buffer
+	cmd.SetOut(&outBuf)
+	cmd.SetErr(&errBuf)
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetArgs([]string{"--config", home, "--workspace", e2eWorkspace(t), "--format", "json",
+		"Read a.txt and tell me what it says"})
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("headless: %v (exit code %d; stderr: %q)", err, exitCodeFor(err), errBuf.String())
+	}
+	srv.AssertConsumed(t)
+
+	lines := jsonEventLines(t, outBuf.String())
+	_, data := finishedFrame(t, lines)
+	wantExitCode(t, data, 0)
+	fired := 0
+	for _, line := range lines {
+		event, _ := line["event"].(string)
+		d, _ := line["data"].(map[string]any)
+		switch event {
+		case "error":
+			t.Errorf("the stream records an error: %v", d)
+		case "reaction_fired":
+			if d["reaction"] == "tool-loop-breaker" && d["action"] == "retry" {
+				fired++
+			}
+		}
+	}
+	if fired != 1 {
+		t.Errorf("the stream records %d tool-loop-breaker retries; want 1:\n%s", fired, outBuf.String())
+	}
+
+	requests := srv.Requests()
+	if len(requests) != 3 {
+		t.Fatalf("the run made %d completion request(s); want 3 (the read, the repeat, the retry)", len(requests))
+	}
+	for _, req := range requests {
+		assertToolCallsAnswered(t, req)
+	}
+	directive := false
+	for _, m := range requests[2].Messages {
+		if strings.Contains(m.Content, "you just called [read_file]") {
+			directive = true
+		}
+	}
+	if !directive {
+		t.Errorf("the retried request does not carry the loop breaker's directive:\n%+v", requests[2].Messages)
+	}
+}
