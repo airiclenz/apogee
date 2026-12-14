@@ -213,7 +213,7 @@ NOTES (2026-12-14): footerControlAt now tests every row's span before its wired 
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Footer|PointerShape|ServerPicker' ./internal/tui/`
 **Commit:** `feat(tui): open the server picker from the footer's host`
 
-## 10. Driven test: the footer host click
+## 10. Driven test: the footer host click — ✅ DONE (2026-12-14)
 
 Depends on item 9.
 **What:** test-only. New `cmd/apogee/e2e_footer_server_test.go` modelled on `cmd/apogee/e2e_footer_model_test.go`: a click on the host (`probe-target` in the default e2e home) opens `switch server` listing it; a click mid-Turn (held stub) leaves the busy note and opens nothing. Reuse `footerModelCell`'s scan with the host text.
