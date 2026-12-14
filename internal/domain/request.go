@@ -40,9 +40,9 @@ type Request struct {
 	// Once frozen it is MAINTAINED, not static (F2): a below-boundary structural mutation
 	// (InjectContext inserting before the Exchange opening, or appendOrCreateSystem
 	// prepending a system message) shifts committed indices, so committedLen advances to keep
-	// View() pinned to the same logical committed history. This matters for the
-	// empty-superseded retry, where nothing is appended so the correction lands below the
-	// boundary rather than after it.
+	// View() pinned to the same logical committed history. This matters for a retry whose
+	// superseded reply had no text, where nothing is appended so a correction on a user tail
+	// lands below the boundary rather than after it.
 	committedLen int
 }
 
@@ -566,40 +566,39 @@ func (r *Request) insertBeforeOpening(msg Message) {
 	// Boundary maintenance (F2): committedLen tracks the same logical message across
 	// request-scoped structural mutations. An insert BELOW the frozen boundary shifts every
 	// committed message right by one, so the boundary advances to keep View() pinned to the
-	// same committed history — without it an empty-superseded retry's correction lands below
-	// the boundary and evicts the real user ask from the post-response scanners' View().
+	// same committed history — without it the correction of a retry whose superseded reply had
+	// no text lands below the boundary and evicts the real user ask from the post-response
+	// scanners' View().
 	if r.committedLen >= 0 && idx < r.committedLen {
 		r.committedLen++
 	}
 }
 
-// AppendSupersededAssistant appends a superseded assistant message (text + tool calls)
-// to the end of the request — the loop's retry-exchange seam (engine seam, R1), NOT a
-// reaction-mutation primitive: on a retry correction the loop appends the response
-// it is retrying, then the correction via InjectContext, so the re-streamed request
-// carries the exchange the sim's retry builders carried. The append is request-scoped
-// — it is never committed to history. A wholly empty superseded response (empty text,
-// no calls) appends nothing. calls is copied, so the caller's slice stays independent.
+// AppendSupersededAssistant appends a superseded assistant message — its text only — to the end
+// of the request: the loop's retry-exchange seam (engine seam, R1), NOT a reaction-mutation
+// primitive. On a retry correction the loop appends the text of the response it is retrying, then
+// the correction, so the re-streamed request carries the exchange the sim's retry builders carried.
+// The superseded reply's tool calls never ride it: they were never run, so no tool result answers
+// them, and a strict Chat Completions or Messages provider rejects a request holding an assistant
+// tool call with no following tool result (HTTP 400). The append is request-scoped — it is never
+// committed to history. A superseded response with no text (empty, or tool calls alone) appends
+// nothing, and the caller places the correction on the tail as it stands.
 //
 // The FIRST call freezes committedLen at the current length (item 10, sim parity): this
 // superseded attempt, its correction, and every later accumulated retry are request-scoped
 // and stay out of the post-response scanners' View(). It is frozen once — not advanced per
 // retry — because the sim's detectors ran against the ORIGINAL committed request on every
 // retry iteration, so the scanner view stays pinned to the pre-retry length throughout. The
-// freeze precedes the empty-response short-circuit, so an empty superseded + a correction is
+// freeze precedes the no-text short-circuit, so a textless superseded reply + a correction is
 // bounded too.
-func (r *Request) AppendSupersededAssistant(text string, calls []ToolCall) {
+func (r *Request) AppendSupersededAssistant(text string) {
 	if r.committedLen < 0 {
 		r.committedLen = len(r.messages)
 	}
-	if text == "" && len(calls) == 0 {
+	if text == "" {
 		return
 	}
-	r.messages = append(r.messages, Message{
-		Role:      RoleAssistant,
-		Content:   text,
-		ToolCalls: append([]ToolCall(nil), calls...),
-	})
+	r.messages = append(r.messages, Message{Role: RoleAssistant, Content: text})
 }
 
 // SetMessageContent edits one message's content in place by index — tool-result
@@ -682,8 +681,8 @@ func (r *Request) appendOrCreateSystem(text string) {
 	// Boundary maintenance (F2): committedLen tracks the same logical message across
 	// request-scoped structural mutations. A prepended system message shifts every committed
 	// message right by one, so the boundary advances to keep View() pinned to the same
-	// committed history — without it an empty-superseded retry that prepends its correction
-	// (the ends-in-tool-result shape) shifts every index while the frozen boundary evicts the
+	// committed history — without it a retry of a wholly empty reply that prepends its
+	// correction (the ends-in-tool-result shape) shifts every index while the frozen boundary evicts the
 	// newest tool result from the post-response scanners' View(). The append-to-existing-system
 	// branch above changes no indices, so it needs no adjustment (its content-visibility
 	// residual is the accepted F2 residual).

@@ -32,7 +32,11 @@
 - A request-wide sanitizer for tool-call pairing outside the retry exchange.
 - Changing any retry guard's firing rule or directive wording.
 
-## 1. Retried request drops the superseded reply's tool calls
+## 1. Retried request drops the superseded reply's tool calls — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): a retry tail left by an earlier text retry: the calls-only correction lands immediately before that retry's correction (lastExchangeOpening reads the newest request-scoped user message as the opening), not before the Exchange's opening ask. That matches the Goal's "before that retry's correction"; the retryexchange test pins go < draft one < fix two < fix one.
+NOTES (2026-12-14): the new placement is keyed on "tool calls and no text" in a new helper `Agent.correctRetry` (loop.go); a wholly empty superseded reply (no text, no calls) keeps injectCorrection's placement unchanged, including the system-message fold with `stable-system-message` off.
+NOTES (2026-12-14): reused the existing `wireSystemText` helper (retryview_test.go) instead of adding a second one; the floorguards recasts use `wireMessageContaining`/`wireRoleCount` from the same package.
 
 **What:** Recast at the regression check (2026-12-14). Regression from the retry-exchange seam (R1): every `tool-loop-breaker` firing sends `…, tool result, assistant{tool_calls}, user{directive}`, and a strict provider answers HTTP 400 "assistant tool calls must be answered before the next message"; the headless run faults with exit code 3.
 

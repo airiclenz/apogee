@@ -47,8 +47,10 @@ func firePreRequest(t *testing.T, a *Agent, req *domain.Request) {
 // A call to a tool the model was never shown is repaired and the Turn re-streams — with NO
 // catalogued Mechanism enabled and Bypass ON, which is exactly the posture the promotion is for:
 // the floor is what every model runs with, not a nudge a block switches on. The retried request
-// carries the superseded call and the correction, the corrected call is the one that dispatches,
-// and the firing is booked as a ReactionFiredEvent naming the CONFIG KEY.
+// carries the correction but not the superseded call — a reply with no text and only an unanswered
+// tool call leaves no assistant message, since a strict provider rejects an unanswered call — and,
+// the request ending in the opening ask, the correction lands before that ask. The corrected call
+// is the one that dispatches, and the firing is booked as a ReactionFiredEvent naming the CONFIG KEY.
 func TestFloorGuard_ToolCallRepairRetriesUnderBypass(t *testing.T) {
 	sink := &recordingSink{}
 	ran := 0
@@ -71,18 +73,15 @@ func TestFloorGuard_ToolCallRepairRetriesUnderBypass(t *testing.T) {
 		t.Fatalf("provider was called %d times, want 3 (draft, guard retry, final)", len(responder.requests()))
 	}
 	second := responder.requests()[1].Messages
-	ai := wireMessageIndex(second, "assistant", "")
-	if ai < 0 {
-		t.Fatalf("retried request carries no superseded assistant message: %+v", second)
+	if n := wireRoleCount(second, "assistant"); n != 0 {
+		t.Errorf("retried request carries %d assistant messages, want 0 (no superseded message): %+v", n, second)
 	}
-	if tc := second[ai].ToolCalls; len(tc) != 1 || tc[0].ID != "c1" {
-		t.Errorf("superseded assistant tool calls = %+v, want the draft's c1 call", tc)
+	ci := wireMessageContaining(second, "Your previous tool call had errors")
+	ask := wireMessageIndex(second, "user", "look it up")
+	if ci < 0 || ask < 0 || ci >= ask {
+		t.Errorf("correction at index %d, opening ask at %d — want the correction before the ask: %+v", ci, ask, second)
 	}
-	ci := wireUserIndexContaining(second, "Your previous tool call had errors")
-	if ci != ai+1 {
-		t.Errorf("correction at index %d, want %d (immediately after the superseded assistant)", ci, ai+1)
-	}
-	if wireUserIndexContaining(second, `function "frobnicate" not in the tool set`) < 0 {
+	if wireMessageContaining(second, `function "frobnicate" not in the tool set`) < 0 {
 		t.Errorf("retried request correction does not name the unknown tool: %+v", second)
 	}
 
@@ -135,7 +134,9 @@ func TestFloorGuard_DisableToolCallRepairLetsTheBadCallThrough(t *testing.T) {
 
 // A Turn that repeats the previous Turn's exact tool call draws the loop-breaking directive — again
 // with no catalogued Mechanism and Bypass on — and the directive names the repeated tool. The
-// firing is a ReactionFiredEvent under the tool-loop-breaker key; its own opt-out takes it away.
+// repeat had no text, so no superseded assistant message rides the retry and the directive lands
+// on the tool-result tail as an engine note. The firing is a ReactionFiredEvent under the
+// tool-loop-breaker key; its own opt-out takes it away.
 func TestFloorGuard_ToolLoopBreakerOnAnIdenticalRepeat(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -174,12 +175,18 @@ func TestFloorGuard_ToolLoopBreakerOnAnIdenticalRepeat(t *testing.T) {
 			if tc.disabled {
 				return
 			}
+			// The tail tool message is read, not an any-role search: the user's ask "read a.go"
+			// would match "a.go" on its own.
 			retried := responder.requests()[2].Messages
-			if wireUserIndexContaining(retried, "read_file") < 0 {
-				t.Errorf("the loop directive does not name the repeated tool: %+v", retried)
+			tail := retried[len(retried)-1]
+			if tail.Role != "tool" {
+				t.Fatalf("retried request ends in a %s message, want the tool result: %+v", tail.Role, retried)
 			}
-			if wireUserIndexContaining(retried, "a.go") < 0 {
-				t.Errorf("the loop directive does not credit the file already read: %+v", retried)
+			if !strings.Contains(tail.Content, "you just called [read_file]") {
+				t.Errorf("the loop directive does not name the repeated tool: %q", tail.Content)
+			}
+			if !strings.Contains(tail.Content, "a.go") {
+				t.Errorf("the loop directive does not credit the file already read: %q", tail.Content)
 			}
 		})
 	}
@@ -217,8 +224,15 @@ func TestFloorGuard_ToolLoopBreakerOnAnAlternatingRepeat(t *testing.T) {
 	if n := guardFireCountFor(sink.events, guardToolLoopBreaker); n != 1 {
 		t.Fatalf("the loop breaker fired %d times, want 1", n)
 	}
-	if retried := responder.requests()[4].Messages; wireUserIndexContaining(retried, "poke") < 0 {
+	retried := responder.requests()[4].Messages
+	if wireMessageContaining(retried, "poke") < 0 {
 		t.Errorf("the loop directive does not name the repeated tool: %+v", retried)
+	}
+	if n := wireRoleCount(retried, "assistant"); n != wireRoleCount(responder.requests()[3].Messages, "assistant") {
+		t.Errorf("retried request carries %d assistant messages, want no superseded message: %+v", n, retried)
+	}
+	if tail := retried[len(retried)-1]; tail.Role != "tool" || !strings.Contains(tail.Content, "poke") {
+		t.Errorf("retried request ends in %+v, want the tool result carrying the directive", tail)
 	}
 }
 

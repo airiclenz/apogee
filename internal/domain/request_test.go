@@ -328,7 +328,7 @@ func TestRequestMoveNoteToRetryTail_FollowsTheRetryExchange(t *testing.T) {
 		t.Fatal("moved the note on a tool tail — only a retry exchange's user message takes it")
 	}
 
-	req.AppendSupersededAssistant("draft one", nil)
+	req.AppendSupersededAssistant("draft one")
 	req.InjectContext("fix one")
 	before := req.Revision()
 	if !req.MoveNoteToRetryTail(topic, list) {
@@ -349,7 +349,7 @@ func TestRequestMoveNoteToRetryTail_FollowsTheRetryExchange(t *testing.T) {
 		t.Errorf("a tail already holding the note was moved again (revision %d)", req.Revision())
 	}
 
-	req.AppendSupersededAssistant("draft two", nil)
+	req.AppendSupersededAssistant("draft two")
 	req.InjectContext("fix two")
 	req.MoveNoteToRetryTail(topic, list)
 	msgs = req.State().Messages
@@ -370,7 +370,7 @@ func TestRequestMoveNoteToRetryTail_NoNoteNoMove(t *testing.T) {
 	t.Parallel()
 
 	req := NewRequest("m", adviseTailHistory(RoleTool), nil, Budget{}, 3)
-	req.AppendSupersededAssistant("draft", nil)
+	req.AppendSupersededAssistant("draft")
 	req.InjectContext("fix it")
 	before := req.Revision()
 
@@ -446,7 +446,7 @@ func TestRequestReplaceNoteOnTail_KeepsOnlyTheNewestNote(t *testing.T) {
 		req := NewRequest("m", history, nil, Budget{}, 3)
 
 		req.ReplaceNoteOnTail(carryTopic, carryOld, "wrap-up")
-		req.AppendSupersededAssistant("a superseded draft", nil)
+		req.AppendSupersededAssistant("a superseded draft")
 		req.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")
 
 		msgs := req.State().Messages
@@ -466,7 +466,7 @@ func TestRequestReplaceNoteOnTail_KeepsOnlyTheNewestNote(t *testing.T) {
 		t.Parallel()
 		history := adviseTailHistory(RoleUser)
 		req := NewRequest("m", history, nil, Budget{}, 3)
-		req.AppendSupersededAssistant("", nil) // an empty superseded reply: freezes, appends nothing
+		req.AppendSupersededAssistant("") // an empty superseded reply: freezes, appends nothing
 
 		req.ReplaceNoteOnTail(carryTopic, carryOld, "wrap-up")
 		req.ReplaceNoteOnTail(carryTopic, carryNew, "wrap-up")

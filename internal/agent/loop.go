@@ -563,10 +563,11 @@ func (a *Agent) holdOffRestream(ctx context.Context, n int) bool {
 // response working value, and runs the post-response hooks — re-calling the Upstream in
 // place for an Outcome{Retry} decision (bounded by maxPostResponseRetries). A retrying
 // decision that carries a correction (Inject != "") re-streams a corrected request in the
-// same Turn (R1, amending catalogue C5): the superseded assistant message (text + tool
-// calls, when non-empty) and then the correction as a role-safe user message are appended
-// to the in-flight request — request-scoped, never committed to history — the exchange the
-// sim's retry builders carried. Corrections accumulate across attempts (each retry appends
+// same Turn (R1, amending catalogue C5): the superseded reply's text, when it has any, as an
+// assistant message and then the correction are appended to the in-flight request —
+// request-scoped, never committed to history — the exchange the sim's retry builders carried,
+// minus the superseded tool calls, which no tool result answers and a strict provider rejects
+// (applyRetry). Corrections accumulate across attempts (each retry appends
 // onto the same request — the sim's escalating re-asks), bounded by the cap; at the cap
 // the last response passes through with no further append. It returns the reviewed
 // *Response on turnOK, or nil with turnCancelled / turnFailed / turnOverflowed. Once the
@@ -828,19 +829,22 @@ func (a *Agent) yieldsLoadingWait() bool {
 //
 // It tells observers the tokens emitted this attempt are superseded, so a streaming UI discards them
 // before the retry streams afresh, and then — when there is a correction to carry — appends the
-// corrective exchange onto the retried request (R1): the superseded assistant message, then the
-// correction as a role-safe user message. An inject-less retry stays a bare re-stream of the
-// request. AppendSupersededAssistant freezes the request's committed length, so the next attempt's
-// post-response scanners (req.View()) see committed history + the response under review, NOT this
-// superseded appendage — the sim ran its retry-cycle detectors against the unmutated request
-// (item 10).
+// corrective exchange onto the retried request (R1): the superseded reply's text as an assistant
+// message, then the correction (correctRetry). The superseded reply's tool calls never ride the
+// request: no tool result answers them, and a strict provider rejects an unanswered tool call with
+// HTTP 400. A superseded reply with tool calls and no text therefore appends no assistant message,
+// and its correction goes at the request's end as the tail stands. An inject-less retry stays a
+// bare re-stream of the request. AppendSupersededAssistant freezes the request's committed length,
+// so the next attempt's post-response scanners (req.View()) see committed history + the response
+// under review, NOT this superseded appendage — the sim ran its retry-cycle detectors against the
+// unmutated request (item 10).
 //
 // A correction that IS the reply's reasoning carry — the empty-response recovery's text under
 // `retry-carries-reasoning` (recoverEmpty) — is placed as the request's one carry instead
 // (placeReasoningCarry), so on a tool-result tail it rides that result as an engine note rather than
 // the system message InjectContext would fold it into: model reasoning never reaches the system
-// message (ADR 0076 decision 6). Any other correction is placed by injectCorrection, which keeps it
-// out of the system message too under `stable-system-message`.
+// message (ADR 0076 decision 6). Any other correction is placed by correctRetry, which keeps it out
+// of the system message too after a textless superseded reply, and under `stable-system-message`.
 //
 // Either way the task list follows the retry exchange under `stable-system-message`
 // (carryTaskListOnRetry), so a retry that appended a superseded reply still carries the list after it.
@@ -852,10 +856,30 @@ func (a *Agent) applyRetry(turn int, req *domain.Request, resp *domain.Response,
 	if isReasoningCarry(resp, inject) {
 		placeReasoningCarry(req, resp, inject)
 	} else {
-		req.AppendSupersededAssistant(resp.Text(), resp.ToolCalls())
-		injectCorrection(req, inject, a.stableSystem())
+		req.AppendSupersededAssistant(resp.Text())
+		a.correctRetry(req, resp, inject)
 	}
 	a.carryTaskListOnRetry(req)
+}
+
+// correctRetry places a retry's correction once the superseded reply's text, if any, rides req. A
+// reply with text, or with neither text nor a tool call, takes injectCorrection's placement. A reply
+// with tool calls and no text left no assistant message behind, so the correction goes at the
+// request's end as the tail stands (Request.InjectContextOnTail), whatever `stable-system-message`
+// says and under Bypass too: on a tool-result tail it rides that result as an engine note, ahead of
+// the wrap-up directive, so the system message and the prompt-cache prefix stay as they were;
+// folding it into the system message instead would change both on every loop-breaker firing. On a
+// user tail it takes InjectContext's placement, before the message that opens the current Exchange,
+// as intended: before the opening ask on an exchange-opening `tool-call-repair` and on an
+// Interjection tail (so before the human's ask, behind every tool turn), and before the earlier
+// correction on a retry tail an earlier text retry left. A retry tail holding a request-stamped
+// note takes the correction inside it, ahead of that note.
+func (a *Agent) correctRetry(req *domain.Request, resp *domain.Response, inject string) {
+	if resp.Text() == "" && len(resp.ToolCalls()) > 0 {
+		req.InjectContextOnTail(inject, wrapUpNoteTopic)
+		return
+	}
+	injectCorrection(req, inject, a.stableSystem())
 }
 
 // carryTaskListOnRetry moves the task list the request carries on its tail under
@@ -863,7 +887,7 @@ func (a *Agent) applyRetry(turn int, req *domain.Request, resp *domain.Response,
 // after a superseded assistant message, or the note-only message a reasoning carry rode in — so that
 // one request-scoped message holds the correction and the list, after the superseded reply, and the
 // system message stays as it was (Request.MoveNoteToRetryTail). A retry that appended no such message
-// (an empty superseded reply on a tool-result tail) leaves the list where stampRequestTail put it, and
+// (a superseded reply with no text, on a tool-result tail) leaves the list where stampRequestTail put it, and
 // a request that carries no tail list — the key off, or Bypass on — is left alone.
 func (a *Agent) carryTaskListOnRetry(req *domain.Request) {
 	if list, ok := a.taskListNote(); ok {
@@ -871,8 +895,9 @@ func (a *Agent) carryTaskListOnRetry(req *domain.Request) {
 	}
 }
 
-// injectCorrection places one request-scoped correction — a retry's correction, a recovery nudge,
-// a deferred correction — role-safely on req. With stable (the live `stable-system-message`
+// injectCorrection places one request-scoped correction — a retry's correction (bar one whose
+// superseded reply had tool calls and no text, which correctRetry places on the tail as it stands),
+// a recovery nudge, a deferred correction — role-safely on req. With stable (the live `stable-system-message`
 // accessor: the key, and Bypass off) a tool-result tail takes it as an engine note on that result
 // (Request.InjectContextOnTail), fenced ahead of the wrap-up directive, which stays last, so the
 // system message stays byte-identical across the session's requests; without it a tool-result tail
@@ -912,14 +937,15 @@ func isReasoningCarry(resp *domain.Response, inject string) bool {
 
 // placeReasoningCarry sets carry on the retried request as its ONE reasoning carry, the cap retry's
 // and the empty-response recovery's alike. It first freezes the View boundary
-// (AppendSupersededAssistant, which appends nothing for a reply with no text and no call), so the
+// (AppendSupersededAssistant, which appends the reply's text alone, and nothing for a reply with no
+// text), so the
 // retried reply's post-response scanners keep the history and LastUser they read; then
 // Request.ReplaceNoteOnTail places the carry by the tail's role — an engine note on a tool result,
 // a user message after an assistant tail, before the Exchange's opening ask on a user tail —
 // replacing the carry an earlier retry of this Turn placed, so the request holds only the newest,
 // and ahead of the wrap-up directive, which stays last (stampRequestTail).
 func placeReasoningCarry(req *domain.Request, resp *domain.Response, carry string) {
-	req.AppendSupersededAssistant(resp.Text(), resp.ToolCalls())
+	req.AppendSupersededAssistant(resp.Text())
 	req.ReplaceNoteOnTail(reasoningCarryTopic, carry, wrapUpNoteTopic)
 }
 

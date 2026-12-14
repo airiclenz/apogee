@@ -2,14 +2,18 @@ package agent
 
 // The retry-in-place corrective exchange (R1, phase-4-review-fixes item 1): an
 // Outcome{Retry, Inject} post-response decision re-streams the corrected request in the same
-// Turn — the loop appends the superseded assistant message (text + tool calls) and then
-// the role-safe user correction to the in-flight request, request-scoped, never committed
-// to history. These tests drive the seam end-to-end through a scripted upstream and assert
-// the shape of every provider request the retry sent off its request log.
+// Turn — the loop appends the superseded reply's text as an assistant message and then the
+// correction to the in-flight request, request-scoped, never committed to history. The
+// superseded reply's tool calls never ride it: no tool result answers them, and a strict
+// provider rejects an unanswered tool call (HTTP 400). These tests drive the seam end-to-end
+// through a scripted upstream and assert the shape of every provider request the retry sent
+// off its request log.
 
 import (
 	"context"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/airiclenz/apogee/internal/domain"
@@ -50,7 +54,7 @@ func postResponseReaction(id string, fn domain.PostResponseFunc) domain.Reaction
 }
 
 // draftWithToolCall is a turn that emits narration content plus one native tool call —
-// the superseded draft whose text AND calls must ride the retried request.
+// the superseded draft whose text rides the retried request and whose call does not.
 func draftWithToolCall(text, id, name, args string) stubllm.Turn {
 	turn := toolCallTurn(id, name, args)
 	turn.Text = text
@@ -104,10 +108,11 @@ func wireRoleCount(msgs []stubllm.Message, role string) int {
 
 // TestRetryExchange_CarriesSupersededAssistantAndCorrection: a draft with narration + a
 // tool call is retried with a correction → the second provider request carries the
-// superseded assistant message (content + tool calls) followed immediately by the
-// user-role correction, and the committed history carries neither. The lookup tool is on the
-// menu because the wire is what is read: the provider projects an assistant message's tool
-// calls onto a request only when the request offers native tools (formatMessage).
+// superseded assistant message — its text, without the draft's unanswered tool call —
+// followed immediately by the user-role correction, and the committed history carries
+// neither. The lookup tool is on the menu because the wire is what is read: the provider
+// projects an assistant message's tool calls onto a request only when the request offers
+// native tools (formatMessage), so a dropped call is proved dropped, not merely unprojected.
 func TestRetryExchange_CarriesSupersededAssistantAndCorrection(t *testing.T) {
 	sink := &recordingSink{}
 	calls := 0
@@ -128,10 +133,10 @@ func TestRetryExchange_CarriesSupersededAssistantAndCorrection(t *testing.T) {
 	if ai < 0 {
 		t.Fatalf("retried request carries no superseded assistant message: %+v", second)
 	}
-	tc := second[ai].ToolCalls
-	if len(tc) != 1 || tc[0].ID != "c1" || tc[0].Name != "lookup" || tc[0].Arguments != `{"q":"x"}` {
-		t.Errorf("superseded assistant tool calls = %+v, want the draft's lookup call", tc)
+	if tc := second[ai].ToolCalls; len(tc) != 0 {
+		t.Errorf("superseded assistant tool calls = %+v, want none (no tool result answers them)", tc)
 	}
+	assertToolCallsAnswered(t, second)
 	if ci := wireMessageIndex(second, "user", "use the tool correctly"); ci != ai+1 {
 		t.Errorf("correction at index %d, want %d (immediately after the superseded assistant)", ci, ai+1)
 	}
@@ -256,5 +261,256 @@ func TestRetryExchange_CapPassesLastResponseThrough(t *testing.T) {
 	}
 	if got := a.conv.Len(); got != 2 {
 		t.Errorf("committed history has %d messages, want 2 (user + final assistant)", got)
+	}
+}
+
+// loopDirectiveOpening is the part of the tool-loop breaker's directive that names the repeated
+// call (internal/floor/prompts/loop-header.txt) for the read_file repeat loopRepeatTurns scripts.
+const loopDirectiveOpening = "you just called [read_file]"
+
+// loopRepeatTurns scripts a read_file call, its identical repeat — the reply the tool-loop breaker
+// retries — and a final answer.
+func loopRepeatTurns() []stubllm.Turn {
+	return []stubllm.Turn{
+		toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
+		toolCallTurn("c2", "read_file", `{"path":"a.go"}`),
+		contentTurn("done"),
+	}
+}
+
+// readFileConfig is a stock config offering one read-only read_file tool.
+func readFileConfig(sink domain.EventSink) domain.Config {
+	return configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "package a"})
+}
+
+// retryOnCallReaction retries, once and with inject, the first response that issues a tool call
+// with id — so a calls-only draft placed after a committed tool result is what gets superseded.
+func retryOnCallReaction(id, inject string) domain.Reaction {
+	fired := false
+	return postResponseReaction("retry_on_call", func(_ context.Context, resp *domain.Response) (domain.Outcome, error) {
+		issued := slices.ContainsFunc(resp.ToolCalls(), func(c domain.ToolCall) bool { return c.ID == id })
+		if fired || !issued {
+			return domain.Outcome{}, nil
+		}
+		fired = true
+		return domain.Outcome{Retry: true, Inject: inject}, nil
+	})
+}
+
+// assertToolCallsAnswered fails t when an assistant message's tool call is not answered by a tool
+// message before the next non-tool message — the pairing a strict Chat Completions or Messages
+// provider requires of every request, and refuses with HTTP 400 when it is broken.
+func assertToolCallsAnswered(t *testing.T, msgs []stubllm.Message) {
+	t.Helper()
+	for i, m := range msgs {
+		answered := map[string]bool{}
+		for _, next := range msgs[i+1:] {
+			if next.Role != "tool" {
+				break
+			}
+			answered[next.ToolCallID] = true
+		}
+		for _, call := range m.ToolCalls {
+			if !answered[call.ID] {
+				t.Errorf("message %d's tool call %q has no tool result before the next message: %+v", i, call.ID, msgs)
+			}
+		}
+	}
+}
+
+// assertCorrectionOnToolTail fails t unless the request ends in the tool result answering callID,
+// that result still holding its own output and now also the correction as an engine note.
+func assertCorrectionOnToolTail(t *testing.T, msgs []stubllm.Message, callID, output, correction string) {
+	t.Helper()
+	tail := msgs[len(msgs)-1]
+	if tail.Role != "tool" || tail.ToolCallID != callID {
+		t.Fatalf("request ends in %s message answering %q, want the tool result answering %q: %+v",
+			tail.Role, tail.ToolCallID, callID, msgs)
+	}
+	if !strings.Contains(tail.Content, output) || !strings.Contains(tail.Content, correction) {
+		t.Errorf("tool-result tail = %q, want its output %q and the correction %q", tail.Content, output, correction)
+	}
+}
+
+// TestRetryExchange_LoopBreakerRetryAnswersEveryToolCall: the tool-loop breaker retries an
+// identical repeat on a stock config → the retried request holds no assistant tool call without a
+// following tool result, and the directive still reaches the model.
+func TestRetryExchange_LoopBreakerRetryAnswersEveryToolCall(t *testing.T) {
+	sink := &recordingSink{}
+	responder := scriptedResponder(t, loopRepeatTurns()...)
+
+	driveExchange(t, readFileConfig(sink), responder, "read a.go")
+
+	if len(responder.requests()) != 3 {
+		t.Fatalf("provider was called %d times, want 3 (call, repeat, retry)", len(responder.requests()))
+	}
+	if n := guardFireCountFor(sink.events, guardToolLoopBreaker); n != 1 {
+		t.Fatalf("the loop breaker fired %d times, want 1", n)
+	}
+	retried := responder.requests()[2].Messages
+	assertToolCallsAnswered(t, retried)
+	if wireMessageContaining(retried, loopDirectiveOpening) < 0 {
+		t.Errorf("the retried request carries no loop directive: %+v", retried)
+	}
+}
+
+// TestRetryExchange_RepairRetryAnswersEveryToolCall: tool-call repair retries a call to an unknown
+// tool placed after a committed tool result → the retried request holds no unanswered tool call,
+// and the correction rides it.
+func TestRetryExchange_RepairRetryAnswersEveryToolCall(t *testing.T) {
+	sink := &recordingSink{}
+	cfg := configWithTools(sink, fakeTool{name: "lookup", readOnly: true, result: "42"})
+	responder := scriptedResponder(t,
+		toolCallTurn("c1", "lookup", `{"q":1}`),
+		toolCallTurn("c2", "frobnicate", `{}`), // not in the menu — the guard repairs
+		toolCallTurn("c3", "lookup", `{"q":2}`),
+		contentTurn("done"),
+	)
+
+	driveExchange(t, cfg, responder, "look it up")
+
+	if len(responder.requests()) != 4 {
+		t.Fatalf("provider was called %d times, want 4 (call, bad call, retry, final)", len(responder.requests()))
+	}
+	retried := responder.requests()[2].Messages
+	assertToolCallsAnswered(t, retried)
+	if wireMessageContaining(retried, "Your previous tool call had errors") < 0 {
+		t.Errorf("the retried request carries no repair correction: %+v", retried)
+	}
+}
+
+// TestRetryExchange_CallsOnlySupersededRidesTheToolResult: a superseded reply with tool calls and
+// no text appends no assistant message; the correction lands on the tool-result tail as an engine
+// note, so the request still ends in that result.
+func TestRetryExchange_CallsOnlySupersededRidesTheToolResult(t *testing.T) {
+	const correction = "use the result you already have"
+	sink := &recordingSink{}
+	cfg := retryReactionConfig(t, sink, retryOnCallReaction("c2", correction))
+	cfg.Tools = configWithTools(sink, fakeTool{name: "lookup", readOnly: true, result: "42"}).Tools
+	responder := scriptedResponder(t,
+		toolCallTurn("c1", "lookup", `{"q":1}`),
+		toolCallTurn("c2", "lookup", `{"q":2}`), // the calls-only draft the reaction supersedes
+		contentTurn("done"),
+	)
+
+	driveExchange(t, cfg, responder, "look it up")
+
+	if len(responder.requests()) != 3 {
+		t.Fatalf("provider was called %d times, want 3", len(responder.requests()))
+	}
+	before, retried := responder.requests()[1].Messages, responder.requests()[2].Messages
+	if got, want := wireRoleCount(retried, "assistant"), wireRoleCount(before, "assistant"); got != want {
+		t.Errorf("retried request carries %d assistant messages, want %d (no superseded message)", got, want)
+	}
+	assertCorrectionOnToolTail(t, retried, "c1", "42", correction)
+	if ci := wireMessageContaining(retried, correction); ci != len(retried)-1 {
+		t.Errorf("correction found at index %d, want only on the tail %d", ci, len(retried)-1)
+	}
+}
+
+// TestRetryExchange_CallsOnlyCorrectionKeepsTheSystemMessage: on a stock config
+// (`stable-system-message` off) and under Bypass alike, the loop breaker's correction after a
+// calls-only repeat rides the tool-result tail, and the system message is byte-identical to the
+// one the request before the retry carried — never folded into.
+func TestRetryExchange_CallsOnlyCorrectionKeepsTheSystemMessage(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		bypass bool
+	}{
+		{name: "stock config"},
+		{name: "Bypass", bypass: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := readFileConfig(sink)
+			cfg.Bypass = tc.bypass
+			responder := scriptedResponder(t, loopRepeatTurns()...)
+
+			driveExchange(t, cfg, responder, "read a.go")
+
+			if len(responder.requests()) != 3 {
+				t.Fatalf("provider was called %d times, want 3", len(responder.requests()))
+			}
+			before, retried := responder.requests()[1].Messages, responder.requests()[2].Messages
+			assertCorrectionOnToolTail(t, retried, "c1", "package a", loopDirectiveOpening)
+			if got, want := wireSystemText(retried), wireSystemText(before); got != want {
+				t.Errorf("system message changed across the retry:\nbefore: %q\nafter:  %q", want, got)
+			}
+		})
+	}
+}
+
+// TestRetryExchange_CallsOnlyCorrectionAfterAnInterjection: an Interjection, then an identical
+// repeat that fires the loop breaker → the request ends in the human's interjection, so the
+// correction takes the user-tail placement, before the Exchange's opening ask (behind every tool
+// turn) as intended, and the request holds no unanswered tool call.
+func TestRetryExchange_CallsOnlyCorrectionAfterAnInterjection(t *testing.T) {
+	const interjection = "and keep it short"
+	sink := &recordingSink{}
+	responder := scriptedResponder(t, loopRepeatTurns()...)
+	a, err := newAgent(readFileConfig(sink), responder)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+
+	stepOnce(t, a, "read a.go")
+	if err := a.Interject(context.Background(), domain.UserInput{Text: interjection}); err != nil {
+		t.Fatalf("Interject: %v", err)
+	}
+	if _, err := a.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(responder.requests()) != 3 {
+		t.Fatalf("provider was called %d times, want 3", len(responder.requests()))
+	}
+	if n := guardFireCountFor(sink.events, guardToolLoopBreaker); n != 1 {
+		t.Fatalf("the loop breaker fired %d times, want 1", n)
+	}
+	retried := responder.requests()[2].Messages
+	assertToolCallsAnswered(t, retried)
+	directive := wireMessageContaining(retried, loopDirectiveOpening)
+	ask := wireMessageIndex(retried, "user", "read a.go")
+	if directive < 0 || ask < 0 || directive >= ask {
+		t.Errorf("directive at %d, opening ask at %d — want the directive before the ask: %+v", directive, ask, retried)
+	}
+	if last := retried[len(retried)-1]; last.Role != "user" || last.Content != interjection {
+		t.Errorf("request ends in %+v, want the interjection", last)
+	}
+}
+
+// TestRetryExchange_CallsOnlyCorrectionAfterATextRetry: a text+calls retry, then a calls-only retry
+// → the request ends in the first retry's correction, so the second correction takes the user-tail
+// placement — immediately before that correction, the newest user message, as intended — and the
+// request holds no unanswered tool call.
+func TestRetryExchange_CallsOnlyCorrectionAfterATextRetry(t *testing.T) {
+	sink := &recordingSink{}
+	calls := 0
+	cfg := retryReactionConfig(t, sink, scriptedRetryReaction(&calls, "fix one", "fix two"))
+	cfg.Tools = configWithTools(sink, fakeTool{name: "lookup", readOnly: true, result: "42"}).Tools
+	responder := scriptedResponder(t,
+		draftWithToolCall("draft one", "c1", "lookup", `{"q":"x"}`),
+		toolCallTurn("c2", "lookup", `{"q":"y"}`), // the calls-only second draft
+		contentTurn("final"),
+	)
+
+	driveExchange(t, cfg, responder, "go")
+
+	if len(responder.requests()) != 3 {
+		t.Fatalf("provider was called %d times, want 3", len(responder.requests()))
+	}
+	third := responder.requests()[2].Messages
+	assertToolCallsAnswered(t, third)
+	f2 := wireMessageIndex(third, "user", "fix two")
+	ask := wireMessageIndex(third, "user", "go")
+	d1 := wireMessageIndex(third, "assistant", "draft one")
+	f1 := wireMessageIndex(third, "user", "fix one")
+	if f2 < 0 || ask < 0 || d1 < 0 || f1 < 0 {
+		t.Fatalf("third request is missing part of the exchange (fix two=%d go=%d draft one=%d fix one=%d): %+v",
+			f2, ask, d1, f1, third)
+	}
+	if !(ask < d1 && d1 < f2 && f2 == f1-1) {
+		t.Errorf("exchange out of order: go=%d draft one=%d fix two=%d fix one=%d, want fix two just before fix one",
+			ask, d1, f2, f1)
 	}
 }
