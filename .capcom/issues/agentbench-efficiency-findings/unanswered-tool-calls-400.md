@@ -3,6 +3,7 @@ title: After a tool-loop-breaker retry apogee sends an unanswered assistant tool
 status: open
 type: task
 priority: 1
+plan: 2026-12-14 - 00 - unanswered-tool-calls-400-plan.md
 created: 2026-12-14T06:35:03Z
 ---
 
