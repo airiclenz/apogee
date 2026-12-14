@@ -4799,7 +4799,7 @@ func (m Model) footerGit(git footerSegmentSpan) string {
 // call to the fit ([footerFit]) and the one place the row's width arithmetic happens. Both readers
 // of that arithmetic take it from here: [Model.footerRowContent] paints the layout it returns, and
 // [Model.footerModeSpan] hands the marker's cells to the pointer and [Model.footerSegmentSpan] the
-// git segment's and the model's, so what is drawn and what is clickable are one
+// git segment's, the model's and the host's, so what is drawn and what is clickable are one
 // value rather than two arithmetics that merely agree today.
 //
 // The row's segments are the ones its layout names, in the order it names them; each row is fitted

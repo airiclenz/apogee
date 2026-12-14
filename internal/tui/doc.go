@@ -984,8 +984,8 @@
 // ([frameSpans], read by every pane rectangle), the status line and the footer; footerfit.go the
 // footer's FIT beside it — the pure composer ([footerFit]) that spends a window on the row's seven
 // facts in priority order, so the painter and the pointer that addresses the mode marker, the git
-// segment and the model segment read one layout rather than two arithmetics; footercontrols.go
-// those three as rows of one control table ([footerControls]) — the click handler and the pointer
+// segment, the model segment and the host segment read one layout rather than two arithmetics;
+// footercontrols.go those four as rows of one control table ([footerControls]) — the click handler and the pointer
 // shape both ask [Model.footerControlAt], and the gate the controls share is stated once
 // ([Model.footerControlsOpen]); sessionsave.go the record-write cluster lifted out of
 // model.go (ADR 0043) — the assembled [savePayload], the per-Turn and idle saves, and the

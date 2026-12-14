@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode"
@@ -7418,6 +7419,255 @@ func TestClickOnTheFooterModelIsNoHitWhereNoPickerCanBeAnswered(t *testing.T) {
 				t.Errorf("a click on the model while %s noted %q", tc.name, modelSwitchBusyNote)
 			}
 		})
+	}
+}
+
+// ----------------------------------------------------------------------------
+// The footer's host segment as a pointer target (its footerControls row, footercontrols.go)
+// ----------------------------------------------------------------------------
+
+// footerHostCells reports the footer row the host segment stands on and the first and last column
+// it is painted on in m's frame, off footerSegmentSpan — footerModelCells' rule.
+func footerHostCells(t *testing.T, m Model) (y, first, last int) {
+	t.Helper()
+	row, col, cells, ok := m.footerSegmentSpan(footerSegHost, m.width)
+	if !ok {
+		t.Fatalf("the host segment is not drawn in a %dx%d window; these cases need it shown", m.width, m.height)
+	}
+	return m.footerRowY(row), col, col + cells - 1
+}
+
+// seededHostServers is seededServers over the footer layout rows names and the servers list holds.
+func seededHostServers(t *testing.T, rows domain.FooterRows, list []ServerChoice) Model {
+	t.Helper()
+	opts := footerModelOpts(rows)
+	seams := serverSeams(&opts)
+	seams.list, seams.switchTo = staticServers(list), (&fakeSwitch{}).switchTo
+	m, _ := seededPicker(t, opts)
+	return m
+}
+
+// TestClickOnTheFooterHostOpensWhatBareServerOpens is the segment's pointer contract: every cell of
+// it, on whichever row the layout puts it, opens exactly what bare /server opens — the server picker
+// on the row this session is on, a single configured server included — and shows the pointer; the
+// cells beside it and the same columns on another footer row do neither.
+func TestClickOnTheFooterHostOpensWhatBareServerOpens(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		rows domain.FooterRows
+		list []ServerChoice
+	}{
+		{name: "two servers, default layout", list: twoServers},
+		{name: "one server, the one this session is on", list: twoServers[:1]},
+		{name: "two servers, host on the second row", rows: "[[model, effort, mode], [host, workdir, git, spend]]", list: twoServers},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			base := seededHostServers(t, tc.rows, tc.list)
+			typed, _ := typeCommand(t, base, "/server")
+			if !typed.picker.open || typed.picker.kind != pickerServer {
+				t.Fatalf("setup: bare /server gave picker %+v, want the server picker", typed.picker)
+			}
+			top := base.height - bottomRuleHeight - base.footerRows()
+			y, first, last := footerHostCells(t, base)
+			pre := base.withFrameSpans()
+			for _, x := range []int{first, (first + last) / 2, last} {
+				live := step(t, base, leftClick(x, y))
+				if !live.picker.open || live.picker.kind != pickerServer || live.picker.selected != typed.picker.selected {
+					t.Errorf("a click at column %d on the host gave picker %+v, want what /server opens (%+v)",
+						x, live.picker, typed.picker)
+				}
+				if shape := base.pointerShapeAt(pre, x, y); shape != shapePointer {
+					t.Errorf("column %d of the host shows shape %v, want the pointer", x, shape)
+				}
+				for row := range base.footerRows() {
+					if other := top + row; other != y {
+						if live := step(t, base, leftClick(x, other)); live.picker.open && live.picker.kind == pickerServer {
+							t.Errorf("a click at column %d on footer row %d opened the server picker", x, row)
+						}
+					}
+				}
+			}
+			for _, x := range []int{first - 1, last + 1} {
+				if live := step(t, base, leftClick(x, y)); live.picker.open && live.picker.kind == pickerServer {
+					t.Errorf("a click at column %d beside the host opened the server picker", x)
+				}
+			}
+		})
+	}
+}
+
+// TestClickOnTheFooterWithNoHostSegmentNamesNothing: a layout that names no host shows no host
+// segment, so no footer cell is a host hit.
+func TestClickOnTheFooterWithNoHostSegmentNamesNothing(t *testing.T) {
+	t.Parallel()
+	base := seededHostServers(t, "[[model, effort, mode], [workdir, git, spend]]", twoServers)
+	if _, _, _, ok := base.footerSegmentSpan(footerSegHost, base.width); ok {
+		t.Fatal("a layout naming no host still placed a host span")
+	}
+	pre := base.withFrameSpans()
+	top := base.height - bottomRuleHeight - base.footerRows()
+	for row := range base.footerRows() {
+		for x := range base.width {
+			if control, ok := base.footerControlAt(pre, x, top+row); ok && control.verb == "server" {
+				t.Fatalf("cell (%d, %d) is a host hit with no host segment shown", x, top+row)
+			}
+		}
+	}
+}
+
+// TestClickOnTheFooterHostIsNoTargetWhereServerOpensNoPicker: where bare /server would open no
+// picker — no Upstream host wired, a host that cannot switch, or one that lists no server — the host
+// segment is no target: an arrow pointer, and a click opens nothing and notes nothing.
+func TestClickOnTheFooterHostIsNoTargetWhereServerOpensNoPicker(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		wire func(opts *Options)
+	}{
+		{"no Upstream host is wired", func(opts *Options) { opts.Server = nil }},
+		{"the host lists servers but cannot switch", func(opts *Options) {
+			serverSeams(opts).list = staticServers(twoServers)
+		}},
+		{"the host can switch but lists no server", func(opts *Options) {
+			serverSeams(opts).switchTo = (&fakeSwitch{}).switchTo
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts := footerModelOpts("")
+			tc.wire(&opts)
+			base := newTestModelEng(t, &fakeEngine{}, opts)
+			y, first, last := footerHostCells(t, base)
+			pre := base.withFrameSpans()
+			for _, x := range []int{first, last} {
+				if shape := base.pointerShapeAt(pre, x, y); shape == shapePointer {
+					t.Errorf("column %d of the host shows the pointer while %s", x, tc.name)
+				}
+				live := step(t, base, leftClick(x, y))
+				if live.picker.open || len(noteTexts(live)) != len(noteTexts(base)) {
+					t.Errorf("a click at column %d on the host while %s gave picker %+v and notes %v, want nothing",
+						x, tc.name, live.picker, noteTexts(live))
+				}
+			}
+		})
+	}
+}
+
+// TestClickOnTheFooterHostAnswersWhereTheSwitchWaits: while a hold takes the Agent or a decision is
+// pending the click notes that switching waits, during a watch it flashes the watch refusal, and with
+// a profile load in flight it names the load — opening nothing each time, while the segment keeps
+// its pointer, since the click is answered there.
+func TestClickOnTheFooterHostAnswersWhereTheSwitchWaits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		set       func(m Model) Model
+		wantNote  string
+		wantFlash string
+	}{
+		{"a Turn runs", func(m Model) Model { m.state = stateRunning; return m }, serverSwitchBusyNote, ""},
+		{"a git action runs with no Turn", func(m Model) Model { m.holds.hold(holdGitAction); return m }, serverSwitchBusyNote, ""},
+		{"a /bg launch is in flight", func(m Model) Model { m.holds.hold(holdBgLaunch); return m }, serverSwitchBusyNote, ""},
+		{"a call awaits approval", func(m Model) Model { m.state = stateAwaitingApproval; return m }, serverSwitchBusyNote, ""},
+		{"a watch is active", func(m Model) Model { m.watch.isActive = true; return m }, "", watchRefusedFlash},
+		{"a profile load is in flight", func(m Model) Model {
+			m.actuation.inFlight, m.actuation.verb, m.actuation.profile = true, verbLoad, "beta"
+			return m
+		}, "profile load in flight — beta", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			base := tc.set(seededHostServers(t, "", twoServers))
+			y, x, _ := footerHostCells(t, base)
+			if shape := base.pointerShapeAt(base.withFrameSpans(), x, y); shape != shapePointer {
+				t.Errorf("the host shows shape %v while %s, want the pointer", shape, tc.name)
+			}
+			live := step(t, base, leftClick(x, y))
+			if live.picker.open {
+				t.Errorf("a click on the host while %s opened picker %+v", tc.name, live.picker)
+			}
+			if tc.wantNote != "" && lastNote(live) != tc.wantNote {
+				t.Errorf("a click on the host while %s noted %q, want %q", tc.name, lastNote(live), tc.wantNote)
+			}
+			if tc.wantFlash != "" && (live.flash != tc.wantFlash || len(noteTexts(live)) != len(noteTexts(base))) {
+				t.Errorf("a click on the host while %s gave flash %q and notes %v, want the flash %q alone",
+					tc.name, live.flash, noteTexts(live), tc.wantFlash)
+			}
+		})
+	}
+}
+
+// TestClickOnTheFooterHostIsNoHitWhereNoPickerCanBeAnswered: in the errored state, with a picker
+// up, under the /settings pane or the /sessions browser the host is not a control — no pointer, and
+// a click there opens no server picker and says nothing about the switch.
+func TestClickOnTheFooterHostIsNoHitWhereNoPickerCanBeAnswered(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		set  func(m Model) Model
+	}{
+		{"the session is errored", func(m Model) Model { m.state = stateErrored; return m }},
+		{"a picker is already open", func(m Model) Model { m.picker = picker{open: true, kind: pickerMode}; m.layout(); return m }},
+		{"the /settings pane owns input", func(m Model) Model { m.settings.open = true; m.layout(); return m }},
+		{"the /sessions browser is up", func(m Model) Model { m.sessionBrowser = sessionBrowser{open: true}; m.layout(); return m }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			seeded := seededHostServers(t, "", twoServers)
+			y, x, _ := footerHostCells(t, seeded)
+			base := tc.set(seeded)
+			if shape := base.pointerShapeAt(base.withFrameSpans(), x, y); shape == shapePointer {
+				t.Errorf("the host shows the pointer while %s", tc.name)
+			}
+			live := step(t, base, leftClick(x, y))
+			if live.picker.open && live.picker.kind == pickerServer {
+				t.Errorf("a click on the host while %s opened the server picker", tc.name)
+			}
+			if slices.Contains(noteTexts(live), serverSwitchBusyNote) {
+				t.Errorf("a click on the host while %s noted %q", tc.name, serverSwitchBusyNote)
+			}
+		})
+	}
+}
+
+// TestFooterPointerOffTheHostNeverListsServers: the host row's wired check reads ServerHost.List,
+// which takes the server-stats summaries, so footerControlAt tests a row's span before its wired
+// check — a hover or a click on any footer cell off the host segment never asks the list.
+func TestFooterPointerOffTheHostNeverListsServers(t *testing.T) {
+	t.Parallel()
+	var lists atomic.Int64
+	opts := footerModelOpts("")
+	seams := serverSeams(&opts)
+	seams.list = func() []ServerChoice { lists.Add(1); return twoServers }
+	seams.switchTo = (&fakeSwitch{}).switchTo
+	base, _ := seededPicker(t, opts)
+	hostY, first, last := footerHostCells(t, base)
+	pre := base.withFrameSpans()
+	top := base.height - bottomRuleHeight - base.footerRows()
+	for row := range base.footerRows() {
+		y := top + row
+		for x := range base.width {
+			if y == hostY && x >= first && x <= last {
+				continue
+			}
+			lists.Store(0)
+			base.pointerShapeAt(pre, x, y)
+			if n := lists.Load(); n != 0 {
+				t.Fatalf("a hover at (%d, %d), off the host, asked ServerHost.List %d times", x, y, n)
+			}
+			lists.Store(0)
+			step(t, base, leftClick(x, y))
+			if n := lists.Load(); n != 0 {
+				t.Fatalf("a click at (%d, %d), off the host, asked ServerHost.List %d times", x, y, n)
+			}
+		}
+	}
+	lists.Store(0)
+	base.pointerShapeAt(pre, first, hostY)
+	if lists.Load() == 0 {
+		t.Error("a hover on the host never asked ServerHost.List; the counter does not see the wired check")
 	}
 }
 

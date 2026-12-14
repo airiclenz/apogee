@@ -2,8 +2,8 @@ package tui
 
 import tea "charm.land/bubbletea/v2"
 
-// footercontrols.go holds the footer's clickable controls — the mode marker, the git segment and
-// the model segment — as rows of ONE table ([footerControls]). The click handler
+// footercontrols.go holds the footer's clickable controls — the mode marker, the git segment, the
+// model segment and the host segment — as rows of ONE table ([footerControls]). The click handler
 // ([Model.handleFooterControlClick]) and the pointer-shape classifier ([Model.pointerShapeAt]) both
 // ask [Model.footerControlAt], so a control never shows a pointer a click there would not honour,
 // and the gate every control shares is stated once ([Model.footerControlsOpen]) rather than once per
@@ -37,7 +37,10 @@ type footerControl struct {
 }
 
 // footerControls is the footer's control table, asked in order; the controls never overlap, since
-// each answers only for its own cells. It is a package value rather than a field (the Model is copied
+// each answers only for its own cells. A row's span is tested before its wired check
+// ([Model.footerControlAt]): the span is pure geometry, while a wired check may ask its host — the
+// host row's reads [ServerHost.List], which takes the server-stats summaries — so a hover or a click
+// off a control never reaches that control's host. It is a package value rather than a field (the Model is copied
 // on every Update — ADR 0011) and it is filled in init() rather than by its declaration, the paneSpecs
 // and commandSpecs rule: a verb row's click reaches the command path, which reaches the painter and
 // its pointer chain, which reads this table — a reference loop a declaration-time initializer would
@@ -78,6 +81,18 @@ func init() {
 			wired:    alwaysWired,
 			verb:     "model",
 			waitNote: modelSwitchBusyNote,
+		},
+		{
+			// The host segment drives bare /server: the switch server picker, live exactly where
+			// /server would open it — a host that can switch and at least one configured server, the
+			// one this session is on included. Elsewhere /server would only note that there is
+			// nothing to switch to, so the segment is no target. The switch is idle-only like /model,
+			// so while a hold takes the Agent or a decision is pending the click notes that it waits.
+			name:     "host",
+			span:     footerSegmentCells(footerSegHost),
+			wired:    func(m Model) bool { return m.serverActs().CanSwitch && len(m.servers()) > 0 },
+			verb:     "server",
+			waitNote: serverSwitchBusyNote,
 		},
 	}
 }
@@ -127,17 +142,22 @@ func (m Model) footerControlsOpen() bool {
 // footerControlAt names the footer control a click at (x, y) on the frame pre was aimed at, where
 // a click there acts: the shared gate, the row's live flag and its wired check read off the live m,
 // the geometry off pre — handleMouseClick's rule — through the row's span, so the pointer can never
-// address a cell the painter did not draw, and a control the fit dropped names nothing.
+// address a cell the painter did not draw, and a control the fit dropped names nothing. The span is
+// tested first and the wired check only on a hit, so a point off a control never asks its host
+// ([footerControls]).
 func (m Model) footerControlAt(pre Model, x, y int) (footerControl, bool) {
 	if !m.footerControlsOpen() {
 		return footerControl{}, false
 	}
 	for _, control := range footerControls {
-		if (control.live && !m.state.live()) || !control.wired(m) {
+		if control.live && !m.state.live() {
 			continue
 		}
 		row, col, cells, ok := control.span(pre, pre.width)
-		if ok && y == pre.footerRowY(row) && x >= col && x < col+cells {
+		if !ok || y != pre.footerRowY(row) || x < col || x >= col+cells {
+			continue
+		}
+		if control.wired(m) {
 			return control, true
 		}
 	}

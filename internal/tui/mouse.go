@@ -386,7 +386,7 @@ func promptPointerClick(m, pre Model, msg tea.MouseClickMsg) (Model, tea.Cmd, bo
 // the pane (selecting a row, or
 // seating the caret in the row being typed into); a click on one of the footer's controls
 // ([footerControls]: the mode marker opens the mode picker, the git segment the git actions picker,
-// the model segment what bare /model opens) acts through [Model.handleFooterControlClick] and
+// the model segment what bare /model opens, the host segment what bare /server opens) acts through [Model.handleFooterControlClick] and
 // selects nothing; a click in the prompt's editable text area
 // positions the caret and arms a prompt selection there; otherwise a click in the transcript viewport
 // arms a transcript selection at that rendered cell; a click in none of them clears all three. Starting
@@ -484,8 +484,8 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		}
 		m = next
 	}
-	// The footer's controls ([footerControls]: the mode marker, the git segment, the model segment)
-	// are the frame's CHROME controls, answered through one handler ([Model.handleFooterControlClick]).
+	// The footer's controls ([footerControls]: the mode marker, the git segment, the model segment,
+	// the host segment) are the frame's CHROME controls, answered through one handler ([Model.handleFooterControlClick]).
 	// They are asked after the panes that draw OVER the transcript — they can cover any row, the
 	// footer's included, and a click on a pane belongs to the pane — and before the prompt and
 	// transcript rects, which own the rows above them. The controls never overlap: each answers only

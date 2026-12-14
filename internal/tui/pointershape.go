@@ -38,8 +38,8 @@ func (s pointerShape) name() string {
 //
 //   - a side-panel cell ([Model.panelHitAt]): pointer where a click there acts, default elsewhere;
 //   - a pane whose hover answers for the point: that pane's shape;
-//   - a footer control — the mode marker, the git segment, the model segment — where
-//     [Model.footerControlAt] names one: pointer;
+//   - a footer control — the mode marker, the git segment, the model segment, the host segment —
+//     where [Model.footerControlAt] names one: pointer;
 //   - the prompt's text rows, while [Model.inputEditable]: text;
 //   - a transcript line that is a block's click surface ([Model.blockTargetAt]): pointer;
 //   - any other transcript line — drag-selectable: text;

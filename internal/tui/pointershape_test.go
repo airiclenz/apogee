@@ -137,6 +137,28 @@ func TestPointerShapeAtAnswersEachRegionOutsideThePanes(t *testing.T) {
 			want:  shapeDefault,
 		},
 		{
+			name:  "the footer's host segment with servers to switch to",
+			model: func(t *testing.T) Model { return seededHostServers(t, "", twoServers) },
+			point: footerHostMiddle,
+			want:  shapePointer,
+		},
+		{
+			name: "the footer's host segment while a call awaits approval",
+			model: func(t *testing.T) Model {
+				m := seededHostServers(t, "", twoServers)
+				m.state = stateAwaitingApproval
+				return m
+			},
+			point: footerHostMiddle,
+			want:  shapePointer,
+		},
+		{
+			name:  "the footer's host segment with no Upstream host wired",
+			model: newTestModel,
+			point: footerHostMiddle,
+			want:  shapeDefault,
+		},
+		{
 			name:  "a tool block's header line",
 			model: func(t *testing.T) Model { return modelWithToolBlock(t, "one\ntwo\nthree\nfour") },
 			point: func(t *testing.T, m Model) (int, int) {
@@ -202,6 +224,13 @@ func footerMarkerMiddle(t *testing.T, m Model) (int, int) {
 func footerModelMiddle(t *testing.T, m Model) (int, int) {
 	t.Helper()
 	y, first, last := footerModelCells(t, m)
+	return (first + last) / 2, y
+}
+
+// footerHostMiddle is the middle cell of the footer's host segment ([footerHostCells]).
+func footerHostMiddle(t *testing.T, m Model) (int, int) {
+	t.Helper()
+	y, first, last := footerHostCells(t, m)
 	return (first + last) / 2, y
 }
 

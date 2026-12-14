@@ -506,6 +506,11 @@ func (m Model) runModelCommand(args []string) (tea.Model, tea.Cmd) {
 // queues nothing the way a typed /model does (the model row's wait note, [footerControls]).
 const modelSwitchBusyNote = "switching model waits until apogee is idle"
 
+// serverSwitchBusyNote answers a click on the footer's host while a hold takes the Agent or a
+// decision is pending: /server is idle-only like /model, and a click queues nothing the way a typed
+// /server does (the host row's wait note, [footerControls]).
+const serverSwitchBusyNote = "switching server waits until apogee is idle"
+
 // pickAdvertisedModel is /model over what the server itself says it serves — the offering on every
 // host without a launcher. Bare, it opens the picker; with one argument it takes that model id
 // directly.

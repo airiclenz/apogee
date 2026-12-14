@@ -199,7 +199,9 @@ Depends on items 1–6.
 - `capcom check`
 **Commit:** `docs(undo): state the snapshot's 64 MiB bound`
 
-## 9. Footer host segment opens the server picker
+## 9. Footer host segment opens the server picker — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): footerControlAt now tests every row's span before its wired check (not only the host row's), so a point off any control never asks that control's host; results are unchanged since the controls never overlap.
 
 **What:** **Goal:** a click on any shown cell of the footer's host segment drives bare `/server` through the command path: it opens the `switch server` picker where `/server` would, answers with `/server`'s own note (or the busy note `switching server waits until apogee is idle`) where it would refuse or must wait, and is no target (arrow pointer, click falls through) when `/server` would open no picker. The pointer shape agrees with the click (the shared `footerControlAt`).
 **Approach (assumed at the header base):** one new row in `footerControls` (`internal/tui/footercontrols.go`): `span: footerSegmentCells(footerSegHost)`, `verb: "server"`, `wired: m.serverActs().CanSwitch && len(m.servers()) > 0`, `waitNote: serverSwitchBusyNote` (new constant beside `modelSwitchBusyNote` in `picker.go`). Update the comments listing the footer controls (footercontrols.go, mouse.go, pointershape.go, doc.go, footerfit.go) — every comment naming the clickable footer controls (`grep -rn "model segment" internal/tui/*.go`).
