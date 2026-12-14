@@ -143,7 +143,12 @@ Depends on item 4.
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Snapshot' ./cmd/apogee/`
 **Commit:** `feat(drivers): show the undo snapshot notices`
 
-## 6. Dispatch announces the snapshot and stops cleanly on cancel
+## 6. Dispatch announces the snapshot and stops cleanly on cancel — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): consequential edit — internal/agent/construct.go: made necessary by the new sharedHandles.snapshotAnnounce lock, which seedTopLevel seeds at construction next to the Delegation latch (the plan's "seeded at construction like delegation"; the plan's Files list omitted construct.go).
+NOTES (2026-12-14): the notice grace is the constant snapshotNoticeGrace (2 s) with a test-only override, sharedHandles.snapshotGrace (0 reads as the constant), following the restreamHoldoff pattern, so the tests wait about 200 ms (budget-scaled) instead of 2 s.
+NOTES (2026-12-14): per the DECISION, closeUndoGroup names the paths Journal.Close returns before its error check, so they are named on the error path too; TestUndoSnapshotSkippedAtAFailedCloseIsStillNamed pins it (closing capture succeeds, diff fails).
+NOTES (2026-12-14): CLOSES lists snapshot-unbounded-workspace on the assumption that this item finishes that issue's engine side; items 7 and 8 (driven test, docs) still work on it, so the closeout should close it only once those land.
 
 Depends on items 2 and 4.
 **What:** Recast at the regression check (2026-12-14). fix for `snapshot-unbounded-workspace` (a long pre-capture looks like a hung tool call; a cancel during it reports a red `undo` error and still calls the tool).

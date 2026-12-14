@@ -15,11 +15,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/gitexec"
+	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/snapshot"
 	"github.com/airiclenz/apogee/internal/testtime"
 	"github.com/airiclenz/apogee/internal/tools"
@@ -793,5 +795,390 @@ func TestConfinedRunTakesItsPreImageOutsideTheBox(t *testing.T) {
 		if e, ok := event.(domain.ErrorEvent); ok && e.Source == "undo" {
 			t.Errorf("unexpected ErrorEvent{Source: \"undo\"}: %s", e.Err)
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The snapshot event around the pre-capture (ADR 0074): a slow capture is
+// announced after the notice grace, newly skipped paths are named once, and a
+// capture the Turn's cancel ends stops the call cleanly.
+// ---------------------------------------------------------------------------
+
+// gatedSnapshotter is an image source whose first capture, when gate is set, signals entered and
+// parks until gate is closed or its ctx ends — a slow box's pre-capture, still running when the
+// notice grace passes — and then fails when fail is set. skipped, when set, says which paths
+// capture number n (counted from 1) left out for their size. Its diff is empty — or fails with
+// diffErr when that is set — so a group with no funnel entries is dropped at close. It is safe for
+// concurrent captures.
+type gatedSnapshotter struct {
+	gate    chan struct{} // nil: no capture parks
+	entered chan struct{} // closed when the gated capture starts
+	fail    bool
+	skipped func(n int) []string
+	diffErr error
+
+	mu       sync.Mutex
+	captures int
+}
+
+func newGatedSnapshotter() *gatedSnapshotter {
+	return &gatedSnapshotter{gate: make(chan struct{}), entered: make(chan struct{})}
+}
+
+func (g *gatedSnapshotter) Capture(ctx context.Context) (string, []string, error) {
+	g.mu.Lock()
+	g.captures++
+	n := g.captures
+	g.mu.Unlock()
+	if n == 1 && g.gate != nil {
+		close(g.entered)
+		select {
+		case <-g.gate:
+		case <-ctx.Done():
+			return "", nil, ctx.Err()
+		}
+		if g.fail {
+			return "", nil, errors.New("git is wedged")
+		}
+	}
+	var skipped []string
+	if g.skipped != nil {
+		skipped = g.skipped(n)
+	}
+	return strings.Repeat("a", 40), skipped, nil
+}
+
+func (g *gatedSnapshotter) Diff(context.Context, string, string) ([]string, error) {
+	return nil, g.diffErr
+}
+
+func (g *gatedSnapshotter) ListBlobs(context.Context, string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
+func (g *gatedSnapshotter) Content(string, string) ([]byte, bool, error) { return nil, false, nil }
+
+// snapshotGraceForTest is the notice grace these tests run under: long enough that a capture that
+// does not park finishes well inside it on a slow box, short enough that waiting it out is cheap.
+var snapshotGraceForTest = testtime.Budget(200 * time.Millisecond)
+
+// announcingAgent returns an Agent whose journal captures through snap under the test's notice
+// grace, with an Exchange open and its group begun, emitting into a lockedSink — the capturing
+// notice is emitted from the grace timer's goroutine.
+func announcingAgent(t *testing.T, snap undo.Snapshotter) (*Agent, *lockedSink, string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve the temp root: %v", err)
+	}
+	sink := newLockedSink()
+	cfg := baseConfig(sink)
+	cfg.WorkspaceDir = root
+	a, err := newAgent(cfg, echoResponder(t, "unused"))
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	a.snapshotGrace = snapshotGraceForTest
+	a.SetJournal(undo.New(undo.WithSnapshotter(snap), undo.WithWorkspace(root)), "")
+	a.turns.openExchange()
+	a.journal.BeginGroup()
+	return a, sink, root
+}
+
+// snapshotEvents returns every SnapshotEvent the sink saw, in emission order.
+func (s *lockedSink) snapshotEvents() []domain.SnapshotEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var got []domain.SnapshotEvent
+	for _, e := range s.events {
+		if se, ok := e.(domain.SnapshotEvent); ok {
+			got = append(got, se)
+		}
+	}
+	return got
+}
+
+// undoErrors counts the ErrorEvent{Source: "undo"} the sink saw.
+func (s *lockedSink) undoErrors() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int
+	for _, e := range s.events {
+		if ee, ok := e.(domain.ErrorEvent); ok && ee.Source == "undo" {
+			n++
+		}
+	}
+	return n
+}
+
+// snapshotPhases returns the phases of events, in order.
+func snapshotPhases(events []domain.SnapshotEvent) []domain.SnapshotPhase {
+	phases := make([]domain.SnapshotPhase, len(events))
+	for i, e := range events {
+		phases[i] = e.Phase
+	}
+	return phases
+}
+
+// countingWrite is a write-capable fake that counts its runs.
+func countingWrite(ran *int) mutatingSubprocessTool {
+	var mu sync.Mutex
+	return mutatingSubprocessTool{
+		run: func() error {
+			mu.Lock()
+			*ran++
+			mu.Unlock()
+			return nil
+		},
+		result: domain.ToolResult{Content: "ok"},
+	}
+}
+
+// TestUndoSnapshotFastCaptureAnnouncesNothing: a pre-capture that finishes inside the notice grace
+// says nothing — not at once, and not once the grace has passed.
+func TestUndoSnapshotFastCaptureAnnouncesNothing(t *testing.T) {
+	a, sink, root := announcingAgent(t, &gatedSnapshotter{})
+	executeFake(t, a, writeThrough(root, "written.txt", "one write\n"))
+	time.Sleep(testtime.Fixed(2 * snapshotGraceForTest)) // a late timer would have fired by now
+	if got := sink.snapshotEvents(); len(got) != 0 {
+		t.Errorf("snapshot events = %+v, want none for a capture inside the grace", got)
+	}
+}
+
+// TestUndoSnapshotSlowCaptureAnnouncesCapturingThenCaptured: a pre-capture still running after the
+// grace says capturing for the pending call, and captured with how long it ran once it succeeds.
+func TestUndoSnapshotSlowCaptureAnnouncesCapturingThenCaptured(t *testing.T) {
+	snap := newGatedSnapshotter()
+	a, sink, root := announcingAgent(t, snap)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		executeFake(t, a, writeThrough(root, "written.txt", "one write\n"))
+	}()
+	awaitSignal(t, snap.entered, "the pre-capture to start")
+	testtime.Eventually(t, testtime.Budget(30*time.Second), func() bool {
+		return len(sink.snapshotEvents()) > 0
+	}, "the capturing notice")
+	close(snap.gate)
+	awaitSignal(t, done, "the call to finish")
+
+	got := sink.snapshotEvents()
+	if phases := snapshotPhases(got); len(phases) != 2 ||
+		phases[0] != domain.SnapshotCapturing || phases[1] != domain.SnapshotCaptured {
+		t.Fatalf("snapshot phases = %v, want [capturing captured]", phases)
+	}
+	for _, e := range got {
+		if e.ToolCallID != "call-1" {
+			t.Errorf("%s ToolCallID = %q, want the pending call's id", e.Phase, e.ToolCallID)
+		}
+	}
+	if got[1].Took < snapshotGraceForTest {
+		t.Errorf("captured Took = %s, want at least the grace %s", got[1].Took, snapshotGraceForTest)
+	}
+}
+
+// TestUndoSnapshotFailedCaptureSaysNoCaptured: a slow pre-capture that fails says capturing and
+// never captured; the failure keeps today's report and the call still runs.
+func TestUndoSnapshotFailedCaptureSaysNoCaptured(t *testing.T) {
+	snap := newGatedSnapshotter()
+	snap.fail = true
+	a, sink, _ := announcingAgent(t, snap)
+
+	ran := 0
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		executeFake(t, a, countingWrite(&ran))
+	}()
+	awaitSignal(t, snap.entered, "the pre-capture to start")
+	testtime.Eventually(t, testtime.Budget(30*time.Second), func() bool {
+		return len(sink.snapshotEvents()) > 0
+	}, "the capturing notice")
+	close(snap.gate)
+	awaitSignal(t, done, "the call to finish")
+
+	if phases := snapshotPhases(sink.snapshotEvents()); len(phases) != 1 || phases[0] != domain.SnapshotCapturing {
+		t.Errorf("snapshot phases = %v, want [capturing] alone after a failed capture", phases)
+	}
+	if n := sink.undoErrors(); n != 1 {
+		t.Errorf("undo ErrorEvents = %d, want 1: a failed capture is still reported", n)
+	}
+	if ran != 1 {
+		t.Errorf("tool runs = %d, want 1: a failed capture never stops the call", ran)
+	}
+}
+
+// TestUndoSnapshotCancelledCaptureStopsTheCall: a pre-capture the Turn's cancel ends — after its
+// capturing notice — reports no undo error, says no captured, and the call settles as not run.
+func TestUndoSnapshotCancelledCaptureStopsTheCall(t *testing.T) {
+	snap := newGatedSnapshotter()
+	a, sink, _ := announcingAgent(t, snap)
+
+	ran := 0
+	tool := countingWrite(&ran)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	type settled struct {
+		result  domain.ToolResult
+		outcome dispatchOutcome
+	}
+	out := make(chan settled, 1)
+	go func() {
+		result, outcome := a.executeTool(ctx, 0, tool, domain.ToolCall{ID: "call-1", Tool: tool.Name()}, nil)
+		out <- settled{result, outcome}
+	}()
+	awaitSignal(t, snap.entered, "the pre-capture to start")
+	testtime.Eventually(t, testtime.Budget(30*time.Second), func() bool {
+		return len(sink.snapshotEvents()) > 0
+	}, "the capturing notice")
+	cancel()
+
+	var got settled
+	select {
+	case got = <-out:
+	case <-time.After(testtime.Budget(30 * time.Second)):
+		t.Fatal("timed out waiting for the cancelled call to settle")
+	}
+	if got.outcome != dispatchCancelled {
+		t.Errorf("outcome = %v, want dispatchCancelled", got.outcome)
+	}
+	if !got.result.IsError || got.result.Content != notRunCancelledContent {
+		t.Errorf("result = %+v, want the error result %q", got.result, notRunCancelledContent)
+	}
+	if ran != 0 {
+		t.Errorf("tool runs = %d, want 0: a cancelled capture must not run the call", ran)
+	}
+	if n := sink.undoErrors(); n != 0 {
+		t.Errorf("undo ErrorEvents = %d, want none for a capture the cancel ended", n)
+	}
+	if phases := snapshotPhases(sink.snapshotEvents()); len(phases) != 1 || phases[0] != domain.SnapshotCapturing {
+		t.Errorf("snapshot phases = %v, want [capturing] alone after a cancelled capture", phases)
+	}
+}
+
+// TestUndoSnapshotParentAndChildAnnounceOnePair: a parent and its delegated child share one
+// journal and one announce lock, so when both wait on the same slow pre-capture only one says
+// capturing and captured — the child, blocked behind the parent, starts no grace of its own.
+func TestUndoSnapshotParentAndChildAnnounceOnePair(t *testing.T) {
+	snap := newGatedSnapshotter()
+	parent, sink, root := announcingAgent(t, snap)
+	child, err := parent.newChildAgent("call_sub", "the delegated task", "")
+	if err != nil {
+		t.Fatalf("newChildAgent: %v", err)
+	}
+	if child.journal != parent.journal || child.snapshotAnnounce != parent.snapshotAnnounce {
+		t.Fatal("the child does not share the parent's journal and announce lock")
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		executeFake(t, parent, writeThrough(root, "parent.txt", "p\n"))
+	}()
+	awaitSignal(t, snap.entered, "the parent's pre-capture to start")
+	testtime.Eventually(t, testtime.Budget(30*time.Second), func() bool {
+		return len(sink.snapshotEvents()) > 0
+	}, "the parent's capturing notice")
+	go func() {
+		defer wg.Done()
+		executeFake(t, child, writeThrough(root, "child.txt", "c\n"))
+	}()
+	// Long enough for a grace the blocked child wrongly started to fire while the capture parks.
+	time.Sleep(testtime.Fixed(3 * snapshotGraceForTest))
+	close(snap.gate)
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	awaitSignal(t, done, "both calls to finish")
+
+	if phases := snapshotPhases(sink.snapshotEvents()); len(phases) != 2 ||
+		phases[0] != domain.SnapshotCapturing || phases[1] != domain.SnapshotCaptured {
+		t.Errorf("snapshot phases = %v, want one [capturing captured] pair for the tree", phases)
+	}
+}
+
+// TestUndoSnapshotSkippedPathIsNamedOnce: a path the pre-capture leaves out for its size is named
+// once, for the pending call, with the bound — and not again by a later Exchange's capture.
+func TestUndoSnapshotSkippedPathIsNamedOnce(t *testing.T) {
+	snap := &gatedSnapshotter{skipped: func(int) []string { return []string{"big.bin"} }}
+	a, sink, root := announcingAgent(t, snap)
+
+	executeFake(t, a, writeThrough(root, "first.txt", "one\n"))
+	a.turns.closeExchange(context.Background())
+	a.turns.openExchange()
+	a.journal.BeginGroup()
+	executeFake(t, a, writeThrough(root, "second.txt", "two\n"))
+	a.turns.closeExchange(context.Background())
+
+	got := sink.snapshotEvents()
+	if len(got) != 1 {
+		t.Fatalf("snapshot events = %+v, want one skipped event across two Exchanges", got)
+	}
+	e := got[0]
+	if e.Phase != domain.SnapshotSkipped || e.ToolCallID != "call-1" ||
+		len(e.Paths) != 1 || e.Paths[0] != "big.bin" || e.Bound != security.MaxSafeReadBytes {
+		t.Errorf("skipped event = %+v, want big.bin for call-1 over %d bytes", e, security.MaxSafeReadBytes)
+	}
+}
+
+// TestUndoSnapshotPathFirstSkippedAtCloseIsNamedOnce: a file the Exchange grew past the bound is
+// first left out by the closing capture, which names it with no call id; the next Exchange's
+// pre-capture, which leaves it out too, does not name it again.
+func TestUndoSnapshotPathFirstSkippedAtCloseIsNamedOnce(t *testing.T) {
+	snap := &gatedSnapshotter{skipped: func(n int) []string {
+		if n == 1 {
+			return nil
+		}
+		return []string{"grown.bin"}
+	}}
+	a, sink, root := announcingAgent(t, snap)
+
+	executeFake(t, a, writeThrough(root, "first.txt", "one\n"))
+	a.turns.closeExchange(context.Background())
+	a.turns.openExchange()
+	a.journal.BeginGroup()
+	executeFake(t, a, writeThrough(root, "second.txt", "two\n"))
+	a.turns.closeExchange(context.Background())
+
+	got := sink.snapshotEvents()
+	if len(got) != 1 {
+		t.Fatalf("snapshot events = %+v, want one skipped event for the path first left out at close", got)
+	}
+	e := got[0]
+	if e.Phase != domain.SnapshotSkipped || e.ToolCallID != "" || len(e.Paths) != 1 || e.Paths[0] != "grown.bin" {
+		t.Errorf("skipped event = %+v, want grown.bin with no call id", e)
+	}
+	if snap.captures < 3 {
+		t.Errorf("captures = %d, want the second Exchange's pre-capture to have run", snap.captures)
+	}
+}
+
+// TestUndoSnapshotSkippedAtAFailedCloseIsStillNamed: the closing capture succeeds and leaves a path
+// out, then the diff fails — the close is reported as today, and the path is still named, since
+// the journal already counts it told and no later call names it.
+func TestUndoSnapshotSkippedAtAFailedCloseIsStillNamed(t *testing.T) {
+	snap := &gatedSnapshotter{
+		skipped: func(n int) []string {
+			if n == 1 {
+				return nil
+			}
+			return []string{"grown.bin"}
+		},
+		diffErr: errors.New("diff is wedged"),
+	}
+	a, sink, root := announcingAgent(t, snap)
+
+	executeFake(t, a, writeThrough(root, "first.txt", "one\n"))
+	a.turns.closeExchange(context.Background())
+
+	if n := sink.undoErrors(); n != 1 {
+		t.Errorf("undo ErrorEvents = %d, want 1 for the failed close", n)
+	}
+	got := sink.snapshotEvents()
+	if len(got) != 1 || got[0].Phase != domain.SnapshotSkipped || got[0].ToolCallID != "" ||
+		len(got[0].Paths) != 1 || got[0].Paths[0] != "grown.bin" {
+		t.Errorf("snapshot events = %+v, want one skipped event naming grown.bin with no call id", got)
 	}
 }

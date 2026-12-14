@@ -265,6 +265,7 @@ func (a *Agent) seedTopLevel(cfg domain.Config) {
 	a.effortDialect = toProviderDialect(cfg.EffortDialect) // the wire shape this server reads an effort intent in, so a Driver that never rebinds still speaks it (ADR 0060, ADR 0031)
 	a.delegation = &delegationLatch{}                      // an empty Delegation-target latch: no routing until the host pushes one (ADR 0045)
 	a.journal = undo.New()                                 // the per-Exchange undo record (ADR 0051)
+	a.snapshotAnnounce = &sync.Mutex{}                     // the tree's announce lock for the undo snapshot's notice pair (preCapture)
 	a.consoles = console.New()                             // the engine's live Consoles (ADR 0059)
 	a.briefing.snapshot = a.sessionAdviseCaller            // the session briefing's runs call this Agent's handlers, over a Config copy
 	a.runIDs = newRunIDMinter(randomRunIDPrefix())         // the run-id minter every delegation in this tree draws from, prefix drawn once for this root

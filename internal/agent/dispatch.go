@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/airiclenz/apogee/internal/console"
 	"github.com/airiclenz/apogee/internal/domain"
@@ -1725,6 +1726,117 @@ func allowRulesPhrase(rules []domain.AllowRule) string {
 	return strings.Join(phrases, ", ")
 }
 
+// snapshotNoticeGrace is how long the undo journal's pre-capture runs before the engine says it is
+// still running (domain.SnapshotCapturing): a delay before the notice, never a deadline on the
+// capture — that runs as long as the snapshot store's own backstop allows, and one that finishes
+// inside the grace announces nothing. The Agent's snapshotGrace field overrides it; a zero field
+// reads as this.
+const snapshotNoticeGrace = 2 * time.Second
+
+// preCapture takes the undo journal's pre image before the write-capable call callID
+// (undo.Journal.MarkPre) and returns MarkPre's error, announcing the capture as the snapshot event
+// (domain.SnapshotEvent, ADR 0074):
+//
+//   - capturing, once the capture is still running after the notice grace (snapshotGrace);
+//   - captured, after a capture announced as capturing that succeeded — never after one that was
+//     cancelled or failed;
+//   - skipped, naming the paths MarkPre returns as newly left out for their size.
+//
+// Only the dispatch that takes the tree's announce lock (sharedHandles.snapshotAnnounce) starts the
+// grace and may say the capturing/captured pair, so a fan-out sibling or a delegated child waiting
+// on the same journal behind it says nothing a second time. The skipped phase is not gated: MarkPre
+// hands newly skipped paths to one caller only, and they are named whoever holds the lock.
+//
+// The capturing notice is emitted from the grace timer's goroutine while this one waits on MarkPre,
+// so it rides an EventBase computed here, before the timer starts.
+func (a *Agent) preCapture(ctx context.Context, turn int, callID string) error {
+	var notice *snapshotNotice
+	if a.snapshotAnnounce == nil || a.snapshotAnnounce.TryLock() {
+		if a.snapshotAnnounce != nil {
+			defer a.snapshotAnnounce.Unlock()
+		}
+		notice = a.startSnapshotNotice(turn, callID)
+	}
+	skipped, err := a.journal.MarkPre(ctx)
+	if notice != nil {
+		notice.finish(err == nil)
+	}
+	a.emitSnapshotSkipped(turn, callID, skipped)
+	return err
+}
+
+// snapshotNotice is one announced pre-capture's grace timer and what it has said. mu orders the
+// timer's capturing notice before finish's captured notice, and keeps a timer that fires after the
+// capture ended from saying anything.
+type snapshotNotice struct {
+	emit    func(domain.Event)
+	base    domain.EventBase
+	callID  string
+	started time.Time
+	timer   *time.Timer
+
+	mu        sync.Mutex
+	announced bool // the capturing notice was emitted
+	done      bool // the capture ended; the timer says nothing from here on
+}
+
+// startSnapshotNotice starts the grace timer for one pre-capture: when it fires before finish, it
+// emits the capturing notice.
+func (a *Agent) startSnapshotNotice(turn int, callID string) *snapshotNotice {
+	grace := a.snapshotGrace
+	if grace <= 0 {
+		grace = snapshotNoticeGrace
+	}
+	n := &snapshotNotice{emit: a.cfg.Events.Emit, base: a.base(turn), callID: callID, started: time.Now()}
+	n.timer = time.AfterFunc(grace, n.capturing)
+	return n
+}
+
+// capturing is the grace timer's body: the capturing notice, unless the capture already ended.
+func (n *snapshotNotice) capturing() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.done {
+		return
+	}
+	n.announced = true
+	n.emit(domain.SnapshotEvent{EventBase: n.base, ToolCallID: n.callID, Phase: domain.SnapshotCapturing})
+}
+
+// finish ends the notice once the capture returned: it stops the timer and, when the capturing
+// notice was said and the capture succeeded, says captured with how long the capture ran.
+func (n *snapshotNotice) finish(succeeded bool) {
+	n.timer.Stop()
+	n.mu.Lock()
+	n.done = true
+	announced := n.announced
+	n.mu.Unlock()
+	if announced && succeeded {
+		n.emit(domain.SnapshotEvent{
+			EventBase:  n.base,
+			ToolCallID: n.callID,
+			Phase:      domain.SnapshotCaptured,
+			Took:       time.Since(n.started),
+		})
+	}
+}
+
+// emitSnapshotSkipped names the paths a capture left out for their size (domain.SnapshotSkipped),
+// when there are any. callID is the call a pre-capture ran before, "" for the closing capture. The
+// journal hands each path out once per session, so naming every path it is handed names each once.
+func (a *Agent) emitSnapshotSkipped(turn int, callID string, skipped []string) {
+	if len(skipped) == 0 {
+		return
+	}
+	a.cfg.Events.Emit(domain.SnapshotEvent{
+		EventBase:  a.base(turn),
+		ToolCallID: callID,
+		Phase:      domain.SnapshotSkipped,
+		Paths:      skipped,
+		Bound:      security.MaxSafeReadBytes,
+	})
+}
+
 // executeTool runs one tool under a recover boundary (ADR 0007): a panic becomes an ErrorEvent
 // and an error tool-result so the loop survives; a ctx cancellation propagates as
 // dispatchCancelled with the result the Turn settles with — the not-run text when the cancel
@@ -1900,9 +2012,16 @@ func (a *Agent) executeToolDemotable(ctx context.Context, turn int, tool domain.
 	//
 	// A capture that fails is reported and nothing else: the group stays funnel-only, which is the
 	// coverage ADR 0051 shipped, and the call proceeds. Failing the tool call over apogee's own
-	// bookkeeping is the one thing this must never do.
+	// bookkeeping is the one thing this must never do. The Turn's cancel is the exception: a
+	// capture it ended is the human stopping the run, not a failure, so it is not reported and
+	// the call does not run — it settles with the not-run text, exactly as a cancel that landed
+	// before the call started does above.
 	if a.journal != nil && !domain.IsReadOnly(tool) {
-		if _, err := a.journal.MarkPre(floorCtx); err != nil {
+		err := a.preCapture(floorCtx, turn, call.ID)
+		if floorCtx.Err() != nil {
+			return errorToolResult(call.ID, notRunCancelledContent), dispatchCancelled, nil
+		}
+		if err != nil {
 			a.cfg.Events.Emit(domain.ErrorEvent{EventBase: a.base(turn), Source: "undo", Err: err.Error()})
 		}
 	}

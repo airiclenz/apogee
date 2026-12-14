@@ -565,6 +565,19 @@ type sharedHandles struct {
 	// group on it (loop.go).
 	journal *undo.Journal
 
+	// snapshotAnnounce is the tree's announce lock for the undo snapshot's capturing/captured
+	// notice pair (preCapture, dispatch.go): only the dispatch holding it while it waits on the
+	// journal's pre-capture starts the notice grace, so a fan-out sibling or a delegated child
+	// blocked on the same journal behind it emits no second pair. The root builds it
+	// (seedTopLevel) and every delegate and background host shares the root's, exactly as the
+	// journal is shared. nil announces without coordinating.
+	snapshotAnnounce *sync.Mutex
+
+	// snapshotGrace is how long a pre-capture runs before its capturing notice is said
+	// (preCapture); 0 reads as snapshotNoticeGrace. Only a test sets it, to keep the wait short. A
+	// child inherits it at spawn, so a test's short grace holds across the tree.
+	snapshotGrace time.Duration
+
 	// consoles is the set of interactive processes the model drives across Turns — the Console
 	// family's live state (ADR 0059). Like the journal it is LIVE HOST STATE, not session state
 	// (ADR 0022 §8) — in-memory, for this process only, never serialized — because what it holds
@@ -1859,11 +1872,18 @@ func (a *Agent) RedoRevert(generation uint64) (undo.Report, error) {
 // to be offered has no post half. A capture that fails is reported as an ErrorEvent from "undo"
 // and NEVER fails the Exchange — the group falls back to what the write funnel recorded, which
 // is the coverage ADR 0051 shipped (undoCloseText words it).
+//
+// The paths the closing capture left out for their size, newly this session, are named as the
+// snapshot event's skipped phase with no call id (emitSnapshotSkipped) — on the error path too,
+// since Close returns them whenever its capture succeeded, even when a later step of the close
+// failed, and no later call names them again.
 func (a *Agent) closeUndoGroup(ctx context.Context) {
 	if a.journal == nil || a.isDelegate() {
 		return
 	}
-	if _, err := a.journal.Close(ctx); err != nil {
+	skipped, err := a.journal.Close(ctx)
+	a.emitSnapshotSkipped(a.turns.index, "", skipped)
+	if err != nil {
 		a.cfg.Events.Emit(domain.ErrorEvent{
 			EventBase: a.base(a.turns.index),
 			Source:    "undo",
