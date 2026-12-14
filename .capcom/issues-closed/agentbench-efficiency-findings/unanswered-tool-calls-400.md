@@ -1,10 +1,12 @@
 ---
 title: After a tool-loop-breaker retry apogee sends an unanswered assistant tool call; the provider answers HTTP 400
-status: open
+status: done
 type: task
 priority: 1
 plan: 2026-12-14 - 00 - unanswered-tool-calls-400-plan.md
 created: 2026-12-14T06:35:03Z
+closed: 2026-12-14T08:27:03Z
+reason: "Resolved by plan '2026-12-14 - 00 - unanswered-tool-calls-400-plan.md' (archived at 8e11362c9): a retried request drops the superseded reply's tool calls, so no assistant tool call goes unanswered; loop-breaker and tool-call-repair pairing pinned by retryexchange tests, headless loop-breaker e2e added. The repair e2e correction pin is tracked in repair-e2e-correction-unpinned."
 ---
 
 Every time the `tool-loop-breaker` guard fires, the retried request it sends is invalid on the OpenAI Chat Completions wire, and a strict provider rejects it:
