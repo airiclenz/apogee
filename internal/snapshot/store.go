@@ -31,6 +31,13 @@ const readTimeout = 60 * time.Second
 // a slow machine makes a capture slower, not failed.
 const workTreeBackstop = 30 * time.Minute
 
+// StaleTempAge is the age past which a git temp file in a store is debris no capture can still be
+// writing — the cutoff a Driver's boot sweep hands [RemoveStaleTemp] for the stores of other
+// processes, which may be mid-capture. Every git run that writes objects is ended by
+// workTreeBackstop, and the hour on top covers the clock between a temp file's last write and the
+// run's end.
+const StaleTempAge = workTreeBackstop + time.Hour
+
 // storeDirPerm keeps the store readable by its owner alone: it holds whole-tree images of the
 // workspace, so its contents are exactly as confidential as the workspace itself.
 const storeDirPerm = 0o700
@@ -113,8 +120,8 @@ func (t Tree) validate() error {
 // whose Journal.mu every MarkPre and MarkPost holds across its Capture, and a session's journal
 // is open in one process at a time — the session hold, which cmd/apogee/undo.go's runUndoVerb
 // takes, and is refused while a live session keeps it, before it opens a session's journal. That
-// is what makes [Store.Capture] free to clear a stale index.lock a killed capture left behind: no
-// other capture can be holding it.
+// is what makes [Store.Capture] free to clear a stale index.lock and the git temp files a killed
+// capture left behind: no other capture can be holding or writing them.
 type Store struct {
 	dir       string        // the bare GIT_DIR the session owns, outside the workspace
 	workspace string        // the work-tree a capture stages, never written to
@@ -255,7 +262,9 @@ func Remove(dir string) error {
 // whole-tree add into a fresh index would only meet the same wedge. A killed add leaves git's
 // index.lock behind in the store, which every later add into the persistent index would refuse
 // on; the next capture clears it first, which is safe only because captures never overlap (see
-// [Store]).
+// [Store]). A killed run leaves git's temp files too (a half-written pack, a loose object, a
+// quarantine directory), which nothing else removes: the capture clears its own after an
+// interrupted run, and every capture clears the store's before its add.
 func (s *Store) Capture(ctx context.Context) (tree Tree, skipped []string, err error) {
 	skipped, err = s.leaveOutOverBound(ctx)
 	if err != nil {
@@ -573,11 +582,16 @@ func coveredBy(path string, records []string) bool {
 //
 // An add that gave no complete answer is the exception: it is returned as err, with no addErr and
 // no write-tree, so no caller mistakes a wedge for a path git could not read and stages the whole
-// tree again. Before the add, a lock file a killed add left on index is removed (see [Store]).
+// tree again. Before the add, a lock file a killed add left on index is removed, and so are the
+// git temp files a killed run left in the store; after an add or write-tree that was interrupted,
+// its own temp files go too, the fan-out's loose-object temps included (see [Store]).
 func (s *Store) stageAndWrite(ctx context.Context, index string, skipped []string) (out, warnings string, addErr, err error) {
 	if err := removeStaleLock(index); err != nil {
 		return "", "", nil, err
 	}
+	// Best-effort: a temp file left in place costs disk, never the image, so it must not cost
+	// the capture either.
+	_ = removeTemp(s.dir, false, time.Time{})
 	args := []string{"-c", "core.excludesFile=", "add", "-A", "--ignore-errors"}
 	if len(skipped) > 0 {
 		name, err := s.writePathspecFile("exclude-", excludingPathspecs(skipped))
@@ -589,12 +603,23 @@ func (s *Store) stageAndWrite(ctx context.Context, index string, skipped []strin
 	}
 	env := s.envWithIndex(index)
 	_, warnings, addErr = s.git.RunDiagnosed(ctx, s.workspace, append(env, cLocale), s.workBound, args...)
-	if addErr != nil && (errors.Is(addErr, gitexec.ErrIncomplete) || ctx.Err() != nil) {
+	if addErr != nil && interrupted(ctx, addErr) {
+		_ = removeTemp(s.dir, true, time.Time{}) // best-effort, as above
 		return "", warnings, nil, fmt.Errorf("stage the work-tree: %w", addErr)
 	}
 
 	out, err = s.git.Run(ctx, s.workspace, env, s.workBound, "write-tree")
+	if err != nil && interrupted(ctx, err) {
+		_ = removeTemp(s.dir, true, time.Time{}) // best-effort, as above
+	}
 	return out, warnings, addErr, err
+}
+
+// interrupted reports whether a git run that failed with err gave no complete answer: it ran into
+// its bound, wedged, or its ctx ended. Such a run may have been killed mid-write, leaving the temp
+// files [removeTemp] clears.
+func interrupted(ctx context.Context, err error) bool {
+	return errors.Is(err, gitexec.ErrIncomplete) || ctx.Err() != nil
 }
 
 // excludingPathspecs is the pathspec list for an add of the whole work-tree less paths: "." and
@@ -618,6 +643,101 @@ func removeStaleLock(index string) error {
 		return fmt.Errorf("remove a stale index lock: %w", err)
 	}
 	return nil
+}
+
+// gitTempPrefixes are the git temp entries a store can hold, each as the directory below the
+// store and the name prefix git gives them there: the pack and index a big file or a bulk add
+// streams into (objects/pack/tmp_pack_*, tmp_idx_* and their siblings) and the quarantine
+// directory of a batched add (objects/tmp_objdir*). git renames each into place, or removes it,
+// on every exit it controls; one left behind is the mark of a git killed mid-write, and nothing
+// else ever removes it. The loose-object temps in the fan-out directories (objects/??/tmp_obj_*)
+// are handled apart, because finding them reads up to 256 directories (see [removeTemp]).
+var gitTempPrefixes = []struct{ dir, prefix string }{
+	{filepath.Join("objects", "pack"), "tmp_"},
+	{"objects", "tmp_objdir"},
+}
+
+// looseTempPrefix names the temp file git writes a loose object into inside its fan-out directory
+// before renaming it into place.
+const looseTempPrefix = "tmp_obj_"
+
+// RemoveStaleTemp removes the git temp files in the store at dir last modified before cutoff — the
+// debris a capture killed with its process leaves, which no later git run removes. It reads only
+// the pack directory and the objects directory itself, never the fan-out, so a Driver can run it
+// on every store at start-up; a capture clears the fan-out of its own store after an interrupted
+// run instead. A store whose process may be capturing right now is safe as long as cutoff lies
+// [StaleTempAge] or more in the past. A missing store or objects directory is not an error.
+func RemoveStaleTemp(dir string, cutoff time.Time) error {
+	return removeTemp(dir, false, cutoff)
+}
+
+// removeTemp removes the git temp entries of the store at dir that were last modified before
+// cutoff, or all of them when cutoff is zero; looseObjects adds the fan-out directories' loose
+// object temps. A capture calls it with a zero cutoff before its add and after a run that was
+// interrupted, which is safe only because captures never overlap (see [Store]): no git of this
+// store can be writing one of them. Every removal is attempted, and the failures are returned
+// together.
+func removeTemp(dir string, looseObjects bool, cutoff time.Time) error {
+	var errs []error
+	for _, temp := range gitTempPrefixes {
+		errs = append(errs, removeTempIn(filepath.Join(dir, temp.dir), temp.prefix, cutoff))
+	}
+	if looseObjects {
+		objects := filepath.Join(dir, "objects")
+		entries, err := os.ReadDir(objects)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() && isFanOutName(entry.Name()) {
+				errs = append(errs, removeTempIn(filepath.Join(objects, entry.Name()), looseTempPrefix, cutoff))
+			}
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("apogee: snapshot: remove git temp files: %w", err)
+	}
+	return nil
+}
+
+// removeTempIn removes every entry of parent whose name starts with prefix and that was last
+// modified before cutoff (any, for a zero cutoff). It matches names itself rather than through
+// filepath.Glob, whose pattern would read glob characters in the store's own path as wildcards.
+func removeTempIn(parent, prefix string, cutoff time.Time) error {
+	entries, err := os.ReadDir(parent)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	var errs []error
+	if err != nil {
+		errs = append(errs, err)
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), prefix) {
+			continue
+		}
+		if !cutoff.IsZero() {
+			info, err := entry.Info()
+			if err != nil || !info.ModTime().Before(cutoff) {
+				continue
+			}
+		}
+		if err := os.RemoveAll(filepath.Join(parent, entry.Name())); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// isFanOutName reports whether name is one of git's 256 loose-object directories: two lower-case
+// hex digits.
+func isFanOutName(name string) bool {
+	return len(name) == 2 && isLowerHex(name[0]) && isLowerHex(name[1])
+}
+
+// isLowerHex reports whether c is a lower-case hexadecimal digit.
+func isLowerHex(c byte) bool {
+	return ('0' <= c && c <= '9') || ('a' <= c && c <= 'f')
 }
 
 // Diff returns the workspace-relative paths that differ between two captures — added, removed

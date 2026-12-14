@@ -1279,6 +1279,62 @@ func TestGCSnapshotDirsSweepsWhatNothingCanReach(t *testing.T) {
 	}
 }
 
+// TestGCSnapshotDirsRemovesStaleGitTempFilesFromEveryStore pins the sweep's temp rule: every store
+// it keeps — a recorded one, a young record-less one and the one being resumed — loses the git temp
+// files older than snapshot.StaleTempAge a killed capture left, and keeps a younger one, which may
+// belong to a capture another apogee is running into its own store right now.
+func TestGCSnapshotDirsRemovesStaleGitTempFilesFromEveryStore(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	root := t.TempDir()
+	store := session.NewStore(filepath.Join(t.TempDir(), "sessions"))
+	recorded := saveAt(t, store, "/ws", now, "still open")
+	resumed := saveAt(t, store, "/ws", now, "the one being resumed")
+	old := now.Add(-snapshot.StaleTempAge - time.Hour)
+	young := now.Add(-snapshot.StaleTempAge + time.Hour)
+
+	var stale, fresh []string
+	for _, id := range []string{recorded, resumed, "young-orphan"} {
+		dir := snapshotDirAt(t, root, id, now)
+		stale = append(stale, plantTempAt(t, dir, "tmp_pack_old", old))
+		fresh = append(fresh, plantTempAt(t, dir, "tmp_pack_young", young))
+		if err := os.Chtimes(dir, now, now); err != nil {
+			t.Fatalf("Chtimes: %v", err)
+		}
+	}
+
+	gcSnapshotDirs(root, store, now, resumed)
+
+	for _, path := range stale {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("stale temp file %s survived the sweep (stat err = %v)", path, err)
+		}
+	}
+	for _, path := range fresh {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("young temp file %s did not survive the sweep: %v", path, err)
+		}
+	}
+}
+
+// plantTempAt writes a stand-in git temp pack named name into dir's objects/pack, dated mtime, and
+// returns its path.
+func plantTempAt(t *testing.T, dir, name string, mtime time.Time) string {
+	t.Helper()
+	pack := filepath.Join(dir, "objects", "pack")
+	if err := os.MkdirAll(pack, 0o700); err != nil {
+		t.Fatalf("MkdirAll(%s): %v", pack, err)
+	}
+	path := filepath.Join(pack, name)
+	if err := os.WriteFile(path, []byte("partial"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := os.Chtimes(path, mtime, mtime); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+	return path
+}
+
 // A deleted session's snapshot store images a conversation nobody can open again, so it goes with
 // the record — and only once the record actually went, which is what keeps a failed delete from
 // destroying the undo history of a session that is still there.

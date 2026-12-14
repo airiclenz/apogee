@@ -1201,3 +1201,144 @@ func TestCaptureClearsAStaleIndexLock(t *testing.T) {
 		t.Errorf("index.lock still present after the capture (stat err %v)", err)
 	}
 }
+
+// plantTemp writes a stand-in for a git temp entry at the store-relative path, creating its
+// parent directories, and dates it mtime (the zero time leaves the clock's own). It returns the
+// absolute path.
+func plantTemp(t *testing.T, dir, relative string, mtime time.Time) string {
+	t.Helper()
+	path := filepath.Join(dir, filepath.FromSlash(relative))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !mtime.IsZero() {
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
+}
+
+// requireGone fails the test for every path that still exists.
+func requireGone(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s survived (stat err %v), want it removed", path, err)
+		}
+	}
+}
+
+// A capture killed with its process leaves git's temp pack, index and quarantine directory in the
+// store, and no git run ever removes them; the next capture does, before its add.
+func TestCaptureRemovesTheGitTempFilesAKilledCaptureLeft(t *testing.T) {
+	requireGit(t)
+	t.Parallel()
+	store, workspace := newStore(t)
+	mustCapture(t, store)
+	planted := []string{
+		plantTemp(t, store.dir, "objects/pack/tmp_pack_x", time.Time{}),
+		plantTemp(t, store.dir, "objects/pack/tmp_idx_x", time.Time{}),
+		plantTemp(t, store.dir, "objects/tmp_objdir-bulk-fsync-x/ab/0123", time.Time{}),
+	}
+	writeFile(t, workspace, "new.txt", "new\n")
+
+	blobs, err := store.ListBlobs(context.Background(), mustCapture(t, store))
+
+	if err != nil {
+		t.Fatalf("ListBlobs: %v", err)
+	}
+	if _, ok := blobs["new.txt"]; !ok {
+		t.Errorf("ListBlobs = %v, want new.txt captured", blobs)
+	}
+	requireGone(t, append(planted, filepath.Join(store.dir, "objects", "tmp_objdir-bulk-fsync-x"))...)
+}
+
+// An add ended by its ctx or by its backstop may have been killed mid-write: the capture fails, and
+// leaves none of the temp files that run was writing, the fan-out's loose-object temps included.
+func TestCaptureLeavesNoGitTempFilesAfterAnInterruptedAdd(t *testing.T) {
+	requireGit(t)
+	t.Parallel()
+	cases := []struct {
+		name   string
+		result subprocess.SubprocessResult
+		cancel bool
+	}{
+		{"ctx cancelled", subprocess.SubprocessResult{ExitCode: -1}, true},
+		{"backstop", subprocess.SubprocessResult{TimedOut: true, ExitCode: -1}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			var dir string
+			var planted []string
+			store, _, _ := newScriptedStore(t, func(run gitRun, _ *subprocess.SubprocessSpec) (subprocess.SubprocessResult, bool) {
+				if run.sub != "add" {
+					return subprocess.SubprocessResult{}, false
+				}
+				// The add is killed mid-write: its temp files are on disk when it ends.
+				planted = []string{
+					plantTemp(t, dir, "objects/pack/tmp_pack_y", time.Time{}),
+					plantTemp(t, dir, "objects/ab/tmp_obj_y", time.Time{}),
+					plantTemp(t, dir, "objects/tmp_objdir-bulk-fsync-y/f", time.Time{}),
+				}
+				if tc.cancel {
+					cancel()
+				}
+				return tc.result, true
+			})
+			dir = store.dir
+
+			if _, _, err := store.Capture(ctx); err == nil {
+				t.Fatal("Capture of an interrupted add: want an error, got none")
+			}
+			if len(planted) == 0 {
+				t.Fatal("no add ran")
+			}
+			requireGone(t, planted...)
+		})
+	}
+}
+
+// The boot sweep's call removes only the temp files older than its cutoff: a younger one may belong
+// to a capture another process is running into that store right now. It leaves git's own objects
+// alone, and a store that is not there is not an error.
+func TestRemoveStaleTempKeepsAYoungerTempFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	now := time.Now()
+	cutoff := now.Add(-StaleTempAge)
+	old, young := cutoff.Add(-time.Hour), cutoff.Add(time.Hour)
+	stale := []string{
+		plantTemp(t, dir, "objects/pack/tmp_pack_old", old),
+		plantTemp(t, dir, "objects/pack/tmp_idx_old", old),
+	}
+	objdir := filepath.Join(dir, "objects", "tmp_objdir-old")
+	plantTemp(t, dir, "objects/tmp_objdir-old/f", old)
+	if err := os.Chtimes(objdir, old, old); err != nil {
+		t.Fatal(err)
+	}
+	kept := []string{
+		plantTemp(t, dir, "objects/pack/tmp_pack_young", young),
+		plantTemp(t, dir, "objects/pack/pack-0123.pack", old),
+	}
+
+	if err := RemoveStaleTemp(dir, cutoff); err != nil {
+		t.Fatalf("RemoveStaleTemp: %v", err)
+	}
+
+	requireGone(t, append(stale, objdir)...)
+	for _, path := range kept {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s did not survive the sweep: %v", path, err)
+		}
+	}
+	if err := RemoveStaleTemp(filepath.Join(dir, "missing"), cutoff); err != nil {
+		t.Errorf("RemoveStaleTemp of a missing store = %v, want nil", err)
+	}
+}

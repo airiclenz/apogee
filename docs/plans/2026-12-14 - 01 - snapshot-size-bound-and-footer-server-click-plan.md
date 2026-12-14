@@ -86,7 +86,14 @@ Depends on item 1.
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Undo|Snapshot|TreeSnapshot' ./internal/agent/`
 **Commit:** `feat(undo): report the paths a capture left out, once per session`
 
-## 3. Interrupted captures leave no git temp files
+## 3. Interrupted captures leave no git temp files — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): took the guard's first option: exported `snapshot.StaleTempAge` (workTreeBackstop + 1 h) and `RemoveStaleTemp(dir, cutoff time.Time)`; gcSnapshotDirs passes `now.Add(-snapshot.StaleTempAge)` and runs it on every store it keeps, the kept ids included.
+NOTES (2026-12-14): the boot sweep and the pre-add clean read only `objects/pack` (prefix `tmp_`, which covers tmp_pack_/tmp_idx_/tmp_rev_) and `objects` (prefix `tmp_objdir`); the fan-out `objects/??/tmp_obj_*` is scanned only after an interrupted add or write-tree (per the regression guard), so a loose-object temp left by a capture killed with its process stays until that store's next interrupted run.
+NOTES (2026-12-14): matching is by name prefix over os.ReadDir, not filepath.Glob, so glob characters in the store's own path (the home directory) cannot act as wildcards; the capture-path cleans are best-effort (`_ =`, commented), since a leftover temp file costs disk, never the image.
+NOTES (2026-12-14): also cleans after an interrupted `write-tree` (it writes loose tree objects too), beyond the goal's "after an add".
+NOTES (2026-12-14): gcSnapshotDirs' per-store age rules moved into a helper `unreachableSnapshotDir` (unchanged logic) so the loop can fall through to the temp sweep for every kept store.
+NOTES (2026-12-14): consequential edit — internal/snapshot/doc.go: made necessary by the new exported RemoveStaleTemp in store.go's surface list.
 
 **What:** fix for `snapshot-unbounded-workspace` (a killed capture leaves `objects/pack/tmp_pack_*` that nothing removes).
 **Goal:** a capture removes the store's git temp files (`objects/pack/tmp_pack_*`, `objects/pack/tmp_idx_*`, `objects/??/tmp_obj_*`, `objects/tmp_objdir*`) before it starts and after an add that ended by cancel or backstop; the boot sweep of snapshot stores removes such files older than the work-tree backstop plus a margin from every store, live ones included, and never a younger one.

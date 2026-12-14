@@ -664,6 +664,11 @@ const snapshotOrphanMaxAge = 24 * time.Hour
 // entry and a failed removal are all ignored, because GC must never be a reason a session fails to
 // start. A session store that could not be LISTED disables the record rule alone rather than
 // deleting on a guess — every store would otherwise look record-less — and the age rule still runs.
+//
+// Every store that stays, live ones and the kept ids included, also loses the git temp files a
+// capture killed with its process left behind (snapshot.RemoveStaleTemp) — but only those older
+// than snapshot.StaleTempAge, because another apogee may be capturing into its own store right
+// now, and a younger temp file may be that capture's.
 func gcSnapshotDirs(root string, store *session.Store, now time.Time, keep ...string) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -684,22 +689,32 @@ func gcSnapshotDirs(root string, store *session.Store, now time.Time, keep ...st
 		}
 	}
 
+	tempCutoff := now.Add(-snapshot.StaleTempAge)
 	for _, entry := range entries {
 		name := entry.Name()
-		if _, ok := kept[name]; ok {
+		dir := filepath.Join(root, name)
+		if _, ok := kept[name]; !ok && unreachableSnapshotDir(entry, recorded, now) {
+			_ = snapshot.Remove(dir)
 			continue
 		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		age := now.Sub(info.ModTime())
-		_, hasRecord := recorded[name]
-		orphaned := recorded != nil && !hasRecord && age > snapshotOrphanMaxAge
-		if age > scratchMaxAge || orphaned {
-			_ = snapshot.Remove(filepath.Join(root, name))
+		if entry.IsDir() {
+			_ = snapshot.RemoveStaleTemp(dir, tempCutoff)
 		}
 	}
+}
+
+// unreachableSnapshotDir applies gcSnapshotDirs' two rules to one store: untouched past
+// scratchMaxAge, or record-less past snapshotOrphanMaxAge. recorded is nil when the session store
+// could not be listed, which disables the record rule. An entry whose age cannot be read is kept.
+func unreachableSnapshotDir(entry os.DirEntry, recorded map[string]struct{}, now time.Time) bool {
+	info, err := entry.Info()
+	if err != nil {
+		return false
+	}
+	age := now.Sub(info.ModTime())
+	_, hasRecord := recorded[entry.Name()]
+	orphaned := recorded != nil && !hasRecord && age > snapshotOrphanMaxAge
+	return age > scratchMaxAge || orphaned
 }
 
 // ensureScratchDir creates (0700) and returns the scratch dir for one session id under root —
