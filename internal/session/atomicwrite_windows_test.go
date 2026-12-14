@@ -33,7 +33,7 @@ func TestAtomicWriteRetriesThroughASharingViolation(t *testing.T) {
 	go func() {
 		defer close(released)
 		// The hold is semantic — long enough that the save's first rename meets it, well inside
-		// renameRetryBudget so the retry outlasts it.
+		// the rename retry budget (internal/renameretry) so the retry outlasts it.
 		time.Sleep(testtime.Fixed(300 * time.Millisecond))
 		_ = reader.Close()
 	}()

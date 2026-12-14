@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/renameretry"
 )
 
 // The fixed names of a workflow folder's parts (ADR 0087 D4).
@@ -688,7 +689,8 @@ func readJSON(path string, value any) error {
 
 // atomicWrite writes data to path through a temp file in the same directory renamed into place,
 // so a reader sees the old file or the new one, never a partial one; the temp file is removed on
-// every failure.
+// every failure. The rename goes through renameretry.Rename, so on Windows a reader holding the
+// file open — another run's Find listing status.json — delays the write instead of failing it.
 func atomicWrite(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, tempPattern)
@@ -710,7 +712,7 @@ func atomicWrite(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("workflow: close temp file %q: %w", tmpName, err)
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := renameretry.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("workflow: rename into %q: %w", path, err)
 	}
 	return nil

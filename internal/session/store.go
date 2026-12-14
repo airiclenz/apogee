@@ -18,6 +18,7 @@ import (
 	"github.com/airiclenz/apogee/internal/boundedio"
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/platform"
+	"github.com/airiclenz/apogee/internal/renameretry"
 	"github.com/airiclenz/apogee/internal/sanitize"
 )
 
@@ -370,7 +371,7 @@ func newID(now time.Time, rand io.Reader) string {
 }
 
 // Save writes rec to <dir>/<rec.Meta.ID>.json atomically (temp file in the same dir +
-// renameRecord, rename.go), creating the directory if needed and stamping RecordVersion. The same ID
+// renameretry.Rename), creating the directory if needed and stamping RecordVersion. The same ID
 // overwrites its own file (update-in-place). Save never mints ids or edits Meta beyond the
 // version stamp — cadence and metadata policy live with the caller. An id that is not a safe
 // filename component is refused with ErrInvalidID: the write must stay inside s.dir even when
@@ -1242,8 +1243,8 @@ func legacyTime(path string) time.Time {
 // atomicWrite writes data to a temp file in path's directory and renames it into place, so
 // a reader never observes a partially-written record and a crash leaves no truncated file.
 // The temp file is removed on any failure and never survives a successful rename. The rename
-// goes through renameRecord, which on Windows waits out a reader holding the record open
-// (rename.go) instead of failing the save on it. setAccess sets the temp file's mode and group
+// goes through renameretry.Rename, which on Windows waits out a reader holding the record open
+// instead of failing the save on it. setAccess sets the temp file's mode and group
 // (Store.setFileAccess) before a byte is written, so the record is never readable beyond them,
 // not even as a temp file.
 func atomicWrite(path string, data []byte, setAccess func(*os.File) error) error {
@@ -1267,7 +1268,7 @@ func atomicWrite(path string, data []byte, setAccess func(*os.File) error) error
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("apogee: close temp session file %q: %w", tmpName, err)
 	}
-	if err := renameRecord(tmpName, path); err != nil {
+	if err := renameretry.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("apogee: rename session file into %q: %w", path, err)
 	}
 	return nil

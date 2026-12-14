@@ -103,7 +103,7 @@ func TestWindowsRemoveJournalOfAReadOnlyJournal(t *testing.T) {
 
 // isRemoveSharingError accepts ERROR_SHARING_VIOLATION alone — the one error DeleteFile gives
 // while a watcher holds the journal open — bare or wrapped in the *os.PathError os.Remove returns.
-// ERROR_ACCESS_DENIED, which isRenameSharingError does accept, is a real refusal on a removal and
+// ERROR_ACCESS_DENIED, which the rename retry (internal/renameretry) does accept, is a real refusal on a removal and
 // must surface, not be counted as success.
 func TestWindowsRemoveSharingErrorClassifier(t *testing.T) {
 	t.Parallel()

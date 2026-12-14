@@ -1,4 +1,4 @@
-package session
+package renameretry
 
 import (
 	"errors"
@@ -28,8 +28,8 @@ func TestRenameWithRetryRetriesARetryableError(t *testing.T) {
 		}
 		return nil
 	}
-	if err := renameWithRetry(rename, isRenameBusy, testtime.Budget(2*time.Second), "a.tmp", "a.json"); err != nil {
-		t.Fatalf("renameWithRetry = %v, want nil once the second attempt succeeds", err)
+	if err := withRetry(rename, isRenameBusy, testtime.Budget(2*time.Second), "a.tmp", "a.json"); err != nil {
+		t.Fatalf("withRetry = %v, want nil once the second attempt succeeds", err)
 	}
 	if calls != 2 {
 		t.Errorf("rename calls = %d, want 2", calls)
@@ -45,15 +45,15 @@ func TestRenameWithRetryReturnsTheLastErrorPastTheBudget(t *testing.T) {
 		calls++
 		return fmt.Errorf("attempt %d: %w", calls, errRenameBusy)
 	}
-	err := renameWithRetry(rename, isRenameBusy, testtime.Fixed(30*time.Millisecond), "a.tmp", "a.json")
+	err := withRetry(rename, isRenameBusy, testtime.Fixed(30*time.Millisecond), "a.tmp", "a.json")
 	if err == nil {
-		t.Fatal("renameWithRetry = nil, want the last retryable error once the budget is spent")
+		t.Fatal("withRetry = nil, want the last retryable error once the budget is spent")
 	}
 	if calls < 2 {
 		t.Fatalf("rename calls = %d, want the retryable error retried before the budget ran out", calls)
 	}
 	if want := fmt.Sprintf("attempt %d: %v", calls, errRenameBusy); err.Error() != want {
-		t.Errorf("renameWithRetry = %q, want the last attempt's error %q", err, want)
+		t.Errorf("withRetry = %q, want the last attempt's error %q", err, want)
 	}
 }
 
@@ -66,8 +66,8 @@ func TestRenameWithRetryReturnsANonRetryableErrorAtOnce(t *testing.T) {
 		calls++
 		return errFinal
 	}
-	if err := renameWithRetry(rename, isRenameBusy, testtime.Budget(2*time.Second), "a.tmp", "a.json"); !errors.Is(err, errFinal) {
-		t.Fatalf("renameWithRetry = %v, want %v", err, errFinal)
+	if err := withRetry(rename, isRenameBusy, testtime.Budget(2*time.Second), "a.tmp", "a.json"); !errors.Is(err, errFinal) {
+		t.Fatalf("withRetry = %v, want %v", err, errFinal)
 	}
 	if calls != 1 {
 		t.Errorf("rename calls = %d, want 1", calls)
