@@ -6,10 +6,12 @@
 # so the two calls below carry identical `name:arguments` bytes and sit in one Exchange — which is
 # what makes the guard fire, hand back its directive and re-stream the Turn.
 #
-# The third turn answers the directive rather than the prompt: the retry appends the superseded
-# assistant message and injects the correction as the request's LAST message, so `last_message`
-# matches the directive's own opening words (internal/floor/prompts/loop-header.txt). Answering it
-# with plain text is what lets the run finish instead of looping until the retry budget is spent.
+# The third turn answers the directive rather than the prompt: the repeat carried tool calls and no
+# text, so the retry appends no superseded assistant message and puts the correction on the
+# request's tail tool result as an engine note. That tool message is still the request's LAST
+# message, so the unanchored `last_message` matches the directive's own opening words
+# (internal/floor/prompts/loop-header.txt). Answering it with plain text is what lets the run finish
+# instead of looping until the retry budget is spent.
 model: identity-model
 turns:
     # Turn 1 — the read the user asked for. Nothing has been repeated yet, so no guard fires here.

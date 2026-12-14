@@ -75,20 +75,16 @@ turns:
       tool_calls:
         - name: docs__echo
           arguments: '{"text":"ping"}'
-    - when:
-        last_message: ^Echo through the docs server once more
-      repeat: true
-      tool_calls:
-        - name: docs__echo
-          arguments: '{"text":"still here"}'
     # Once the reconnect is refused the docs server is dropped, so `docs__echo` is no longer in the
     # menu the model is shown — and the tool-call repair Floor guard (on by default since v0.20.0,
     # ADR 0071) answers a call to a tool that is not in the menu by re-streaming the Turn with a
-    # correction rather than letting it reach the tool path. This model insists on the call; the
-    # guard's per-Turn retry bound then lets it through, and the dropped server's tool is refused as
-    # unknown, which is what this scenario is about.
+    # correction rather than letting it reach the tool path. The call opened the Exchange and carried
+    # no text, so the retry places that correction BEFORE the opening ask and its request still ends
+    # on this ask: this same repeating turn answers the retry too. This model insists on the call;
+    # the guard's per-Turn retry bound then lets it through, and the dropped server's tool is refused
+    # as unknown, which is what this scenario is about.
     - when:
-        last_message: ^Your previous tool call had errors
+        last_message: ^Echo through the docs server once more
       repeat: true
       tool_calls:
         - name: docs__echo
