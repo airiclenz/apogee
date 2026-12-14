@@ -3,6 +3,7 @@ title: Undo snapshot hashes the whole workspace with no size limit, so the first
 status: open
 type: bug
 priority: 1
+plan: 2026-12-14 - 01 - snapshot-size-bound-and-footer-server-click-plan.md
 created: 2026-12-14T08:19:08Z
 ---
 

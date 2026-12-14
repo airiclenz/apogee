@@ -4,6 +4,7 @@ status: open
 type: task
 priority: 3
 labels: [tui]
+plan: 2026-12-14 - 01 - snapshot-size-bound-and-footer-server-click-plan.md
 created: 2026-12-14T07:48:29Z
 ---
 
