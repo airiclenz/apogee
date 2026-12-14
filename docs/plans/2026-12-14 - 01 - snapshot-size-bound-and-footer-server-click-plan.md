@@ -125,7 +125,10 @@ NOTES (2026-12-14): internal/tui TestFoldEventCoversEveryEventVariant now fails 
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestHeadlessFormatJSONStreamsEveryEvent|TestManualListsEveryEventLineKind' ./cmd/apogee/`
 **Commit:** `feat(events): add the undo snapshot event`
 
-## 5. Every Driver renders the snapshot event
+## 5. Every Driver renders the snapshot event — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): consequential edit — internal/tui/fold_test.go: made necessary by item 4's SnapshotEvent, which TestFoldEventCoversEveryEventVariant requires a foldCases row for (added per the dispatch DECISION; the test passes).
+NOTES (2026-12-14): the TUI note is folded to one line with flattenField(stripEscapes(...)), not stripEscapes alone, so an escape-bearing file name with a newline stays one line as the item's Tests require; headless, daemon and record use sanitize.StripEscapesToLine. A phase with an empty Notice renders nothing in every sink.
 
 Depends on item 4.
 **What:** **Goal:** the snapshot event's `Notice()` reaches the user in every Driver: a dim note in the TUI transcript (never the red error line), a line in headless text narration, a daemon log line, and a note in the session record; JSON output already carries it (item 4).

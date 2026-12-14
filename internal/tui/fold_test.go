@@ -331,6 +331,15 @@ func foldCases() []foldCase {
 			wantEntries: 1,
 		},
 		{
+			name: "SnapshotEvent appends the snapshot note and moves nothing else",
+			// An undo snapshot report (a slow capture, its end, or the files it left out): one host
+			// note in the scrollback, at the run that emitted it (transcript.addSnapshot, pinned in
+			// transcript_test.go), worded by the event itself. No gauge, no phrase, no progress save,
+			// as a loading note.
+			event:       domain.SnapshotEvent{ToolCallID: "c1", Phase: domain.SnapshotCapturing, Bound: 64 << 20},
+			wantEntries: 1,
+		},
+		{
 			name: "UsageEvent at depth 0 moves the gauge and appends no entry",
 			// The top-level reading is the status line's: it lights the gauge and nothing in the
 			// scrollback. A sub-agent's reading (Depth > 0) appends no entry either — it lands ON

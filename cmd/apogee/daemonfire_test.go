@@ -1607,6 +1607,40 @@ func TestDaemonLoadingLineSaysTheWait(t *testing.T) {
 	}
 }
 
+// TestDaemonSnapshotLineSaysTheCapture pins the daemon log lines for a Firing's undo snapshot: the
+// `snapshot` verb, the schedule and each phase's own sentence, escape-stripped to one line because a
+// skipped sentence names workspace files — and the sink still forwards every event to the one it
+// wraps.
+func TestDaemonSnapshotLineSaysTheCapture(t *testing.T) {
+	const bound = 64 << 20
+	stamp := time.Date(2026, 12, 14, 3, 0, 0, 0, time.UTC)
+	logged := &bytes.Buffer{}
+	var forwarded []domain.Event
+	sink := daemonSwitchSink{
+		inner:    sinkFunc(func(e domain.Event) { forwarded = append(forwarded, e) }),
+		schedule: "nightly",
+		log:      &daemonLog{out: logged, now: func() time.Time { return stamp }},
+	}
+
+	sink.Emit(domain.SnapshotEvent{ToolCallID: "c1", Phase: domain.SnapshotCapturing, Bound: bound})
+	sink.Emit(domain.SnapshotEvent{ToolCallID: "c1", Phase: domain.SnapshotCaptured, Bound: bound, Took: 2500 * time.Millisecond})
+	sink.Emit(domain.SnapshotEvent{
+		ToolCallID: "c1", Phase: domain.SnapshotSkipped, Bound: bound,
+		Paths: []string{"big\x1b[2J\nfile.bin"},
+	})
+
+	prefix := stamp.Format(daemonTimeFormat) + " snapshot  nightly — "
+	want := prefix + "taking the undo snapshot of the workspace\n" +
+		prefix + "undo snapshot taken (2.5s)\n" +
+		prefix + "the undo snapshot leaves out 1 file over 64 MiB: big file.bin\n"
+	if got := logged.String(); got != want {
+		t.Errorf("the daemon log reads %q, want %q", got, want)
+	}
+	if len(forwarded) != 3 {
+		t.Errorf("the sink forwarded %d events, want all three", len(forwarded))
+	}
+}
+
 // A Firing whose skill roots hold a SKILL.md that failed to load names it on the daemon log, in
 // skills.FailedLines' words, once per project root and report text: a nightly schedule over a
 // broken file would otherwise write the same report into the journal every tick until it is fixed.

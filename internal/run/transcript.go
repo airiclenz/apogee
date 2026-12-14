@@ -120,6 +120,11 @@ func (f *transcriptFold) fold(e domain.Event) {
 		// run took as long as it did — the event's own sentence, every Driver's wording, escape-
 		// stripped to one line because it names the server.
 		f.appendText(session.EntryKindNote, sanitize.StripEscapesToLine(ev.Notice()), ev.EventBase)
+	case domain.SnapshotEvent:
+		// A note as well: the undo snapshot a mutating call waited on, or the files it left out over
+		// the bound and undo therefore cannot restore — the event's own sentence, every Driver's
+		// wording, escape-stripped to one line because the skipped sentence names workspace files.
+		f.appendText(session.EntryKindNote, sanitize.StripEscapesToLine(ev.Notice()), ev.EventBase)
 	}
 }
 

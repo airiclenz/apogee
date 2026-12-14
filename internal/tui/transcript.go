@@ -1554,6 +1554,8 @@ func (t *transcript) apply(e domain.Event) {
 		t.addMalformedChunks(e, runOf(e.EventBase))
 	case domain.UpstreamLoadingEvent:
 		t.addUpstreamLoading(e, runOf(e.EventBase))
+	case domain.SnapshotEvent:
+		t.addSnapshot(e, runOf(e.EventBase))
 	case domain.WorkflowPhaseEvent:
 		t.addWorkflowPhase(e)
 	case domain.SubAgentGroupEvent:
@@ -2818,6 +2820,32 @@ func (t *transcript) addUpstreamLoading(e domain.UpstreamLoadingEvent, run runRe
 	t.place(inRun(entry{
 		kind: entryNote,
 		text: stripEscapes(e.Notice()),
+	}, run))
+}
+
+// snapshotStopHint is what the TUI appends to the capturing sentence: the event's own Notice names
+// no key, since how a run is stopped is each Driver's to say, and in this one esc twice stops it.
+const snapshotStopHint = " — esc twice stops the run"
+
+// addSnapshot appends the host note for one undo snapshot report (domain.SnapshotEvent): a capture
+// still running, the capture finishing, or the files it left out over the bound. The sentence is
+// the event's own (Notice), so every Driver words the snapshot one way; the capturing note alone
+// gains snapshotStopHint, because a quiet screen before a mutating call is the moment the human
+// asks how to get out. Escape-stripped and folded to one line because the skipped sentence names
+// workspace file names, which are untrusted text. A phase with no sentence appends nothing.
+//
+// Placed at the run that emitted it, as addUpstreamLoading is: the pending call is that run's.
+func (t *transcript) addSnapshot(e domain.SnapshotEvent, run runRef) {
+	text := e.Notice()
+	if text == "" {
+		return
+	}
+	if e.Phase == domain.SnapshotCapturing {
+		text += snapshotStopHint
+	}
+	t.place(inRun(entry{
+		kind: entryNote,
+		text: flattenField(stripEscapes(text)),
 	}, run))
 }
 

@@ -4299,6 +4299,41 @@ func TestHeadlessPrintsTheUpstreamLoadingNotice(t *testing.T) {
 	}
 }
 
+// TestHeadlessPrintsTheSnapshotNotices pins the `--format text` lines for the undo snapshot: each
+// phase's own Notice sentence on STDERR, worded as the session record words it and naming no key,
+// a skipped workspace file name stripped of its escapes to one line, and nothing on stdout, where a
+// pipeline reads the answer.
+func TestHeadlessPrintsTheSnapshotNotices(t *testing.T) {
+	const bound = 64 << 20
+	stub := &stubRunner{emit: func(sink domain.EventSink) {
+		sink.Emit(domain.SnapshotEvent{ToolCallID: "c1", Phase: domain.SnapshotCapturing, Bound: bound})
+		sink.Emit(domain.SnapshotEvent{ToolCallID: "c1", Phase: domain.SnapshotCaptured, Bound: bound, Took: 2500 * time.Millisecond})
+		sink.Emit(domain.SnapshotEvent{
+			ToolCallID: "c1", Phase: domain.SnapshotSkipped, Bound: bound,
+			Paths: []string{"big\x1b[2J\nfile.bin"},
+		})
+	}}
+
+	out, errOut, err := headlessRun(t, stub, "explain this repo")
+	if err != nil {
+		t.Fatalf("headless: %v", err)
+	}
+
+	lines := strings.Split(errOut, "\n")
+	for _, want := range []string{
+		"taking the undo snapshot of the workspace",
+		"undo snapshot taken (2.5s)",
+		"the undo snapshot leaves out 1 file over 64 MiB: big file.bin",
+	} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("stderr carries no snapshot notice reading %q:\n%q", want, errOut)
+		}
+	}
+	if strings.Contains(out, "snapshot") {
+		t.Errorf("a notice reached stdout, where a pipeline reads the answer: %q", out)
+	}
+}
+
 // TestHeadlessPrintsTheRefClippedNotice pins the `--format text` line for a reference that entered
 // the conversation clipped to its bound: the event's own Notice sentence on STDERR, beside the
 // prune and malformed-chunk notices, and never on stdout, where a pipeline reads the answer. The

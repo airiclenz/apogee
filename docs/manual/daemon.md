@@ -244,6 +244,12 @@ A firing whose server is still loading its model waits the load out (see
 says so as each model call starts waiting: `loading   nightly-audit — workstation is still loading
 its model (HTTP 503) — waiting up to 10m`.
 
+A firing's file-changing tool call waits on the undo snapshot taken before it runs. When that
+snapshot takes more than a moment the log says so — `snapshot  nightly-audit — taking the undo
+snapshot of the workspace`, then `snapshot  nightly-audit — undo snapshot taken (3.2s)` — and a
+snapshot that leaves out files over 64 MiB names them once per session per file: `snapshot
+nightly-audit — the undo snapshot leaves out 1 file over 64 MiB: data/dump.sql`.
+
 ## Running the daemon as a service — `apogee daemon install`
 
 `apogee daemon install` writes the unit that makes this host run `apogee daemon` for

@@ -638,13 +638,14 @@ func (w *daemonWiring) serverFor(entry daemon.Entry) (config.ServerEntry, error)
 }
 
 // daemonSwitchSink is the daemon's one live narration of a Firing's Event stream: it logs one line
-// per [domain.UpstreamSwitchedEvent] (daemonSwitchLine) and one per [domain.UpstreamLoadingEvent]
-// (daemonLoadingLine), and forwards every Event, those included, to the sink it wraps (nil ⇒
+// per [domain.UpstreamSwitchedEvent] (daemonSwitchLine), one per [domain.UpstreamLoadingEvent]
+// (daemonLoadingLine) and one per [domain.SnapshotEvent] (daemonSnapshotLine), and forwards every Event, those included, to the sink it wraps (nil ⇒
 // nothing to forward to). Everything else a Firing has to say reaches the log after it lands, off
 // its Result; a switch is said as it happens because the run goes on, on another server, and a
 // supervisor reading the journal mid-run must not find the primary's name standing for a run that
 // left it. A wait on a loading server is said as it happens for the same supervisor: a Firing that
-// sits out a model load for minutes would otherwise read as a wedged one.
+// sits out a model load for minutes would otherwise read as a wedged one, and so would one waiting
+// on a slow undo snapshot; the files a snapshot left out are said because undo cannot restore them.
 type daemonSwitchSink struct {
 	inner    domain.EventSink
 	schedule string
@@ -660,6 +661,10 @@ func (s daemonSwitchSink) Emit(e domain.Event) {
 		s.log.line("%s", daemonSwitchLine(s.schedule, ev))
 	case domain.UpstreamLoadingEvent:
 		s.log.line("%s", daemonLoadingLine(s.schedule, ev))
+	case domain.SnapshotEvent:
+		if line := daemonSnapshotLine(s.schedule, ev); line != "" {
+			s.log.line("%s", line)
+		}
 	}
 	if s.inner != nil {
 		s.inner.Emit(e)
@@ -686,6 +691,18 @@ func daemonSwitchLine(schedule string, ev domain.UpstreamSwitchedEvent) string {
 // server.
 func daemonLoadingLine(schedule string, ev domain.UpstreamLoadingEvent) string {
 	return fmt.Sprintf("%-9s %s — %s", "loading", schedule, sanitize.StripEscapesToLine(ev.Notice()))
+}
+
+// daemonSnapshotLine is the log line for one undo snapshot report: the `snapshot` verb in the
+// lifecycle lines' column, the schedule it happened in, and the event's own sentence
+// (SnapshotEvent.Notice), escape-stripped to one line because the skipped sentence names workspace
+// file names. A phase with no sentence has no line: it returns "".
+func daemonSnapshotLine(schedule string, ev domain.SnapshotEvent) string {
+	notice := ev.Notice()
+	if notice == "" {
+		return ""
+	}
+	return fmt.Sprintf("%-9s %s — %s", "snapshot", schedule, sanitize.StripEscapesToLine(notice))
 }
 
 // daemonLogWriter is the daemon log seen as an [io.Writer], for the one caller that narrates

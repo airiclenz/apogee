@@ -3991,6 +3991,84 @@ func TestMalformedChunksNoteIsOneHostLineAtItsOwnRun(t *testing.T) {
 	})
 }
 
+// TestSnapshotNoteIsOneHostLineAtItsOwnRun pins what each undo snapshot report looks like in the
+// scrollback: one dim host note — never an error entry, the call went on — worded by the event
+// itself, with the capturing note alone naming how to stop the run, a skipped workspace file name
+// stripped of its escapes and folded to one line, and the note placed at the run that emitted it.
+func TestSnapshotNoteIsOneHostLineAtItsOwnRun(t *testing.T) {
+	t.Parallel()
+
+	const bound = 64 << 20
+
+	for _, tc := range []struct {
+		name  string
+		event domain.SnapshotEvent
+		want  string
+	}{
+		{
+			name:  "capturing names esc as the way out",
+			event: domain.SnapshotEvent{ToolCallID: "c1", Phase: domain.SnapshotCapturing, Bound: bound},
+			want:  "taking the undo snapshot of the workspace — esc twice stops the run",
+		},
+		{
+			name:  "captured says how long it took",
+			event: domain.SnapshotEvent{ToolCallID: "c1", Phase: domain.SnapshotCaptured, Bound: bound, Took: 2500 * time.Millisecond},
+			want:  "undo snapshot taken (2.5s)",
+		},
+		{
+			name:  "skipped names the files left out",
+			event: domain.SnapshotEvent{ToolCallID: "c1", Phase: domain.SnapshotSkipped, Bound: bound, Paths: []string{"data/big.bin"}},
+			want:  "the undo snapshot leaves out 1 file over 64 MiB: data/big.bin",
+		},
+		{
+			name: "a skipped file name is stripped to one line",
+			event: domain.SnapshotEvent{
+				ToolCallID: "c1", Phase: domain.SnapshotSkipped, Bound: bound,
+				Paths: []string{"big\x1b[2J\nfile.bin"},
+			},
+			want: "the undo snapshot leaves out 1 file over 64 MiB: big file.bin",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tr := &transcript{}
+
+			tr.apply(tc.event)
+
+			if len(tr.entries) != 1 {
+				t.Fatalf("transcript holds %d entries, want the note alone", len(tr.entries))
+			}
+			got := tr.entries[0]
+			if got.kind != entryNote || got.text != tc.want {
+				t.Errorf("snapshot fold = %v/%q, want an entryNote reading %q", got.kind, got.text, tc.want)
+			}
+		})
+	}
+
+	t.Run("a child's capture lands inside the delegate's run", func(t *testing.T) {
+		t.Parallel()
+		tr := &transcript{}
+		subAgentCall(tr, "s1", "edit the tests", 0)
+		subAgentStarted(tr, "s1", 1)
+
+		tr.apply(domain.SnapshotEvent{
+			EventBase:  domain.EventBase{Depth: 1, CallID: "s1"},
+			ToolCallID: "c2",
+			Phase:      domain.SnapshotCapturing,
+			Bound:      bound,
+		})
+
+		if len(tr.entries) != 2 {
+			t.Fatalf("transcript holds %d entries, want the head and the note", len(tr.entries))
+		}
+		got := tr.entries[1]
+		if got.kind != entryNote || got.depth != 1 || got.spawnCallID != "s1" {
+			t.Errorf("snapshot entry = %v at depth %d/spawn %q, want an entryNote inside s1's run at depth 1",
+				got.kind, got.depth, got.spawnCallID)
+		}
+	})
+}
+
 // TestPruneNoteIsOneHostLineAtItsOwnRun pins what a pruning pass looks like in the scrollback: one
 // dim host note wording the engine's two counts verbatim, placed at the run that emitted it.
 //

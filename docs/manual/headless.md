@@ -152,7 +152,13 @@ run to one of its entry's
 once, however many agents shared that server. A model call that finds its server still loading
 its model, and waits the load out, prints
 `<server> is still loading its model (HTTP 503) — waiting up to 10m` (`this server …` where no
-`servers:` entry names it) once, as the wait starts, at every depth.
+`servers:` entry names it) once, as the wait starts, at every depth. A file-changing tool call
+whose [undo snapshot](commands.md#undoing-the-agents-file-writes--undo-and-redo) takes more than
+a moment prints `taking the undo snapshot of the workspace` while it waits and
+`undo snapshot taken (<time>)` once it is done, and a snapshot that leaves out files too large to
+keep a copy of names them, once per session per file:
+`the undo snapshot leaves out N files over 64 MiB: <the first five, sorted> and M more`. These
+print at every depth too.
 None of this is the run's outcome: the block described next is still composed after
 the run, from what it reported, in the wording and order it has always had.
 

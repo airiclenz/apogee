@@ -2,6 +2,7 @@ package run
 
 import (
 	"testing"
+	"time"
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/session"
@@ -95,6 +96,55 @@ func TestTranscriptFoldRecordsAnUpstreamLoadingNote(t *testing.T) {
 	if entries[0].Kind != session.EntryKindNote || entries[0].Text != want {
 		t.Errorf("loading entry = %s/%q, want %s reading %q",
 			entries[0].Kind, entries[0].Text, session.EntryKindNote, want)
+	}
+}
+
+// TestTranscriptFoldRecordsASnapshotNote pins the entry each undo snapshot report leaves in a
+// record: a NOTE — the call went on — worded by the event itself (SnapshotEvent.Notice), with no key
+// named, and a skipped workspace file name stripped of its escapes to one line.
+func TestTranscriptFoldRecordsASnapshotNote(t *testing.T) {
+	t.Parallel()
+
+	const bound = 64 << 20
+	for _, tc := range []struct {
+		name  string
+		event domain.SnapshotEvent
+		want  string
+	}{
+		{
+			name:  "capturing",
+			event: domain.SnapshotEvent{ToolCallID: "c1", Phase: domain.SnapshotCapturing, Bound: bound},
+			want:  "taking the undo snapshot of the workspace",
+		},
+		{
+			name:  "captured",
+			event: domain.SnapshotEvent{ToolCallID: "c1", Phase: domain.SnapshotCaptured, Bound: bound, Took: 2500 * time.Millisecond},
+			want:  "undo snapshot taken (2.5s)",
+		},
+		{
+			name: "skipped, an escape-bearing name stripped to one line",
+			event: domain.SnapshotEvent{
+				ToolCallID: "c1", Phase: domain.SnapshotSkipped, Bound: bound,
+				Paths: []string{"big\x1b[2J\nfile.bin"},
+			},
+			want: "the undo snapshot leaves out 1 file over 64 MiB: big file.bin",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newTranscriptFold("")
+
+			f.fold(tc.event)
+
+			entries := f.entries
+			if len(entries) != 1 {
+				t.Fatalf("the fold wrote %d entries, want the snapshot note alone: %+v", len(entries), entries)
+			}
+			if entries[0].Kind != session.EntryKindNote || entries[0].Text != tc.want {
+				t.Errorf("snapshot entry = %s/%q, want %s reading %q",
+					entries[0].Kind, entries[0].Text, session.EntryKindNote, tc.want)
+			}
+		})
 	}
 }
 
