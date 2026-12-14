@@ -733,7 +733,7 @@ func writeSparse(t *testing.T, root, relative string, size int64) {
 func zeroBlobID(t *testing.T, size int64) string {
 	t.Helper()
 	hash := sha1.New()
-	fmt.Fprintf(hash, "blob %d\x00", size)
+	_, _ = fmt.Fprintf(hash, "blob %d\x00", size)
 	if _, err := io.CopyN(hash, zeroReader{}, size); err != nil {
 		t.Fatal(err)
 	}
