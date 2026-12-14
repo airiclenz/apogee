@@ -2412,8 +2412,13 @@ variable). With it on, apogee images your workspace around each exchange in a sm
 of that session's own under `<home>/snapshots/` — the apogee home being the one `--config` or
 `APOGEE_CONFIG` chooses (default `~/.apogee`) — so `/undo` survives a relaunch and takes back
 every write the exchange made — including the ones apogee never routed itself, such as a command
-`terminal` ran or a file an MCP server wrote. Nothing is ever written inside your workspace, and
-your own repository, index and branches are neither read nor written.
+`terminal` ran or a file an MCP server wrote. A file over 64 MiB is left out of the image rather
+than copied, and named in a note the first time it is left out each session; `/undo` cannot put it
+back, nor a file that crossed that bound in either direction during the exchange. An image still
+being taken after about two seconds says so in a note, and the git temporary files an image cut
+short leaves are removed. Nothing is ever written inside your workspace, and your own repository,
+index and branches are neither read nor written. What the image leaves out, and the notes, are on
+the [`/undo` page](commands.md#undoing-the-agents-file-writes--undo-and-redo).
 
 The store needs `git` on your PATH. Where git is missing, `undo-snapshots: false` behaves exactly
 the same way — apogee keeps the in-memory record of its own writes that it has always kept, `/undo`
@@ -4154,7 +4159,8 @@ from before is simply an id this process does not know (`no console 3 (open cons
 `/clear` — and its `/new` alias — closes every open Console along with the history that named them,
 quitting apogee closes them, and the Consoles a sub-agent opened close when its delegation ends.
 What a Console wrote into your *workspace* is inside `/undo`'s reach like any other write, since
-the exchange's snapshots image the tree however it changed. What it did anywhere else is not — a
+the exchange's snapshots image the tree however it changed — less the residue every write shares,
+such as a file over 64 MiB, which the snapshots leave out. What it did anywhere else is not — a
 Console that dropped your database table dropped it for real.
 
 **Four at a time.** One agent session — the main agent together with the sub-agents it starts —

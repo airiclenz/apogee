@@ -18,8 +18,9 @@ const WriteFileToolName = "write_file"
 
 // overCapJournalNote is the tail write_file's result carries when the file it overwrote was over
 // security.SafeReadFileCapped's bound under a recording journal: the capped capture kept no copy
-// (writeTarget.writeCapped), and the sentence stays true whether or not workspace snapshots run.
-const overCapJournalNote = "; the previous content is over 64 MiB, so the write journal kept no copy of it — /undo can restore it only from the workspace snapshot"
+// (writeTarget.writeCapped). The workspace snapshot leaves out a file over the same bound
+// (snapshot.Store.Capture), so the sentence stays true whether or not workspace snapshots run.
+const overCapJournalNote = "; the previous content is over 64 MiB, so neither the write journal nor the workspace snapshot kept a copy of it — /undo cannot restore it"
 
 var writeFileSpec = toolSpec{
 	name:        WriteFileToolName,

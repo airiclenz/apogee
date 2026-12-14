@@ -234,8 +234,8 @@ The full tour is in [the manual](docs/manual/README.md).
   (see [SECURITY.md](SECURITY.md) for the exceptions).
 - **`/undo` and `/redo`** — put back everything an exchange changed, one exchange at a
   time, with a preview first. apogee snapshots the workspace, so a shell command's writes
-  are undoable too, and the history survives a restart: `apogee undo <session-id>`
-  reverts an unattended run.
+  are undoable too (a file over 64 MiB is left out, and named), and the history survives a
+  restart: `apogee undo <session-id>` reverts an unattended run.
 
 ### The terminal UI
 

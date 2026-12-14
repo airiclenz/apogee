@@ -753,12 +753,24 @@ apogee images your workspace into a small object database of that session's own 
 (default `~/.apogee`) — and the revert reaches every path those two images disagree on.
 So a file a `terminal` command wrote, what a `python_exec` script left behind, the
 working-tree changes a git checkout made and a write by an MCP server are all inside
-`/undo`'s reach, alongside the writes apogee's own file tools make. Three kinds of change
+`/undo`'s reach, alongside the writes apogee's own file tools make. Four kinds of change
 are the residue: paths your workspace's own `.gitignore` excludes and anything else git's
-own `add` will not take (a nested repository, a path a filter driver rewrites); a write
-outside the workspace that you approved, which stays covered only for the run that made
-it; and everything that never was a file — a `terminal` command that dropped a database
-table dropped it for real, and no revert here brings it back.
+own `add` will not take (a nested repository, a path a filter driver rewrites); a file over
+64 MiB, which the image leaves out rather than copy — and a file that grows past 64 MiB, or
+shrinks below it, during an exchange is not reverted either, since one of the two images
+lacks it; a write outside the workspace that you approved, which stays covered only for the
+run that made it; and everything that never was a file — a `terminal` command that dropped a
+database table dropped it for real, and no revert here brings it back.
+
+**A file over 64 MiB is named, once.** The image leaves out every regular file larger than
+64 MiB — the same bound at which apogee's edit tools refuse a file — so a workspace holding a disk
+image or a database dump costs the store nothing for it. The first time an image leaves a file
+out, apogee says so in a note: `the undo snapshot leaves out 2 files over 64 MiB: data/dump.sql,
+vm/disk.img`, the first five sorted and the rest counted (`and 3 more`). Each path is named once
+per session, so the same files are not listed again before every write; a file that only crosses
+the bound later is named when it does. `/undo` cannot put such a file back, unless a `delete_file`,
+`move_file` or `copy_file` call removed or replaced it: those keep their own copy of what they
+take away.
 
 **It survives a relaunch.** The images and the small index beside them live on disk under
 the session's own id, so a session you resume can still put back what an earlier process
@@ -771,11 +783,23 @@ session against a different tree and apogee loads none of it and says so.
 or on a host with no `git` on its PATH, apogee keeps the record of its own file tools'
 writes that it has always kept — this process's alone, held in memory — and `/undo` still
 works on those. One write is left out of that record: when `write_file` overwrites a file over
-64 MiB, it keeps no copy of the old content and its result says so, so only the store's image
-can put that file back. When there is nothing to take back it names the reason in the same breath,
+64 MiB, it keeps no copy of the old content and its result says so — and since the store's image
+leaves out a file that large too, `/undo` cannot put that file back with or without the store.
+When there is nothing to take back it names the reason in the same breath,
 so the narrower answer never reads as a broken one. If an image cannot be taken — a wedged or very
 slow git — apogee warns once for that exchange and tries again at the next, rather than retrying
 before every write.
+
+**A slow image says so.** A file-changing tool call waits for the image taken before it runs.
+When that image is still being taken after about two seconds — a delay before anything is said,
+never a time limit — a note appears in the transcript: `taking the undo snapshot of the workspace —
+esc twice stops the run`, then `undo snapshot taken (4.2s)` once it is done, so a large or slow
+workspace reads as a snapshot in progress rather than a hung tool call. Stopping the run there
+(`esc` twice) ends the wait and the call does not run; no undo error is reported for it. An image
+cut short leaves git temporary files in the store, and apogee removes them rather than let them
+pile up: the stopped image clears its own, the next image of that session clears any left before
+it starts, and every start of apogee removes, from every session's store, any older than an hour
+and a half.
 
 The image that closes an exchange is taken when the exchange ends, and apogee waits for git as long
 as the snapshot store allows — a slow box gets a slow snapshot, not a lost one. Cancelling the run

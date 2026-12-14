@@ -43,7 +43,9 @@ func TestWriteFile_OverwritesAnOverCapFileWithoutJournallingIt(t *testing.T) {
 	if step, ok := journal.Preview(); ok {
 		t.Errorf("the over-cap overwrite was journalled: %+v", step.Changes)
 	}
-	if want := "wrote 6 bytes to huge.txt" + overCapJournalNote; result.Content != want {
+	// The sentence is pinned as a literal, never through overCapJournalNote, so a reworded note
+	// fails here: the model must read that no copy exists anywhere and /undo cannot restore it.
+	if want := "wrote 6 bytes to huge.txt; the previous content is over 64 MiB, so neither the write journal nor the workspace snapshot kept a copy of it — /undo cannot restore it"; result.Content != want {
 		t.Errorf("content = %q, want %q", result.Content, want)
 	}
 	if want := []string{"small"}; !slices.Equal(onlyRegion(t, result).Inserted, want) {

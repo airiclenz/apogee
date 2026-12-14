@@ -178,7 +178,12 @@ Depends on items 5 and 6.
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestE2EUndoSnapshot' ./internal/tui/`
 **Commit:** `test(e2e): drive a slow undo snapshot and an over-bound file`
 
-## 8. Wording, docs and decision records for the snapshot bound
+## 8. Wording, docs and decision records for the snapshot bound — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): consequential edit — .capcom/knowledge/decisions/adr-0051.md: made necessary by the dated blockquotes added to adr-0051-amend-1128 (the record's Status line names them; its reading-order list already names adr-0051-amend-1128).
+NOTES (2026-12-14): adr-0051-amend-1128 gets two dated blockquotes, not one: under the paragraph quoting the old note and under the closing sentence "the workspace snapshot (ADR 0074) is the only cover left", which the bound also made false.
+NOTES (2026-12-14): carry-over call on internal/snapshot/doc.go's "whole-tree image" (lines 2 and 6): left unchanged — it names the image's shape (one tree object per capture, against the per-file funnel journal and its dedupe), the same doc's capture paragraph states the size residue explicitly, and the image was already never literally every file (.gitignore residue), so it does not mislead.
+NOTES (2026-12-14): commands.md's paragraph heading "It covers the whole workspace, not just apogee's own writes" and the /undo table row's "every write to your workspace" are left as written: both contrast the snapshot with the funnel, and the residue paragraph under the heading now lists the size bound.
 
 Depends on items 1–6.
 **Closes:** snapshot-unbounded-workspace
