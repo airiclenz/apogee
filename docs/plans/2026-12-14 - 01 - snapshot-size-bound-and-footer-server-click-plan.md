@@ -225,7 +225,7 @@ Depends on item 9.
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestE2EFooterServer' ./cmd/apogee/`
 **Commit:** `test(e2e): drive the footer host click`
 
-## 11. Docs name the clickable host segment
+## 11. Docs name the clickable host segment — ✅ DONE (2026-12-14)
 
 Depends on item 9.
 **Closes:** footer-server-click

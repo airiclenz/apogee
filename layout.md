@@ -195,7 +195,7 @@ and whether the click is spent on closing it:
 | `/sessions` browser, `/model` \| `/server` picker | dismisses the pane, and the click is spent on that — these two are modal |
 | `/workflows` view | dismisses the pane, and the click is spent on that — it is modal; while a recipe is being named (the `^s` name row is up) every click, inside the box or out, is claimed and ignored, and the pane and the name typed so far stay |
 | `/` \| `@` dropdown | dismisses the menu, and the click still lands where it was aimed — the menu decides nothing, and the next keystroke re-derives it |
-| approval prompt, ask prompt | leaves the question standing and is not the pane's at all: it seats the caret and starts a transcript drag exactly as it would with no prompt up, and on the footer it meets the controls' own gates (below, "The footer's click gates"): the mode marker opens nothing while a decision is pending, the git segment notes that git actions wait for the Turn to end and the model segment that switching model waits until apogee is idle |
+| approval prompt, ask prompt | leaves the question standing and is not the pane's at all: it seats the caret and starts a transcript drag exactly as it would with no prompt up, and on the footer it meets the controls' own gates (below, "The footer's click gates"): the mode marker opens nothing while a decision is pending, the git segment notes that git actions wait for the Turn to end, the model segment that switching model waits until apogee is idle and the host segment that switching server waits until apogee is idle |
 
 The last row is why the two decision panes are *soft*-modal to the pointer as they already are to
 the wheel: the prompt stays live under an ask question, and a pane that swallowed every outside
@@ -212,7 +212,7 @@ chain's own order — so the pointer never promises a click the frame would refu
 | Under the pointer | Shape |
 | --- | --- |
 | the input box's text rows while the box is editable; the open `/settings` field's text | `text` (I-beam) |
-| a row a pane's click acts on — a `/settings` key, a session, a picker or `/workflows` row, an approval or ask choice, a `/` \| `@` entry; the footer's mode marker, its git segment and its model segment, wherever the footer's click gates let a click there act; a transcript block that hides something, anywhere on it | `pointer` (hand) |
+| a row a pane's click acts on — a `/settings` key, a session, a picker or `/workflows` row, an approval or ask choice, a `/` \| `@` entry; the footer's mode marker, its git segment, its model segment and its host segment, wherever the footer's click gates let a click there act; a transcript block that hides something, anywhere on it | `pointer` (hand) |
 | any other transcript line — it is drag-selectable | `text` (I-beam) |
 | a pane's chrome and prose, the inside of a report, the outside of a modal list (where a click only dismisses it), and everywhere else, the transcript's rows past its content included | `default` (arrow) |
 
@@ -2148,8 +2148,15 @@ launcher is wired, else the models the server advertises, or notes what `/model`
 It answers on the footer's click gates (below, "The footer's click gates"): while apogee is busy —
 a Turn running, a git action, a `/bg` launch — or a decision is pending, the click opens nothing and
 notes `switching model waits until apogee is idle`, and with a profile load in flight it names that
-load. Two segments that are not about the upstream can follow the workdir: the workspace's git
-state and the session's spend (both below).
+load. The host segment is the fourth click target: a click anywhere on it opens what bare
+`/server` opens, the switch server picker, and it is a target exactly where `/server` would open
+that picker — a host that can switch servers and at least one configured `servers:` entry, the one
+this session is on included. Where `/server` would only note that there is nothing to switch to —
+the unlisted `--endpoint` start, a config with no `servers:` block — the host is no target: a
+click there names nothing and the pointer stays an arrow. Like `/server` the switch is idle-only,
+so on the same gates as the model segment a busy click opens nothing and notes `switching server
+waits until apogee is idle`. Two segments that are not about the upstream can follow the workdir:
+the workspace's git state and the session's spend (both below).
 
 **While you watch.** A read-only watch keeps naming your own host, model and effort, the binding
 of the session you parked and that `esc` returns you to. The workdir and the git state become the
@@ -2269,13 +2276,13 @@ the same ladder `⇧⇥` walks, taking the rung it lands on through the same sea
 a picker and never a cycle, because a pointer that advances one rung per click hides the rungs it
 skipped. The confinement word is along for the ride rather than a second control: it is a fact ABOUT
 the mode, so a click on it says exactly what a click on the glyph says. When it answers is
-stated once for all three controls (below, "The footer's click gates"); `⇧⇥` stays the every-state route. And in the one case below where the window is too narrow to seat the marker whole
+stated once for all four controls (below, "The footer's click gates"); `⇧⇥` stays the every-state route. And in the one case below where the window is too narrow to seat the marker whole
 — narrower than the ordinary narrow window, which now keeps it rather than the segments beside it —
 nothing is drawn and a click on the footer names nothing.
 
-**The footer's click gates.** The mode marker, the git segment and the model segment are rows of
-one table of controls (`internal/tui/footercontrols.go`), which the click and the pointer shape both
-read, so when each answers is stated once, here. All three share one gate: none answers in the
+**The footer's click gates.** The mode marker, the git segment, the model segment and the host
+segment are rows of one table of controls (`internal/tui/footercontrols.go`), which the click and
+the pointer shape both read, so when each answers is stated once, here. All four share one gate: none answers in the
 errored state, nor while a modal surface owns input — a picker already open, the `/sessions`
 browser, the `/workflows` view or the `/settings` pane — since a surface opened from under a higher
 modal rung is one the human can neither answer nor close; there a click on the footer names nothing
@@ -2283,11 +2290,14 @@ and the pointer stays an arrow. The approval and ask prompts are not such a surf
 footer to each control's own answer. Past the shared gate the controls part. The **mode marker**
 needs a live state — idle or a Turn running — because the picker it opens can hold the keyboard
 only there: with a decision pending (an approval or an ask) a click on it opens nothing and the
-pointer stays an arrow. The **git** and **model** segments answer in every state the shared gate
-admits: a click drives `/git` or bare `/model` through the path a typed line takes, so it meets the
-command's own gates and says what the command would say, and while a Turn runs or a decision is
-pending it opens nothing and notes `git actions wait for the Turn to end` or `switching model waits
-until apogee is idle` — a click is never queued for the next idle the way a typed line is. During a
+pointer stays an arrow. The **git**, **model** and **host** segments answer in every state the
+shared gate admits: a click drives `/git`, bare `/model` or bare `/server` through the path a typed
+line takes, so it meets the command's own gates and says what the command would say, and while a
+Turn runs or a decision is pending it opens nothing and notes `git actions wait for the Turn to
+end`, `switching model waits until apogee is idle` or `switching server waits until apogee is
+idle` — a click is never queued for the next idle the way a typed line is. The host segment alone
+has a condition of its own: it is a control only where bare `/server` would open its picker (above,
+"What it carries"), and elsewhere it is plain text. During a
 watch every control opens nothing: a click raises the watch's `read-only — you are watching this
 session; esc goes back` flash.
 

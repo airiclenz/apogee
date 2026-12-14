@@ -66,7 +66,7 @@ Every command, what it does, and whether it runs while the model is working:
 | `/fork` | Branch a new session from one of this session's prompts — a picker lists them, ⏎ keeps the history through the chosen one and switches to the new session (the one you were in stays saved, and the browser tags the fork with its parent). With a background workflow running it asks `stop running workflows? (y/n)` first, as `/clear` does | ⧖ |
 | `/rename` | Rename this session — `/rename <name>` sets it, bare `/rename` asks the model for one | ⧖ |
 | `/model` | Switch model — the Launch profiles [llama-launcher](configuration.md#local-servers--llama-launcher) defines when one is configured, what this server serves when not; picker, or `/model <name>`; a click on the footer's model segment opens the same picker | ⧖ |
-| `/server` | Move this session to another server you configured — picker, or `/server <name>`; each picker row ends on how fast that server has been answering, `· ttft 1.8s · 42 tok/s · 2/20 failed`, or `· no data` under five attempts — see [the picker summary](configuration.md#how-fast-each-server-answers--the-picker-summary) (`server-stats: off` drops it) | ⧖ |
+| `/server` | Move this session to another server you configured — picker, or `/server <name>`; each picker row ends on how fast that server has been answering, `· ttft 1.8s · 42 tok/s · 2/20 failed`, or `· no data` under five attempts — see [the picker summary](configuration.md#how-fast-each-server-answers--the-picker-summary) (`server-stats: off` drops it); a click on the footer's host opens the same picker | ⧖ |
 | `/sub-agents-server` | Pick the `servers:` entry this session's delegations run on — picker, or `/sub-agents-server <name>`; the choice is recorded and the next delegation goes there. Each row names that entry's endpoint and, where it has one, its `description:`, then the same [speed summary](configuration.md#how-fast-each-server-answers--the-picker-summary) `/server` shows. The picker's last row is `auto`, and taking it — or `/sub-agents-server auto` — clears the recorded key and runs delegations on this session's own server — see [configuration](configuration.md#the-servers-you-run-models-on) | ✅ |
 | `/unload-model` | Free the model of the server this session is on — see [configuration](configuration.md#local-servers--llama-launcher) | ⧖ |
 | `/stop-server` | Stop the server this session is on — see [configuration](configuration.md#local-servers--llama-launcher) | ⧖ |
@@ -196,19 +196,23 @@ draft rather than the transcript. Clicking the mode
 marker in the footer — the glyph, the word, and on Auto its blast-radius word, all one
 target — opens a picker listing the four rungs, so you can name the one you want instead
 of cycling to it; the picker takes the rung through exactly the path `⇧⇥` does. The
-footer's git segment and its model segment are the other click targets there: clicking the
-git segment opens the [git actions](#git-actions--git-and-the-footers-git-segment) picker, as
-`/git` does, and clicking the model segment opens what bare `/model` opens. None of the three
+footer's git segment, its model segment and its host segment are the other click targets
+there: clicking the git segment opens the
+[git actions](#git-actions--git-and-the-footers-git-segment) picker, as `/git` does, clicking
+the model segment opens what bare `/model` opens, and clicking the host opens what bare
+`/server` opens — the host is clickable only where `/server` would open its picker, so with no
+`servers:` configured (an `--endpoint` start, say) it is plain text. None of the four
 answers a click while another picker, the `/sessions` browser, the `/workflows` view or the
 `/settings` screen is up, or while a run's error waits for `⏎` to dismiss it, and while you are
 watching another session every one of them opens nothing and flashes
 `read-only — you are watching this session; esc goes back`. Past that, the mode marker
 answers only when its picker could actually be answered: at idle or mid-run, but not while a
 call is awaiting approval or a question from the model is up — and `⇧⇥` stays the route that
-works in every state. The git and model segments do answer there, with a note instead of a
-picker: while a run is under way or a call awaits approval or a question is up, the git click
-notes `git actions wait for the Turn to end` and the model click notes `switching model waits
-until apogee is idle` (a switch of model also waits out a git action or a `/bg` launch). While
+works in every state. The git, model and host segments do answer there, with a note instead
+of a picker: while a run is under way or a call awaits approval or a question is up, the git
+click notes `git actions wait for the Turn to end`, the model click notes `switching model waits
+until apogee is idle` and the host click notes `switching server waits until apogee is idle` (a
+switch of model or server also waits out a git action or a `/bg` launch). While
 a launcher command is still restarting the server — `/model <profile>`, `/unload-model` or
 `/stop-server` — the model click opens nothing either and names that command instead
 (`profile load in flight — <profile>`).
