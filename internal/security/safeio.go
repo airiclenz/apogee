@@ -40,7 +40,7 @@ import (
 // ever materialised even if the file grows mid-call. SafeReadFile remains UNBOUNDED by
 // contract (its callers — the undo journal's capture, read-back and readCurrent — must cover
 // a file however large it is); SafeReadFileCapped is its bounded alternative, the same read
-// under maxSafeReadBytes for a tool that hands the bytes to a model — and for write_file's
+// under MaxSafeReadBytes for a tool that hands the bytes to a model — and for write_file's
 // undo capture, the one journal read that is capped, since a whole-file overwrite needs no
 // copy of what it replaces — and any other bound is the caller's own through SafeOpen. A bound decided from a SEPARATE stat call is no defence
 // against an adversary who can rename inside the workspace: the stat-first pattern this
@@ -271,10 +271,11 @@ func SafeReadFile(root, input string) ([]byte, error) {
 	return readRegularFile(root, input, unboundedRead)
 }
 
-// maxSafeReadBytes is SafeReadFileCapped's bound: 64 MiB, far past any source file a model
+// MaxSafeReadBytes is SafeReadFileCapped's bound: 64 MiB, far past any source file a model
 // edits or a toolchain diagnoses, and small enough that a planted multi-gigabyte file cannot
-// make one tool call exhaust a small box's memory.
-const maxSafeReadBytes int64 = 64 << 20
+// make one tool call exhaust a small box's memory. It is also the undo snapshot store's bound
+// (internal/snapshot): one number for "apogee keeps no copy of a file this large".
+const MaxSafeReadBytes int64 = 64 << 20
 
 // unboundedRead is readRegularFile's "no bound" limit — SafeReadFile's contract.
 const unboundedRead int64 = -1
@@ -286,7 +287,7 @@ const unboundedRead int64 = -1
 var ErrTooLarge = errors.New("file too large")
 
 // SafeReadFileCapped is SafeReadFile with a size bound: the same fenced, non-blocking,
-// regular-file-only read, refusing a file over maxSafeReadBytes with an error wrapping
+// regular-file-only read, refusing a file over MaxSafeReadBytes with an error wrapping
 // ErrTooLarge. The bound is decided from an fstat of the descriptor the bytes are read through
 // and enforced again by the read itself (cap+1 through an io.LimitReader), so a file that grows
 // past the bound mid-call is refused too and no more than cap+1 bytes are ever held. It serves
@@ -296,7 +297,7 @@ var ErrTooLarge = errors.New("file too large")
 // journal read — the edit tools' and delete/move/copy's capture, the read-back, readCurrent —
 // stays on SafeReadFile, which must cover a large file whole.
 func SafeReadFileCapped(root, input string) ([]byte, error) {
-	return readRegularFile(root, input, maxSafeReadBytes)
+	return readRegularFile(root, input, MaxSafeReadBytes)
 }
 
 // readRegularFile is the one read both SafeReadFile and SafeReadFileCapped are: SafeOpen's

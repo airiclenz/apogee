@@ -17,16 +17,18 @@
 // branches and reflog are neither read nor written. [Open] refuses a store directory that
 // would sit inside the workspace, so that invariant cannot be lost by a bad caller.
 //
-// What a capture covers, and what it does not. [Store.Capture] stages the whole work-tree and
-// returns the tree id, so it covers every write however it arrived — subprocess, MCP,
+// What a capture covers, and what it does not. [Store.Capture] stages the work-tree and returns
+// the tree id, so it covers every write however it arrived — subprocess, MCP,
 // embedder-registered tool — which is exactly the coverage the funnel journal cannot have.
-// Its boundary is git's own add pipeline (ADR 0074 decision 12): a path the workspace's own
-// .gitignore excludes, a nested repository git will not descend into, a path a filter driver
-// rewrites, and a path git cannot read at that moment. That residue is a rule rather than a
-// list, and the funnel's pre-image stays authoritative for every path in it: a path a capture
-// could not read — including a directory git could not open, which its add only warns about and
-// still exits zero — is recorded beside the objects and [Store.Diff] leaves it out, so an
-// absence that only means "unreadable" never reads as a creation a revert would delete. The
+// Its boundary is git's own add pipeline (ADR 0074 decision 12) plus one size bound: a path the
+// workspace's own .gitignore excludes, a nested repository git will not descend into, a path a
+// filter driver rewrites, a path git cannot read at that moment, and a regular file over
+// security.MaxSafeReadBytes (64 MiB), which apogee keeps no copy of. That residue is a rule
+// rather than a list, and the funnel's pre-image stays authoritative for every path in it: a
+// path a capture could not read — including a directory git could not open, which its add only
+// warns about and still exits zero — or skipped for its size is recorded beside the objects and
+// [Store.Diff] leaves it out, so an absence that only means "unread" never reads as a creation
+// a revert would delete. The
 // operator's global core.excludesFile is deliberately disabled during a capture (decision 11)
 // so what undo covers is a property of the workspace the human can see, not of a dotfile in
 // their home directory.

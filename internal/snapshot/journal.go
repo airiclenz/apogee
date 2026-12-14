@@ -162,8 +162,11 @@ func storedWorkspace(path string) (string, error) {
 // this store minted and each of the Store's own calls validates what it is given.
 type journalSource struct{ store *Store }
 
+// Capture takes one image through the store. The paths the store left out for their size are
+// already recorded beside the tree, so every diff the journal takes leaves them out; the
+// journal does not name them yet, so they stop here.
 func (s journalSource) Capture(ctx context.Context) (string, error) {
-	tree, err := s.store.Capture(ctx)
+	tree, _, err := s.store.Capture(ctx)
 	return tree.String(), err
 }
 

@@ -696,13 +696,13 @@ func writeSparseFile(t *testing.T, root, name string, size int64) {
 	}
 }
 
-// TestSafeReadFileCapped_RefusesAnOverCapFile pins the bound: one byte over maxSafeReadBytes is
+// TestSafeReadFileCapped_RefusesAnOverCapFile pins the bound: one byte over MaxSafeReadBytes is
 // refused with ErrTooLarge in the read tools' own wording, and no bytes come back.
 func TestSafeReadFileCapped_RefusesAnOverCapFile(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	size := maxSafeReadBytes + 1
+	size := MaxSafeReadBytes + 1
 	writeSparseFile(t, root, "huge.bin", size)
 
 	got, err := SafeReadFileCapped(root, "huge.bin")
@@ -713,25 +713,25 @@ func TestSafeReadFileCapped_RefusesAnOverCapFile(t *testing.T) {
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("SafeReadFileCapped(over cap) err = %v, want ErrTooLarge", err)
 	}
-	want := fmt.Sprintf("file too large: %d bytes (max %d)", size, maxSafeReadBytes)
+	want := fmt.Sprintf("file too large: %d bytes (max %d)", size, MaxSafeReadBytes)
 	if err.Error() != want {
 		t.Errorf("error text = %q, want %q", err.Error(), want)
 	}
 }
 
 // TestSafeReadFileCapped_ReadsAFileAtTheCap is the bound's positive edge: a file of exactly
-// maxSafeReadBytes is read whole.
+// MaxSafeReadBytes is read whole.
 func TestSafeReadFileCapped_ReadsAFileAtTheCap(t *testing.T) {
 	root := t.TempDir()
-	writeSparseFile(t, root, "edge.bin", maxSafeReadBytes)
+	writeSparseFile(t, root, "edge.bin", MaxSafeReadBytes)
 
 	got, err := SafeReadFileCapped(root, "edge.bin")
 
 	if err != nil {
 		t.Fatalf("SafeReadFileCapped(at cap): %v", err)
 	}
-	if int64(len(got)) != maxSafeReadBytes {
-		t.Errorf("read %d bytes, want %d", len(got), maxSafeReadBytes)
+	if int64(len(got)) != MaxSafeReadBytes {
+		t.Errorf("read %d bytes, want %d", len(got), MaxSafeReadBytes)
 	}
 }
 
@@ -739,7 +739,7 @@ func TestSafeReadFileCapped_ReadsAFileAtTheCap(t *testing.T) {
 // journal's reads go through SafeReadFile and must cover a file over the cap whole.
 func TestSafeReadFile_HasNoSizeRefusal(t *testing.T) {
 	root := t.TempDir()
-	size := maxSafeReadBytes + 1
+	size := MaxSafeReadBytes + 1
 	writeSparseFile(t, root, "huge.bin", size)
 
 	got, err := SafeReadFile(root, "huge.bin")

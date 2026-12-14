@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/apogee/internal/gitexec"
+	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/subprocess"
 )
 
@@ -205,8 +206,21 @@ func Remove(dir string) error {
 	return nil
 }
 
-// Capture stages the whole work-tree into the private index and returns the id of the tree
-// that results — one complete image of the workspace as it stands.
+// Capture stages the work-tree into the private index and returns the id of the tree that
+// results — an image of the workspace as it stands, less its residue — together with the paths
+// it left out for their size.
+//
+// A regular file whose apparent size exceeds [security.MaxSafeReadBytes] is never staged: apogee
+// keeps no copy of a file that large, here or in a capped read. A pre-walk over the paths the add
+// would visit finds such files by an Lstat each — no byte is read or hashed, and a symlink is a
+// link whatever it points at — and the add excludes each one by a literal pathspec. A path an
+// earlier capture staged while it was small is dropped from the persistent index first, so its
+// old bytes are not frozen into this image as if the file still held them. Every skipped path is
+// recorded like a path the capture could not read (below), so [Store.Diff] leaves it out, and is
+// returned as skipped. An Lstat that fails says nothing about size, so that path is left to the
+// add, which settles it as it settles any path it cannot read. A file that crosses the bound
+// between the pre-walk and the add, or between two captures, is residue: the image keeps what
+// the add saw, and an absence on either side of a diff is recorded rather than read as a change.
 //
 // The staging runs with an emptied core.excludesFile so only the workspace's own .gitignore
 // files decide what is left out (ADR 0074 decision 11), and with --ignore-errors so a path git
@@ -242,29 +256,71 @@ func Remove(dir string) error {
 // index.lock behind in the store, which every later add into the persistent index would refuse
 // on; the next capture clears it first, which is safe only because captures never overlap (see
 // [Store]).
-func (s *Store) Capture(ctx context.Context) (Tree, error) {
-	out, warnings, addErr, err := s.stageAndWrite(ctx, s.index)
+func (s *Store) Capture(ctx context.Context) (tree Tree, skipped []string, err error) {
+	skipped, err = s.leaveOutOverBound(ctx)
+	if err != nil {
+		return "", nil, fmt.Errorf("apogee: snapshot: capture: %w", err)
+	}
+	out, warnings, addErr, err := s.stageAndWrite(ctx, s.index, skipped)
 	var unread []string
 	switch {
 	case err == nil && addErr != nil:
-		out, unread, addErr, err = s.captureFresh(ctx)
+		out, unread, addErr, err = s.captureFresh(ctx, skipped)
 	case err == nil && warnings != "":
 		out, unread, err = s.settleWarnings(ctx, out, warnings)
 	}
 	if err != nil {
 		if addErr != nil {
-			return "", fmt.Errorf("apogee: snapshot: capture: %w (staging: %v)", err, addErr)
+			return "", nil, fmt.Errorf("apogee: snapshot: capture: %w (staging: %v)", err, addErr)
 		}
-		return "", fmt.Errorf("apogee: snapshot: capture: %w", err)
+		return "", nil, fmt.Errorf("apogee: snapshot: capture: %w", err)
 	}
-	tree, err := ParseTree(strings.TrimSpace(out))
+	tree, err = ParseTree(strings.TrimSpace(out))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if err := s.recordUnread(tree, unread); err != nil {
-		return "", fmt.Errorf("apogee: snapshot: capture: record the paths it could not read: %w", err)
+	if err := s.recordUnread(tree, append(unread, skipped...)); err != nil {
+		return "", nil, fmt.Errorf("apogee: snapshot: capture: record the paths it could not read: %w", err)
 	}
-	return tree, nil
+	return tree, skipped, nil
+}
+
+// leaveOutOverBound finds the regular files a capture must not stage for their size and drops
+// any of them an earlier capture staged from the persistent index, returning them
+// workspace-relative. The listing is every path the add would visit — the index's entries and
+// the untracked paths the workspace's own .gitignore files leave in, under the same emptied
+// core.excludesFile — and it runs under the work-tree backstop, since its cost grows with the
+// workspace. The drop clears a stale index lock first, as the add does (see [Store]).
+func (s *Store) leaveOutOverBound(ctx context.Context) ([]string, error) {
+	listing, err := s.streamWith(ctx, s.env(), s.workBound,
+		"-c", "core.excludesFile=", "ls-files", "-z", "--others", "--cached", "--exclude-standard")
+	if err != nil {
+		return nil, fmt.Errorf("list the paths to size: %w", err)
+	}
+	var over []string
+	for _, path := range splitRecords(listing) {
+		if isOverBound(filepath.Join(s.workspace, filepath.FromSlash(path))) {
+			over = append(over, path)
+		}
+	}
+	if len(over) == 0 {
+		return nil, nil
+	}
+	if err := removeStaleLock(s.index); err != nil {
+		return nil, err
+	}
+	if err := s.dropFromIndex(ctx, over); err != nil {
+		return nil, fmt.Errorf("drop the paths over the size bound from the index: %w", err)
+	}
+	return over, nil
+}
+
+// isOverBound reports whether path is a regular file larger than [security.MaxSafeReadBytes].
+// It never follows a symlink, and a path it cannot stat is not over the bound: the add settles
+// that path as one it could not read.
+func isOverBound(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > security.MaxSafeReadBytes
 }
 
 // captureFresh stages the work-tree into a new, empty index in a scratch directory inside the
@@ -277,7 +333,7 @@ func (s *Store) Capture(ctx context.Context) (Tree, error) {
 // it can list but not search is fatal), so its warnings are not a complete account. When the
 // fresh add succeeds, its walk finished and its warnings are. The scratch directory goes with
 // the call.
-func (s *Store) captureFresh(ctx context.Context) (out string, unread []string, addErr, err error) {
+func (s *Store) captureFresh(ctx context.Context, skipped []string) (out string, unread []string, addErr, err error) {
 	scratch, err := os.MkdirTemp(s.dir, "rebuild-")
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("fresh index: %w", err)
@@ -285,7 +341,7 @@ func (s *Store) captureFresh(ctx context.Context) (out string, unread []string, 
 	defer func() { _ = os.RemoveAll(scratch) }()
 
 	index := filepath.Join(scratch, indexFileName)
-	out, warnings, addErr, err := s.stageAndWrite(ctx, index)
+	out, warnings, addErr, err := s.stageAndWrite(ctx, index, skipped)
 	if err != nil {
 		return out, nil, addErr, err
 	}
@@ -345,19 +401,32 @@ func (s *Store) settleWarnings(ctx context.Context, out, warnings string) (strin
 // matching its neighbours. --force skips rm's up-to-date check, which compares against a HEAD
 // this store never has.
 func (s *Store) dropFromIndex(ctx context.Context, paths []string) error {
-	file, err := os.CreateTemp(s.dir, "drop-")
+	name, err := s.writePathspecFile("drop-", paths)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(file.Name()) }()
-	_, writeErr := file.WriteString(strings.Join(paths, "\x00") + "\x00")
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return err
-	}
+	defer func() { _ = os.Remove(name) }()
 	_, err = s.git.Run(ctx, s.workspace, s.env(), s.workBound, "--literal-pathspecs",
 		"rm", "--cached", "--force", "--quiet", "--ignore-unmatch",
-		"--pathspec-from-file="+file.Name(), "--pathspec-file-nul")
+		"--pathspec-from-file="+name, "--pathspec-file-nul")
 	return err
+}
+
+// writePathspecFile writes pathspecs NUL-terminated to a new file inside the store, named from
+// prefix, and returns its path for a --pathspec-from-file / --pathspec-file-nul pair; the caller
+// removes it. A file rather than argv, because a wide workspace could overflow argv, and NUL
+// because it is the one byte a path cannot hold.
+func (s *Store) writePathspecFile(prefix string, pathspecs []string) (string, error) {
+	file, err := os.CreateTemp(s.dir, prefix)
+	if err != nil {
+		return "", err
+	}
+	_, writeErr := file.WriteString(strings.Join(pathspecs, "\x00") + "\x00")
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		_ = os.Remove(file.Name())
+		return "", err
+	}
+	return file.Name(), nil
 }
 
 // unopenedDirs returns the directories an add's warnings say it could not open, workspace-
@@ -499,23 +568,45 @@ func coveredBy(path string, records []string) bool {
 // returning write-tree's output and what the add printed on standard error. The add's error is
 // returned beside that output rather than instead of it: see [Store.Capture] for why it is not
 // fatal on its own. The add runs in the C locale so its warnings read the same on every host.
+// Each path in skipped is excluded from the add by a literal pathspec, so a path holding glob
+// characters excludes itself alone; with none, the add takes no pathspec at all.
 //
 // An add that gave no complete answer is the exception: it is returned as err, with no addErr and
 // no write-tree, so no caller mistakes a wedge for a path git could not read and stages the whole
 // tree again. Before the add, a lock file a killed add left on index is removed (see [Store]).
-func (s *Store) stageAndWrite(ctx context.Context, index string) (out, warnings string, addErr, err error) {
+func (s *Store) stageAndWrite(ctx context.Context, index string, skipped []string) (out, warnings string, addErr, err error) {
 	if err := removeStaleLock(index); err != nil {
 		return "", "", nil, err
 	}
+	args := []string{"-c", "core.excludesFile=", "add", "-A", "--ignore-errors"}
+	if len(skipped) > 0 {
+		name, err := s.writePathspecFile("exclude-", excludingPathspecs(skipped))
+		if err != nil {
+			return "", "", nil, fmt.Errorf("write the size-bound exclusions: %w", err)
+		}
+		defer func() { _ = os.Remove(name) }()
+		args = append(args, "--pathspec-from-file="+name, "--pathspec-file-nul")
+	}
 	env := s.envWithIndex(index)
-	_, warnings, addErr = s.git.RunDiagnosed(ctx, s.workspace, append(env, cLocale), s.workBound,
-		"-c", "core.excludesFile=", "add", "-A", "--ignore-errors")
+	_, warnings, addErr = s.git.RunDiagnosed(ctx, s.workspace, append(env, cLocale), s.workBound, args...)
 	if addErr != nil && (errors.Is(addErr, gitexec.ErrIncomplete) || ctx.Err() != nil) {
 		return "", warnings, nil, fmt.Errorf("stage the work-tree: %w", addErr)
 	}
 
 	out, err = s.git.Run(ctx, s.workspace, env, s.workBound, "write-tree")
 	return out, warnings, addErr, err
+}
+
+// excludingPathspecs is the pathspec list for an add of the whole work-tree less paths: "." and
+// one `:(exclude,literal)` entry per path. The magic is per entry rather than
+// --literal-pathspecs, which would turn the exclusions themselves into literal names.
+func excludingPathspecs(paths []string) []string {
+	specs := make([]string, 0, len(paths)+1)
+	specs = append(specs, ".")
+	for _, path := range paths {
+		specs = append(specs, ":(exclude,literal)"+path)
+	}
+	return specs
 }
 
 // removeStaleLock deletes the lock file git keeps beside index while it rewrites it. git removes
@@ -533,10 +624,11 @@ func removeStaleLock(index string) error {
 // and modified alike — in git's own tree order. It is the scope a revert is confined to (ADR
 // 0074 decision 4): a path outside it is not read, not written and not considered.
 //
-// A path either capture could not read is left out (see [Store.Capture]): its absence from one
-// image says nothing about whether the file existed, so a diff naming it would have a revert
-// delete a file that was there all along, or restore one over bytes the image never saw. It is
-// residue, and the funnel journal is what reverts it (ADR 0074 decision 12).
+// A path either capture could not read or skipped for its size is left out (see
+// [Store.Capture]): its absence from one image says nothing about whether the file existed, so
+// a diff naming it would have a revert delete a file that was there all along, or restore one
+// over bytes the image never saw. It is residue, and the funnel journal is what reverts it (ADR
+// 0074 decision 12).
 func (s *Store) Diff(ctx context.Context, a, b Tree) ([]string, error) {
 	if err := a.validate(); err != nil {
 		return nil, err

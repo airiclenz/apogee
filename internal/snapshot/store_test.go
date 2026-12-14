@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/apogee/internal/gitexec"
+	"github.com/airiclenz/apogee/internal/security"
 	"github.com/airiclenz/apogee/internal/subprocess"
 	"github.com/airiclenz/apogee/internal/testtime"
 )
@@ -79,7 +80,7 @@ func newStore(t *testing.T) (store *Store, workspace string) {
 // mustCapture takes one snapshot, failing the test on error.
 func mustCapture(t *testing.T, store *Store) Tree {
 	t.Helper()
-	tree, err := store.Capture(context.Background())
+	tree, _, err := store.Capture(context.Background())
 	if err != nil {
 		t.Fatalf("Capture: %v", err)
 	}
@@ -713,6 +714,180 @@ func TestUnopenedDirsTrustsOnlyAWholeAccount(t *testing.T) {
 	}
 }
 
+// writeSparse creates one file under root with an apparent size of size bytes and no data
+// written, so a file past the snapshot's size bound costs the test no disk and no memory.
+func writeSparse(t *testing.T, root, relative string, size int64) {
+	t.Helper()
+	full := filepath.Join(root, filepath.FromSlash(relative))
+	file, err := os.Create(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(file.Truncate(size), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// zeroBlobID is git's object id for size zero bytes — the content of a sparse file — computed
+// as a stream so the test never holds the bytes.
+func zeroBlobID(t *testing.T, size int64) string {
+	t.Helper()
+	hash := sha1.New()
+	fmt.Fprintf(hash, "blob %d\x00", size)
+	if _, err := io.CopyN(hash, zeroReader{}, size); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil))
+}
+
+// zeroReader reads an endless run of zero bytes.
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+// captureSkipping takes one snapshot and returns the paths it left out for their size, failing
+// the test on error.
+func captureSkipping(t *testing.T, store *Store) (Tree, []string) {
+	t.Helper()
+	tree, skipped, err := store.Capture(context.Background())
+	if err != nil {
+		t.Fatalf("Capture: %v", err)
+	}
+	return tree, skipped
+}
+
+// indexed returns the paths the store's persistent index holds.
+func indexed(t *testing.T, store *Store) []string {
+	t.Helper()
+	out, err := store.stream(context.Background(), "ls-files", "-z")
+	if err != nil {
+		t.Fatalf("ls-files: %v", err)
+	}
+	return splitRecords(out)
+}
+
+// A file over the size bound is never staged: it is absent from the image and the index, git
+// never hashed it into an object, and the capture names it. The exclusion is literal, so a path
+// holding glob characters leaves out itself alone and every other file is captured.
+func TestCaptureLeavesOutAFileOverTheSizeBound(t *testing.T) {
+	requireGit(t)
+	store, workspace := newStore(t)
+	writeFile(t, workspace, "kept.txt", "kept\n")
+	writeFile(t, workspace, "bx.bin", "matches the glob below\n")
+	writeSparse(t, workspace, "big.bin", security.MaxSafeReadBytes+1)
+	writeSparse(t, workspace, "b*.bin", security.MaxSafeReadBytes+1)
+
+	tree, skipped := captureSkipping(t, store)
+
+	slices.Sort(skipped)
+	if want := []string{"b*.bin", "big.bin"}; !slices.Equal(skipped, want) {
+		t.Errorf("skipped = %v, want %v", skipped, want)
+	}
+	blobs, err := store.ListBlobs(context.Background(), tree)
+	if err != nil {
+		t.Fatalf("ListBlobs: %v", err)
+	}
+	for _, path := range []string{"big.bin", "b*.bin"} {
+		if _, ok := blobs[path]; ok {
+			t.Errorf("ListBlobs holds %s, want the over-bound file absent", path)
+		}
+	}
+	for _, path := range []string{"kept.txt", "bx.bin"} {
+		if _, ok := blobs[path]; !ok {
+			t.Errorf("ListBlobs = %v, want %s captured", blobs, path)
+		}
+	}
+	if paths := indexed(t, store); slices.Contains(paths, "big.bin") {
+		t.Errorf("the index holds big.bin: %v", paths)
+	}
+	id := zeroBlobID(t, security.MaxSafeReadBytes+1)
+	if _, err := store.git.Run(context.Background(), store.workspace, store.env(), readTimeout, "cat-file", "-e", id); err == nil {
+		t.Errorf("the store holds blob %s, the over-bound file's content", id)
+	}
+}
+
+// The bound is "over", not "at": a file of exactly the bound is captured as before.
+func TestCaptureKeepsAFileAtExactlyTheSizeBound(t *testing.T) {
+	requireGit(t)
+	store, workspace := newStore(t)
+	writeSparse(t, workspace, "edge.bin", security.MaxSafeReadBytes)
+
+	tree, skipped := captureSkipping(t, store)
+
+	if len(skipped) != 0 {
+		t.Errorf("skipped = %v, want none", skipped)
+	}
+	blobs, err := store.ListBlobs(context.Background(), tree)
+	if err != nil {
+		t.Fatalf("ListBlobs: %v", err)
+	}
+	if want := zeroBlobID(t, security.MaxSafeReadBytes); blobs["edge.bin"] != want {
+		t.Errorf("edge.bin = %q, want blob %s", blobs["edge.bin"], want)
+	}
+}
+
+// A file captured while small that grows past the bound leaves the index rather than staying
+// frozen at its old bytes, and the diff across the growth leaves it out — its absence from the
+// later image is residue, not a deletion a revert would undo.
+func TestCaptureDropsAFileThatGrewPastTheSizeBound(t *testing.T) {
+	requireGit(t)
+	store, workspace := newStore(t)
+	writeFile(t, workspace, "grows.bin", "small\n")
+	before := mustCapture(t, store)
+
+	writeSparse(t, workspace, "grows.bin", security.MaxSafeReadBytes+1)
+	writeFile(t, workspace, "other.txt", "changed beside it\n")
+	after, skipped := captureSkipping(t, store)
+
+	if want := []string{"grows.bin"}; !slices.Equal(skipped, want) {
+		t.Errorf("skipped = %v, want %v", skipped, want)
+	}
+	if paths := indexed(t, store); slices.Contains(paths, "grows.bin") {
+		t.Errorf("the index still holds grows.bin: %v", paths)
+	}
+	blobs, err := store.ListBlobs(context.Background(), after)
+	if err != nil {
+		t.Fatalf("ListBlobs: %v", err)
+	}
+	if id, ok := blobs["grows.bin"]; ok {
+		t.Errorf("ListBlobs holds grows.bin as %s, want it absent", id)
+	}
+	diff, err := store.Diff(context.Background(), before, after)
+	if err != nil {
+		t.Fatalf("Diff: %v", err)
+	}
+	if strings.Join(diff, ",") != "other.txt" {
+		t.Errorf("Diff = %v, want only other.txt — grows.bin was left out for its size", diff)
+	}
+}
+
+// The bound is on a regular file's own size: a symlink to an over-bound file is captured as the
+// link it is, and only its target is left out.
+func TestCaptureKeepsASymlinkToAnOverBoundFileAsALink(t *testing.T) {
+	requireGit(t)
+	store, workspace := newStore(t)
+	writeSparse(t, workspace, "big.bin", security.MaxSafeReadBytes+1)
+	if err := os.Symlink("big.bin", filepath.Join(workspace, "link")); err != nil {
+		t.Skipf("cannot create a symlink here: %v", err)
+	}
+
+	tree, skipped := captureSkipping(t, store)
+
+	if want := []string{"big.bin"}; !slices.Equal(skipped, want) {
+		t.Errorf("skipped = %v, want %v", skipped, want)
+	}
+	blobs, err := store.ListBlobs(context.Background(), tree)
+	if err != nil {
+		t.Fatalf("ListBlobs: %v", err)
+	}
+	if want := blobID([]byte("big.bin")); blobs["link"] != want {
+		t.Errorf("link = %q, want the link blob %s", blobs["link"], want)
+	}
+}
+
 // gitRun is one git child a scripted Host was asked to spawn: its subcommand, the index it was
 // pointed at, and the bound it was given.
 type gitRun struct {
@@ -845,11 +1020,11 @@ func TestWorkTreeRunsOutlastTheReadBound(t *testing.T) {
 		run  func(ctx context.Context, store *Store) error
 	}{
 		{"add", "add", func(ctx context.Context, store *Store) error {
-			_, err := store.Capture(ctx)
+			_, _, err := store.Capture(ctx)
 			return err
 		}},
 		{"write-tree", "write-tree", func(ctx context.Context, store *Store) error {
-			_, err := store.Capture(ctx)
+			_, _, err := store.Capture(ctx)
 			return err
 		}},
 		{"ls-files --deleted", "ls-files", func(ctx context.Context, store *Store) error {
@@ -887,7 +1062,7 @@ func TestWorkTreeRunsOutlastTheReadBound(t *testing.T) {
 			}
 			return walk(run, spec)
 		})
-		_, unread, _, err := store.captureFresh(context.Background())
+		_, unread, _, err := store.captureFresh(context.Background(), nil)
 		if err != nil {
 			t.Fatalf("a fresh-index walk past the read bound failed: %v", err)
 		}
@@ -913,7 +1088,7 @@ func TestStoreBoundsEachRunByItsWork(t *testing.T) {
 	}
 
 	want := map[string]time.Duration{
-		"add": workTreeBackstop, "write-tree": workTreeBackstop,
+		"add": workTreeBackstop, "write-tree": workTreeBackstop, "ls-files": workTreeBackstop,
 		"diff-tree": readTimeout, "ls-tree": readTimeout, "cat-file": readTimeout,
 	}
 	seen := map[string]bool{}
@@ -942,7 +1117,7 @@ func TestCaptureDoesNotRebuildAfterTheAddRanOutItsBound(t *testing.T) {
 	t.Parallel()
 	store, _, log := newScriptedStore(t, taking(map[string]time.Duration{"add": 2 * workTreeBackstop}))
 
-	_, err := store.Capture(context.Background())
+	_, _, err := store.Capture(context.Background())
 
 	if !errors.Is(err, gitexec.ErrIncomplete) {
 		t.Fatalf("Capture err = %v, want one matching gitexec.ErrIncomplete", err)
@@ -956,7 +1131,8 @@ func TestCaptureDoesNotRebuildAfterTheAddRanOutItsBound(t *testing.T) {
 }
 
 // A git that never exits is still ended — by the backstop, which a test scales down — and the
-// capture fails once, without a rebuild.
+// capture fails once, without a rebuild. The pre-walk's listing is answered here, empty, so only
+// the wedged add meets the scaled-down backstop.
 func TestCaptureEndsAWedgedAddAtTheBackstop(t *testing.T) {
 	requireGit(t)
 	sleep, err := exec.LookPath("sleep")
@@ -965,7 +1141,10 @@ func TestCaptureEndsAWedgedAddAtTheBackstop(t *testing.T) {
 	}
 	t.Parallel()
 	store, _, log := newScriptedStore(t, func(run gitRun, spec *subprocess.SubprocessSpec) (subprocess.SubprocessResult, bool) {
-		if run.sub == "add" {
+		switch run.sub {
+		case "ls-files":
+			return subprocess.SubprocessResult{}, true
+		case "add":
 			spec.Argv = []string{sleep, "3600"}
 		}
 		return subprocess.SubprocessResult{}, false
@@ -973,7 +1152,7 @@ func TestCaptureEndsAWedgedAddAtTheBackstop(t *testing.T) {
 	store.workBound = testtime.Fixed(300 * time.Millisecond)
 
 	start := time.Now()
-	_, err = store.Capture(context.Background())
+	_, _, err = store.Capture(context.Background())
 	elapsed := time.Since(start)
 
 	if !errors.Is(err, gitexec.ErrIncomplete) {
