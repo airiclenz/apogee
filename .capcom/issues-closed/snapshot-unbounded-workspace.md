@@ -1,10 +1,12 @@
 ---
 title: Undo snapshot hashes the whole workspace with no size limit, so the first write-capable call seems to hang
-status: open
+status: done
 type: bug
 priority: 1
 plan: 2026-12-14 - 01 - snapshot-size-bound-and-footer-server-click-plan.md
 created: 2026-12-14T08:19:08Z
+closed: 2026-12-14T10:33:21Z
+reason: "Resolved by plan 2026-12-14 - 01 - snapshot-size-bound-and-footer-server-click-plan (archived d1db15d7c): files over 64 MiB left out of the snapshot and named, slow capture announced as a snapshot, cancel stops cleanly, temp packs swept, docs and ADR 0074 amended."
 ---
 
 Seen 2026-12-14 in a workspace of about 116 GB of model weight files (several of 20 GB), not a git repository. The first tool call of a session was a harmless `terminal` command, and it did not start for minutes.

@@ -1,11 +1,13 @@
 ---
 title: Clicking the server in the footer does nothing; it should open the server picker
-status: open
+status: done
 type: task
 priority: 3
 labels: [tui]
 plan: 2026-12-14 - 01 - snapshot-size-bound-and-footer-server-click-plan.md
 created: 2026-12-14T07:48:29Z
+closed: 2026-12-14T10:33:22Z
+reason: "Resolved by plan 2026-12-14 - 01 - snapshot-size-bound-and-footer-server-click-plan (archived d1db15d7c): footer host segment opens the bare /server picker with shared gates and pointer shape, driven e2e tests, docs updated."
 ---
 
 Clicking the server name in the footer (the `host` segment of the status bar row `host ✦ model ✦ effort ✦ …`) does nothing. The model segment beside it already opens the bare `/model` picker on a click (closed issue `footer-model-click`), and the mode marker and git segment answer a click too.
