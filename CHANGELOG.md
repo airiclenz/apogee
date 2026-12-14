@@ -12,6 +12,8 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+## [0.40.0] — 2026-12-14
+
 - **On Windows, a background workflow no longer fails when something reads its status at the wrong moment.** Two background sub-agents or fan-outs started together, or a workflow list read while a run was updating, could end a run as `failed` before it started: Windows refuses to replace a file another program holds open, and the workflow store gave up at once. It now waits up to 2 seconds for the reader to let go, as session records already did; the retry lives in one shared helper, `internal/renameretry`, used by both.
 - **A symlinked `~/.apogee` no longer lets a terminal command skip the approval.** When `~/.apogee` or the home folder is a symbolic link — a dotfiles setup — a command that names the link's target (`echo x > ~/dotfiles/apogee/config.yaml` with `~/.apogee` linked there) now forces the `write-apogee-control-plane` approval in every mode, as the `~/.apogee` spelling always did; before, it ran without asking. A home outside the `/home/<user>`, `/Users/<user>` and `/root` spellings is matched by its absolute path too. The session's own scratch directory stays exempt under every spelling (issue `home-symlink-guard-gap`).
 - **Undo snapshots skip files over 64 MiB.** The snapshot taken before a tool call no longer copies every workspace file whatever its size: a regular file larger than 64 MiB (the same bound as apogee's capped file read) is left out of the snapshot, recorded so undo never treats its absence as a deletion, and a file that grew past the bound since an earlier snapshot is dropped rather than kept at its old content. Smaller files are captured as before.
