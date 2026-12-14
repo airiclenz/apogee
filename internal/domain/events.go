@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -973,6 +974,114 @@ func noticeDuration(d time.Duration) string {
 		s = strings.TrimSuffix(s, "0m")
 	}
 	return s
+}
+
+// SnapshotPhase names the point in one undo snapshot capture that a SnapshotEvent reports.
+type SnapshotPhase string
+
+const (
+	// SnapshotCapturing reports that the capture taken before a pending call is still running
+	// once a short notice grace has passed: a delay before the Driver says anything, never a
+	// deadline on the capture itself. A capture that finishes inside the grace announces nothing.
+	SnapshotCapturing SnapshotPhase = "capturing"
+	// SnapshotCaptured reports that a capture announced as capturing finished and succeeded; Took
+	// is how long it ran. A cancelled or failed capture reports none.
+	SnapshotCaptured SnapshotPhase = "captured"
+	// SnapshotSkipped reports that a capture left out files over Bound; Paths names the ones newly
+	// left out this session.
+	SnapshotSkipped SnapshotPhase = "skipped"
+)
+
+// snapshotNoticePaths is how many skipped paths a SnapshotSkipped Notice names before it counts
+// the rest.
+const snapshotNoticePaths = 5
+
+// SnapshotEvent reports the undo snapshot (ADR 0074) a mutating call waits on before it runs: a
+// capture that is taking long enough to say so, the capture finishing, or the files it left out
+// because they are larger than the bound apogee keeps a copy of.
+//
+// It is OBSERVATION ONLY: nothing in it reaches history, the transcript the model reads, the token
+// accounting or the model, and a Driver that ignores it loses nothing but the explanation of a
+// quiet screen and the names of the files undo cannot restore.
+//
+// ToolCallID is the pending call the capture runs before, "" where no call is pending — its own
+// member, never EventBase.CallID, which names the spawning delegation. Phase says which point is reported. Paths is the
+// workspace-relative paths left out, set on skipped only; they are workspace file names and
+// therefore untrusted text, so a Driver strips terminal escapes before it renders them. Bound is the
+// size in bytes over which a file is left out, as the skipped Notice words it. Took is how long the
+// capture ran, set on captured only. Notice renders the one sentence every Driver shows; it names
+// no key, since how a run is stopped is each Driver's own to say.
+type SnapshotEvent struct {
+	EventBase
+	ToolCallID string
+	Phase      SnapshotPhase
+	Paths      []string
+	Bound      int64
+	Took       time.Duration
+}
+
+// Notice is the human-facing sentence for one phase. A skipped sentence names the first five
+// paths in sorted order and counts the rest.
+func (e SnapshotEvent) Notice() string {
+	switch e.Phase {
+	case SnapshotCapturing:
+		return "taking the undo snapshot of the workspace"
+	case SnapshotCaptured:
+		return fmt.Sprintf("undo snapshot taken (%s)", noticeElapsed(e.Took))
+	case SnapshotSkipped:
+		return e.skippedNotice()
+	default:
+		return ""
+	}
+}
+
+// skippedNotice is the skipped phase's sentence: the count, the bound, the first paths sorted and
+// how many more there are.
+func (e SnapshotEvent) skippedNotice() string {
+	sorted := slices.Clone(e.Paths)
+	slices.Sort(sorted)
+	noun := "files"
+	if len(sorted) == 1 {
+		noun = "file"
+	}
+	named := sorted
+	if len(named) > snapshotNoticePaths {
+		named = named[:snapshotNoticePaths]
+	}
+	sentence := fmt.Sprintf("the undo snapshot leaves out %d %s over %s: %s",
+		len(sorted), noun, noticeBytes(e.Bound), strings.Join(named, ", "))
+	if rest := len(sorted) - len(named); rest > 0 {
+		sentence += fmt.Sprintf(" and %d more", rest)
+	}
+	return sentence
+}
+
+// noticeBytes renders a size bound the way a Notice words it: whole mebibytes as "64 MiB", whole
+// kibibytes as "512 KiB", anything else in bytes.
+func noticeBytes(n int64) string {
+	const kib, mib = 1 << 10, 1 << 20
+	switch {
+	case n > 0 && n%mib == 0:
+		return fmt.Sprintf("%d MiB", n/mib)
+	case n > 0 && n%kib == 0:
+		return fmt.Sprintf("%d KiB", n/kib)
+	default:
+		return fmt.Sprintf("%d bytes", n)
+	}
+}
+
+// noticeElapsed renders a measured duration the way a Notice words it: to the millisecond under a
+// second, to a tenth of a second under a minute, and to the second beyond, with a trailing zero
+// unit dropped as noticeDuration does.
+func noticeElapsed(d time.Duration) string {
+	switch {
+	case d < time.Second:
+		return d.Round(time.Millisecond).String()
+	case d < time.Minute:
+		return d.Round(100 * time.Millisecond).String()
+	default:
+		return noticeDuration(d.Round(time.Second))
+	}
 }
 
 // MCPServerPhase names the point in one MCP server's connection life that an MCPServerEvent

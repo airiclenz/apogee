@@ -576,6 +576,34 @@ func TestEncodeJSONGolden(t *testing.T) {
 			wantData: `{"server":"box","model":"qwen"}`,
 		},
 		{
+			name: "snapshot skipped",
+			event: domain.SnapshotEvent{
+				EventBase:  domain.EventBase{Turn: 3, Depth: 1, CallID: "call-2", RunID: "run-e"},
+				ToolCallID: "call-7",
+				Phase:      domain.SnapshotSkipped,
+				Paths:      []string{"data/big.bin", "logs/huge.log"},
+				Bound:      64 << 20,
+			},
+			wantKind: "snapshot",
+			wantBase: domain.EventBase{Turn: 3, Depth: 1, CallID: "call-2", RunID: "run-e"},
+			wantData: `{"tool_call_id":"call-7","phase":"skipped","paths":["data/big.bin","logs/huge.log"],` +
+				`"bound_bytes":67108864,"took_ms":0}`,
+		},
+		{
+			// A captured line carries the elapsed time in whole milliseconds and paths as [], never null.
+			name: "snapshot captured",
+			event: domain.SnapshotEvent{
+				EventBase:  domain.EventBase{Turn: 3},
+				ToolCallID: "call-7",
+				Phase:      domain.SnapshotCaptured,
+				Bound:      64 << 20,
+				Took:       3240*time.Millisecond + 500*time.Microsecond,
+			},
+			wantKind: "snapshot",
+			wantBase: domain.EventBase{Turn: 3},
+			wantData: `{"tool_call_id":"call-7","phase":"captured","paths":[],"bound_bytes":67108864,"took_ms":3240}`,
+		},
+		{
 			name: "question with choices",
 			event: domain.QuestionEvent{
 				EventBase: domain.EventBase{Turn: 4},
@@ -1273,6 +1301,7 @@ func TestEncodeMapsEveryEventVariant(t *testing.T) {
 		"MCPServerEvent":         domain.MCPServerEvent{},
 		"UpstreamLoadingEvent":   domain.UpstreamLoadingEvent{},
 		"QuestionEvent":          domain.QuestionEvent{},
+		"SnapshotEvent":          domain.SnapshotEvent{},
 	}
 	declared := declaredEventVariants(t)
 	known := make(map[string]bool, len(Kinds()))
@@ -1366,16 +1395,16 @@ func TestEncodeSkipsAnUnknownEvent(t *testing.T) {
 	}
 }
 
-// TestKindsAreThirtyOne pins the vocabulary itself — the twenty-nine serialized variants, the
+// TestKindsAreThirtyTwo pins the vocabulary itself — the thirty serialized variants, the
 // opt-in seam_closed among them, plus the two frames — so a kind added to the encoder without a
 // manual entry, or an entry without a kind, is a failing test rather than a documentation drift.
-func TestKindsAreThirtyOne(t *testing.T) {
+func TestKindsAreThirtyTwo(t *testing.T) {
 	t.Parallel()
 
 	kinds := Kinds()
 
-	if len(kinds) != 31 {
-		t.Fatalf("len(Kinds()) = %d, want 31: %v", len(kinds), kinds)
+	if len(kinds) != 32 {
+		t.Fatalf("len(Kinds()) = %d, want 32: %v", len(kinds), kinds)
 	}
 	seen := make(map[string]bool, len(kinds))
 	for _, kind := range kinds {

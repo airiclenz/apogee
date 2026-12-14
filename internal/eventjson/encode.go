@@ -7,11 +7,11 @@ import (
 	"github.com/airiclenz/apogee/internal/domain"
 )
 
-// The thirty-one line kinds of ADR 0075 §4 — twenty-nine Event variants, workflow_phase (ADR 0087),
+// The thirty-two line kinds of ADR 0075 §4 — thirty Event variants, workflow_phase (ADR 0087),
 // malformed_chunks, sub_agent_group (ADR 0103 decision 13), context_estimate, upstream_switched
 // (adr-0075-amend-1102), task_list, context_cost (adr-0075-amend-1108), mcp_server
-// (adr-0075-amend-1109), upstream_loading (adr-0075-amend-1110) and question (adr-0075-amend-1124)
-// the newest, plus the two frames that bracket a run and are not Events. They are snake_case on
+// (adr-0075-amend-1109), upstream_loading (adr-0075-amend-1110), question (adr-0075-amend-1124) and
+// snapshot (adr-0075-amend-1214) the newest, plus the two frames that bracket a run and are not Events. They are snake_case on
 // purpose: a notice Moment's kebab-case name for a neighbouring moment is a DIFFERENT moment, and
 // the case difference is the signal.
 // seam_closed is the one kind the Writer holds back unless asked for (Options.Seams): the mapping
@@ -46,6 +46,7 @@ const (
 	kindMCPServer         = "mcp_server"
 	kindUpstreamLoading   = "upstream_loading"
 	kindQuestion          = "question"
+	kindSnapshot          = "snapshot"
 	kindRunStarted        = "run_started"
 	kindRunFinished       = "run_finished"
 )
@@ -97,6 +98,7 @@ func Kinds() []string {
 		kindMCPServer,
 		kindUpstreamLoading,
 		kindQuestion,
+		kindSnapshot,
 		kindRunStarted,
 		kindRunFinished,
 	}
@@ -260,6 +262,14 @@ func encode(ev domain.Event, currency string) (kind string, base domain.EventBas
 			Question:    e.Request.Question,
 			Choices:     choicesOrEmpty(e.Request.Choices),
 			MultiSelect: e.Request.MultiSelect,
+		}, true
+	case domain.SnapshotEvent:
+		return kindSnapshot, e.EventBase, snapshotData{
+			ToolCallID: e.ToolCallID,
+			Phase:      string(e.Phase),
+			Paths:      pathsOrEmpty(e.Paths),
+			BoundBytes: e.Bound,
+			TookMs:     e.Took.Milliseconds(),
 		}, true
 	case domain.MCPServerEvent:
 		return kindMCPServer, e.EventBase, mcpServerData{
@@ -774,6 +784,28 @@ func choicesOrEmpty(choices []string) []string {
 		return []string{}
 	}
 	return choices
+}
+
+// snapshotData is the snapshot line: the undo snapshot a mutating call waits on before it runs.
+// tool_call_id is the pending call, "" where none is; phase is capturing (the capture has run past its notice grace),
+// captured (it finished and succeeded) or skipped (it left out files over the bound). paths is the
+// workspace-relative paths newly left out, always an array, [] on every phase but skipped;
+// bound_bytes is the size over which a file is left out; took_ms is how long a captured capture ran
+// in whole milliseconds, 0 on every other phase. The paths are workspace file names: untrusted text.
+type snapshotData struct {
+	ToolCallID string   `json:"tool_call_id"`
+	Phase      string   `json:"phase"`
+	Paths      []string `json:"paths"`
+	BoundBytes int64    `json:"bound_bytes"`
+	TookMs     int64    `json:"took_ms"`
+}
+
+// pathsOrEmpty is a snapshot line's paths as the line writes them: [] rather than null for none.
+func pathsOrEmpty(paths []string) []string {
+	if paths == nil {
+		return []string{}
+	}
+	return paths
 }
 
 // mcpServerData is the mcp_server line: one MCP server's connection lifecycle (ADR 0111 decision 8).

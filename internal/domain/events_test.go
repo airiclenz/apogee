@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -142,6 +143,103 @@ func TestUpstreamLoadingEventNoticeNamesTheBound(t *testing.T) {
 				t.Errorf("Notice() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestSnapshotEventNoticeNamesEachPhase pins the one sentence every Driver shows for each phase of
+// an undo snapshot capture: Driver-neutral (no key named — the TUI adds its own), the elapsed time
+// on captured, and on skipped the count, the bound formatted from the event's own Bound, the first
+// five paths sorted and the count of the rest.
+func TestSnapshotEventNoticeNamesEachPhase(t *testing.T) {
+	t.Parallel()
+
+	const bound = 64 << 20
+	tests := []struct {
+		name  string
+		event SnapshotEvent
+		want  string
+	}{
+		{
+			name:  "capturing",
+			event: SnapshotEvent{ToolCallID: "call-1", Phase: SnapshotCapturing, Bound: bound},
+			want:  "taking the undo snapshot of the workspace",
+		},
+		{
+			name:  "captured",
+			event: SnapshotEvent{ToolCallID: "call-1", Phase: SnapshotCaptured, Bound: bound, Took: 3240 * time.Millisecond},
+			want:  "undo snapshot taken (3.2s)",
+		},
+		{
+			name:  "captured past a minute",
+			event: SnapshotEvent{Phase: SnapshotCaptured, Took: 61*time.Second + 400*time.Millisecond},
+			want:  "undo snapshot taken (1m1s)",
+		},
+		{
+			name:  "one skipped file",
+			event: SnapshotEvent{Phase: SnapshotSkipped, Bound: bound, Paths: []string{"data/big.bin"}},
+			want:  "the undo snapshot leaves out 1 file over 64 MiB: data/big.bin",
+		},
+		{
+			name: "five skipped files, sorted",
+			event: SnapshotEvent{Phase: SnapshotSkipped, Bound: bound,
+				Paths: []string{"e.bin", "c.bin", "a.bin", "d.bin", "b.bin"}},
+			want: "the undo snapshot leaves out 5 files over 64 MiB: a.bin, b.bin, c.bin, d.bin, e.bin",
+		},
+		{
+			name: "seven skipped files cut after five",
+			event: SnapshotEvent{Phase: SnapshotSkipped, Bound: bound,
+				Paths: []string{"g.bin", "f.bin", "e.bin", "d.bin", "c.bin", "b.bin", "a.bin"}},
+			want: "the undo snapshot leaves out 7 files over 64 MiB: a.bin, b.bin, c.bin, d.bin, e.bin and 2 more",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := tc.event.Notice()
+
+			if got != tc.want {
+				t.Errorf("Notice() = %q, want %q", got, tc.want)
+			}
+			if strings.Contains(got, "esc") {
+				t.Errorf("Notice() = %q names a key; the sentence must stay Driver-neutral", got)
+			}
+		})
+	}
+}
+
+// TestSnapshotEventNoticeLeavesPathsUnsorted pins that the skipped sentence sorts a copy: the
+// event's own Paths keep the order the capture reported them in.
+func TestSnapshotEventNoticeLeavesPathsUnsorted(t *testing.T) {
+	t.Parallel()
+
+	paths := []string{"b.bin", "a.bin"}
+
+	_ = SnapshotEvent{Phase: SnapshotSkipped, Bound: 64 << 20, Paths: paths}.Notice()
+
+	if paths[0] != "b.bin" || paths[1] != "a.bin" {
+		t.Errorf("Notice() reordered the event's Paths to %v", paths)
+	}
+}
+
+// TestNoticeBytesWordsABound pins how a Notice words a size bound: whole mebibytes and kibibytes in
+// their unit, anything else in bytes.
+func TestNoticeBytesWordsABound(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		in   int64
+		want string
+	}{
+		{64 << 20, "64 MiB"},
+		{512 << 10, "512 KiB"},
+		{1000, "1000 bytes"},
+		{0, "0 bytes"},
+	}
+	for _, tc := range tests {
+		if got := noticeBytes(tc.in); got != tc.want {
+			t.Errorf("noticeBytes(%d) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }
 

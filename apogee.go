@@ -516,6 +516,7 @@ type (
 	UpstreamLoadingEvent   = domain.UpstreamLoadingEvent
 	MCPServerEvent         = domain.MCPServerEvent
 	QuestionEvent          = domain.QuestionEvent
+	SnapshotEvent          = domain.SnapshotEvent
 )
 
 // TaskItem is one row of a TaskListEvent's list.
@@ -550,6 +551,16 @@ const (
 	MCPDisconnectRemoved = domain.MCPDisconnectRemoved
 	MCPDisconnectDenied  = domain.MCPDisconnectDenied
 	MCPDisconnectLost    = domain.MCPDisconnectLost
+)
+
+// SnapshotPhase is the phase a SnapshotEvent reports.
+type SnapshotPhase = domain.SnapshotPhase
+
+// The three phases of an undo snapshot capture a SnapshotEvent reports.
+const (
+	SnapshotCapturing = domain.SnapshotCapturing
+	SnapshotCaptured  = domain.SnapshotCaptured
+	SnapshotSkipped   = domain.SnapshotSkipped
 )
 
 // SubAgentPhase is the phase a SubAgentPhaseEvent reports.

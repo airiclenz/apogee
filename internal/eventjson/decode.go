@@ -56,10 +56,10 @@ type Line struct {
 // Encoding then decoding returns the original Event except where the line never carried the fact
 // or carries it in a lossy form: SeamClosedEvent.Value, an image's bytes and a usage line's
 // currency label are not on the line, and a sub_agent_phase line's constant `cancelled` has no
-// field to land in; UpstreamAttemptEvent durations and UpstreamSwitchedEvent.Waited come back
-// truncated to whole milliseconds; a SubAgentPhaseEvent's At comes back without its monotonic
+// field to land in; UpstreamAttemptEvent durations, UpstreamSwitchedEvent.Waited and
+// SnapshotEvent.Took come back truncated to whole milliseconds; a SubAgentPhaseEvent's At comes back without its monotonic
 // clock reading and in a fixed zone of its offset; a nil Fired comes back as an empty slice and nil receipt Fields
-// as an empty map, while empty Rules, Images, task-list Items and context-cost Rows come back nil; argument JSON comes back compacted
+// as an empty map, while empty Rules, Images, task-list Items, context-cost Rows and snapshot Paths come back nil; argument JSON comes back compacted
 // and HTML-escaped, a null one as nil; MalformedArguments.Err comes back as an error carrying only
 // the text, its sentinel chain not rebuilt; a Tool summary of an unknown kind comes back nil.
 //
@@ -211,6 +211,7 @@ var eventDecoders = map[string]eventDecoder{
 		return domain.UpstreamLoadingEvent{EventBase: base, Server: d.Server, Model: d.Model}, nil
 	}),
 	kindQuestion: decodeWith(questionEventFrom),
+	kindSnapshot: decodeWith(snapshotEventFrom),
 }
 
 // questionEventFrom rebuilds a domain.QuestionEvent. An empty choices array comes back nil — the
@@ -224,6 +225,23 @@ func questionEventFrom(base domain.EventBase, d questionData) (domain.Event, err
 	return domain.QuestionEvent{
 		EventBase: base,
 		Request:   domain.AskRequest{Question: d.Question, Choices: choices, MultiSelect: d.MultiSelect},
+	}, nil
+}
+
+// snapshotEventFrom rebuilds a domain.SnapshotEvent. An empty paths array comes back nil — every
+// phase but skipped carries none — and took_ms comes back as whole milliseconds.
+func snapshotEventFrom(base domain.EventBase, d snapshotData) (domain.Event, error) {
+	var paths []string
+	if len(d.Paths) > 0 {
+		paths = d.Paths
+	}
+	return domain.SnapshotEvent{
+		EventBase:  base,
+		ToolCallID: d.ToolCallID,
+		Phase:      domain.SnapshotPhase(d.Phase),
+		Paths:      paths,
+		Bound:      d.BoundBytes,
+		Took:       time.Duration(d.TookMs) * time.Millisecond,
 	}, nil
 }
 

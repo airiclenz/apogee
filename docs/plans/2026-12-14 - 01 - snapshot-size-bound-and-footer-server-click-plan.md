@@ -107,7 +107,11 @@ NOTES (2026-12-14): consequential edit — internal/snapshot/doc.go: made necess
 - `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestGCSnapshotDirs' ./cmd/apogee/`
 **Commit:** `fix(snapshot): remove git temp packs an interrupted capture leaves`
 
-## 4. Snapshot event type
+## 4. Snapshot event type — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): the skipped sentence pluralizes as MalformedChunksEvent does ("1 file" / "N files") for the plan's "N file(s)"; paths are joined with ", "; the captured duration is rounded to the millisecond under 1 s, a tenth of a second under 1 min, and the second beyond; Notice() for capturing omits " — esc twice stops the run" per the item's regression guard (the TUI appends it, item 5).
+NOTES (2026-12-14): apogee.go also aliases SnapshotPhase and its three constants, following the MCPServerPhase precedent; decode.go's lossy-points doc comment names SnapshotEvent.Took and snapshot Paths.
+NOTES (2026-12-14): internal/tui TestFoldEventCoversEveryEventVariant now fails ("domain.SnapshotEvent ... no row in foldCases") until item 5 (Every Driver renders the snapshot event, not yet done) adds the TUI fold row; it is that item's coverage guard, not an edit this item may make.
 
 **What:** **Goal:** the engine's event set has an observation-only snapshot event carrying the pending call's id, a phase (`capturing`, `captured`, `skipped`), the skipped paths and the bound, with a `Notice()` sentence per phase; it round-trips through `eventjson` and is listed in the headless kinds table. Wording, binding: capturing — `taking the undo snapshot of the workspace — esc twice stops the run`; captured — `undo snapshot taken (<duration>)`; skipped — `the undo snapshot leaves out N file(s) over 64 MiB: <first 5, sorted>[ and M more]`.
 **Approach (assumed at the header base):** model it on `UpstreamLoadingEvent`: `internal/domain/events.go`, the alias in `apogee.go`, `internal/eventjson` encode/decode (the kind-count test moves up by one; `TestEncodeMapsEveryEventVariant` gains the variant), `docs/manual/headless.md` kinds table. The bound in the sentence is formatted from the shared constant, never a literal.

@@ -298,7 +298,7 @@ rather than flattened beside it:
 
 | Member | What it carries |
 |---|---|
-| `event` | the line kind: one of the thirty-one names below |
+| `event` | the line kind: one of the thirty-two names below |
 | `v` | the contract version — `2` today, on **every** line |
 | `seq` | 1-based, counting every line the run wrote, the two frames included |
 | `time` | RFC3339Nano, stamped as the line is written |
@@ -316,9 +316,9 @@ sub-agent from another, and the parent's `tool_call` and `tool_result` for a del
 same id as `data.spawn_run_id` (`""` on any other call), which is how a delegated run is paired with
 the call that spawned it.
 
-### The thirty-one line kinds
+### The thirty-two line kinds
 
-Twenty-nine of them are events, and the two frames are not. All but `mcp_server` come from the
+Thirty of them are events, and the two frames are not. All but `mcp_server` come from the
 engine; that one comes from the interactive session's MCP wiring, so `--format json` never carries
 it. Nor does it carry `question`, though the engine writes it: a question is put to a human, and a
 headless run has nobody to ask. The names are snake_case on
@@ -356,6 +356,7 @@ moment, and the case difference is the signal.
 | `mcp_server` | one MCP server's connection changed: `data.server` names it, `data.transport` is its transport (`stdio`, `sse`, …) and `data.project` says whether it came from the project config. `data.phase` is `dialling` when a connection attempt starts, `connected` when it succeeds (`data.tools` is the server's tool count), `failed` when it does not (`data.cause` is the error text, and `data.kept` is `true` when an earlier connection still serves and its tools stay available), and `disconnected` when a live connection ended (`data.reason` is `removed` for a server taken out of the config, `denied` for one whose endpoint a `url-safety:` change now refuses, `lost` for one whose connection ended on its own — the server exited or crashed, or the connection dropped or broke — with `data.cause` saying why; a lost server is never reconnected on its own, and a `streamable-http` server without a standalone stream is noticed lost only on its next call). A reconnect is `dialling` then `connected` or `failed`, with no `disconnected` between. The envelope's `turn`, `depth`, `call_id` and `run_id` are always zero or `""`: a server belongs to the session, not to an agent. Only the interactive session's [Event journal](#the-event-journal--what-a-watcher-reads) writes this kind; the server name, transport and cause are untrusted text |
 | `upstream_loading` | a model call found its server still loading its model — the HTTP 503 `Loading model` reply llama-server sends while it loads — and is waiting the load out rather than failing (see [configuration](configuration.md#moving-to-another-server-when-one-fails--fallback)): `data.server` names the `servers:` entry, `""` when none names it, and `data.model` the model the call asked for. One line per model call, written as its wait starts, at every depth and for a compaction summary's call as well as a Turn's. A Turn's call on an entry that names a `fallback:` list never waits, so it writes none; a compaction summary's call waits there too, and writes one |
 | `question` | a question was put to the human and is waiting on the answer — the model's `ask_user` call, a recipe's prompt for a required input its launch text left unbound, or a workflow's `ask` stage: `data.question` is its text, `data.choices` the answers offered beside the free-text box (always an array, `[]` for a free-text question) and `data.multi_select` whether several may be picked. Written before the answer, the way an `approval` line's requested phase is; the answer is the asking call's own result. A background workflow's question carries the Turn that launched the workflow. Only a run that can ask — an interactive session's [Event journal](#the-event-journal--what-a-watcher-reads), or an embedder that configures an Asker — writes this kind; the question text is untrusted text |
+| `snapshot` | the undo snapshot a file-changing call waits on before it runs (see [`/undo`](commands.md#undoing-the-agents-file-writes--undo-and-redo)): `data.tool_call_id` names the pending call and `data.phase` says what happened. `capturing` means the capture is still running after a short grace — a delay before anything is said, never a time limit — so a capture that finishes quickly writes no line; `captured` follows it once that capture finished and succeeded, with `data.took_ms` how long it ran (`0` on every other phase); a cancelled or failed capture writes no `captured`. `skipped` means the capture left out files larger than `data.bound_bytes` (64 MiB), which undo cannot restore: `data.paths` names the ones newly left out this session, each named once, and is `[]` on every other phase. Observation only: nothing in it reaches the model. The paths are workspace file names — untrusted text |
 | `run_started` | the opening frame — not an event |
 | `run_finished` | the closing frame — not an event |
 

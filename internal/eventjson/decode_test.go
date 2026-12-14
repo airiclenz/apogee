@@ -180,6 +180,15 @@ func roundTripEvents() []domain.Event {
 			Request:   domain.AskRequest{Question: "Which branch?", Choices: []string{"main", "dev"}, MultiSelect: true},
 		},
 		domain.QuestionEvent{EventBase: topLevelBase, Request: domain.AskRequest{Question: "Why?"}},
+		domain.SnapshotEvent{EventBase: topLevelBase, ToolCallID: "call-7", Phase: domain.SnapshotCapturing, Bound: 64 << 20},
+		domain.SnapshotEvent{
+			EventBase: delegatedBase, ToolCallID: "call-7", Phase: domain.SnapshotCaptured, Bound: 64 << 20,
+			Took: 3240*time.Millisecond + 500*time.Microsecond,
+		},
+		domain.SnapshotEvent{
+			EventBase: topLevelBase, ToolCallID: "call-8", Phase: domain.SnapshotSkipped, Bound: 64 << 20,
+			Paths: []string{"data/big.bin", "logs/huge.log"},
+		},
 	}
 }
 
@@ -535,6 +544,12 @@ func lossyView(event domain.Event) domain.Event {
 		return e
 	case domain.UpstreamSwitchedEvent:
 		e.Waited = e.Waited.Truncate(time.Millisecond)
+		return e
+	case domain.SnapshotEvent:
+		e.Took = e.Took.Truncate(time.Millisecond)
+		if len(e.Paths) == 0 {
+			e.Paths = nil
+		}
 		return e
 	case domain.WorkflowPhaseEvent:
 		if len(e.Receipt.Fields) == 0 {

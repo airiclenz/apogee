@@ -3338,6 +3338,7 @@ func TestHeadlessFormatJSONStreamsEveryEvent(t *testing.T) {
 				domain.MCPServerEvent{Server: "files", Transport: "stdio", Phase: domain.MCPServerConnected, Tools: 7},
 				domain.UpstreamLoadingEvent{Server: "stub", Model: "stub-model"},
 				domain.QuestionEvent{Request: domain.AskRequest{Question: "Which branch?", Choices: []string{"main"}}},
+				domain.SnapshotEvent{ToolCallID: "call-1", Phase: domain.SnapshotCaptured, Bound: 64 << 20, Took: 3 * time.Second},
 			} {
 				sink.Emit(e)
 			}
@@ -3348,7 +3349,7 @@ func TestHeadlessFormatJSONStreamsEveryEvent(t *testing.T) {
 		t.Fatalf("a completed run returned an error: %v", err)
 	}
 
-	// The two frames bracket the twenty-eight default-stream variants, in the contract's own order —
+	// The two frames bracket the twenty-nine default-stream variants, in the contract's own order —
 	// seam_closed is the one kind the default stream holds back.
 	kinds := eventjson.Kinds()
 	want := []string{"run_started"}
