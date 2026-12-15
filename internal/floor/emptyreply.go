@@ -33,9 +33,11 @@ const reasoningCarryRunes = 8000
 // chance rather than the empty reply ending the exchange. ok is false for every other response: the
 // no-op case.
 //
-// The decision logic is apogee-sim's empty_recovery @pin, unchanged by the promotion: the guard
-// changes only what the model sees after its OWN empty reply, which is why it needs no per-model
-// proof and stays on under Bypass. An always-empty model still terminates — the loop's per-Turn
+// The decision logic is apogee-sim's empty_recovery @pin with one widening: the progress gate
+// (hasRecentProgress) counts any two distinct tool calls, not only reads of two read_file paths
+// (2026-12-15, ADR 0071 amendment adr-0071-amend-1215). The guard changes only what the model sees
+// after its OWN empty reply — firing in more cases replaces more Turn faults with a retry — which
+// is why it needs no per-model proof and stays on under Bypass. An always-empty model still terminates — the loop's per-Turn
 // maxPostResponseRetries is the bound, and past it the empty reply faults the Turn (loop.go
 // reviewedOutcome).
 func RecoverEmpty(resp *domain.Response) (nudge string, ok bool) {
@@ -46,9 +48,11 @@ func RecoverEmpty(resp *domain.Response) (nudge string, ok bool) {
 }
 
 // shouldRecoverEmpty is the pure shape check behind the guard (apogee-sim shouldRecoverEmpty @pin,
-// minus the session retry counter). It fires only when the model was given tools, produced neither
-// text nor a tool call, is answering a real user message, and has made recent progress — so a model
-// spinning uselessly is not endlessly retried, beyond the loop's own attempt cap.
+// minus the session retry counter, its progress gate widened on 2026-12-15). It fires only when the
+// model was given tools, produced neither text nor a tool call, is answering a real user message,
+// and has made recent progress — a file write or two distinct tool calls of any tool past the first
+// three assistant turns — so a model repeating one call is not endlessly retried, beyond the loop's
+// own attempt cap.
 func shouldRecoverEmpty(resp *domain.Response) bool {
 	view := resp.View()
 	if len(view.Tools()) == 0 {

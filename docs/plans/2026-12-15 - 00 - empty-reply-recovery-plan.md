@@ -44,7 +44,11 @@
 - 2 (round 2): recast — owner decision: a fourth fault clause ` — empty-response recovery had no retry left` (header Ratified design calls), replacing the round-1 "did not fire" reading for a booked-but-unhonoured firing; its test pinned.
 - 3 (round 2): guard folded (`cmd/apogee/wire_boot_test.go` added, the ship-off comment grep widened to `cmd/apogee/*_test.go` and `internal/agent/*_test.go`); writer's decision: items 3 and 4 land in the same run (also a header standing requirement).
 
-## 1. Count any distinct tool calls as progress for empty-reply recovery
+## 1. Count any distinct tool calls as progress for empty-reply recovery — ✅ DONE (2026-12-15)
+
+NOTES (2026-12-15): consequential edit — internal/floor/toolnames.go: made necessary by the progress gate no longer using isReadTool (its readToolNames/isReadTool comments named "recent progress" / "progress detection")
+NOTES (2026-12-15): TestRecoverEmptyTreatsRecentEditAsProgress restructured — appending an edit to four identical reads now makes two distinct calls, so the test no longer isolated the write branch; it now compares four identical reads (control) against four identical edits (one distinct call, write branch only)
+NOTES (2026-12-15): added floor test TestRecoverEmptyFiresAfterTerminalReads (the plan's "TestRecoverEmpty… floor test"); the agent test TestEmptyReplyRecoveryFiresAfterTerminalReads was confirmed to fail against the base hasRecentProgress
 
 **What:** Recast at the regression check (2026-12-15). Fixes `empty-recovery-terminal-reads`: a model that read the workspace through `terminal` (`cat`) faults on its first empty reply because the recovery's progress gate counts only `read_file`-family paths.
 

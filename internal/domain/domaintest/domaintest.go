@@ -76,8 +76,9 @@ func Call(id, tool string, args any) domain.ToolCall {
 	return domain.ToolCall{ID: id, Tool: tool, Arguments: raw}
 }
 
-// ReadCall is a read_file tool call over path — the read-shaped progress signal the read-counting
-// scans (the empty-response recovery Floor guard, the read-loop Floor guards) inspect.
+// ReadCall is a read_file tool call over path — the read shape the read-counting scans (the
+// read-loop Floor guards, the read cache) inspect; to the empty-response recovery's progress gate
+// it is one tool call like any other.
 func ReadCall(id, path string) domain.ToolCall {
 	return Call(id, "read_file", map[string]string{"path": path})
 }

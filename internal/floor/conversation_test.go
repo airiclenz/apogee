@@ -2,6 +2,7 @@ package floor
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/airiclenz/apogee/internal/domain"
@@ -158,7 +159,8 @@ func TestWroteRecentlyIsBoundedByTheWindow(t *testing.T) {
 }
 
 // hasRecentProgress recovers an empty reply while the model is getting somewhere: early on
-// unconditionally, later only on a write or on reads of two DISTINCT paths.
+// unconditionally, later only on a write or on two DISTINCT tool calls of any tool — distinct by
+// tool name and canonical arguments, so key order and whitespace do not count.
 func TestHasRecentProgress(t *testing.T) {
 	t.Parallel()
 
@@ -178,6 +180,32 @@ func TestHasRecentProgress(t *testing.T) {
 		domaintest.AssistantCallsMessage(domaintest.ReadCall("r2", "b.go")),
 	)
 	wrote := append(narration(3), domaintest.AssistantCallsMessage(writeCall("w1", "a.go")))
+	terminal := func(id, cmd string) domain.ToolCall {
+		return domaintest.Call(id, "terminal", map[string]string{"command": cmd})
+	}
+	// runThree is agentbench Run 3's shape: list_dir, one read_file, seven terminal cat calls.
+	runThree := []domain.Message{
+		domaintest.UserMessage("do it"),
+		domaintest.AssistantCallsMessage(domaintest.Call("l1", "list_dir", map[string]string{"path": "."})),
+		domaintest.AssistantCallsMessage(domaintest.ReadCall("r1", "MIGRATION.md")),
+	}
+	for i := range 7 {
+		runThree = append(runThree, domaintest.AssistantCallsMessage(terminal(fmt.Sprintf("t%d", i), fmt.Sprintf("cat f%d.go", i))))
+	}
+	// runTwo is agentbench Run 2's shape: four terminal calls, then task_list.
+	runTwo := []domain.Message{domaintest.UserMessage("do it")}
+	for i, cmd := range []string{"find .", "cat src/*.go", "cat *_test.go", "cat go.mod"} {
+		runTwo = append(runTwo, domaintest.AssistantCallsMessage(terminal(fmt.Sprintf("t%d", i), cmd)))
+	}
+	runTwo = append(runTwo, domaintest.AssistantCallsMessage(domaintest.Call("k1", "task_list", map[string]string{})))
+	sameReadFive := []domain.Message{domaintest.UserMessage("do it")}
+	for i := range 5 {
+		sameReadFive = append(sameReadFive, domaintest.AssistantCallsMessage(domaintest.ReadCall(fmt.Sprintf("r%d", i), "a.go")))
+	}
+	keyOrder := append(narration(3),
+		domaintest.AssistantCallsMessage(domain.ToolCall{ID: "g1", Tool: "grep", Arguments: json.RawMessage(`{"pattern":"x","path":"a.go"}`)}),
+		domaintest.AssistantCallsMessage(domain.ToolCall{ID: "g2", Tool: "grep", Arguments: json.RawMessage(`{ "path": "a.go", "pattern": "x" }`)}),
+	)
 
 	cases := []struct {
 		name string
@@ -189,6 +217,10 @@ func TestHasRecentProgress(t *testing.T) {
 		{name: "spinning on one path is not progress", msgs: spinning},
 		{name: "two distinct reads are progress", msgs: twoPaths, want: true},
 		{name: "a write is progress", msgs: wrote, want: true},
+		{name: "terminal exploration after one read is progress (Run 3)", msgs: runThree, want: true},
+		{name: "terminal calls then task_list are progress (Run 2)", msgs: runTwo, want: true},
+		{name: "one read repeated five times is not progress", msgs: sameReadFive},
+		{name: "calls differing only in key order and spacing are one call", msgs: keyOrder},
 	}
 
 	for _, c := range cases {

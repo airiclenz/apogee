@@ -1,6 +1,7 @@
 package floor
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -80,38 +81,69 @@ func TestRecoverEmptyNoOpCases(t *testing.T) {
 }
 
 // The guard counts an apogee EDIT tool as a file write, so an empty reply after an edit is progress
-// worth recovering even past the early-turn grace and with fewer than two distinct reads — the same
-// branch a write_file would take. Without the edit the identical spinning-reads history has no
-// progress and the guard is inert; the edit is the only difference, so it is what drives the
+// worth recovering even past the early-turn grace and with fewer than two distinct calls — the same
+// branch a write_file would take. The control repeats one identical read: one distinct call, no
+// progress, the guard inert. The edit history repeats one identical edit instead — still one
+// distinct call — so the tool name is the only difference, and it is what drives the
 // isFileMutatingTool write branch. (Moved here with the guard: this is the write-detection pin the
 // 2026-08-10 edit-tool gap called for.)
 func TestRecoverEmptyTreatsRecentEditAsProgress(t *testing.T) {
 	t.Parallel()
-	// >3 assistant turns (past the grace) re-reading one file (fewer than two distinct paths): no
-	// progress on its own, so the guard is inert — the control the edit is measured against.
-	spinning := []domain.Message{
-		userMsg("do it"),
-		assistantCall(readCall("c1", "a.go")),
-		assistantCall(readCall("c2", "a.go")),
-		assistantCall(readCall("c3", "a.go")),
-		assistantCall(readCall("c4", "a.go")),
+	// repeated is >3 assistant turns (past the grace) each making the same call: one distinct call.
+	repeated := func(call func(id string) domain.ToolCall) []domain.Message {
+		msgs := []domain.Message{userMsg("do it")}
+		for _, id := range []string{"c1", "c2", "c3", "c4"} {
+			msgs = append(msgs, assistantCall(call(id)))
+		}
+		return msgs
 	}
+	spinning := repeated(func(id string) domain.ToolCall { return readCall(id, "a.go") })
 	if _, ok := RecoverEmpty(guardResponse(spinning, guardMenu(), "")); ok {
-		t.Fatal("control fired: spinning reads of one file are not progress")
+		t.Fatal("control fired: repeating one read of one file is not progress")
 	}
 
 	for _, tool := range []string{"edit_existing_file", "single_find_and_replace"} {
 		t.Run(tool, func(t *testing.T) {
 			t.Parallel()
-			withEdit := append(spinning[:len(spinning):len(spinning)],
-				assistantCall(domaintest.Call("e1", tool, map[string]string{"path": "a.go"})),
-			)
+			withEdit := repeated(func(id string) domain.ToolCall {
+				return domaintest.Call(id, tool, map[string]string{"path": "a.go"})
+			})
 			nudge, ok := RecoverEmpty(guardResponse(withEdit, guardMenu(), ""))
 			if !ok || nudge != completionCheckNudge {
 				t.Errorf("RecoverEmpty = (%q, %v), want the nudge: a recent %s is progress worth recovering", nudge, ok, tool)
 			}
 		})
 	}
+}
+
+// The progress gate counts any distinct tool calls, not only read_file paths: the agentbench Run 3
+// shape — list_dir, one read_file, then seven terminal calls each cat-ing different files, nine
+// assistant turns and no write — followed by an empty reply draws the completion-check nudge
+// (empty-recovery-terminal-reads). Before the 2026-12-15 widening it held one read_file path and
+// the guard stood down.
+func TestRecoverEmptyFiresAfterTerminalReads(t *testing.T) {
+	t.Parallel()
+
+	nudge, ok := RecoverEmpty(guardResponse(terminalReadsHistory(), guardMenu(), ""))
+
+	if !ok || nudge != completionCheckNudge {
+		t.Errorf("RecoverEmpty = (%q, %v), want the completion-check nudge after terminal reads", nudge, ok)
+	}
+}
+
+// terminalReadsHistory is the agentbench Run 3 conversation before its empty reply: list_dir, one
+// read_file, then seven terminal calls with different cat commands.
+func terminalReadsHistory() []domain.Message {
+	msgs := []domain.Message{
+		userMsg("migrate the event schema"),
+		assistantCall(domaintest.Call("l1", "list_dir", map[string]string{"path": "/work"})),
+		assistantCall(readCall("r1", "/work/MIGRATION.md")),
+	}
+	for i := range 7 {
+		cmd := fmt.Sprintf("cat src/part%d.go", i)
+		msgs = append(msgs, assistantCall(domaintest.Call(fmt.Sprintf("t%d", i), "terminal", map[string]string{"command": cmd})))
+	}
+	return msgs
 }
 
 // An image-only prompt carries no text for the guard to recover for, so it stands down — and the

@@ -113,12 +113,16 @@ func hasEverUsedTools(conv domain.ConversationView) bool {
 }
 
 // hasRecentProgress reports whether the model has made meaningful progress worth recovering an
-// empty reply for (apogee-sim hasRecentProgress @pin): early conversations (<=3 assistant turns)
-// always qualify (give the model a chance to start), as do any file write or reads of at least two
-// distinct paths. A model spinning on the same read makes no progress and is not recovered.
+// empty reply for: early conversations (<=3 assistant turns) always qualify (give the model a
+// chance to start), as do any file write or at least two DISTINCT tool calls of any tool — distinct
+// by tool name and canonical arguments (callProgressKey), so whitespace and key order do not make
+// two calls differ. A model repeating one identical call makes no progress and is not recovered.
+// Widened on 2026-12-15 (ADR 0071 amendment adr-0071-amend-1215) from apogee-sim's @pin rule, which
+// counted only read_file-family paths: a model that explored through terminal or list_dir made
+// progress the old gate could not see, so its first empty reply faulted the Turn.
 func hasRecentProgress(conv domain.ConversationView) bool {
 	assistantCount := 0
-	readPaths := make(map[string]bool)
+	calls := make(map[string]bool)
 	hasWrites := false
 
 	conv.Range(func(_ int, m domain.Message) bool {
@@ -130,11 +134,7 @@ func hasRecentProgress(conv domain.ConversationView) bool {
 			if isFileMutatingTool(tc.Tool) {
 				hasWrites = true
 			}
-			if isReadTool(tc.Tool) {
-				if p := toolCallPath(tc.Arguments); p != "" {
-					readPaths[p] = true
-				}
-			}
+			calls[callProgressKey(tc)] = true
 		}
 		return true
 	})
@@ -144,9 +144,25 @@ func hasRecentProgress(conv domain.ConversationView) bool {
 		return true
 	case hasWrites:
 		return true
-	case len(readPaths) >= 2:
+	case len(calls) >= 2:
 		return true
 	default:
 		return false
 	}
+}
+
+// callProgressKey keys a tool call for hasRecentProgress's distinct-call count: the tool name plus
+// its arguments canonicalised — unmarshalled into any and re-marshalled, encoding/json sorting map
+// keys and dropping whitespace — so two calls that differ only in key order or spacing are one call.
+// Arguments that are not valid JSON (a malformed call) key by their raw bytes. Only the progress
+// gate uses it: callArgumentsKey, which the tool-loop breaker keys on, stays raw-byte.
+func callProgressKey(tc domain.ToolCall) string {
+	raw := callArgumentsKey(tc)
+	var args any
+	if err := json.Unmarshal([]byte(raw), &args); err == nil {
+		if canonical, err := json.Marshal(args); err == nil {
+			raw = string(canonical)
+		}
+	}
+	return tc.Tool + "\x00" + raw
 }

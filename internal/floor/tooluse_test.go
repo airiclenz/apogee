@@ -30,7 +30,8 @@ func assistantCall(c ...domain.ToolCall) domain.Message {
 	return domaintest.AssistantCallsMessage(c...)
 }
 
-// readCall is a read_file tool call over path — the progress signal RecoverEmpty counts.
+// readCall is a read_file tool call over path; RecoverEmpty's progress gate counts it as one
+// distinct tool call, by name and canonical arguments.
 func readCall(id, path string) domain.ToolCall { return domaintest.ReadCall(id, path) }
 
 // guardMenu is the small tool menu the two guards read through LoopView.Tools(): read_file and

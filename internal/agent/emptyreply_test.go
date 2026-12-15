@@ -180,6 +180,55 @@ func TestEmptyReplyGuardYieldsToRecoveredRetry(t *testing.T) {
 	}
 }
 
+// TestEmptyReplyRecoveryFiresAfterTerminalReads is the regression test for
+// empty-recovery-terminal-reads (agentbench Run 3): a model that explored through list_dir, one
+// read_file and seven terminal cat calls — nine assistant turns, no write, one read_file path —
+// then answered with reasoning only got no recovery, because the progress gate counted only
+// read_file paths, and the Turn faulted on its first empty reply. The gate now counts any two
+// distinct tool calls, so the empty reply is retried once with the completion-check nudge and the
+// reply that follows completes the Turn.
+func TestEmptyReplyRecoveryFiresAfterTerminalReads(t *testing.T) {
+	sink := &recordingSink{}
+	cfg := configWithTools(sink,
+		fakeTool{name: "list_dir", readOnly: true, result: "MIGRATION.md\nsrc/"},
+		fakeTool{name: "read_file", readOnly: true, result: "contents"},
+		fakeTool{name: "terminal", readOnly: true, result: "package src"},
+	)
+	turns := []stubllm.Turn{
+		toolCallTurn("l1", "list_dir", `{"path":"/work"}`),
+		toolCallTurn("r1", "read_file", `{"path":"/work/MIGRATION.md"}`),
+	}
+	for i := range 7 {
+		turns = append(turns, toolCallTurn(fmt.Sprintf("t%d", i), "terminal", fmt.Sprintf(`{"command":"cat src/part%d.go"}`, i)))
+	}
+	explored := len(turns)
+	turns = append(turns, thinkingOnlyScript(), contentTurn("migration done"))
+	responder := scriptedResponder(t, turns...)
+	a, err := newAgent(cfg, responder)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+
+	res := runExchange(t, a, "migrate the event schema")
+
+	if res.Status != domain.StatusExchangeComplete || res.Faulted {
+		t.Errorf("StepResult = {Status:%q Faulted:%v}, want {Status:%q Faulted:false}",
+			res.Status, res.Faulted, domain.StatusExchangeComplete)
+	}
+	if errs := errorEvents(sink.events); len(errs) != 0 {
+		t.Errorf("ErrorEvents = %v, want none — the recovery retried the empty reply", errs)
+	}
+	if n := guardFireCountFor(sink.events, guardEmptyResponseRecovery); n != 1 {
+		t.Errorf("empty-response recovery fired %d times, want 1", n)
+	}
+	if got, want := responder.calls(), explored+2; got != want {
+		t.Errorf("provider was called %d times, want %d (the exploration, the empty reply, one retry)", got, want)
+	}
+	if me, ok := lastMessageEvent(sink.events); !ok || me.Text != "migration done" {
+		t.Errorf("final MessageEvent = %+v (ok=%v), want %q", me, ok, "migration done")
+	}
+}
+
 // cutOffScript is a stream that reasons and is then cut off mid-thought — the shape the 2026-08-12
 // incident produces now that the engine states a ceiling: reasoning, not one visible token, and a
 // finish reason of "length".

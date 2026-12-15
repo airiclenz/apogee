@@ -40,11 +40,11 @@ func toolSet(groups ...[]string) map[string]bool {
 }
 
 // readToolNames are the tools whose calls count as a file read wherever a guard measures reading —
-// recent progress, a repeated read, a cache hit. It composes from readSpellings so the guards'
+// a repeated read, a cache hit. It composes from readSpellings so the guards'
 // read sets stay identical by construction rather than by hand-maintained copies.
 var readToolNames = toolSet(readSpellings)
 
-// isReadTool reports whether name is one of the file-reading tools progress detection counts.
+// isReadTool reports whether name is one of the file-reading tools the read-measuring guards count.
 func isReadTool(name string) bool { return readToolNames[name] }
 
 // isFileMutatingTool reports whether a call to name mutated a file — "was this a write action",
