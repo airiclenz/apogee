@@ -1,9 +1,11 @@
 ---
 title: Empty-response recovery does not fire when the model read the workspace through the terminal, so the first empty reply ends the run
-status: open
+status: done
 type: bug
 priority: 2
 created: 2026-12-15T07:59:39Z
+closed: 2026-12-15T10:57:00Z
+reason: "Resolved by the empty-reply recovery plan (archived at 58e0796e2): items 1-2 widen the progress gate to a write or two distinct tool calls and name recovery's retries in the fault; the bench re-run is tracked by retry-ladder-bench-arm."
 ---
 
 Empty-response recovery is meant to retry a reply that has no text and no tool call. In two bench
