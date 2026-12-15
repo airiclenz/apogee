@@ -23,8 +23,8 @@ What shipped:
   retry left`, `did not fire`), so a trace tells a missed recovery from an exhausted one.
 - **`empty-retry-ladder`** (ship-off key, default false): the first empty-reply retry sends the
   completion-check nudge as before. The second and third send a context-aware nudge instead: write
-  the first file now with `write_file` when the conversation holds no file-mutating call, otherwise
-  make the next tool call now without planning again. Filed by `empty-recovery-gives-up`.
+  the first file now with `write_file` when the conversation holds no file-mutating call and the
+  tool menu offers `write_file`, otherwise make the next tool call now without planning again. Filed by `empty-recovery-gives-up`.
 
 The benchmark is the one the parent issue describes (same server, model and pin). The key runs
 against a stock arm and a Bypass run of the same build in the same bundle, so a gain or a loss can
