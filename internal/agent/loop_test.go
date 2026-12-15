@@ -425,8 +425,8 @@ func TestIDLessNativeCallIsDroppedWhileItsSiblingDispatches(t *testing.T) {
 // The empty-response recovery Floor guard sits between the two now: it is on for every model
 // (ADR 0071) and retries the empty reply in place up to maxPostResponseRetries times before the loop
 // proceeds with the last one. So the same reply is scripted four times — the first call and its
-// three retries — and the Turn ends on the same fault, with the same wording, after the recovery has
-// had its turns.
+// three retries — and the Turn ends on the same fault after the recovery has had its turns, the
+// fault naming the three retries it spent.
 func TestAReplyWhoseOnlyNativeCallLacksAnIDFaults(t *testing.T) {
 	sink := &recordingSink{}
 	ran := 0
@@ -474,7 +474,7 @@ func TestAReplyWhoseOnlyNativeCallLacksAnIDFaults(t *testing.T) {
 			t.Errorf("ErrorEvent %d = {Source:%q Err:%q}, want the processing drop signal", i, e.Source, e.Err)
 		}
 	}
-	want := "upstream returned an empty reply (finish: tool_calls)"
+	want := "upstream returned an empty reply (finish: tool_calls) — empty-response recovery retried 3 times"
 	if last := errs[attempts]; last.Source != "loop" || last.Err != want {
 		t.Errorf("last ErrorEvent = {Source:%q Err:%q}, want {Source:%q Err:%q}",
 			last.Source, last.Err, "loop", want)

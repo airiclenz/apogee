@@ -215,6 +215,13 @@ type turnRun struct {
 	// are different remedies, and none may spend another's.
 	capRetrySpent bool
 
+	// emptyRetries counts the empty-response recovery retries this Turn HONOURED: a post-response
+	// pass whose retry the loop acted on with the empty-response recovery guard among the ids it
+	// booked (respondAndReview). A firing the loop did not act on — the shared post-response retry
+	// budget was already spent — is booked but not counted. The empty-reply fault names the count
+	// (emptyRecoveryClause), so a trace can tell a recovery that ran out from one that never fired.
+	emptyRetries int
+
 	// recoveredSpent is the one-recovered-resend-per-Turn latch: it flips once the fallback
 	// resolver has answered that the failed upstream came back and the Turn has resent its request
 	// there (consultFallback). A second upstream fault in the same Turn is reported to the resolver

@@ -78,7 +78,10 @@ internal/agent/floorguards_test.go — hasGuardFire; internal/agent/harness_test
 
 **Commit:** `fix(floor): count any distinct tool calls as progress for empty-reply recovery`
 
-## 2. Name empty-response recovery's retries in the empty-reply fault
+## 2. Name empty-response recovery's retries in the empty-reply fault — ✅ DONE (2026-12-15)
+
+NOTES (2026-12-15): the fired ids reach the loop through a new fourth return of `fireCascade` (the ids it already collected for SeamClosedEvent) and a sibling `firePostResponse` that reports whether `empty-response-recovery` was booked; `reviewedOutcome` takes that flag and passes the picked clause (`emptyRecoveryClause`) to `replyFault`/`emptyReplyFault`, which append it to the `emptyReplyErrFmt` wording only.
+NOTES (2026-12-15): the four clause tests sit in one new table test, `TestEmptyReplyFaultNamesWhatRecoveryDid` (switched off → did not fire; always-empty reasoning-only → retried 3 times; one recovery retry then an armed reaction spends the rest → retried once; armed reaction spends all three first → had no retry left). `TestFloorGuard_AlwaysEmptyTerminatesAtCap` is left as it was (it pins no fault text, and its file is not in the item's Files).
 
 **What:** Recast at the regression check (2026-12-15). Part of `empty-recovery-terminal-reads`' acceptance: the fault reads the same whether recovery never fired or ran out, so a trace cannot tell the two apart. The fault is model-facing too: a delegated Turn's fault becomes the parent's error tool result (`subAgentFaultPrefix+cause`, `internal/agent/subagent.go` and `internal/agent/workflowspawn.go`), so the clause reaches the parent model — accepted as such.
 

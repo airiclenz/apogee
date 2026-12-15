@@ -151,6 +151,11 @@ type seamPayload struct {
 // seamPayload refuses below: no ladder ran, the Moment may be no seam at all, and the payload is
 // by definition not the one the event promises to carry.
 //
+// The third return is the ids of the reactions this pass booked, in firing order — the same list
+// the closing SeamClosedEvent carries. Only post-response reads it (firePostResponse): the loop
+// counts the empty-response recovery retries it honours from it, for the empty-reply fault. It
+// comes back on an error too, holding whatever the cascade booked before the error ended it.
+//
 // The second return is the ADVISE SLOT (ADR 0076 D6): the spans the cascade's advise reactions
 // contributed, in ladder order, for the seam to render onto the closing tool result. It is empty
 // at every Moment but post-tool-result, and empty there too under Bypass, which switches advise
@@ -164,12 +169,12 @@ func (a *Agent) fireCascade(
 	m domain.Moment,
 	payload any,
 	carried []advice,
-) (domain.Outcome, []advice, error) {
+) (domain.Outcome, []advice, []string, error) {
 	turn := a.turns.index
 
 	seam, err := a.seamPayload(turn, m, payload)
 	if err != nil {
-		return domain.Outcome{}, nil, err
+		return domain.Outcome{}, nil, nil, err
 	}
 
 	// No Moment's cascade installs a domain.SubprocessPermit: the ctx handed to every handler here
@@ -199,16 +204,16 @@ func (a *Agent) fireCascade(
 
 	retried, err := a.fireLeg(ctx, turn, m, seam, a.builtinLadder(), true, &result, &fired, &collected)
 	if err != nil {
-		return domain.Outcome{}, nil, err
+		return domain.Outcome{}, nil, fired, err
 	}
 	// A builtin retry the loop will act on re-streams this Turn with the builtin's correction, so
 	// the leg below never sees this response at all — it will see the retried one.
 	if !retried || !seam.retryable {
 		if _, err := a.fireLeg(ctx, turn, m, seam, a.armedLadder(), false, &result, &fired, &collected); err != nil {
-			return domain.Outcome{}, nil, err
+			return domain.Outcome{}, nil, fired, err
 		}
 	}
-	return result, a.routeAdvice(m, payload, carried, collected), nil
+	return result, a.routeAdvice(m, payload, carried, collected), fired, nil
 }
 
 // routeAdvice settles a finished cascade's advice by its Moment's slot and returns what is left for
@@ -268,10 +273,19 @@ func adviseRequest(payload any, advised []advice) {
 // the caller to commit, so only firePostToolResult takes the slot from fireCascade. post-response
 // and pre-request have advise slots too, but the cascade settles both itself (routeAdvice); the
 // loop fires pre-request through firePreRequest, which hands the cascade the advice the request
-// carries.
+// carries, and post-response through firePostResponse, which hands back the ids the pass booked.
 func (a *Agent) fire(ctx context.Context, m domain.Moment, payload any) (domain.Outcome, error) {
-	out, _, err := a.fireCascade(ctx, m, payload, nil)
+	out, _, _, err := a.fireCascade(ctx, m, payload, nil)
 	return out, err
+}
+
+// firePostResponse fires the post-response Moment over one reviewed reply and reports, beside the
+// Outcome, whether the empty-response recovery guard was among the reactions the pass booked. The
+// loop reads that to count the recovery retries it honours and to tell a recovery that fired with
+// no retry left from one that never fired (respondAndReview, emptyRecoveryClause).
+func (a *Agent) firePostResponse(ctx context.Context, payload domain.PostResponseMoment) (domain.Outcome, bool, error) {
+	out, _, fired, err := a.fireCascade(ctx, domain.MomentPostResponse, payload, nil)
+	return out, slices.Contains(fired, guardEmptyResponseRecovery), err
 }
 
 // firePreRequest fires the pre-request Moment over the Turn's armed request, handing the cascade
@@ -280,7 +294,7 @@ func (a *Agent) fire(ctx context.Context, m domain.Moment, payload any) (domain.
 // build, the rebuild after a fold, the re-arm after a rehome — so a rebuilt request carries the
 // held advice exactly once. Only the error is returned: the loop acts on nothing else of it.
 func (a *Agent) firePreRequest(ctx context.Context, t *turnRun) error {
-	_, _, err := a.fireCascade(ctx, domain.MomentPreRequest, t.req, t.advice)
+	_, _, _, err := a.fireCascade(ctx, domain.MomentPreRequest, t.req, t.advice)
 	return err
 }
 
@@ -346,7 +360,7 @@ func (a *Agent) builtinLadder() []armedReaction {
 // ToolResult, so what an observer, the audit record and the session record carry is the tool's own
 // output and nothing else.
 func (a *Agent) firePostToolResult(ctx context.Context, call domain.ToolCall, result *domain.ToolResult) []advice {
-	_, advised, _ := a.fireCascade(ctx, domain.MomentPostToolResult, domain.ToolResultMoment{
+	_, advised, _, _ := a.fireCascade(ctx, domain.MomentPostToolResult, domain.ToolResultMoment{
 		Call: call,
 		Edit: domain.NewToolResultEdit(result),
 	}, nil)

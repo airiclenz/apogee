@@ -38,7 +38,8 @@ func thinkingOnlyScript() stubllm.Turn {
 // 20260806T092047Z): an Upstream that answered with nothing committed `{"role":"assistant",
 // "content":""}` and said nothing about it. Every row now ends the Turn the way a stream fault
 // does — one ErrorEvent from source "loop" naming the finish reason, a faulted boundary, and only
-// the user message left in history.
+// the user message left in history. The base config offers no tools, so empty-response recovery
+// never fires and the fault says so.
 func TestEmptyReplyFailsTheTurn(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -48,17 +49,17 @@ func TestEmptyReplyFailsTheTurn(t *testing.T) {
 		{
 			name:    "a bare done commits nothing",
 			script:  emptyScript(),
-			wantErr: "upstream returned an empty reply (finish: stop)",
+			wantErr: "upstream returned an empty reply (finish: stop) — empty-response recovery did not fire",
 		},
 		{
 			name:    "a thinking-only reply is a non-answer",
 			script:  thinkingOnlyScript(),
-			wantErr: "upstream returned an empty reply (finish: stop)",
+			wantErr: "upstream returned an empty reply (finish: stop) — empty-response recovery did not fire",
 		},
 		{
 			name:    "the finish reason rides along for diagnosis",
 			script:  stubllm.Turn{FinishReason: "content_filter"},
-			wantErr: "upstream returned an empty reply (finish: content_filter)",
+			wantErr: "upstream returned an empty reply (finish: content_filter) — empty-response recovery did not fire",
 		},
 	}
 
@@ -112,8 +113,8 @@ func TestEmptyReplyFailsTheTurn(t *testing.T) {
 // text parser for a Harmony tool call, so such a reply holds no visible text and no tool call: the
 // empty-response recovery guard re-sends it with the completion-check nudge, and once the model has
 // answered the same way to the loop's retry cap the empty-reply guard faults the Turn naming an
-// empty reply, where before the fix it completed with the raw call markup committed as the
-// assistant's answer.
+// empty reply and the three recovery retries it spent, where before the fix it completed with the
+// raw call markup committed as the assistant's answer.
 func TestEmptyReply_UnparsedHarmonyToolCallFaults(t *testing.T) {
 	sink := &recordingSink{}
 	cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents"})
@@ -136,7 +137,8 @@ func TestEmptyReply_UnparsedHarmonyToolCallFaults(t *testing.T) {
 	if len(errs) != 1 {
 		t.Fatalf("ErrorEvents = %d (%v), want exactly 1", len(errs), errs)
 	}
-	if want := "upstream returned an empty reply (finish: stop)"; errs[0].Source != "loop" || errs[0].Err != want {
+	want := "upstream returned an empty reply (finish: stop) — empty-response recovery retried 3 times"
+	if errs[0].Source != "loop" || errs[0].Err != want {
 		t.Errorf("ErrorEvent = {Source:%q Err:%q}, want {Source:%q Err:%q}", errs[0].Source, errs[0].Err, "loop", want)
 	}
 	if hasEvent[domain.MessageEvent](sink.events) {
@@ -226,6 +228,97 @@ func TestEmptyReplyRecoveryFiresAfterTerminalReads(t *testing.T) {
 	}
 	if me, ok := lastMessageEvent(sink.events); !ok || me.Text != "migration done" {
 		t.Errorf("final MessageEvent = %+v (ok=%v), want %q", me, ok, "migration done")
+	}
+}
+
+// TestEmptyReplyFaultNamesWhatRecoveryDid pins the clause the empty-reply fault ends with
+// (empty-recovery-terminal-reads): the same finish reason reads the same whether recovery never
+// fired or ran out, so the fault names which. The count is the recovery retries the Turn HONOURED —
+// a firing booked once the shared post-response retry budget is spent counts for nothing — and a
+// recovery that fired only after another reaction spent that budget had no retry left.
+func TestEmptyReplyFaultNamesWhatRecoveryDid(t *testing.T) {
+	// spendRetries arms a reaction that asks for a re-stream on each of the first three replies it
+	// sees — the other retry guard that shares the Turn's post-response budget with the recovery.
+	spendRetries := func(cfg *domain.Config) {
+		calls := 0
+		cfg.Reactions = []domain.Reaction{scriptedRetryReaction(&calls, "retry 1", "retry 2", "retry 3")}
+	}
+	tests := []struct {
+		name         string
+		configure    func(*domain.Config)
+		turns        []stubllm.Turn
+		wantRequests int
+		wantFirings  int
+		wantClause   string
+	}{
+		{
+			name:         "recovery switched off did not fire",
+			configure:    func(cfg *domain.Config) { cfg.Floor.DisableEmptyResponseRecovery = true },
+			turns:        []stubllm.Turn{emptyScript()},
+			wantRequests: 1,
+			wantFirings:  0,
+			wantClause:   " — empty-response recovery did not fire",
+		},
+		{
+			name:         "an always-empty reasoning model spends every retry",
+			turns:        []stubllm.Turn{{Reasoning: "the user asked for a summary; I should start by...", Repeat: true}},
+			wantRequests: maxPostResponseRetries + 1,
+			wantFirings:  maxPostResponseRetries + 1,
+			wantClause:   " — empty-response recovery retried 3 times",
+		},
+		{
+			name:         "one honoured retry, then the budget runs out under another reaction",
+			configure:    spendRetries,
+			turns:        []stubllm.Turn{emptyScript(), contentTurn("draft one"), contentTurn("draft two"), emptyScript()},
+			wantRequests: maxPostResponseRetries + 1,
+			wantFirings:  2,
+			wantClause:   " — empty-response recovery retried once",
+		},
+		{
+			name:         "another reaction spent the budget first",
+			configure:    spendRetries,
+			turns:        []stubllm.Turn{contentTurn("draft one"), contentTurn("draft two"), contentTurn("draft three"), emptyScript()},
+			wantRequests: maxPostResponseRetries + 1,
+			wantFirings:  1,
+			wantClause:   " — empty-response recovery had no retry left",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents"})
+			if tc.configure != nil {
+				tc.configure(&cfg)
+			}
+			responder := scriptedResponder(t, tc.turns...)
+			a, err := newAgent(cfg, responder)
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+
+			res := runExchange(t, a, "summarize the repository")
+
+			if res.Status != domain.StatusExchangeComplete || !res.Faulted {
+				t.Errorf("StepResult = {Status:%q Faulted:%v}, want {Status:%q Faulted:true}",
+					res.Status, res.Faulted, domain.StatusExchangeComplete)
+			}
+			errs := errorEvents(sink.events)
+			if len(errs) != 1 {
+				t.Fatalf("ErrorEvents = %d (%v), want exactly 1", len(errs), errs)
+			}
+			want := "upstream returned an empty reply (finish: stop)" + tc.wantClause
+			if errs[0].Source != "loop" || errs[0].Err != want {
+				t.Errorf("ErrorEvent = {Source:%q Err:%q}, want {Source:%q Err:%q}",
+					errs[0].Source, errs[0].Err, "loop", want)
+			}
+			if got := responder.calls(); got != tc.wantRequests {
+				t.Errorf("provider was called %d times, want %d", got, tc.wantRequests)
+			}
+			if got := guardFireCountFor(sink.events, guardEmptyResponseRecovery); got != tc.wantFirings {
+				t.Errorf("empty-response recovery fired %d times, want %d", got, tc.wantFirings)
+			}
+		})
 	}
 }
 

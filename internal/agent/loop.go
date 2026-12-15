@@ -717,7 +717,7 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 		// retry is the SAME budget — the Turn re-streams either way, and separating them would let
 		// the ladder spend it twice — which is why the remaining budget rides the payload: it is
 		// what decides whether a builtin's retry takes the Turn away from the legs below.
-		out, fireErr := a.fire(ctx, domain.MomentPostResponse, domain.PostResponseMoment{
+		out, recoveryFired, fireErr := a.firePostResponse(ctx, domain.PostResponseMoment{
 			Resp:      resp,
 			Retryable: attempt < maxPostResponseRetries,
 		})
@@ -725,17 +725,23 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 			// A post-response reaction faulted (a panic is recovered into an ErrorEvent and the
 			// cascade goes on; only a returned error reaches here): the model did reply, so
 			// proceed with the response as reviewed so far rather than abandon.
-			return a.reviewedOutcome(t, resp)
+			return a.reviewedOutcome(t, resp, recoveryFired)
 		}
 		if out.Retry && attempt < maxPostResponseRetries {
 			// The retry attempts are counted HERE rather than in the loop header because the
 			// transient-fault re-stream above loops back through that header too, and a blip must
-			// not spend a reaction's retry budget: separate remedies, separate budgets.
+			// not spend a reaction's retry budget: separate remedies, separate budgets. A retry
+			// the loop acts on while the empty-response recovery guard was booked is that guard's:
+			// the builtin leg stops at the first retry, and with budget left the armed leg never
+			// runs, so no later reaction can have asked instead (fireCascade).
 			attempt++
+			if recoveryFired {
+				t.emptyRetries++
+			}
 			a.applyRetry(turn, req, resp, out.Inject)
 			continue
 		}
-		return a.reviewedOutcome(t, resp)
+		return a.reviewedOutcome(t, resp, recoveryFired)
 	}
 }
 
@@ -954,7 +960,41 @@ func placeReasoningCarry(req *domain.Request, resp *domain.Response, carry strin
 // answered (an aggregator's in-band error on an HTTP 200, a model that emitted nothing), "length"
 // says the reply was cut off before any visible token, and an empty reason says the stream ended
 // without one.
+//
+// The fault always ends with one empty-response recovery clause (emptyRecoveryClause), because the
+// same reason reads the same whether the recovery guard never fired or spent every retry it had,
+// and a trace has to tell the two apart. The fault also reaches a parent MODEL: a delegated Turn's
+// fault becomes the parent's error tool result (subAgentFaultPrefix).
 const emptyReplyErrFmt = "upstream returned an empty reply (finish: %s)"
+
+// The four empty-response recovery clauses, one of which ends every emptyReplyErrFmt fault
+// (emptyRecoveryClause). The capped wording carries none: its own tail names the cap retry.
+const (
+	emptyRecoveryRetriedOnce  = " — empty-response recovery retried once"
+	emptyRecoveryRetriedTimes = " — empty-response recovery retried %d times"
+	emptyRecoveryNoRetryLeft  = " — empty-response recovery had no retry left"
+	emptyRecoveryDidNotFire   = " — empty-response recovery did not fire"
+)
+
+// emptyRecoveryClause picks the clause that says what empty-response recovery did this Turn.
+// retries is the count of recovery retries the Turn honoured (turnRun.emptyRetries) and firedLast
+// says whether the guard was booked on the reply being judged. Honoured retries win: a recovery
+// that retried and then met the budget's end still retried. With none honoured, a guard that fired
+// on this reply found the Turn's shared post-response retry budget already spent by another guard
+// or reaction — it had no retry left — and a guard that did not fire on it never fired this Turn,
+// since every firing with budget left is honoured.
+func emptyRecoveryClause(retries int, firedLast bool) string {
+	switch {
+	case retries == 1:
+		return emptyRecoveryRetriedOnce
+	case retries > 1:
+		return fmt.Sprintf(emptyRecoveryRetriedTimes, retries)
+	case firedLast:
+		return emptyRecoveryNoRetryLeft
+	default:
+		return emptyRecoveryDidNotFire
+	}
+}
 
 // cappedReplyErrFmt is the fault text for the one empty reply emptyReplyErrFmt would misdescribe:
 // a reply that ran into the ceiling the engine itself stated (ADR 0046). The model DID answer — at
@@ -1016,12 +1056,16 @@ const cappedDelegateReplyErrFmt = "delegate's reply hit the output cap apogee se
 // then turnFailed — so both splits are messages, not a second control flow: the one retry the loop
 // runs happened before this was reached, and here there is no salvage of the reasoning and no
 // Reaction.
-func (a *Agent) reviewedOutcome(t *turnRun, resp *domain.Response) (*domain.Response, turnOutcome, string) {
+//
+// recoveryFired says whether the empty-response recovery guard was booked on resp; with the Turn's
+// honoured recovery retries (t.emptyRetries) it picks the recovery clause the empty wording ends
+// with (emptyRecoveryClause).
+func (a *Agent) reviewedOutcome(t *turnRun, resp *domain.Response, recoveryFired bool) (*domain.Response, turnOutcome, string) {
 	retriedAt := 0
 	if t.capRetrySpent {
 		retriedAt = a.sentOutputCap(t.req)
 	}
-	fault, faulted := a.replyFault(resp, retriedAt)
+	fault, faulted := a.replyFault(resp, retriedAt, emptyRecoveryClause(t.emptyRetries, recoveryFired))
 	if !faulted {
 		return resp, turnOK, ""
 	}
@@ -1068,13 +1112,14 @@ func (a *Agent) sentOutputCap(req *domain.Request) int {
 // visible text reaches the DELEGATE rule: a child's (isDelegate) that hit the output cap faults
 // for that text — see cappedDelegateReplyErrFmt for why a truncated delegate answer cannot be
 // allowed to pose as the delegation's result. retriedAt is the cap the Turn's one cap retry
-// re-sent at, or 0 when no retry ran; only the empty capped wording reads it.
-func (a *Agent) replyFault(resp *domain.Response, retriedAt int) (string, bool) {
+// re-sent at, or 0 when no retry ran; only the empty capped wording reads it. recovery is the
+// empty-response recovery clause (emptyRecoveryClause); only the empty uncapped wording reads it.
+func (a *Agent) replyFault(resp *domain.Response, retriedAt int, recovery string) (string, bool) {
 	if len(resp.ToolCalls()) > 0 {
 		return "", false
 	}
 	if strings.TrimSpace(resp.Text()) == "" {
-		return a.emptyReplyFault(resp, retriedAt), true
+		return a.emptyReplyFault(resp, retriedAt, recovery), true
 	}
 	if a.isDelegate() && resp.FinishReason() == domain.FinishLength {
 		return fmt.Sprintf(cappedDelegateReplyErrFmt, a.maxOutputTokens()), true
@@ -1098,7 +1143,8 @@ func (a *Agent) emitLoopFault(turn int, err string) {
 // since ADR 0046 every request states a ceiling, that cut is the engine's own cap far more often
 // than anything upstream — so it gets cappedReplyErrFmt, naming the cap and the reasoning spent
 // under it. Every other reason (an in-band error on an HTTP 200, a stream that ended before its
-// first token, a reason the engine has never heard of) keeps emptyReplyErrFmt verbatim.
+// first token, a reason the engine has never heard of) keeps emptyReplyErrFmt, ended by recovery —
+// the clause naming what empty-response recovery did this Turn (emptyRecoveryClause).
 //
 // Two limits of the numbers it reports are deliberate, not defects. The reasoning spend is an
 // ESTIMATE through the calibrated chars→token estimator — the Response carries the reasoning text,
@@ -1108,9 +1154,9 @@ func (a *Agent) emitLoopFault(turn int, err string) {
 // can act on with max-output-tokens:. The cap the retry re-sent at (retriedAt, 0 when the
 // Turn ran none) is the exception: it is the number the request actually carried, because telling
 // the reader what the retry was allowed is the whole point of naming it.
-func (a *Agent) emptyReplyFault(resp *domain.Response, retriedAt int) string {
+func (a *Agent) emptyReplyFault(resp *domain.Response, retriedAt int, recovery string) string {
 	if resp.FinishReason() != domain.FinishLength {
-		return fmt.Sprintf(emptyReplyErrFmt, resp.FinishReason())
+		return fmt.Sprintf(emptyReplyErrFmt, resp.FinishReason()) + recovery
 	}
 	spent := ""
 	if thinking, ok := resp.Thinking(); ok {

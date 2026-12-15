@@ -67,7 +67,7 @@ func TestE2EFiringMarksAnAbandonedFinalTurn(t *testing.T) {
 	// Step 10 — the expanded body says WHY, in the upstream's own words, and points at the record.
 	flat := flatten(drv.Frame().String())
 	for _, want := range []string{
-		"final turn abandoned — upstream returned an empty reply (finish: stop)",
+		"final turn abandoned — upstream returned an empty reply (finish: stop) — empty-response recovery retried 3 times",
 		"saved as",
 		"find it in /sessions",
 	} {
@@ -117,7 +117,7 @@ func TestDaemonFaultedVerbColumn(t *testing.T) {
 	// Step 6 — the verb column, padded to the same nine characters `completed` fills, so a journal
 	// stays aligned; and the reason leading, ahead of the counts.
 	h.awaitLog(t, "faulted   fault-probe")
-	h.awaitLog(t, "final turn abandoned (upstream returned an empty reply (finish: stop))")
+	h.awaitLog(t, "final turn abandoned (upstream returned an empty reply (finish: stop) — empty-response recovery retried 3 times)")
 
 	// Step 7 — the daemon stops on request and reports no failure of its own.
 	h.stop()

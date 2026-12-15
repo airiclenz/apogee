@@ -2299,7 +2299,8 @@ thinking would land in the visible reply. `harmony` is the gpt-oss channel form,
 which needs no tokens at all. apogee strips Harmony's channels but has no text parser for a Harmony
 tool call: if the server leaves a call (`<|channel|>commentary to=functions.…<|call|>`) in the text
 unparsed, the reply carries no visible text and no tool call. The empty-reply recovery retries it,
-and if that keeps happening the Turn ends with `upstream returned an empty reply (finish: stop)` — so
+and if that keeps happening the Turn ends with
+`upstream returned an empty reply (finish: stop) — empty-response recovery retried 3 times` — so
 run the server with its Harmony or tool-call parsing on.
 `style:` is orthogonal to the `effort:` key beside it, described above:
 `style:` only says how reasoning *arrives*, `effort:` says how much of it to ask for.
