@@ -3,6 +3,8 @@ title: Empty-response recovery gives up after three empty retries, and the run e
 status: open
 type: task
 priority: 1
+deps: [retry-ladder-bench-arm]
+plan: 2026-12-15 - 00 - empty-reply-recovery-plan.md
 created: 2026-12-15T07:59:39Z
 ---
 
@@ -160,3 +162,7 @@ specification of about 30 rules, in an empty `src/`.
   recovery aborts in at most half as many runs as a stock arm of the same build in the same
   bundle. (Both runs together: 20 aborts in 41 scored runs.)
 - On the other four tasks, acceptance does not drop against Bypass.
+
+## Log
+
+- 2026-12-15 Airic Lenz: Shipped under the empty-reply recovery plan: 8acdba00f adds the empty-retry-ladder ship-off key, 6ad36bdb7 sends the context-aware nudge on retries 2 and 3 under it, be8195404 names recovery's retries in the empty-reply fault. The bench bullets moved to retry-ladder-bench-arm; this stays open until that result is in.

@@ -171,7 +171,9 @@ internal/floor/toolnames.go — isFileMutatingTool; internal/agent/emptyreply_te
 
 **Commit:** `feat(agent): send a context-aware nudge on later empty-reply retries under empty-retry-ladder`
 
-## 5. File the empty-retry-ladder bench arm
+## 5. File the empty-retry-ladder bench arm — ✅ DONE (2026-12-15)
+
+NOTES (2026-12-15): re-derived from the plan's issue id `empty-retry-ladder-bench-arm`: capcom refuses it ("5 words, at most 4"), so the bench arm is filed as `retry-ladder-bench-arm` (the `<subject>-bench-arm` shape of `context-fill-bench-arm`); the Regression guard's replacement bullet on `empty-recovery-terminal-reads` and the dep on `empty-recovery-gives-up` name that id, so the item's Acceptance commands read `capcom show retry-ladder-bench-arm` in place of the plan's id.
 
 **What:** Depends on item 4. File the apogee-sim bench arm that can turn the key on, and hand it the two issues' bench bullets.
 

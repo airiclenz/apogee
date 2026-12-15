@@ -105,4 +105,8 @@ confined. Write-ups in apogee-sim: `docs/diagnostics/2026-12-14 - agentbench-var
   turns still gets no recovery, or dropped, with the reason recorded.
 - The fault says whether recovery ran and how many retries it spent, so the trace tells this case
   apart from an exhausted recovery.
-- On a bench re-run, no run faults on an empty reply without a recovery firing first.
+- The bench re-run is tracked by retry-ladder-bench-arm.
+
+## Log
+
+- 2026-12-15 Airic Lenz: Shipped under the empty-reply recovery plan: 41a02a296 counts any two distinct tool calls as progress for empty-reply recovery, be8195404 names whether recovery ran and its retries in the empty-reply fault. The bench re-run bullet moved to retry-ladder-bench-arm.
