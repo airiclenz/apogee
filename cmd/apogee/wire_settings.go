@@ -699,7 +699,7 @@ func (s *liveSettings) generation() apogee.Generation {
 
 // generationOf is the one projection from the session's configuration onto the Generation the
 // engine seam takes (SetReactions, ADR 0076 A8): the seven positive Floor keys through their one
-// negation seam, `bypass:`, the notice switch and the three ship-off keys as is, and the resolved
+// negation seam, `bypass:`, the notice switch and the four ship-off keys as is, and the resolved
 // `reactions:` list
 // divided into the observe rows the Runner fires and the sync rows the Agent runs. Both composition
 // roots read the seed through it and every writer below hands its answer back through it, so a
@@ -714,6 +714,7 @@ func generationOf(o config.Options) apogee.Generation {
 	gen.RetryCarriesReasoning = o.RetryCarriesReasoning
 	gen.StableSystemMessage = o.StableSystemMessage
 	gen.GitToolsNeedRepo = o.GitToolsNeedRepo
+	gen.EmptyRetryLadder = o.EmptyRetryLadder
 	return gen
 }
 
@@ -847,10 +848,10 @@ func (s *liveSettings) setContextFillNotice(on bool) apogee.Generation {
 	return generationOf(s.now)
 }
 
-// setRetryCarriesReasoning, setStableSystemMessage and setGitToolsNeedRepo move one ship-off key on
-// the overlay and hand back the WHOLE Generation the engine seam must be re-seeded with —
-// setContextFillNotice's shape, for its reason: each key is one field of the generation the single
-// seam takes, spelled positively on both sides.
+// setRetryCarriesReasoning, setStableSystemMessage, setGitToolsNeedRepo and setEmptyRetryLadder move
+// one ship-off key on the overlay and hand back the WHOLE Generation the engine seam must be
+// re-seeded with — setContextFillNotice's shape, for its reason: each key is one field of the
+// generation the single seam takes, spelled positively on both sides.
 func (s *liveSettings) setRetryCarriesReasoning(on bool) apogee.Generation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -869,6 +870,13 @@ func (s *liveSettings) setGitToolsNeedRepo(on bool) apogee.Generation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.now.GitToolsNeedRepo = on
+	return generationOf(s.now)
+}
+
+func (s *liveSettings) setEmptyRetryLadder(on bool) apogee.Generation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.now.EmptyRetryLadder = on
 	return generationOf(s.now)
 }
 
@@ -1389,7 +1397,7 @@ var settingsTable = slices.Concat([]settingsEntry{
 		key:   "context-fill-notice",
 		apply: applyContextFillNotice,
 	},
-	// The three ship-off keys: the notice row's shape, each one field of the generation the single
+	// The four ship-off keys: the notice row's shape, each one field of the generation the single
 	// seam takes, positive on both sides, off until a bench arm turns it on.
 	{
 		key:   "retry-carries-reasoning",
@@ -1402,6 +1410,10 @@ var settingsTable = slices.Concat([]settingsEntry{
 	{
 		key:   "git-tools-need-repo",
 		apply: applyGitToolsNeedRepo,
+	},
+	{
+		key:   "empty-retry-ladder",
+		apply: applyEmptyRetryLadder,
 	},
 	{
 		key: "delegate-max-steps",
@@ -1931,11 +1943,11 @@ func applyContextFillNotice(a settingsApplier, key, value string) (string, error
 	return "", a.engine.SetReactions(a.live.setContextFillNotice(landed.ContextFillNotice))
 }
 
-// applyRetryCarriesReasoning, applyStableSystemMessage and applyGitToolsNeedRepo are the three
-// ship-off rows' applies, on applyContextFillNotice's terms: the key is written onto the holder and
-// the GENERATION that write hands back is pushed at the single engine seam, so every other field of
-// it keeps the value it had. None of the three is an enable-set input, so the engine swaps the field
-// without rebuilding its builtin ladder.
+// applyRetryCarriesReasoning, applyStableSystemMessage, applyGitToolsNeedRepo and
+// applyEmptyRetryLadder are the four ship-off rows' applies, on applyContextFillNotice's terms: the
+// key is written onto the holder and the GENERATION that write hands back is pushed at the single
+// engine seam, so every other field of it keeps the value it had. None of the four is an enable-set
+// input, so the engine swaps the field without rebuilding its builtin ladder.
 func applyRetryCarriesReasoning(a settingsApplier, key, value string) (string, error) {
 	landed, err := landSetting(key, value)
 	if err != nil {
@@ -1958,6 +1970,14 @@ func applyGitToolsNeedRepo(a settingsApplier, key, value string) (string, error)
 		return "", err
 	}
 	return "", a.engine.SetReactions(a.live.setGitToolsNeedRepo(landed.GitToolsNeedRepo))
+}
+
+func applyEmptyRetryLadder(a settingsApplier, key, value string) (string, error) {
+	landed, err := landSetting(key, value)
+	if err != nil {
+		return "", err
+	}
+	return "", a.engine.SetReactions(a.live.setEmptyRetryLadder(landed.EmptyRetryLadder))
 }
 
 // cannotApply is the dispatcher's one refusal for a key that will not reach the session at all:

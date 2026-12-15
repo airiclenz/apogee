@@ -108,7 +108,12 @@ internal/agent/subagent.go — subAgentFaultPrefix; internal/agent/loop_test.go 
 
 **Commit:** `fix(agent): name empty-response recovery's retries in the empty-reply fault`
 
-## 3. Add the empty-retry-ladder ship-off key and its /settings row
+## 3. Add the empty-retry-ladder ship-off key and its /settings row — ✅ DONE (2026-12-15)
+
+NOTES (2026-12-15): the Agent's accessor is `emptyRetryLadder()` (internal/agent/agent.go, beside `stableSystem()`); its only caller in this commit is `TestAgentEmptyRetryLadderShipOffAccessorResolvesBypass`, and item 4 adds the engine consumer.
+NOTES (2026-12-15): the guard's grep also found "three ship-off keys" in the Generation doc comment (internal/domain/reaction.go) and in generationOf's comment (cmd/apogee/wire_settings.go), both listed files; both now say four.
+NOTES (2026-12-15): gofmt re-aligned one adjacent line of the `owns` map in TestRegistrySetIsTheInverseOfRead (internal/config/registry_test.go) after the new pair went in; only whitespace changed.
+NOTES (2026-12-15): the manual bullet leaves out the retry budget count, because the three retries come from the Turn's shared post-response retry budget (maxPostResponseRetries), not from the guard itself.
 
 **What:** Recast at the regression check (2026-12-15). The key's config and domain half and its engine, settings and manual wiring, no behaviour: a fourth ship-off key beside `retry-carries-reasoning`, `stable-system-message`, `git-tools-need-repo`, built the same way. Carry the key from Options to the Agent's live Generation, to child agents, and onto its own `/settings` row; document it.
 

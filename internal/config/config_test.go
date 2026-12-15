@@ -661,6 +661,7 @@ func TestEveryConfigKeyReachesTheOptions(t *testing.T) {
 		"RetryCarriesReasoning": true,
 		"StableSystemMessage":   true,
 		"GitToolsNeedRepo":      true,
+		"EmptyRetryLadder":      true,
 		"UndoSnapshots":         true,
 		"DelegateMaxSteps":      true,
 		"DelegateFanOutRounds":  true,
@@ -736,6 +737,7 @@ func everyKeyFileConfig() fileConfig {
 		RetryCarriesReasoning: boolptr(true),
 		StableSystemMessage:   boolptr(true),
 		GitToolsNeedRepo:      boolptr(true),
+		EmptyRetryLadder:      boolptr(true),
 		BuiltInAllowRules:     boolptr(false),
 		UndoSnapshots:         boolptr(false),
 		UseShippedSkills:      boolptr(false),
@@ -2090,7 +2092,7 @@ func TestApplyConfigContextFillNotice(t *testing.T) {
 	}
 }
 
-// The three ship-off keys are context-fill-notice's shape: file-only pointers whose built-in
+// The four ship-off keys are context-fill-notice's shape: file-only pointers whose built-in
 // default is OFF, model-facing behaviour above the Floor that ships off until a bench arm turns it
 // on. The seeded template carries each as an ACTIVE `false` line, so a first run reads it off.
 func TestApplyConfigShipOffKeys(t *testing.T) {
@@ -2102,6 +2104,7 @@ func TestApplyConfigShipOffKeys(t *testing.T) {
 		{key: "retry-carries-reasoning", read: func(o Options) bool { return o.RetryCarriesReasoning }},
 		{key: "stable-system-message", read: func(o Options) bool { return o.StableSystemMessage }},
 		{key: "git-tools-need-repo", read: func(o Options) bool { return o.GitToolsNeedRepo }},
+		{key: "empty-retry-ladder", read: func(o Options) bool { return o.EmptyRetryLadder }},
 	}
 	for _, k := range keys {
 		tests := []struct {

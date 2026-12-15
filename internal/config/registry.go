@@ -789,6 +789,15 @@ var KeyRegistry = bindRows([]Key{
 			func(fc fileConfig) *bool { return fc.GitToolsNeedRepo }),
 	},
 	{
+		Path: "empty-retry-ladder", Kind: KindBool, Default: "false",
+		Editable: true,
+		Desc: "Make the second and third empty-reply retries ask for the next step (write the " +
+			"first file, or make the next tool call) instead of repeating the first nudge. Not a " +
+			"Floor guard: off until bench evidence turns it on.",
+		field: boolField(func(o *Options) *bool { return &o.EmptyRetryLadder },
+			func(fc fileConfig) *bool { return fc.EmptyRetryLadder }),
+	},
+	{
 		Path: "delegate-max-steps", Kind: KindInt, Default: strconv.Itoa(defaultDelegateMaxSteps),
 		Editable: true,
 		Validate: validateDelegateMaxSteps,

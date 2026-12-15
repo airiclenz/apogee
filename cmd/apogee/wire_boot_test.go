@@ -1128,7 +1128,7 @@ func TestBootConfigCarriesTheContextFillNotice(t *testing.T) {
 	}
 }
 
-// The three ship-off keys ride the same trip as the notice, positively: a session that switched
+// The four ship-off keys ride the same trip as the notice, positively: a session that switched
 // one on arrives with its Config field true, one that said nothing with it off.
 func TestBootConfigCarriesTheShipOffKeys(t *testing.T) {
 	t.Parallel()

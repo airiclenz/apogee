@@ -2116,12 +2116,13 @@ func (a *Agent) installGeneration(gen domain.Generation) {
 	a.gen.RetryCarriesReasoning = gen.RetryCarriesReasoning
 	a.gen.StableSystemMessage = gen.StableSystemMessage
 	a.gen.GitToolsNeedRepo = gen.GitToolsNeedRepo
+	a.gen.EmptyRetryLadder = gen.EmptyRetryLadder
 }
 
 // Generation reports the live Generation this Agent is running — the Floor enable set, Bypass,
-// the notice switch, the three ship-off keys and the sync lane as SetReactions last installed them,
+// the notice switch, the four ship-off keys and the sync lane as SetReactions last installed them,
 // and the observe lane as the Runner was last handed it, seeded at construction from cfg.Floor,
-// cfg.Bypass, cfg.ContextFillNotice, the three ship-off keys' cfg fields, cfg.Observe and the
+// cfg.Bypass, cfg.ContextFillNotice, the four ship-off keys' cfg fields, cfg.Observe and the
 // construction seed's cfg.Sync, scoped to the workspace
 // (Config.Reactions is the OTHER route and is not folded in here).
 //
@@ -2174,6 +2175,16 @@ func (a *Agent) stableSystem() bool {
 	a.genMu.RLock()
 	defer a.genMu.RUnlock()
 	return a.gen.StableSystemMessageOn()
+}
+
+// emptyRetryLadder reports the live `empty-retry-ladder` accessor under the lock
+// (Generation.EmptyRetryLadderOn: the key, and Bypass off). The empty-response recovery reads it
+// when a later retry fires, so a SetReactions that moves the key or Bypass reaches the next retry
+// without the ladder being rebuilt.
+func (a *Agent) emptyRetryLadder() bool {
+	a.genMu.RLock()
+	defer a.genMu.RUnlock()
+	return a.gen.EmptyRetryLadderOn()
 }
 
 // bypassEnabled reports the live Bypass flag under the lock, so the worker goroutine's per-hook

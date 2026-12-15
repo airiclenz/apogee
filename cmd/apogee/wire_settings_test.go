@@ -615,7 +615,7 @@ func TestBuiltInAllowRulesRowReinstallsTheSet(t *testing.T) {
 	}
 }
 
-// shipOffSettingKeys names the three ship-off keys' Options and Generation fields for the tests
+// shipOffSettingKeys names the four ship-off keys' Options and Generation fields for the tests
 // that carry them from the file and the settings rows to the engine seam.
 var shipOffSettingKeys = []struct {
 	key    string
@@ -648,6 +648,14 @@ var shipOffSettingKeys = []struct {
 		setGen: func(g *apogee.Generation, on bool) { g.GitToolsNeedRepo = on },
 		getGen: func(g apogee.Generation) bool { return g.GitToolsNeedRepo },
 		getCfg: func(c apogee.Config) bool { return c.GitToolsNeedRepo },
+	},
+	{
+		key:    "empty-retry-ladder",
+		setOpt: func(o *config.Options, on bool) { o.EmptyRetryLadder = on },
+		getOpt: func(o config.Options) bool { return o.EmptyRetryLadder },
+		setGen: func(g *apogee.Generation, on bool) { g.EmptyRetryLadder = on },
+		getGen: func(g apogee.Generation) bool { return g.EmptyRetryLadder },
+		getCfg: func(c apogee.Config) bool { return c.EmptyRetryLadder },
 	},
 }
 

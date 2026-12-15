@@ -226,9 +226,10 @@ reopened session is not told it was at 90 percent an hour ago.
 retry-carries-reasoning: false  # a reasoning-only retry carries the reasoning it threw away
 stable-system-message: false    # keep the system message byte-identical for the whole session
 git-tools-need-repo: false      # leave the git tools off the menu outside a git repository
+empty-retry-ladder: false       # the 2nd and 3rd empty-reply retries ask for the next step
 ```
 
-Three more switches change what the model is sent, and so, for the
+Four more switches change what the model is sent, and so, for the
 [context-fill notice](#context-fill-notice)'s reason, each ships **off** until a bench run shows a
 model does better with it on. None of them is a Floor guard, and `--bypass` turns each one off. Each
 is file-only (no flag, no environment variable) and has its own `/settings` row.
@@ -245,6 +246,13 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
 - **`git-tools-need-repo`** — with this on, the git tools are left off the menu when the workspace
   is not a git repository, so the model is not offered tools that can only fail there. apogee checks
   once, when the session starts.
+- **`empty-retry-ladder`** — when a reply is empty (no text and no tool call), empty-response
+  recovery asks again. The first retry always sends its usual completion-check nudge. With this
+  on, the second and third retries ask for the next step instead of repeating it. If the
+  conversation holds no call that changed a file yet, they tell the model to write the first file
+  now with `write_file`; otherwise they tell it to make the next tool call now without planning
+  again. With `retry-carries-reasoning` also on and the empty reply carrying reasoning, such a
+  retry sends the reasoning carry with the ladder's line after it, separated by a blank line.
 
 Separately from all of this, every write tool appends its own in-process syntax verdict to the
 success result it hands the model: always on, not configurable, and neither a Floor guard nor a
