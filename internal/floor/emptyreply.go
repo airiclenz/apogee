@@ -1,6 +1,7 @@
 package floor
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -12,10 +13,21 @@ import (
 // wording its A/B measured. Directive nudge rather than a question: small models (7B-14B) respond
 // to "Have you completed all parts?" by claiming they're done, even mid-task; telling them to
 // review remaining steps produces continuation tool calls (observed with Qwen3.5-9B on multi-file
-// creation prompts, 2025-05). The sim's attempt-2 context-aware nudge ladder, system directive, and
-// per-attempt temperature escalation are recorded bench-pending divergences (R2), not ported. The
+// creation prompts, 2025-05). The sim's system directive and per-attempt temperature escalation
+// are recorded bench-pending divergences (R2), not ported; its attempt-2 context-aware nudge ladder
+// is ported in apogee's own wording behind the ship-off key `empty-retry-ladder` (EmptyRetryLine),
+// off until a bench arm turns it on, so with the key off every retry still sends this nudge. The
 // wording itself is an embedded prompt asset (prompts/*.txt) so it reads and edits as prose.
 var completionCheckNudge = mustPrompt("completion-check-nudge.txt")
+
+// emptyRetryWrite is the ladder line a later recovery retry sends when the conversation holds no
+// file-mutating call yet and the menu offers one (EmptyRetryLine): write the first file now with
+// write_file. An embedded prompt asset, like the nudge.
+var emptyRetryWrite = mustPrompt("empty-retry-write.txt")
+
+// emptyRetryAct is the ladder line a later recovery retry sends otherwise (EmptyRetryLine): make the
+// next tool call now without planning again. An embedded prompt asset, like the nudge.
+var emptyRetryAct = mustPrompt("empty-retry-act.txt")
 
 // reasoningCarryHead is the instruction a reasoning carry opens with (ReasoningCarry): the reply was
 // reasoning only and was discarded, its end follows, and the model is to act on it rather than plan
@@ -31,7 +43,8 @@ const reasoningCarryRunes = 8000
 // when the model returns nothing mid-task — no text and no tool calls — it hands back the
 // completion-check nudge the engine re-streams the Turn with, so the model gets a directed second
 // chance rather than the empty reply ending the exchange. ok is false for every other response: the
-// no-op case.
+// no-op case. Under `empty-retry-ladder` the engine sends EmptyRetryLine's line in place of this
+// nudge on the Turn's later retries (internal/agent recoverEmpty).
 //
 // The decision logic is apogee-sim's empty_recovery @pin with one widening: the progress gate
 // (hasRecentProgress) counts any two distinct tool calls, not only reads of two read_file paths
@@ -69,6 +82,46 @@ func shouldRecoverEmpty(resp *domain.Response) bool {
 		return false
 	}
 	return hasRecentProgress(conv)
+}
+
+// EmptyRetryLine is the ladder line an empty-response recovery retry sends under the ship-off key
+// `empty-retry-ladder` (internal/agent recoverEmpty reads the key): ok is false on the Turn's first
+// recovery retry (resp.EmptyRetries() is 0), which sends the completion-check nudge as it always
+// did. On every later retry it is the write-first-file line when the conversation holds no
+// file-mutating call and the menu offers a file-mutating tool, and otherwise the next-tool-call
+// line — so a menu without a write tool (Plan mode with no scratch dir) never spends a retry asking
+// for a call the mode would refuse. It is pure: it reads only resp and its View.
+func EmptyRetryLine(resp *domain.Response) (line string, ok bool) {
+	if resp.EmptyRetries() == 0 {
+		return "", false
+	}
+	view := resp.View()
+	if offersFileMutatingTool(view.Tools()) && !hasFileMutatingCall(view.Conversation()) {
+		return emptyRetryWrite, true
+	}
+	return emptyRetryAct, true
+}
+
+// IsEmptyRetryLine reports whether s is one of EmptyRetryLine's two ladder lines — the check the
+// engine uses to recognise a reasoning carry that ends with one as the reply's one carry.
+func IsEmptyRetryLine(s string) bool { return s == emptyRetryWrite || s == emptyRetryAct }
+
+// offersFileMutatingTool reports whether the menu offers any file-mutating tool (isFileMutatingTool).
+func offersFileMutatingTool(menu []domain.ToolDef) bool {
+	return slices.ContainsFunc(menu, func(def domain.ToolDef) bool { return isFileMutatingTool(def.Name) })
+}
+
+// hasFileMutatingCall reports whether any assistant message in conv issued a file-mutating call.
+func hasFileMutatingCall(conv domain.ConversationView) bool {
+	found := false
+	conv.Range(func(_ int, m domain.Message) bool {
+		if m.Role != domain.RoleAssistant {
+			return true
+		}
+		found = slices.ContainsFunc(m.ToolCalls, func(tc domain.ToolCall) bool { return isFileMutatingTool(tc.Tool) })
+		return !found
+	})
+	return found
 }
 
 // isEmptyResponse reports whether the model returned nothing actionable — no tool calls and no

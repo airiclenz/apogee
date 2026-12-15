@@ -227,3 +227,72 @@ func TestReasoningCarry_KeepsTheReasoningTail(t *testing.T) {
 		})
 	}
 }
+
+// emptyRetryResponse is an empty reply over history and menu that the Turn's nth recovery retry
+// drew (n honoured retries before it), as the loop stamps it before the post-response Moment.
+func emptyRetryResponse(history []domain.Message, menu []domain.ToolDef, n int) *domain.Response {
+	resp := guardResponse(history, menu, "")
+	resp.SetEmptyRetries(n)
+	return resp
+}
+
+// The ladder leaves the Turn's first recovery retry alone, and on every later retry asks for the
+// first file when nothing has been written and the menu offers a write tool, and for the next tool
+// call otherwise — including a menu with no file-mutating tool, which must never be asked to write.
+func TestEmptyRetryLine(t *testing.T) {
+	t.Parallel()
+	explored := []domain.Message{
+		userMsg("please implement the parser"),
+		assistantCall(readCall("c1", "a.go")),
+		toolResult("c1", "contents"),
+	}
+	wrote := []domain.Message{
+		userMsg("please implement the parser"),
+		assistantCall(writeCall("c1", "parser.go")),
+		toolResult("c1", "wrote parser.go"),
+	}
+	readOnlyMenu := []domain.ToolDef{{Name: "read_file"}, {Name: "list_dir"}}
+
+	tests := []struct {
+		name     string
+		history  []domain.Message
+		menu     []domain.ToolDef
+		retries  int
+		wantLine string
+		wantOK   bool
+	}{
+		{name: "first retry keeps the completion-check nudge", history: explored, menu: guardMenu(), retries: 0},
+		{name: "second retry with no writes asks for the first file", history: explored, menu: guardMenu(),
+			retries: 1, wantLine: emptyRetryWrite, wantOK: true},
+		{name: "third retry with no writes asks for the first file", history: explored, menu: guardMenu(),
+			retries: 2, wantLine: emptyRetryWrite, wantOK: true},
+		{name: "a later retry after a write asks for the next tool call", history: wrote, menu: guardMenu(),
+			retries: 1, wantLine: emptyRetryAct, wantOK: true},
+		{name: "a menu without a write tool asks for the next tool call", history: explored, menu: readOnlyMenu,
+			retries: 1, wantLine: emptyRetryAct, wantOK: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			line, ok := EmptyRetryLine(emptyRetryResponse(tc.history, tc.menu, tc.retries))
+			if line != tc.wantLine || ok != tc.wantOK {
+				t.Errorf("EmptyRetryLine = (%q, %v), want (%q, %v)", line, ok, tc.wantLine, tc.wantOK)
+			}
+		})
+	}
+}
+
+// IsEmptyRetryLine recognises exactly the two ladder lines — never the completion-check nudge.
+func TestIsEmptyRetryLine(t *testing.T) {
+	t.Parallel()
+	for _, s := range []string{emptyRetryWrite, emptyRetryAct} {
+		if !IsEmptyRetryLine(s) {
+			t.Errorf("IsEmptyRetryLine(%q) = false, want true", s)
+		}
+	}
+	for _, s := range []string{completionCheckNudge, "", emptyRetryAct + " "} {
+		if IsEmptyRetryLine(s) {
+			t.Errorf("IsEmptyRetryLine(%q) = true, want false", s)
+		}
+	}
+}

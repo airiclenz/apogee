@@ -981,3 +981,110 @@ func TestCapRetryCarryKeepsTheLoopBreakerAlternation(t *testing.T) {
 		t.Error("no tool-loop breaker retry — the carry on the newest result parted the alternation's keys")
 	}
 }
+
+// ladderLines are the two lines floor.EmptyRetryLine sends on a later recovery retry, read off the
+// floor function itself so the test never copies their wording: write is drawn by a menu offering
+// write_file over a conversation with no write, act by the same menu after a write_file call.
+func ladderLines(t *testing.T) (write, act string) {
+	t.Helper()
+	menu := []domain.ToolDef{{Name: "read_file"}, {Name: "write_file"}}
+	ask := domain.Message{Role: domain.RoleUser, Content: "please implement the parser"}
+	wrote := domain.Message{Role: domain.RoleAssistant, ToolCalls: []domain.ToolCall{{ID: "c1", Tool: "write_file"}}}
+	line := func(history ...domain.Message) string {
+		resp := domain.NewResponse("", "", nil, domain.FinishStop, domain.NewRequest("m", history, menu, domain.Budget{}, 0).View())
+		resp.SetEmptyRetries(1)
+		got, ok := floor.EmptyRetryLine(resp)
+		if !ok {
+			t.Fatalf("floor.EmptyRetryLine fired no line on a later retry")
+		}
+		return got
+	}
+	return line(ask), line(ask, wrote)
+}
+
+// countIn counts s across every message of a wire request.
+func countIn(msgs []stubllm.Message, s string) int {
+	n := 0
+	for _, m := range msgs {
+		n += strings.Count(m.Content, s)
+	}
+	return n
+}
+
+// TestEmptyReplyRecoveryLadder drives an always-empty reasoning model through the Turn's three
+// recovery retries and asserts what each retry injected. With `empty-retry-ladder` off every retry
+// sends the completion-check nudge; with it on the first still does and the second and third send
+// the write-first-file line when nothing has been written, else the next-tool-call line; with
+// `retry-carries-reasoning` on as well, the first sends the carry and the later two the carry, a
+// blank line and the ladder line, as the request's one carry.
+func TestEmptyReplyRecoveryLadder(t *testing.T) {
+	write, act := ladderLines(t)
+	const reasoning = "the user asked for a parser; I should start by..."
+	alwaysEmpty := stubllm.Turn{Reasoning: reasoning, Repeat: true}
+	carry := floor.ReasoningCarry(reasoning)
+
+	tests := []struct {
+		name   string
+		ladder bool
+		carry  bool
+		turns  []stubllm.Turn
+		want   [3]string // the text each of the three retries injects
+	}{
+		{name: "key off sends the nudge every time", turns: []stubllm.Turn{alwaysEmpty},
+			want: [3]string{wave1Nudge, wave1Nudge, wave1Nudge}},
+		{name: "key on with no writes asks for the first file", ladder: true, turns: []stubllm.Turn{alwaysEmpty},
+			want: [3]string{wave1Nudge, write, write}},
+		{name: "key on after a write asks for the next tool call", ladder: true,
+			turns: []stubllm.Turn{toolCallTurn("c1", "write_file", `{"path":"parser.go","content":"x"}`), alwaysEmpty},
+			want:  [3]string{wave1Nudge, act, act}},
+		{name: "key on with the carry appends the ladder line to the carry", ladder: true, carry: true,
+			turns: []stubllm.Turn{alwaysEmpty},
+			want:  [3]string{carry, carry + "\n\n" + write, carry + "\n\n" + write}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := configWithTools(sink,
+				fakeTool{name: "read_file", readOnly: true, result: "contents"},
+				fakeTool{name: "write_file", result: "wrote parser.go"})
+			cfg.EmptyRetryLadder = tc.ladder
+			cfg.RetryCarriesReasoning = tc.carry
+			responder := scriptedResponder(t, tc.turns...)
+			a, err := newAgent(cfg, responder)
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+
+			runExchange(t, a, "please implement the parser")
+
+			reqs := responder.requests()
+			if len(reqs) < 4 {
+				t.Fatalf("provider was called %d times, want the first reply and three retries", len(reqs))
+			}
+			retries := reqs[len(reqs)-3:]
+			before := reqs[len(reqs)-4].Messages
+			for i, want := range tc.want {
+				msgs := retries[i].Messages
+				if tc.carry {
+					if carryFences(msgs) != 1 || countIn(msgs, domain.RenderEngineNote(reasoningCarryTopic, want)) != 1 {
+						t.Errorf("retry %d = %+v, want one carry holding %q", i+1, msgs, want)
+					}
+					if countIn(msgs, wave1Nudge) != 0 {
+						t.Errorf("retry %d sent the nudge beside the carry: %+v", i+1, msgs)
+					}
+					continue
+				}
+				for _, line := range []string{wave1Nudge, write, act} {
+					wantDelta := 0
+					if line == want {
+						wantDelta = 1
+					}
+					if got := countIn(msgs, line) - countIn(before, line); got != wantDelta {
+						t.Errorf("retry %d added %d of %q, want %d: %+v", i+1, got, line, wantDelta, msgs)
+					}
+				}
+				before = msgs
+			}
+		})
+	}
+}

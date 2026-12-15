@@ -49,8 +49,9 @@
 // enforcer — a second narration where an action was asked for answered with the correction that
 // lists the menu and tells the model to call one of it. emptyreply.go is the empty-response
 // recovery — a reply carrying neither text nor a tool call answered with the completion-check
-// nudge — and holds ReasoningCarry, the text a reasoning-only retry carries instead under
-// `retry-carries-reasoning`. readcache.go is the read cache — a re-read of a file already read successfully, with no
+// nudge — and holds EmptyRetryLine, the context-aware line the Turn's later retries send instead
+// under `empty-retry-ladder`, and ReasoningCarry, the text a reasoning-only retry carries instead
+// under `retry-carries-reasoning`. readcache.go is the read cache — a re-read of a file already read successfully, with no
 // write to it and no non-read-only tool call since, capped to a header-only slice so the copy
 // already in the conversation stands.
 // resultcap.go is the tool-result cap — every older tool result that has outgrown its fraction of

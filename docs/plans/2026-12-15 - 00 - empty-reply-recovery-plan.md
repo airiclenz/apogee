@@ -143,7 +143,10 @@ internal/agent/setlive_test.go — TestAgentSetReactionsCarriesTheShipOffKey
 
 **Commit:** `feat(config): add the empty-retry-ladder ship-off key and its /settings row`
 
-## 4. Send a context-aware nudge on later empty-reply retries under the ladder key
+## 4. Send a context-aware nudge on later empty-reply retries under the ladder key — ✅ DONE (2026-12-15)
+
+NOTES (2026-12-15): the floor function is `floor.EmptyRetryLine(resp) (line, ok)` — ok is false on the first retry (`resp.EmptyRetries() == 0`), so `recoverEmpty` falls back to the nudge or the carry; a second exported helper, `floor.IsEmptyRetryLine`, lets `isReasoningCarry` recognise carry + blank line + ladder line as the one carry.
+NOTES (2026-12-15): the Response seam is `SetEmptyRetries`/`EmptyRetries` (beside `SetThinkingBlocks`), stamped in `respondAndReview` just before `firePostResponse`; it bumps Revision like every mutator, which is harmless because the dispatcher's revision bracket opens after it.
 
 **What:** Depends on items 2 and 3. Part of `empty-recovery-gives-up` (it stays open; see header). The second and third retries repeat the first nudge and recover 31 % and 9 %.
 

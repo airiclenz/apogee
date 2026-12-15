@@ -19,6 +19,8 @@ type Response struct {
 
 	thinkingModel  string            // the model the producing request named; "" when thinkingBlocks is empty
 	thinkingBlocks []json.RawMessage // the reply's opaque reasoning blocks (SetThinkingBlocks)
+
+	emptyRetries int // the Turn's honoured empty-response recovery retries before this reply (SetEmptyRetries)
 }
 
 // NewResponse builds the post-response working value from the parsed reply (engine
@@ -75,6 +77,20 @@ func (r *Response) SetThinkingBlocks(model string, blocks []json.RawMessage) {
 	} else {
 		r.thinkingModel, r.thinkingBlocks = model, append([]json.RawMessage(nil), blocks...)
 	}
+	r.revision++
+}
+
+// EmptyRetries reports how many empty-response recovery retries the Turn had already honoured when
+// this reply was produced: 0 for a Turn's first reply and for every reply no recovery retry
+// preceded, 1 for the reply the first recovery retry drew, and so on. The empty-response recovery
+// reads it to tell its first retry from the later ones (floor.EmptyRetryLine).
+func (r *Response) EmptyRetries() int { return r.emptyRetries }
+
+// SetEmptyRetries stamps the Turn's honoured empty-response recovery retries on the Response — the
+// engine seam the loop sets before the post-response Moment, so the recovery can tell which retry it
+// is answering without the handler signature carrying a count. It bumps Revision like every mutator.
+func (r *Response) SetEmptyRetries(n int) {
+	r.emptyRetries = n
 	r.revision++
 }
 

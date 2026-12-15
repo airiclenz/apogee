@@ -716,7 +716,10 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 		// response is repaired before anything armed above them looks at it. Whoever asks, the
 		// retry is the SAME budget — the Turn re-streams either way, and separating them would let
 		// the ladder spend it twice — which is why the remaining budget rides the payload: it is
-		// what decides whether a builtin's retry takes the Turn away from the legs below.
+		// what decides whether a builtin's retry takes the Turn away from the legs below. The Turn's
+		// honoured recovery retries ride the response, so the empty-response recovery can tell its
+		// first retry from the later ones under `empty-retry-ladder` (recoverEmpty).
+		resp.SetEmptyRetries(t.emptyRetries)
 		out, recoveryFired, fireErr := a.firePostResponse(ctx, domain.PostResponseMoment{
 			Resp:      resp,
 			Retryable: attempt < maxPostResponseRetries,
@@ -846,7 +849,7 @@ func (a *Agent) yieldsLoadingWait() bool {
 // unmutated request (item 10).
 //
 // A correction that IS the reply's reasoning carry — the empty-response recovery's text under
-// `retry-carries-reasoning` (recoverEmpty) — is placed as the request's one carry instead
+// `retry-carries-reasoning`, with its ladder line under `empty-retry-ladder` (recoverEmpty) — is placed as the request's one carry instead
 // (placeReasoningCarry), so on a tool-result tail it rides that result as an engine note rather than
 // the system message InjectContext would fold it into: model reasoning never reaches the system
 // message (ADR 0076 decision 6). Any other correction is placed by correctRetry, which keeps it out
@@ -936,9 +939,20 @@ func (a *Agent) reasoningCarry(resp *domain.Response) (string, bool) {
 // isReasoningCarry reports whether inject is resp's reasoning carry. It is judged on the text
 // rather than on the accessor, so a SetReactions landing between the guard's fire and the retry's
 // placement cannot send a carry the recovery already built down InjectContext's path.
+//
+// Under `empty-retry-ladder` a later recovery retry sends the carry, a blank line and the ladder
+// line (floor.EmptyRetryLine); that is still the reply's one carry, so it is placed the same way.
 func isReasoningCarry(resp *domain.Response, inject string) bool {
 	thinking, reasoned := resp.Thinking()
-	return reasoned && inject == floor.ReasoningCarry(thinking)
+	if !reasoned {
+		return false
+	}
+	carry := floor.ReasoningCarry(thinking)
+	if inject == carry {
+		return true
+	}
+	line, laddered := strings.CutPrefix(inject, carry+ladderSeparator)
+	return laddered && floor.IsEmptyRetryLine(line)
 }
 
 // placeReasoningCarry sets carry on the retried request as its ONE reasoning carry, the cap retry's
