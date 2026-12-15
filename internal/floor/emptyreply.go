@@ -21,9 +21,13 @@ import (
 var completionCheckNudge = mustPrompt("completion-check-nudge.txt")
 
 // emptyRetryWrite is the ladder line a later recovery retry sends when the conversation holds no
-// file-mutating call yet and the menu offers one (EmptyRetryLine): write the first file now with
-// write_file. An embedded prompt asset, like the nudge.
+// file-mutating call yet and the menu offers emptyRetryWriteTool (EmptyRetryLine): write the first
+// file now with write_file. An embedded prompt asset, like the nudge.
 var emptyRetryWrite = mustPrompt("empty-retry-write.txt")
+
+// emptyRetryWriteTool is the tool emptyRetryWrite names: the write branch is taken only when the
+// menu offers exactly this name, so the line never asks for a call the model was not given.
+const emptyRetryWriteTool = "write_file"
 
 // emptyRetryAct is the ladder line a later recovery retry sends otherwise (EmptyRetryLine): make the
 // next tool call now without planning again. An embedded prompt asset, like the nudge.
@@ -88,15 +92,17 @@ func shouldRecoverEmpty(resp *domain.Response) bool {
 // `empty-retry-ladder` (internal/agent recoverEmpty reads the key): ok is false on the Turn's first
 // recovery retry (resp.EmptyRetries() is 0), which sends the completion-check nudge as it always
 // did. On every later retry it is the write-first-file line when the conversation holds no
-// file-mutating call and the menu offers a file-mutating tool, and otherwise the next-tool-call
-// line — so a menu without a write tool (Plan mode with no scratch dir) never spends a retry asking
-// for a call the mode would refuse. It is pure: it reads only resp and its View.
+// file-mutating call and the menu offers write_file — the one tool that line names — and otherwise
+// the next-tool-call line, so the ladder never names a tool the menu does not offer: a menu without
+// write_file (Plan mode with no scratch dir, or one whose only writer is another file-mutating tool)
+// never spends a retry asking for a call the model cannot make. It is pure: it reads only resp and
+// its View.
 func EmptyRetryLine(resp *domain.Response) (line string, ok bool) {
 	if resp.EmptyRetries() == 0 {
 		return "", false
 	}
 	view := resp.View()
-	if offersFileMutatingTool(view.Tools()) && !hasFileMutatingCall(view.Conversation()) {
+	if offersTool(view.Tools(), emptyRetryWriteTool) && !hasFileMutatingCall(view.Conversation()) {
 		return emptyRetryWrite, true
 	}
 	return emptyRetryAct, true
@@ -106,9 +112,9 @@ func EmptyRetryLine(resp *domain.Response) (line string, ok bool) {
 // engine uses to recognise a reasoning carry that ends with one as the reply's one carry.
 func IsEmptyRetryLine(s string) bool { return s == emptyRetryWrite || s == emptyRetryAct }
 
-// offersFileMutatingTool reports whether the menu offers any file-mutating tool (isFileMutatingTool).
-func offersFileMutatingTool(menu []domain.ToolDef) bool {
-	return slices.ContainsFunc(menu, func(def domain.ToolDef) bool { return isFileMutatingTool(def.Name) })
+// offersTool reports whether the menu offers a tool named name.
+func offersTool(menu []domain.ToolDef, name string) bool {
+	return slices.ContainsFunc(menu, func(def domain.ToolDef) bool { return def.Name == name })
 }
 
 // hasFileMutatingCall reports whether any assistant message in conv issued a file-mutating call.

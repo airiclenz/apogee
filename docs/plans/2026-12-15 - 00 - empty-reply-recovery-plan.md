@@ -147,6 +147,11 @@ internal/agent/setlive_test.go — TestAgentSetReactionsCarriesTheShipOffKey
 
 NOTES (2026-12-15): the floor function is `floor.EmptyRetryLine(resp) (line, ok)` — ok is false on the first retry (`resp.EmptyRetries() == 0`), so `recoverEmpty` falls back to the nudge or the carry; a second exported helper, `floor.IsEmptyRetryLine`, lets `isReasoningCarry` recognise carry + blank line + ladder line as the one carry.
 NOTES (2026-12-15): the Response seam is `SetEmptyRetries`/`EmptyRetries` (beside `SetThinkingBlocks`), stamped in `respondAndReview` just before `firePostResponse`; it bumps Revision like every mutator, which is harmless because the dispatcher's revision bracket opens after it.
+NOTES (2026-12-15): the write branch of EmptyRetryLine now keys on the menu offering `write_file` itself (new const emptyRetryWriteTool, helper offersTool replacing offersFileMutatingTool); a menu whose only writer is another file-mutating tool (edit_file, create_file, ...) gets the act line. Smallest change: the prompt asset is unchanged; floor imports nothing new.
+NOTES (2026-12-15): consequential edit — docs/manual/configuration.md: made necessary by the write branch now requiring `write_file` on the menu (the empty-retry-ladder bullet names that condition).
+NOTES (2026-12-15): consequential edit — .capcom/knowledge/glossary/glossary-safety/floor-guard.md: made necessary by the same change ("the menu offers a write tool" -> "offers `write_file`").
+NOTES (2026-12-15): CHANGELOG folded into item 4's entry — notes-4.md's CHANGELOG text (run-local, gitignored) now reads "the tool menu offers `write_file`" in place of "offers a write tool"; this fix adds no entry of its own.
+NOTES (2026-12-15): the open issue retry-ladder-bench-arm's body still summarises the write line without the menu condition (it never stated one); left untouched since implementers do not edit tickets — closeout may tighten it.
 
 **What:** Depends on items 2 and 3. Part of `empty-recovery-gives-up` (it stays open; see header). The second and third retries repeat the first nudge and recover 31 % and 9 %.
 

@@ -36,7 +36,7 @@ editable live in `/settings`) whose key names it:
   tool call answered with the completion-check nudge. Under the ship-off key `empty-retry-ladder`
   (off by default, off under Bypass) the Turn's second and third retries send a context-aware line
   instead: write the first file now with `write_file` when nothing has been written and the menu
-  offers a write tool, otherwise make the next tool call now without planning again.
+  offers `write_file`, otherwise make the next tool call now without planning again.
 - **tool-use enforcer** (`tool-use-enforcer`) — a second narration where an action was asked for
   answered with the tool menu and the instruction to call one of it.
 - **read cache** (`read-cache`) — a redundant re-read of a file already read successfully, with no

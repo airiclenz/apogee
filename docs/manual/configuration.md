@@ -249,9 +249,9 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
 - **`empty-retry-ladder`** — when a reply is empty (no text and no tool call), empty-response
   recovery asks again. The first retry always sends its usual completion-check nudge. With this
   on, the second and third retries ask for the next step instead of repeating it. If the
-  conversation holds no call that changed a file yet, they tell the model to write the first file
-  now with `write_file`; otherwise they tell it to make the next tool call now without planning
-  again. With `retry-carries-reasoning` also on and the empty reply carrying reasoning, such a
+  conversation holds no call that changed a file yet and the model is offered `write_file`, they
+  tell the model to write the first file now with `write_file`; otherwise they tell it to make the
+  next tool call now without planning again. With `retry-carries-reasoning` also on and the empty reply carrying reasoning, such a
   retry sends the reasoning carry with the ladder's line after it, separated by a blank line.
 
 Separately from all of this, every write tool appends its own in-process syntax verdict to the

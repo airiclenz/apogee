@@ -237,8 +237,9 @@ func emptyRetryResponse(history []domain.Message, menu []domain.ToolDef, n int) 
 }
 
 // The ladder leaves the Turn's first recovery retry alone, and on every later retry asks for the
-// first file when nothing has been written and the menu offers a write tool, and for the next tool
-// call otherwise — including a menu with no file-mutating tool, which must never be asked to write.
+// first file when nothing has been written and the menu offers write_file, and for the next tool
+// call otherwise — including a menu with no file-mutating tool, or one whose only writer is another
+// file-mutating tool: the line names write_file, so it must never reach a menu without it.
 func TestEmptyRetryLine(t *testing.T) {
 	t.Parallel()
 	explored := []domain.Message{
@@ -252,6 +253,7 @@ func TestEmptyRetryLine(t *testing.T) {
 		toolResult("c1", "wrote parser.go"),
 	}
 	readOnlyMenu := []domain.ToolDef{{Name: "read_file"}, {Name: "list_dir"}}
+	editOnlyMenu := []domain.ToolDef{{Name: "read_file"}, {Name: "edit_file"}}
 
 	tests := []struct {
 		name     string
@@ -270,6 +272,8 @@ func TestEmptyRetryLine(t *testing.T) {
 			retries: 1, wantLine: emptyRetryAct, wantOK: true},
 		{name: "a menu without a write tool asks for the next tool call", history: explored, menu: readOnlyMenu,
 			retries: 1, wantLine: emptyRetryAct, wantOK: true},
+		{name: "a menu whose only writer is not write_file asks for the next tool call", history: explored,
+			menu: editOnlyMenu, retries: 1, wantLine: emptyRetryAct, wantOK: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
