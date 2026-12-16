@@ -3,6 +3,8 @@ title: On hard tasks the model spends its first long reply on reasoning alone, a
 status: open
 type: task
 priority: 2
+deps: [first-write-bench-arm]
+plan: 2026-12-16 - 00 - first-write-nudge-plan.md
 created: 2026-12-16T12:40:49Z
 ---
 
@@ -36,6 +38,23 @@ arms (stock, Bypass, `empty-retry-ladder`, `retry-carries-reasoning`), 26 scored
 - Push for a small first file before the model plans the whole solution.
 
 A change to what the model is sent ships off by default until a bench arm shows a gain.
+
+## Approach chosen (2026-12-16)
+
+The push for a small first file, behind the ship-off key `first-write-nudge` (default false,
+forced off by Bypass): until the first file write, every request that offers `write_file` ends
+with a short note asking the model to write a small first file now and build on it, instead of
+planning the whole solution first. The system message never changes. Plan:
+`docs/plans/2026-12-16 - 00 - first-write-nudge-plan.md`.
+
+The reasoning cap is rejected. apogee sends no token budget, and ADR 0050 keeps thinking effort a
+semantic dial and rejects numeric reasoning budgets. The Agent bench proxy also strips and forces
+every effort field, so only a prompt change is measurable on today's bench.
+
+`empty-recovery-gives-up` and `reasoning-only-retry-replans` fold into this issue: the same empty
+first reply, seen from recovery running out and from what a retry costs. Both retry keys measured
+without a gain, and `retry-carries-reasoning` is removed. This issue stays open until
+`first-write-bench-arm` reports, and it depends on it.
 
 ## Acceptance
 

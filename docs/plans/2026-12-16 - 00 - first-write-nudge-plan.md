@@ -163,7 +163,10 @@ internal/context/compact.go — Compact (replaces everything past PrefixEnd, so 
 - `GOMEMLIMIT=2GiB go test -count=1 -run 'FirstWrite|StampRequestTail' ./internal/agent/`
 **Commit:** `feat(agent): put the first-write note on the request tail under first-write-nudge`
 
-## 6. Fold the superseded issues and file the first-write-nudge bench arm
+## 6. Fold the superseded issues and file the first-write-nudge bench arm — ✅ DONE (2026-12-16)
+
+NOTES (2026-12-16): the bench arm's id is `first-write-bench-arm`, not `first-write-nudge-bench-arm`: capcom refuses an id over four words ("5 words, at most 4"), so the plan's id cannot exist; the Acceptance line `capcom show first-write-nudge-bench-arm` reads `capcom show first-write-bench-arm` instead (that and `capcom dep list reasoning-only-first-reply` pass).
+NOTES (2026-12-16): the bench-arm body asks for the note count from request records (the note rides the request tail under engine-note topic `first write`; no event names it), and adds "runs that still met an empty reply before their first write" against the 2026-12-16 baseline of 22 of 26 per arm.
 
 Depends on items 3 and 5.
 

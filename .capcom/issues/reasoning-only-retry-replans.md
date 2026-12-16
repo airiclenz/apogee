@@ -4,6 +4,7 @@ status: open
 type: bug
 priority: 1
 deps: [efficiency-keys-bench-arm]
+plan: 2026-12-16 - 00 - first-write-nudge-plan.md
 created: 2026-12-12T12:14:34Z
 ---
 
@@ -150,3 +151,4 @@ changes none of the code named here.
 
 - 2026-12-12 Airic Lenz: Plan 2026-12-12 - 00 - bench-efficiency-plan shipped the finish_reason on usage and upstream_attempt events, the cap retry at the same cap, and the reasoning carry on both reasoning-only retries behind the ship-off key retry-carries-reasoning (off; Bypass forces it off). Stays open until the bench arm efficiency-keys-bench-arm measures that key against Bypass on the benchmark; this issue depends on it.
 - 2026-12-15 Airic Lenz: 2026-12-15 apogee-sim Agent bench Run 3 (OpenRouter qwen/qwen4-35b-a3b on Darkbloom int4, v0.40.0, 5 tasks × 5 reps, Bypass arm included): retry-carries-reasoning carried the reasoning on all 11 retries (Run 2: 14 of 14). Against Bypass: +0.075 mean acceptance, no task lost; workflow-dsl-engine 0.704 against Bypass 0.407 and stock 0.496. It still hit the 45-minute limit in 2 of 5 non-aborted workflow-dsl-engine attempts (stock 5 of 7), and the retried reply was not shorter (19.5k output tokens against Bypass's 15.5k). Nothing is significant (Fisher two-sided p = 0.56). The key stays off pending a workflow-dsl-engine-only re-run. Write-up: apogee-sim `docs/diagnostics/2026-12-15 - agentbench-run-3.md`.
+- 2026-12-16 Airic Lenz: Folded into reasoning-only-first-reply under plan 2026-12-16 - 00 - first-write-nudge-plan.md: retry-carries-reasoning showed no gain (efficiency-keys-bench-arm; 15 of 26 workflow-dsl-engine aborts against stock's 11 on 2026-12-16) and is removed with its reasoning carry; the cap retry re-sends the identical request once. Preventing the reasoning-only first reply moves to reasoning-only-first-reply's first-write-nudge key, measured by first-write-bench-arm. Ready to close at the plan's closeout.

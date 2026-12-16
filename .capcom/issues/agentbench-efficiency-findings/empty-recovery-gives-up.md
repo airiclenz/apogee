@@ -4,7 +4,7 @@ status: open
 type: task
 priority: 1
 deps: [retry-ladder-bench-arm]
-plan: 2026-12-15 - 00 - empty-reply-recovery-plan.md
+plan: 2026-12-16 - 00 - first-write-nudge-plan.md
 created: 2026-12-15T07:59:39Z
 ---
 
@@ -166,3 +166,4 @@ specification of about 30 rules, in an empty `src/`.
 ## Log
 
 - 2026-12-15 Airic Lenz: Shipped under the empty-reply recovery plan: 8acdba00f adds the empty-retry-ladder ship-off key, 6ad36bdb7 sends the context-aware nudge on retries 2 and 3 under it, be8195404 names recovery's retries in the empty-reply fault. The bench bullets moved to retry-ladder-bench-arm; this stays open until that result is in.
+- 2026-12-16 Airic Lenz: Folded into reasoning-only-first-reply under plan 2026-12-16 - 00 - first-write-nudge-plan.md: the empty-retry-ladder arm missed its bar (retry-ladder-bench-arm: 9 of 26 aborts against stock's 11), so the work moves from recovering an empty reply to preventing it with the first-write-nudge key, measured by first-write-bench-arm. Ready to close at the plan's closeout.

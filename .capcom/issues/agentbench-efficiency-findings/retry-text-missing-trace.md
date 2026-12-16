@@ -3,6 +3,7 @@ title: The event stream does not say which text an empty-response recovery retry
 status: open
 type: task
 priority: 3
+plan: 2026-12-16 - 00 - first-write-nudge-plan.md
 created: 2026-12-16T12:40:49Z
 ---
 
