@@ -1,10 +1,12 @@
 ---
 title: The event stream does not say which text an empty-response recovery retry sent
-status: open
+status: done
 type: task
 priority: 3
 plan: 2026-12-16 - 00 - first-write-nudge-plan.md
 created: 2026-12-16T12:40:49Z
+closed: 2026-12-16T14:40:25Z
+reason: "Resolved by plan 2026-12-16 - 00 - first-write-nudge-plan (archived f6e8eafe8), item 3: reaction_fired for empty-response-recovery names the retry text in detail (nudge, ladder-write, ladder-act), tested and documented; the reasoning carry it named was removed by item 1."
 ---
 
 When a Floor guard retries a Turn, the headless event stream records that it fired, but not what it

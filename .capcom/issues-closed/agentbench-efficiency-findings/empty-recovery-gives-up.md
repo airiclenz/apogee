@@ -1,11 +1,13 @@
 ---
 title: Empty-response recovery gives up after three empty retries, and the run ends with the task untouched
-status: open
+status: done
 type: task
 priority: 1
 deps: [retry-ladder-bench-arm]
 plan: 2026-12-16 - 00 - first-write-nudge-plan.md
 created: 2026-12-15T07:59:39Z
+closed: 2026-12-16T14:40:25Z
+reason: "Folded into reasoning-only-first-reply by plan 2026-12-16 - 00 - first-write-nudge-plan (archived f6e8eafe8), item 6: the first-write-nudge key prevents the empty reply; its measurement is tracked by first-write-bench-arm."
 ---
 
 On a reasoning model, a reply sometimes ends with thousands of tokens of reasoning,

@@ -1,11 +1,13 @@
 ---
 title: A retry after a reasoning-only reply throws the reasoning away, so the model plans again from scratch
-status: open
+status: done
 type: bug
 priority: 1
 deps: [efficiency-keys-bench-arm]
 plan: 2026-12-16 - 00 - first-write-nudge-plan.md
 created: 2026-12-12T12:14:34Z
+closed: 2026-12-16T14:40:25Z
+reason: "Folded into reasoning-only-first-reply by plan 2026-12-16 - 00 - first-write-nudge-plan (archived f6e8eafe8), item 6: retry-carries-reasoning and its reasoning carry were removed, the cap retry re-sends the identical request once; first-write-nudge is measured by first-write-bench-arm."
 ---
 
 When the model ends a reply with reasoning only (no visible text, no tool call), apogee retries by
