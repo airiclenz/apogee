@@ -68,8 +68,8 @@ func unknownKeys(data []byte) []keyAt {
 // serverEntryType is the struct the retired `sub-agents:` flag is exempted on (walkUnknownKeys).
 var serverEntryType = reflect.TypeOf(ServerEntry{})
 
-// fileConfigType is the struct the retired top-level `step-budget-notice:` key is exempted on
-// (walkUnknownKeys).
+// fileConfigType is the struct the retired top-level `step-budget-notice:` and
+// `retry-carries-reasoning:` keys are exempted on (walkUnknownKeys).
 var fileConfigType = reflect.TypeOf(fileConfig{})
 
 // stepBudgetNoticeKey is the retired top-level switch of the engine's step-budget notice (ADR 0077,
@@ -80,6 +80,12 @@ var fileConfigType = reflect.TypeOf(fileConfig{})
 // read-only — startup and a live re-read alike print nothing and rewrite nothing.
 const stepBudgetNoticeKey = "step-budget-notice"
 
+// retryCarriesReasoningKey is the retired top-level ship-off key that once had a reasoning-only
+// retry carry the tail of the discarded reasoning (removed 2026-12-16, first-write-nudge plan).
+// The starter template seeded `retry-carries-reasoning: false` into every home, so it is exempted
+// on stepBudgetNoticeKey's terms: read-only, never announced, never stripped, its value ignored.
+const retryCarriesReasoningKey = "retry-carries-reasoning"
+
 // walkUnknownKeys reports into found every key of one mapping node that typ (a config struct) has
 // no yaml tag for, and recurses into the values the schema descends into.
 //
@@ -88,8 +94,9 @@ const stepBudgetNoticeKey = "step-budget-notice"
 // it, and a declined offer leaves it in place (configmigrate.go, ADR 0035) — so without the
 // exemption every start of such a config would print an unknown-key line beside the offer, and
 // headless and daemon starts, which raise no offer, would print it forever. The top-level
-// `step-budget-notice` (stepBudgetNoticeKey) is exempted on the same terms: nothing consumes it,
-// and the old starter template wrote it into every home.
+// `step-budget-notice` (stepBudgetNoticeKey) and `retry-carries-reasoning`
+// (retryCarriesReasoningKey) are exempted on the same terms: nothing consumes them, and the old
+// starter template wrote each into every home.
 func walkUnknownKeys(node *yaml.Node, typ reflect.Type, prefix string, found *[]keyAt) {
 	fields := make(map[string]reflect.StructField, typ.NumField())
 	for _, sk := range schemaKeys(typ) {
@@ -106,7 +113,7 @@ func walkUnknownKeys(node *yaml.Node, typ reflect.Type, prefix string, found *[]
 		if typ == serverEntryType && name == subAgentsKey {
 			continue
 		}
-		if typ == fileConfigType && name == stepBudgetNoticeKey {
+		if typ == fileConfigType && (name == stepBudgetNoticeKey || name == retryCarriesReasoningKey) {
 			continue
 		}
 		path := joinKeyPath(prefix, name)

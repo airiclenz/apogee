@@ -165,7 +165,7 @@ func TestSetReactionsSwapsFloorAndBypassAtomically(t *testing.T) {
 	}
 }
 
-// shipOffKeys names the four ship-off keys' Generation and Config fields for the tests that carry
+// shipOffKeys names the three ship-off keys' Generation and Config fields for the tests that carry
 // them along the live and construction paths: each key reaches the Agent as one field, and
 // nothing in this build reads it yet.
 var shipOffKeys = []struct {
@@ -174,12 +174,6 @@ var shipOffKeys = []struct {
 	getGen func(domain.Generation) bool
 	setCfg func(*domain.Config, bool)
 }{
-	{
-		name:   "retry-carries-reasoning",
-		setGen: func(g *domain.Generation, on bool) { g.RetryCarriesReasoning = on },
-		getGen: func(g domain.Generation) bool { return g.RetryCarriesReasoning },
-		setCfg: func(c *domain.Config, on bool) { c.RetryCarriesReasoning = on },
-	},
 	{
 		name:   "stable-system-message",
 		setGen: func(g *domain.Generation, on bool) { g.StableSystemMessage = on },

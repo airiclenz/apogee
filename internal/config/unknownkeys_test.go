@@ -11,8 +11,8 @@ import (
 
 // TestUnknownKeysWalksTheSchemaAsDeepAsItGoes pins what the walk reports, and — the half that
 // matters as much — what it does not: a key under an any-typed action, the retired `sub-agents:`
-// flag, the retired top-level `step-budget-notice:` switch, and a document with no root mapping
-// all walk to nothing.
+// flag, the retired top-level `step-budget-notice:` and `retry-carries-reasoning:` switches, and a
+// document with no root mapping all walk to nothing.
 func TestUnknownKeysWalksTheSchemaAsDeepAsItGoes(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -84,6 +84,16 @@ func TestUnknownKeysWalksTheSchemaAsDeepAsItGoes(t *testing.T) {
 			name:  "the step-budget-notice exemption is the top level's alone",
 			given: "ui:\n  step-budget-notice: true\n",
 			want:  []keyAt{{key: "ui.step-budget-notice", line: 2}},
+		},
+		{
+			name:  "the retired retry-carries-reasoning key is exempt at the top level",
+			given: "retry-carries-reasoning: false\n",
+			want:  nil,
+		},
+		{
+			name:  "the retry-carries-reasoning exemption is the top level's alone",
+			given: "ui:\n  retry-carries-reasoning: true\n",
+			want:  []keyAt{{key: "ui.retry-carries-reasoning", line: 2}},
 		},
 		{
 			name:  "an empty file walks to nothing",
@@ -307,6 +317,47 @@ func TestParseConfigFileIgnoresTheRetiredStepBudgetNotice(t *testing.T) {
 				t.Errorf("the home holds %d entries after the read; want the one config, no backup", len(entries))
 			}
 		})
+	}
+}
+
+// TestParseConfigFileIgnoresTheRetiredRetryCarriesReasoning pins the retired ship-off key's
+// contract at the loader, on TestParseConfigFileIgnoresTheRetiredStepBudgetNotice's terms: a home
+// that still sets `retry-carries-reasoning:` — the starter template seeded `false`, a user may have
+// flipped it `true` — loads without error, without an unknown-key notice and without a rewrite,
+// and the value lands nowhere because the schema has no field for it.
+func TestParseConfigFileIgnoresTheRetiredRetryCarriesReasoning(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{"false", "true"} {
+		for _, mayMigrate := range []bool{true, false} {
+			t.Run(fmt.Sprintf("value=%s/mayMigrate=%v", value, mayMigrate), func(t *testing.T) {
+				t.Parallel()
+				given := "servers:\n  - name: box\n    endpoint: http://box:1111\nserver: box\n" +
+					"context-fill-notice: false\nretry-carries-reasoning: " + value + "\n"
+				path := writeMigrationConfig(t, given)
+				var notices []string
+				fc, err := parseConfigFile(path, os.ReadFile, func(s string) { notices = append(notices, s) }, mayMigrate)
+				if err != nil {
+					t.Fatalf("parseConfigFile: %v", err)
+				}
+				if len(notices) != 0 {
+					t.Errorf("parseConfigFile announced %q; want silence on the retired key", notices)
+				}
+				var opts Options
+				if err := applyFile(&opts, fc); err != nil {
+					t.Fatalf("applyFile: %v", err)
+				}
+				if opts.ContextFillNotice {
+					t.Error("the neighbouring context-fill-notice: false was not read as false")
+				}
+				after, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatalf("read back: %v", err)
+				}
+				if string(after) != given {
+					t.Errorf("the file was rewritten:\n%s\nwant it byte-identical to the input", after)
+				}
+			})
+		}
 	}
 }
 

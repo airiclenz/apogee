@@ -693,7 +693,7 @@ func TestContextFillNoticeRowIsABoolDefaultingOff(t *testing.T) {
 	}
 }
 
-// The four ship-off keys' rows are editable bools that default OFF and say they are not Floor
+// The three ship-off keys' rows are editable bools that default OFF and say they are not Floor
 // guards, the context-fill notice row's terms; each reads back what this session resolved.
 func TestRegistryShipOffKeyRowsAreBoolsDefaultingOff(t *testing.T) {
 	t.Parallel()
@@ -702,7 +702,6 @@ func TestRegistryShipOffKeyRowsAreBoolsDefaultingOff(t *testing.T) {
 		key string
 		on  Options
 	}{
-		{key: "retry-carries-reasoning", on: Options{RetryCarriesReasoning: true}},
 		{key: "stable-system-message", on: Options{StableSystemMessage: true}},
 		{key: "git-tools-need-repo", on: Options{GitToolsNeedRepo: true}},
 		{key: "empty-retry-ladder", on: Options{EmptyRetryLadder: true}},
@@ -1154,8 +1153,8 @@ func TestRegistrySetIsTheInverseOfRead(t *testing.T) {
 		"tool-call-repair": "ToolCallRepair", "tool-call-salvage": "ToolCallSalvage",
 		"tool-loop-breaker": "ToolLoopBreaker", "tool-result-cap": "ToolResultCap",
 		"read-cache": "ReadCache", "context-fill-notice": "ContextFillNotice",
-		"retry-carries-reasoning": "RetryCarriesReasoning", "stable-system-message": "StableSystemMessage",
-		"git-tools-need-repo": "GitToolsNeedRepo", "empty-retry-ladder": "EmptyRetryLadder",
+		"stable-system-message": "StableSystemMessage",
+		"git-tools-need-repo":   "GitToolsNeedRepo", "empty-retry-ladder": "EmptyRetryLadder",
 		"builtin-allow-rules": "BuiltInAllowRules",
 		"delegate-max-steps":  "DelegateMaxSteps", "delegate-fanout-rounds": "DelegateFanOutRounds",
 		"delegate-max-depth": "DelegateMaxDepth", "delegate-max-tokens": "DelegateMaxTokens",

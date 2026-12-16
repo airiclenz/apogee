@@ -1371,7 +1371,7 @@ func TestLanesOfCarriesBothLanesAndNothingElse(t *testing.T) {
 }
 
 // TestGenerationShipOffKeyAccessorsResolveBypass pins the one read of each ship-off key: the key
-// on reads on, the key on under Bypass reads off — none of the four is a classed Reaction the
+// on reads on, the key on under Bypass reads off — none of the three is a classed Reaction the
 // dispatcher's Bypass gate would skip, so the accessor is what takes it away — and the key off
 // reads off whatever Bypass says.
 func TestGenerationShipOffKeyAccessorsResolveBypass(t *testing.T) {
@@ -1382,11 +1382,6 @@ func TestGenerationShipOffKeyAccessorsResolveBypass(t *testing.T) {
 		set  func(*Generation)
 		read func(Generation) bool
 	}{
-		{
-			name: "retry-carries-reasoning",
-			set:  func(g *Generation) { g.RetryCarriesReasoning = true },
-			read: Generation.RetryCarriesReasoningOn,
-		},
 		{
 			name: "stable-system-message",
 			set:  func(g *Generation) { g.StableSystemMessage = true },

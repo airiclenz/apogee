@@ -699,7 +699,7 @@ func (s *liveSettings) generation() apogee.Generation {
 
 // generationOf is the one projection from the session's configuration onto the Generation the
 // engine seam takes (SetReactions, ADR 0076 A8): the seven positive Floor keys through their one
-// negation seam, `bypass:`, the notice switch and the four ship-off keys as is, and the resolved
+// negation seam, `bypass:`, the notice switch and the three ship-off keys as is, and the resolved
 // `reactions:` list
 // divided into the observe rows the Runner fires and the sync rows the Agent runs. Both composition
 // roots read the seed through it and every writer below hands its answer back through it, so a
@@ -711,7 +711,6 @@ func generationOf(o config.Options) apogee.Generation {
 	gen.Floor = floorFromOptions(o)
 	gen.Bypass = o.Bypass
 	gen.ContextFillNotice = o.ContextFillNotice
-	gen.RetryCarriesReasoning = o.RetryCarriesReasoning
 	gen.StableSystemMessage = o.StableSystemMessage
 	gen.GitToolsNeedRepo = o.GitToolsNeedRepo
 	gen.EmptyRetryLadder = o.EmptyRetryLadder
@@ -848,17 +847,10 @@ func (s *liveSettings) setContextFillNotice(on bool) apogee.Generation {
 	return generationOf(s.now)
 }
 
-// setRetryCarriesReasoning, setStableSystemMessage, setGitToolsNeedRepo and setEmptyRetryLadder move
-// one ship-off key on the overlay and hand back the WHOLE Generation the engine seam must be
-// re-seeded with — setContextFillNotice's shape, for its reason: each key is one field of the
-// generation the single seam takes, spelled positively on both sides.
-func (s *liveSettings) setRetryCarriesReasoning(on bool) apogee.Generation {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.now.RetryCarriesReasoning = on
-	return generationOf(s.now)
-}
-
+// setStableSystemMessage, setGitToolsNeedRepo and setEmptyRetryLadder move one ship-off key on the
+// overlay and hand back the WHOLE Generation the engine seam must be re-seeded with —
+// setContextFillNotice's shape, for its reason: each key is one field of the generation the single
+// seam takes, spelled positively on both sides.
 func (s *liveSettings) setStableSystemMessage(on bool) apogee.Generation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1397,12 +1389,8 @@ var settingsTable = slices.Concat([]settingsEntry{
 		key:   "context-fill-notice",
 		apply: applyContextFillNotice,
 	},
-	// The four ship-off keys: the notice row's shape, each one field of the generation the single
+	// The three ship-off keys: the notice row's shape, each one field of the generation the single
 	// seam takes, positive on both sides, off until a bench arm turns it on.
-	{
-		key:   "retry-carries-reasoning",
-		apply: applyRetryCarriesReasoning,
-	},
 	{
 		key:   "stable-system-message",
 		apply: applyStableSystemMessage,
@@ -1943,19 +1931,11 @@ func applyContextFillNotice(a settingsApplier, key, value string) (string, error
 	return "", a.engine.SetReactions(a.live.setContextFillNotice(landed.ContextFillNotice))
 }
 
-// applyRetryCarriesReasoning, applyStableSystemMessage, applyGitToolsNeedRepo and
-// applyEmptyRetryLadder are the four ship-off rows' applies, on applyContextFillNotice's terms: the
-// key is written onto the holder and the GENERATION that write hands back is pushed at the single
-// engine seam, so every other field of it keeps the value it had. None of the four is an enable-set
-// input, so the engine swaps the field without rebuilding its builtin ladder.
-func applyRetryCarriesReasoning(a settingsApplier, key, value string) (string, error) {
-	landed, err := landSetting(key, value)
-	if err != nil {
-		return "", err
-	}
-	return "", a.engine.SetReactions(a.live.setRetryCarriesReasoning(landed.RetryCarriesReasoning))
-}
-
+// applyStableSystemMessage, applyGitToolsNeedRepo and applyEmptyRetryLadder are the three ship-off
+// rows' applies, on applyContextFillNotice's terms: the key is written onto the holder and the
+// GENERATION that write hands back is pushed at the single engine seam, so every other field of it
+// keeps the value it had. None of the three is an enable-set input, so the engine swaps the field
+// without rebuilding its builtin ladder.
 func applyStableSystemMessage(a settingsApplier, key, value string) (string, error) {
 	landed, err := landSetting(key, value)
 	if err != nil {

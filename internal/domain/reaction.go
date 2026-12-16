@@ -809,7 +809,7 @@ func handlerKey(class Class) string {
 }
 
 // Generation is the whole live shape of the engine at one moment: the Floor enable set, Bypass,
-// the user-origin observe and sync lists, the engine notice switch and the four ship-off keys. It
+// the user-origin observe and sync lists, the engine notice switch and the three ship-off keys. It
 // is the ONE value a live swap carries (ADR 0076 A8), replacing the three separate swap idioms —
 // each with its own setter and its own lock — that preceded it, so nothing downstream can read a
 // half-swapped state.
@@ -833,9 +833,6 @@ type Generation struct {
 	// the agent rebuilds its builtin ladder when it moves, so the notice is absent from the ladder
 	// rather than self-skipping while it is off.
 	ContextFillNotice bool
-	// RetryCarriesReasoning is the `retry-carries-reasoning` key: a reasoning-only retry carries
-	// the tail of the discarded reasoning. Off by default; read through RetryCarriesReasoningOn.
-	RetryCarriesReasoning bool
 	// StableSystemMessage is the `stable-system-message` key: the per-request context that would
 	// otherwise ride the system message moves to the conversation's tail, so the system message
 	// stays byte-identical within a session. Off by default; read through StableSystemMessageOn.
@@ -849,15 +846,12 @@ type Generation struct {
 	EmptyRetryLadder bool
 }
 
-// RetryCarriesReasoningOn, StableSystemMessageOn, GitToolsNeedRepoOn and EmptyRetryLadderOn are
-// the ONE read of each ship-off key: the key && !Bypass. Each shapes what the model is sent, so
-// Bypass — the bare loop every model-facing behaviour is measured against (ADR 0006) — takes it
-// away. That is resolved here, per key, rather than by Reaction class: none of the four is a classed Reaction the
+// StableSystemMessageOn, GitToolsNeedRepoOn and EmptyRetryLadderOn are the ONE read of each
+// ship-off key: the key && !Bypass. Each shapes what the model is sent, so Bypass — the bare loop
+// every model-facing behaviour is measured against (ADR 0006) — takes it away. That is resolved
+// here, per key, rather than by Reaction class: none of the three is a classed Reaction the
 // dispatcher's Bypass gate would skip, so a reader that consulted the raw field would run the
 // behaviour under Bypass.
-
-// RetryCarriesReasoningOn reports whether a reasoning-only retry carries the discarded reasoning.
-func (g Generation) RetryCarriesReasoningOn() bool { return g.RetryCarriesReasoning && !g.Bypass }
 
 // StableSystemMessageOn reports whether the per-request context moves off the system message.
 func (g Generation) StableSystemMessageOn() bool { return g.StableSystemMessage && !g.Bypass }

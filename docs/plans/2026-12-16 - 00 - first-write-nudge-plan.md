@@ -65,7 +65,10 @@ internal/agent/emptyreply_test.go — TestCapRetryCarriesTheReasoningOnAUserTail
 - `grep -rn "ReasoningCarry\|reasoning-carry.txt" internal/agent internal/floor` prints nothing.
 **Commit:** `refactor(agent): drop the reasoning carry from the cap retry and empty-response recovery`
 
-## 2. Remove the retry-carries-reasoning key
+## 2. Remove the retry-carries-reasoning key — ✅ DONE (2026-12-16)
+
+NOTES (2026-12-16): .capcom/knowledge/glossary/glossary-safety/floor-guard.md and internal/agent/subagent_test.go needed no edit — neither names the key (the subagent test reads the shared shipOffKeys table); both left untouched and off FILES.
+NOTES (2026-12-16): the retired key is exempted beside stepBudgetNoticeKey through a new retryCarriesReasoningKey constant; the loader contract is pinned by a new TestParseConfigFileIgnoresTheRetiredRetryCarriesReasoning (true and false, startup and live re-read) plus two walk-table rows.
 
 Depends on item 1.
 

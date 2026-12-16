@@ -2113,16 +2113,15 @@ func (a *Agent) installGeneration(gen domain.Generation) {
 	}
 	a.gen.Floor, a.gen.Bypass, a.gen.Sync = gen.Floor, gen.Bypass, gen.Sync
 	a.gen.ContextFillNotice = gen.ContextFillNotice
-	a.gen.RetryCarriesReasoning = gen.RetryCarriesReasoning
 	a.gen.StableSystemMessage = gen.StableSystemMessage
 	a.gen.GitToolsNeedRepo = gen.GitToolsNeedRepo
 	a.gen.EmptyRetryLadder = gen.EmptyRetryLadder
 }
 
 // Generation reports the live Generation this Agent is running — the Floor enable set, Bypass,
-// the notice switch, the four ship-off keys and the sync lane as SetReactions last installed them,
+// the notice switch, the three ship-off keys and the sync lane as SetReactions last installed them,
 // and the observe lane as the Runner was last handed it, seeded at construction from cfg.Floor,
-// cfg.Bypass, cfg.ContextFillNotice, the four ship-off keys' cfg fields, cfg.Observe and the
+// cfg.Bypass, cfg.ContextFillNotice, the three ship-off keys' cfg fields, cfg.Observe and the
 // construction seed's cfg.Sync, scoped to the workspace
 // (Config.Reactions is the OTHER route and is not folded in here).
 //

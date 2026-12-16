@@ -201,17 +201,16 @@ func buildAgent(cfg domain.Config, seating seatBinding, d *delegation) (*Agent, 
 }
 
 // generationSeed is the live Generation an Agent starts from: the Floor enable set, Bypass, the
-// context-fill notice switch and the four ship-off keys, read off the construction Config. The two
+// context-fill notice switch and the three ship-off keys, read off the construction Config. The two
 // lanes are left empty: buildAgent clones them onto it after the literal and scopes the sync lane.
 func generationSeed(cfg domain.Config) domain.Generation {
 	return domain.Generation{
-		Bypass:                cfg.Bypass,
-		Floor:                 cfg.Floor,
-		ContextFillNotice:     cfg.ContextFillNotice,
-		RetryCarriesReasoning: cfg.RetryCarriesReasoning,
-		StableSystemMessage:   cfg.StableSystemMessage,
-		GitToolsNeedRepo:      cfg.GitToolsNeedRepo,
-		EmptyRetryLadder:      cfg.EmptyRetryLadder,
+		Bypass:              cfg.Bypass,
+		Floor:               cfg.Floor,
+		ContextFillNotice:   cfg.ContextFillNotice,
+		StableSystemMessage: cfg.StableSystemMessage,
+		GitToolsNeedRepo:    cfg.GitToolsNeedRepo,
+		EmptyRetryLadder:    cfg.EmptyRetryLadder,
 	}
 }
 
