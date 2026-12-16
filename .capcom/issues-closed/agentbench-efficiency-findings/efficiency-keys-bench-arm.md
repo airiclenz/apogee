@@ -1,9 +1,11 @@
 ---
 title: "apogee-sim bench arm: retry-carries-reasoning, stable-system-message and git-tools-need-repo vs Bypass (could flip the defaults on)"
-status: open
+status: done
 type: task
 priority: 1
 created: 2026-12-12T14:59:17Z
+closed: 2026-12-16T12:42:59Z
+reason: All three keys measured against Bypass by apogee-sim (Runs 2 and 3, and the 2026-12-16 retry-carries re-test; reports in this issue). retry-carries-reasoning, stable-system-message and git-tools-need-repo all stay off, for the reasons recorded there.
 ---
 
 Three config keys from the bench-efficiency plan change what the model is sent, so under the hard
@@ -120,6 +122,32 @@ with no recovery firing (Run 2 retry-carries, Run 3 git-tools, both event-schema
 
 Filed from these runs: `empty-recovery-gives-up`, `empty-recovery-terminal-reads`, `terminal-git-outside-repo`.
 
+## Report from apogee-sim: retry-carries-reasoning re-test (2026-12-16)
+
+**`retry-carries-reasoning` re-test, 2026-12-15/16.** From apogee-sim
+`docs/diagnostics/2026-12-16 - agentbench-retry-ladder-run.md`. This is the re-run proposed after
+Runs 2 and 3: same pin, newer build (`v0.40.0+6097.g2fd84250c2fb`), workflow-dsl-engine with 26
+scored runs per arm, plus the other four tasks with 5.
+
+- **It aborted most often:** 15 of 26 runs, against Bypass 6 (p = 0.023) and stock 11 (p = 0.41).
+  Mean acceptance 0.340, against 0.641 and 0.538.
+- **Its first retry rescued less:** 5 of 26 episodes, against 44 of 100 in the other three arms
+  (p = 0.024). Counting only each run's first episode it is 3 of 22 against 21 of 69 (p = 0.17).
+- **No sign that it stops the replanning.** The first retried reply took a median of 19,523 output
+  tokens, against 14,106 to 17,422 in the other arms. Of the five that rescued the turn, three took
+  over 22,000; a rescue in the other arms took a median of 206 to 990.
+- **The 45-minute limit is still hit** in 6 of 26 runs (Bypass 8). Empty and capped replies took a
+  median of about 6 minutes of those runs, so they are not the main time sink.
+- **Other four tasks:** 0.985 against Bypass's 0.980 on the mean; two tasks are lower (−0.021 and
+  −0.007), one run each. The key acted once in those 20 runs, so this says little.
+
+The p values are uncorrected, and stock and Bypass alone differ by 5 aborts. Read this as a lean
+towards harm, not proof. It does not confirm Run 3's "strongest candidate".
+
+**Recommendation: `retry-carries-reasoning` stays off.** As a judgement, we would redesign or drop
+it rather than re-test it as it is.
+
 ## Log
 
 - 2026-12-15 Airic Lenz: 2026-12-15 apogee-sim posted its report on Runs 2 and 3 (section 'Report from apogee-sim' below). Each key ran on its own against a Bypass run of v0.40.0; no key is proposed for a flip: all three stay off for now, retry-carries-reasoning the strongest candidate. A workflow-dsl-engine-only re-run against Bypass with more reps is proposed.
+- 2026-12-16 Airic Lenz: apogee-sim posted the retry-carries-reasoning re-test (section 'Report from apogee-sim: retry-carries-reasoning re-test'). 15 of 26 aborts against stock's 11 and Bypass's 6; recommended to stay off, with a judgement to redesign or drop it.

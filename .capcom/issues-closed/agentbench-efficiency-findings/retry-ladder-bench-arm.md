@@ -1,9 +1,11 @@
 ---
 title: "apogee-sim bench arm: empty-retry-ladder and the widened recovery gate vs stock and Bypass (could flip the ladder on)"
-status: open
+status: done
 type: task
 priority: 1
 created: 2026-12-15T09:55:28Z
+closed: 2026-12-16T12:42:59Z
+reason: "Measured by apogee-sim on 2026-12-16 (report in this issue). empty-retry-ladder stays off: 9 of 26 workflow-dsl-engine aborts against stock's 11, above the bar of at most half. Widened progress gate criterion met: no empty-reply fault without a recovery."
 ---
 
 The empty-reply recovery plan (`docs/plans/2026-12-15 - 00 - empty-reply-recovery-plan.md`) made
@@ -38,3 +40,34 @@ evidence.
 - `empty-retry-ladder`: on the other four tasks, acceptance does not drop against Bypass.
 - The widened progress gate (from `empty-recovery-terminal-reads`): on a bench re-run, no run faults on an empty reply without a recovery firing first; the fault clause tells the two cases apart.
 - The result is recorded, and `empty-retry-ladder` is either proposed for a default-on flip with its evidence or recorded as staying off, with the reason.
+
+## Report from apogee-sim: empty-retry-ladder and the widened recovery gate (2026-12-16)
+
+**Agent bench, `empty-retry-ladder` and the widened recovery gate, 2026-12-15/16.** From apogee-sim
+`docs/diagnostics/2026-12-16 - agentbench-retry-ladder-run.md`. Build
+`v0.40.0+6097.g2fd84250c2fb`, OpenRouter `qwen/qwen4-35b-a3b` pinned to Darkbloom int4 (Run 3's
+pin). Bundle A: workflow-dsl-engine, 26 scored runs per arm. Bundle B: the other four tasks, 5 runs
+per arm.
+
+- **Aborts: bar missed.** The ladder arm aborted 9 of 26 runs, stock 11 and Bypass 6. The bar was
+  at most half of stock's. The ratio is 0.82 (95 % interval about 0.41 to 1.64). Stock and Bypass
+  differ by more than the ladder gains over stock.
+- **Direct test: no visible effect.** Of the episodes that got past retry 1, where the ladder line
+  differs from the nudge, the ladder rescued 12 of 21, and stock and Bypass together 18 of 35.
+  Judged by prompt growth, nearly all ladder retries sent "write the first file now"; the "make the
+  next tool call" line is practically untested.
+- **Other four tasks: no drop against Bypass on the mean** (0.988 against 0.980). Two tasks are
+  0.007 below it, one run each. This says little: the ladder line was never sent in that bundle,
+  and the tasks are at the ceiling.
+- **Widened gate: criterion met.** 42 attempts ended on an empty-reply fault, and recovery had
+  retried in every one (40 three times; 2 twice, after `tool-loop-breaker` used one shared retry).
+  The old rule would have refused two episodes, both on event-schema-migration; both recovered and
+  scored 1.0.
+
+**Recommendation: `empty-retry-ladder` stays off.** On workflow-dsl-engine the empty reply usually
+comes before the first edit and costs about 18,000 reasoning tokens each time. Preventing it looks
+more promising than rewording the retry, but that is untested.
+
+## Log
+
+- 2026-12-16 Airic Lenz: apogee-sim posted its report (section 'Report from apogee-sim'). Ladder bar missed: 9 of 26 aborts against stock's 11 and Bypass's 6; recommended to stay off. Widened gate criterion met.
