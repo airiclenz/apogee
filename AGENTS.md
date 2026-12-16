@@ -2,6 +2,21 @@
 
 "apogee" (spelled lower-case) is a terminal AI coding agent (Go, Bubble Tea v2 TUI) built for smaller, locally hosted LLMs — and working even better with bigger ones — running a full agentic tool-use loop over any OpenAI-compatible server or the Anthropic Messages API. Its hard invariant: nothing apogee puts in front of a model may make that model perform worse than the bare loop. The seven **Floor guards** and the structural reducers that ship on for every model form that bare loop — **Bypass mode** ([ADR 0006](.capcom/knowledge/decisions/adr-0006.md)) — and a Floor guard is admitted to it only if it cannot regress it ([ADR 0071](.capcom/knowledge/decisions/adr-0071.md) Decision 1, clause (c)); any model-facing behaviour above them (the **Reaction** core — [ADR 0076](.capcom/knowledge/decisions/adr-0076.md); Bypass switches its model-shaping classes off) is measured against that baseline and ships off until bench evidence turns it on. This file is the agent-facing counterpart to `README.md`: it maps where knowledge lives and states the conventions you cannot derive from the code.
 
+## Before you change anything
+
+Think before you build: when given a task, do not start by editing files. First work out what
+needs to be done, what it touches and how you will know it is done. Then pick the way to work:
+
+- Several items or steps that build on each other: write a plan with the `implement-plan` skill.
+- One task where a mistake would be costly or hard to notice: run it through the `execute-task` skill.
+- A question, or a small edit that is plainly correct and cheap to undo: do it directly, without either.
+
+## Context usage
+
+Before a task that means reading or changing a lot, read the Note `baseline-context`
+(`capcom know show baseline-context`): spend your context sparingly, and give bulk work to
+sub-agents in small pieces.
+
 ## Where knowledge lives
 
 - **The glossary — the `glossary` Note tree in capcom Knowledge** (`.capcom/knowledge/glossary/`, plain markdown, edited in place) — the domain language and concept map (Floor guards, Reactions, Moments, Bypass, Drivers, Steps, Turns, …). Every term used in code and docs is one Note, found by its name: `capcom know show "<Term>"` reads its definition, and `capcom know tree glossary --depth 1` lists the sections; a code comment's `CONTEXT: <Term>` citation resolves the same way. Read the terms that bear on a change before design work — one Note at a time, never the whole tree.
