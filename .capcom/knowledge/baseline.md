@@ -1,6 +1,6 @@
 ---
-title: "Before your first change in a session: rules for every repository on secrets, destructive and outward actions, guards, untrusted text, dependencies and done"
-labels: [seed:baseline, seed-text:0.17.1:5a0e74ef41a0]
+title: "Before your first change in a session: rules for every repository on secrets, destructive and outward actions, guards, untrusted text, dependencies, context and done"
+labels: [seed:baseline, seed-text:0.19.4:2a1d7f38928e]
 ---
 
 The child Notes are rules that hold in any repository. Run `capcom know tree baseline` once

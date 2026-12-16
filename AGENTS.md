@@ -100,7 +100,7 @@ naming the holder, means another session holds this worktree: ask the user befor
 
 Knowledge tree, top level:
 
-- `baseline`: Before your first change in a session: rules for every repository on secrets, destructive and outward actions, guards, untrusted text, dependencies and done
+- `baseline`: Before your first change in a session: rules for every repository on secrets, destructive and outward actions, guards, untrusted text, dependencies, context and done
 - `decisions`: apogee's decision records: one Note per record, with each of its sections as a child
 - `glossary`: apogee's domain glossary: the terms to use in code, docs and messages, one Note per term
 <!-- END CAPCOM -->
