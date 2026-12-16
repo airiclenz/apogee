@@ -1,0 +1,26 @@
+---
+title: The side panel's context gauge leaves its empty section unpainted, and stays narrow whatever the space
+status: open
+type: bug
+priority: 2
+labels: [tui, side-panel, needs-grill]
+created: 2026-12-16T14:40:44Z
+---
+
+The context-usage gauge in the side panel (spec: `docs/layout/side-panel-layout.md`) has two problems, one a defect and one a wanted improvement.
+
+**Defect.** The bar paints a background only for its filled section. The empty remainder is left unpainted, so the track does not read as a bar of fixed length and the fill has nothing to measure against.
+
+**Wanted improvement.** Draw the gauge wider, sized to the width the panel has, and colour it by the context types that make up the fill (one colour per type, so the bar shows where the window goes, not only how full it is).
+
+The improvement needs a design (grill) session before work starts: which context types to show and how to split them, the colours (in both themes), the width rule and its minimum and maximum, how it degrades in a narrow panel, whether the status-line gauge and `/usage` follow, and the spec change in `docs/layout/side-panel-layout.md`.
+
+## Why
+
+The empty section is a visible rendering defect. A wider, typed gauge would let the user see what fills the context window, not only how much of it is used.
+
+## Acceptance
+
+- The empty section of the side-panel gauge paints its track background, pinned by a frame test
+- A grill session has settled the wider, typed gauge, and its decisions are recorded in this issue or in a plan
+- The settled gauge renders as `docs/layout/side-panel-layout.md` specifies, and the spec is updated to match
