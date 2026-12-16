@@ -98,6 +98,7 @@ var backgroundHostFields = map[string]hostField{
 	"reading":               {hostZero, "the host reads no reply of its own"},
 	"gitHost":               {hostZero, "the zero Host is the real OS, as newAgent sets it"},
 	"conv":                  {hostZero, "the host runs no Turn: its conversation stays empty"},
+	"wroteFile":             {hostZero, "the first-write latch over the host's own conversation, which stays empty; the host sends no request the first-write note could ride, and the workflow's children latch their own writes"},
 	"compacting":            {hostZero, "the host folds nothing"},
 	"callID":                {hostZero, "the host is no delegation, so no spawning call"},
 	"runID":                 {hostZero, "the host is no delegation; its children mint their own"},
