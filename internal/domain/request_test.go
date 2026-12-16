@@ -224,10 +224,10 @@ func TestAdviseTailNeverReachesTheConversation(t *testing.T) {
 	}
 }
 
-// carryTopic and the two carry texts stand in for the reasoning a retry carries (internal/agent):
-// a request-stamped note that a later call replaces rather than accumulates.
+// carryTopic and the two carry texts stand in for a request-stamped note that a later call replaces
+// rather than accumulates (Request.ReplaceNoteOnTail).
 const (
-	carryTopic = "reasoning-carry"
+	carryTopic = "replaced-note"
 	carryOld   = "first pass: open parser.go"
 	carryNew   = "second pass: write the tokenizer"
 )

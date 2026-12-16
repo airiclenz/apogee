@@ -3,7 +3,6 @@ package floor
 import (
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/airiclenz/apogee/internal/domain"
 )
@@ -32,16 +31,6 @@ const emptyRetryWriteTool = "write_file"
 // emptyRetryAct is the ladder line a later recovery retry sends otherwise (EmptyRetryLine): make the
 // next tool call now without planning again. An embedded prompt asset, like the nudge.
 var emptyRetryAct = mustPrompt("empty-retry-act.txt")
-
-// reasoningCarryHead is the instruction a reasoning carry opens with (ReasoningCarry): the reply was
-// reasoning only and was discarded, its end follows, and the model is to act on it rather than plan
-// again. An embedded prompt asset, like the nudge.
-var reasoningCarryHead = mustPrompt("reasoning-carry.txt")
-
-// reasoningCarryRunes is how much of the discarded reasoning a carry keeps: its last 8,000
-// characters — enough to hold the plan a reasoning model had reached, small enough that the carry
-// costs a fraction of the reasoning it saves the model from redoing (the 2026-12-12 bench plan).
-const reasoningCarryRunes = 8000
 
 // RecoverEmpty is the empty-response recovery guard (the `empty-response-recovery` key, ADR 0071):
 // when the model returns nothing mid-task — no text and no tool calls — it hands back the
@@ -108,10 +97,6 @@ func EmptyRetryLine(resp *domain.Response) (line string, ok bool) {
 	return emptyRetryAct, true
 }
 
-// IsEmptyRetryLine reports whether s is one of EmptyRetryLine's two ladder lines — the check the
-// engine uses to recognise a reasoning carry that ends with one as the reply's one carry.
-func IsEmptyRetryLine(s string) bool { return s == emptyRetryWrite || s == emptyRetryAct }
-
 // offersTool reports whether the menu offers a tool named name.
 func offersTool(menu []domain.ToolDef, name string) bool {
 	return slices.ContainsFunc(menu, func(def domain.ToolDef) bool { return def.Name == name })
@@ -135,26 +120,4 @@ func hasFileMutatingCall(conv domain.ConversationView) bool {
 // enforcer guard, which handles the text-present-but-no-tools case.
 func isEmptyResponse(resp *domain.Response) bool {
 	return len(resp.ToolCalls()) == 0 && strings.TrimSpace(resp.Text()) == ""
-}
-
-// ReasoningCarry renders the text a reasoning-only retry carries when the
-// `retry-carries-reasoning` key is on (internal/agent places it): the reasoning-carry instruction,
-// a blank line, then the tail of thinking — its last 8,000 characters, counted in runes so the cut
-// never splits one, with the surrounding whitespace trimmed. It is pure, so the same reasoning
-// always renders the same carry.
-func ReasoningCarry(thinking string) string {
-	return reasoningCarryHead + "\n\n" + strings.TrimSpace(lastRunes(thinking, reasoningCarryRunes))
-}
-
-// lastRunes is the suffix of s holding its last n runes, or s whole when it holds no more.
-func lastRunes(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	cut := len(s)
-	for range n {
-		_, size := utf8.DecodeLastRuneInString(s[:cut])
-		cut -= size
-	}
-	return s[cut:]
 }

@@ -2098,7 +2098,7 @@ func scopeSync(list []domain.Reaction, workspaceDir string) ([]domain.Reaction, 
 
 // installGeneration is SetReactions' engine half — the swap itself, under the generation lock,
 // with the ladder rebuilt when an enable-set input moved. The ship-off keys are no enable-set input:
-// what reads them reads the live Generation when it runs (carriesReasoning), so they are copied and
+// what reads them reads the live Generation when it runs (stableSystem), so they are copied and
 // nothing is rebuilt for them. It leaves the observe lane to
 // swapObserve, which records it only once the Runner has taken it. It takes the Generation as ALREADY
 // validated: SetReactions is the only production caller and validates first; a test that pins a
@@ -2154,17 +2154,6 @@ func (a *Agent) decideGitTools(ctx context.Context) {
 // — so it never waits on the probe; with the key (or Bypass) moved off the tools are offered again.
 func (a *Agent) omitsGitTools() bool {
 	return a.Generation().GitToolsNeedRepoOn() && a.gitTools.omitted()
-}
-
-// carriesReasoning reports the live `retry-carries-reasoning` accessor under the lock
-// (Generation.RetryCarriesReasoningOn: the key, and Bypass off). Both reasoning-only retries read it
-// when they fire — the cap retry in respondAndReview and the empty-response recovery's handler
-// (recoverEmpty) — so a SetReactions that moves the key or Bypass reaches the next retry without the
-// ladder being rebuilt.
-func (a *Agent) carriesReasoning() bool {
-	a.genMu.RLock()
-	defer a.genMu.RUnlock()
-	return a.gen.RetryCarriesReasoningOn()
 }
 
 // stableSystem reports the live `stable-system-message` accessor under the lock

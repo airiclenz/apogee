@@ -2,9 +2,7 @@ package floor
 
 import (
 	"fmt"
-	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/domain/domaintest"
@@ -177,57 +175,6 @@ func TestRecoverEmptyStandsDownOnAnAdvisedImageOnlyPrompt(t *testing.T) {
 	}
 }
 
-// ReasoningCarry opens on the reasoning-carry instruction and keeps the END of the reasoning — the
-// plan the model had reached — cut to its last 8,000 characters on a rune boundary, so a carry built
-// from multi-byte reasoning never holds half a rune.
-func TestReasoningCarry_KeepsTheReasoningTail(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		thinking  string
-		wantTail  string
-		wantRunes int
-	}{
-		{name: "short reasoning is kept whole", thinking: "  open parser.go, then write the lexer  ",
-			wantTail: "open parser.go, then write the lexer", wantRunes: 36},
-		{name: "long ASCII reasoning keeps its last 8,000 characters",
-			thinking: "OLD" + strings.Repeat("a", reasoningCarryRunes-3) + "write tokenizer.go",
-			wantTail: "write tokenizer.go", wantRunes: reasoningCarryRunes},
-		{name: "multi-byte reasoning is cut on a rune boundary",
-			thinking: "OLD" + strings.Repeat("é—", reasoningCarryRunes) + "fin",
-			wantTail: "é—fin", wantRunes: reasoningCarryRunes},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			carry := ReasoningCarry(tc.thinking)
-
-			head, tail, ok := strings.Cut(carry, "\n\n")
-			if !ok || head != reasoningCarryHead {
-				t.Fatalf("carry = %q, want the reasoning-carry instruction, a blank line, then the reasoning", carry)
-			}
-			if !strings.Contains(head, "write the code or make the tool call") {
-				t.Errorf("instruction = %q, want it to tell the model to act now", head)
-			}
-			if !utf8.ValidString(tail) {
-				t.Error("the reasoning tail is not valid UTF-8 — the cut split a rune")
-			}
-			if n := utf8.RuneCountInString(tail); n != tc.wantRunes {
-				t.Errorf("reasoning tail holds %d characters, want %d", n, tc.wantRunes)
-			}
-			if !strings.HasSuffix(tail, tc.wantTail) {
-				t.Errorf("reasoning tail ends %q, want the end of the reasoning %q", tail[max(0, len(tail)-40):], tc.wantTail)
-			}
-			if strings.Contains(tail, "OLD") {
-				t.Error("the reasoning tail kept the head of the reasoning past the 8,000-character cut")
-			}
-		})
-	}
-}
-
 // emptyRetryResponse is an empty reply over history and menu that the Turn's nth recovery retry
 // drew (n honoured retries before it), as the loop stamps it before the post-response Moment.
 func emptyRetryResponse(history []domain.Message, menu []domain.ToolDef, n int) *domain.Response {
@@ -283,20 +230,5 @@ func TestEmptyRetryLine(t *testing.T) {
 				t.Errorf("EmptyRetryLine = (%q, %v), want (%q, %v)", line, ok, tc.wantLine, tc.wantOK)
 			}
 		})
-	}
-}
-
-// IsEmptyRetryLine recognises exactly the two ladder lines — never the completion-check nudge.
-func TestIsEmptyRetryLine(t *testing.T) {
-	t.Parallel()
-	for _, s := range []string{emptyRetryWrite, emptyRetryAct} {
-		if !IsEmptyRetryLine(s) {
-			t.Errorf("IsEmptyRetryLine(%q) = false, want true", s)
-		}
-	}
-	for _, s := range []string{completionCheckNudge, "", emptyRetryAct + " "} {
-		if IsEmptyRetryLine(s) {
-			t.Errorf("IsEmptyRetryLine(%q) = true, want false", s)
-		}
 	}
 }

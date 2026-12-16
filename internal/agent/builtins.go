@@ -74,10 +74,9 @@ type floorGuard struct {
 //     that mode to answer — which is why its row closes over the Agent where the loop breaker and
 //     the enforcer take the policy function bare.
 //   - Empty-response recovery (floor.RecoverEmpty): a Turn that produced neither text nor a call is
-//     re-streamed with a nudge rather than faulting the Exchange — or, under
-//     `retry-carries-reasoning`, with the reasoning the reply threw away, and under
-//     `empty-retry-ladder` with a context-aware line on its later retries (recoverEmpty), which is
-//     why its row closes over the Agent too.
+//     re-streamed with a nudge rather than faulting the Exchange — or, under `empty-retry-ladder`,
+//     with a context-aware line on its later retries (recoverEmpty), which is why its row closes
+//     over the Agent too.
 //   - The tool-use enforcer (floor.EnforceToolUse): a model narrating a second consecutive
 //     text-only Turn, having never called a tool, is re-streamed with a correction naming the
 //     tools it was offered.
@@ -219,38 +218,22 @@ func retryGuard(policy func(*domain.Response) (string, bool)) domain.Handler {
 	})
 }
 
-// ladderSeparator joins a reasoning carry to the ladder line a later recovery retry appends after
-// it (recoverEmpty, isReasoningCarry): one blank line.
-const ladderSeparator = "\n\n"
-
 // recoverEmpty is the empty-response recovery's policy as the Agent runs it: floor.RecoverEmpty
-// decides whether the guard fires, and what it carries is the completion-check nudge unless the
-// `retry-carries-reasoning` accessor is on and the empty reply reasoned — then the reasoning carry
-// (reasoningCarry), which applyRetry places as the request's one carry.
+// decides whether the guard fires, and what it carries is the completion-check nudge.
 //
 // Under the `empty-retry-ladder` accessor the Turn's second and third recovery retries carry a
 // context-aware ladder line instead of the nudge (floor.EmptyRetryLine): write the first file now,
-// or make the next tool call now. With a reasoning carry as well, the ladder line follows the carry
-// after a blank line, and the whole is still the one carry. The first retry is unchanged either way.
-// Both accessors are read here, at fire time, so a Bypass switched on after construction stops the
-// carry and the ladder at the next fire.
+// or make the next tool call now. The first retry is unchanged either way. The accessor is read
+// here, at fire time, so a Bypass switched on after construction stops the ladder at the next fire.
 func (a *Agent) recoverEmpty(resp *domain.Response) (string, bool) {
 	nudge, fired := floor.RecoverEmpty(resp)
 	if !fired {
 		return "", false
 	}
-	line, laddered := "", false
 	if a.emptyRetryLadder() {
-		line, laddered = floor.EmptyRetryLine(resp)
-	}
-	if carry, ok := a.reasoningCarry(resp); ok {
-		if laddered {
-			return carry + ladderSeparator + line, true
+		if line, laddered := floor.EmptyRetryLine(resp); laddered {
+			return line, true
 		}
-		return carry, true
-	}
-	if laddered {
-		return line, true
 	}
 	return nudge, true
 }

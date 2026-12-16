@@ -14,7 +14,6 @@ import (
 	apogeectx "github.com/airiclenz/apogee/internal/context"
 	"github.com/airiclenz/apogee/internal/doctext"
 	"github.com/airiclenz/apogee/internal/domain"
-	"github.com/airiclenz/apogee/internal/floor"
 	"github.com/airiclenz/apogee/internal/processing"
 	"github.com/airiclenz/apogee/internal/prompt"
 	"github.com/airiclenz/apogee/internal/provider"
@@ -610,11 +609,7 @@ func (a *Agent) holdOffRestream(ctx context.Context, n int) bool {
 // neither the transient re-stream nor a Reaction's Outcome{Retry} pays for it. It runs BEFORE the post-response Moment because the
 // cascade judges a reply the model meant, and a reply with nothing in it but reasoning is not one
 // yet; it is engine behaviour, so it holds under Bypass. The retried reply then takes the ordinary
-// path — a second cut-off faults through reviewedOutcome, naming the cap it hit again. With the
-// `retry-carries-reasoning` accessor on, the re-sent request is no longer identical: it carries the
-// tail of the reasoning the capped reply spent (reasoningCarry, placeReasoningCarry), so the second
-// pass acts on that plan instead of reasoning its way back to it; under Bypass the accessor is off
-// and the retry re-sends the identical request.
+// path — a second cut-off faults through reviewedOutcome, naming the cap it hit again.
 func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Response, turnOutcome, string) {
 	// The Turn's identity and its request, aliased for readability — everything below reads them
 	// unchanged, and the only writes back to t are the re-stream counter, the cap-retry latch and the
@@ -700,14 +695,9 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 			// however this attempt ends; tell observers the reasoning streamed so far is
 			// superseded; then go round again with the SAME request, its ceiling untouched — the
 			// cap the first attempt was sent with, whether the loop's stamp or a pre-request
-			// hook's. No hold-off: nothing upstream faulted, the model simply ran out. Under
-			// `retry-carries-reasoning` the request carries the reasoning just discarded.
+			// hook's. No hold-off: nothing upstream faulted, the model simply ran out.
 			t.capRetrySpent = true
 			a.cfg.Events.Emit(domain.StreamResetEvent{EventBase: a.base(turn)})
-			if carry, ok := a.reasoningCarry(resp); ok {
-				placeReasoningCarry(req, resp, carry)
-				a.carryTaskListOnRetry(req)
-			}
 			continue
 		}
 
@@ -848,26 +838,17 @@ func (a *Agent) yieldsLoadingWait() bool {
 // under review, NOT this superseded appendage — the sim ran its retry-cycle detectors against the
 // unmutated request (item 10).
 //
-// A correction that IS the reply's reasoning carry — the empty-response recovery's text under
-// `retry-carries-reasoning`, with its ladder line under `empty-retry-ladder` (recoverEmpty) — is placed as the request's one carry instead
-// (placeReasoningCarry), so on a tool-result tail it rides that result as an engine note rather than
-// the system message InjectContext would fold it into: model reasoning never reaches the system
-// message (ADR 0076 decision 6). Any other correction is placed by correctRetry, which keeps it out
-// of the system message too after a textless superseded reply, and under `stable-system-message`.
-//
-// Either way the task list follows the retry exchange under `stable-system-message`
+// The correction is placed by correctRetry, which keeps it out of the system message after a
+// textless superseded reply, and under `stable-system-message`. The task list then follows the retry
+// exchange under `stable-system-message`
 // (carryTaskListOnRetry), so a retry that appended a superseded reply still carries the list after it.
 func (a *Agent) applyRetry(turn int, req *domain.Request, resp *domain.Response, inject string) {
 	a.cfg.Events.Emit(domain.StreamResetEvent{EventBase: a.base(turn)})
 	if inject == "" {
 		return
 	}
-	if isReasoningCarry(resp, inject) {
-		placeReasoningCarry(req, resp, inject)
-	} else {
-		req.AppendSupersededAssistant(resp.Text())
-		a.correctRetry(req, resp, inject)
-	}
+	req.AppendSupersededAssistant(resp.Text())
+	a.correctRetry(req, resp, inject)
 	a.carryTaskListOnRetry(req)
 }
 
@@ -893,9 +874,8 @@ func (a *Agent) correctRetry(req *domain.Request, resp *domain.Response, inject 
 
 // carryTaskListOnRetry moves the task list the request carries on its tail under
 // `stable-system-message` into the user message that now ends the retry exchange — the correction
-// after a superseded assistant message, or the note-only message a reasoning carry rode in — so that
-// one request-scoped message holds the correction and the list, after the superseded reply, and the
-// system message stays as it was (Request.MoveNoteToRetryTail). A retry that appended no such message
+// after a superseded assistant message — so that one request-scoped message holds the correction and
+// the list, after the superseded reply, and the system message stays as it was (Request.MoveNoteToRetryTail). A retry that appended no such message
 // (a superseded reply with no text, on a tool-result tail) leaves the list where stampRequestTail put it, and
 // a request that carries no tail list — the key off, or Bypass on — is left alone.
 func (a *Agent) carryTaskListOnRetry(req *domain.Request) {
@@ -918,55 +898,6 @@ func injectCorrection(req *domain.Request, inject string, stable bool) {
 		return
 	}
 	req.InjectContext(inject)
-}
-
-// reasoningCarryTopic is the engine-note topic a reasoning carry rides a request under
-// (placeReasoningCarry).
-const reasoningCarryTopic = "reasoning-carry"
-
-// reasoningCarry is the text a reasoning-only retry of resp carries — the reasoning-carry
-// instruction and the tail of resp's reasoning (floor.ReasoningCarry) — and true, when the live
-// `retry-carries-reasoning` accessor is on (carriesReasoning: the key, and Bypass off) and resp
-// reasoned; otherwise false, and the retry sends what it sent before the key existed.
-func (a *Agent) reasoningCarry(resp *domain.Response) (string, bool) {
-	thinking, reasoned := resp.Thinking()
-	if !reasoned || !a.carriesReasoning() {
-		return "", false
-	}
-	return floor.ReasoningCarry(thinking), true
-}
-
-// isReasoningCarry reports whether inject is resp's reasoning carry. It is judged on the text
-// rather than on the accessor, so a SetReactions landing between the guard's fire and the retry's
-// placement cannot send a carry the recovery already built down InjectContext's path.
-//
-// Under `empty-retry-ladder` a later recovery retry sends the carry, a blank line and the ladder
-// line (floor.EmptyRetryLine); that is still the reply's one carry, so it is placed the same way.
-func isReasoningCarry(resp *domain.Response, inject string) bool {
-	thinking, reasoned := resp.Thinking()
-	if !reasoned {
-		return false
-	}
-	carry := floor.ReasoningCarry(thinking)
-	if inject == carry {
-		return true
-	}
-	line, laddered := strings.CutPrefix(inject, carry+ladderSeparator)
-	return laddered && floor.IsEmptyRetryLine(line)
-}
-
-// placeReasoningCarry sets carry on the retried request as its ONE reasoning carry, the cap retry's
-// and the empty-response recovery's alike. It first freezes the View boundary
-// (AppendSupersededAssistant, which appends the reply's text alone, and nothing for a reply with no
-// text), so the
-// retried reply's post-response scanners keep the history and LastUser they read; then
-// Request.ReplaceNoteOnTail places the carry by the tail's role — an engine note on a tool result,
-// a user message after an assistant tail, before the Exchange's opening ask on a user tail —
-// replacing the carry an earlier retry of this Turn placed, so the request holds only the newest,
-// and ahead of the wrap-up directive, which stays last (stampRequestTail).
-func placeReasoningCarry(req *domain.Request, resp *domain.Response, carry string) {
-	req.AppendSupersededAssistant(resp.Text())
-	req.ReplaceNoteOnTail(reasoningCarryTopic, carry, wrapUpNoteTopic)
 }
 
 // emptyReplyErrFmt is the fault text an empty reviewed reply surfaces. It names the finish reason

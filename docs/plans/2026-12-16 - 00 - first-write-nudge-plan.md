@@ -44,7 +44,11 @@
 - Counting writes made through `terminal` as file writes.
 - Counting a sub-agent's writes in the parent's first-write latch: a coordinator that delegates the writing through `sub_agent` keeps carrying the note (the bench arm reads this).
 
-## 1. Remove the reasoning carry from the cap retry and empty-response recovery
+## 1. Remove the reasoning carry from the cap retry and empty-response recovery — ✅ DONE (2026-12-16)
+
+NOTES (2026-12-16): the cap-retry identity assertion kept from the old `TestCapRetryCarriesTheReasoningOnAUserTail` key-off row as `TestCapRetryResendsTheIdenticalRequest` (renamed: the old name described the removed carry); `TestEmptyReplyRecoveryWithoutReasoningSendsTheNudgeUnderTheCarryKey`, `TestPlaceReasoningCarry_PlacesByTailRole`, `TestCapRetryAndRecoveryCarryOnlyTheNewestReasoning`, `TestCapRetryCarryKeepsTheLoopBreakerAlternation` and `TestEmptyReplyRecoveryCarriesTheReasoningOnAToolTail` deleted with the carry helpers.
+NOTES (2026-12-16): the `reasoning-carry` row of `TestToolLoopBreakOnAnAlternatingRepeatUnderARequestStampedNote` was dropped rather than renamed, since a "task list" row already exists and a renamed copy would duplicate it; the single-case test was renamed `TestToolLoopBreakOnAnAlternatingRepeatUnderATaskListNote` with its assertion kept. `carryTopic` in internal/domain/request_test.go keeps its identifier with the neutral value `replaced-note`.
+NOTES (2026-12-16): `floor.IsEmptyRetryLine` (and its test) and `lastRunes` removed — `isReasoningCarry` / `ReasoningCarry` were their only callers; loop.go no longer imports internal/floor. `docs/manual/configuration.md` still describes the carry and its ladder combination: item 2 owns that doc and removes it in this run.
 
 **What:**
 **Goal:** No retry path sends a reasoning carry: empty-response recovery sends the completion-check nudge, or under `empty-retry-ladder` the ladder line on retries 2 and 3; the cap retry after a capped reasoning-only reply re-sends the identical request once. `internal/floor` holds no reasoning-carry prompt or helper.

@@ -286,22 +286,22 @@ func TestToolLoopBreakOnAnAlternatingRepeatUnderTailAdvice(t *testing.T) {
 	}
 }
 
-// An engine note the request stamped on its own tail — the reasoning a retry carries
-// (Request.ReplaceNoteOnTail) — rides the request alone, as tail advice does, so the result key stops
-// at it and the alternation still closes on the bytes ahead of it.
-func TestToolLoopBreakOnAnAlternatingRepeatUnderAReasoningCarry(t *testing.T) {
+// An engine note the request stamped on its own tail — the task list (Request.ReplaceNoteOnTail) —
+// rides the request alone, as tail advice does, so the result key stops at it and the alternation
+// still closes on the bytes ahead of it.
+func TestToolLoopBreakOnAnAlternatingRepeatUnderATaskListNote(t *testing.T) {
 	t.Parallel()
 
 	taskList := domaintest.Call("t", "task_list", map[string]string{})
 	noop := domaintest.Call("s", "sub_agent", map[string]string{"task": "noop"})
 	history := alternationHistory(taskList, noop, [2]string{"1. [ ] finish", "1. [ ] finish"})
 	req := domain.NewRequest("m", history, nil, domain.Budget{}, 0)
-	req.ReplaceNoteOnTail("reasoning-carry", "I was about to delegate the noop again", "wrap-up")
+	req.ReplaceNoteOnTail("task list", "1. [ ] delegate the noop", "wrap-up")
 
 	directive, ok := ToolLoopBreak(domain.NewResponse("", "", []domain.ToolCall{noop}, domain.FinishToolCalls, req.View()))
 
 	if !ok {
-		t.Fatal("ToolLoopBreak returned ok = false on an exact A-B-A-B alternation whose tail carries a reasoning carry")
+		t.Fatal("ToolLoopBreak returned ok = false on an exact A-B-A-B alternation whose tail carries a task-list note")
 	}
 	if !strings.Contains(directive, "sub_agent") {
 		t.Errorf("directive = %q, want the loop-breaking wording naming sub_agent", directive)
@@ -309,10 +309,10 @@ func TestToolLoopBreakOnAnAlternatingRepeatUnderAReasoningCarry(t *testing.T) {
 }
 
 // The result key stops at the first engine note the request stamped on its own tail, whatever its
-// topic: a correction placed under stable-system-message (Request.InjectContextOnTail), the
-// reasoning a retry carries and the task list (Request.ReplaceNoteOnTail) all ride the request
-// alone, never the committed copy of the result, so the alternation still closes on the bytes ahead
-// of them — with the wrap-up directive standing after the note, too.
+// topic: a correction placed under stable-system-message (Request.InjectContextOnTail) and the task
+// list (Request.ReplaceNoteOnTail) both ride the request alone, never the committed copy of the
+// result, so the alternation still closes on the bytes ahead of them — with the wrap-up directive
+// standing after the note, too.
 func TestToolLoopBreakOnAnAlternatingRepeatUnderARequestStampedNote(t *testing.T) {
 	t.Parallel()
 
@@ -321,7 +321,6 @@ func TestToolLoopBreakOnAnAlternatingRepeatUnderARequestStampedNote(t *testing.T
 		stamp func(*domain.Request)
 	}{
 		{"correction", func(r *domain.Request) { r.InjectContextOnTail("call a different tool", "wrap-up") }},
-		{"reasoning-carry", func(r *domain.Request) { r.ReplaceNoteOnTail("reasoning-carry", "delegate the noop", "wrap-up") }},
 		{"task list", func(r *domain.Request) { r.ReplaceNoteOnTail("task list", "1. [ ] finish", "wrap-up") }},
 	}
 	for _, s := range stamps {

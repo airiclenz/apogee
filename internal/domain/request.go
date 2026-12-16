@@ -192,8 +192,8 @@ func (r *Request) NoteOnTail(topic, text string) bool {
 //     the end when there is none — with the same boundary maintenance.
 //
 // It is the placement for a note the request carries on its own behalf and REPLACES rather than
-// accumulates, such as the reasoning a retry carries (internal/agent): a later retry of the same
-// request carries the newer text and only it. The note is recorded at MomentPreRequest — the
+// accumulates, such as the task list (internal/agent): a later call on the same request carries
+// the newer text and only it. The note is recorded at MomentPreRequest — the
 // Moment whose working value is the request about to be sent — which is what tells it from an
 // engine note committed with a message: ContentBeforeRequestAdvice cuts at it, so a reader keying
 // a tool result across Turns never reads a request's own note as part of the result. It is
