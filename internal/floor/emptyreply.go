@@ -32,6 +32,17 @@ const emptyRetryWriteTool = "write_file"
 // next tool call now without planning again. An embedded prompt asset, like the nudge.
 var emptyRetryAct = mustPrompt("empty-retry-act.txt")
 
+// The ids of the three texts an empty-response recovery retry can send, booked as the firing's
+// Detail on its reaction_fired event so a bench can tell which text each retry carried
+// (internal/agent recoverEmpty): the completion-check nudge, and EmptyRetryLine's write-first-file
+// and next-tool-call lines. They are part of the headless event vocabulary
+// (docs/manual/headless.md), so a rename is a wire change.
+const (
+	EmptyRetryNudge       = "nudge"
+	EmptyRetryLadderWrite = "ladder-write"
+	EmptyRetryLadderAct   = "ladder-act"
+)
+
 // RecoverEmpty is the empty-response recovery guard (the `empty-response-recovery` key, ADR 0071):
 // when the model returns nothing mid-task — no text and no tool calls — it hands back the
 // completion-check nudge the engine re-streams the Turn with, so the model gets a directed second
@@ -84,17 +95,18 @@ func shouldRecoverEmpty(resp *domain.Response) bool {
 // file-mutating call and the menu offers write_file — the one tool that line names — and otherwise
 // the next-tool-call line, so the ladder never names a tool the menu does not offer: a menu without
 // write_file (Plan mode with no scratch dir, or one whose only writer is another file-mutating tool)
-// never spends a retry asking for a call the model cannot make. It is pure: it reads only resp and
-// its View.
-func EmptyRetryLine(resp *domain.Response) (line string, ok bool) {
+// never spends a retry asking for a call the model cannot make. id names the line sent —
+// EmptyRetryLadderWrite or EmptyRetryLadderAct — and is "" when ok is false. It is pure: it reads
+// only resp and its View.
+func EmptyRetryLine(resp *domain.Response) (line, id string, ok bool) {
 	if resp.EmptyRetries() == 0 {
-		return "", false
+		return "", "", false
 	}
 	view := resp.View()
 	if offersTool(view.Tools(), emptyRetryWriteTool) && !hasFileMutatingCall(view.Conversation()) {
-		return emptyRetryWrite, true
+		return emptyRetryWrite, EmptyRetryLadderWrite, true
 	}
-	return emptyRetryAct, true
+	return emptyRetryAct, EmptyRetryLadderAct, true
 }
 
 // offersTool reports whether the menu offers a tool named name.

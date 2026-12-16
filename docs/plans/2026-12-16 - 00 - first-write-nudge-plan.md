@@ -90,7 +90,11 @@ docs/manual/commands.md — "So do the four [ship-off keys]" sentence (split acr
 - `grep -rn -i "retry-carries\|RetryCarriesReasoning" internal cmd docs/manual .capcom/knowledge | grep -v '^internal/config/unknownkeys'` prints nothing.
 **Commit:** `refactor(config): remove the retry-carries-reasoning ship-off key`
 
-## 3. Name the retry text on empty-response recovery's reaction_fired
+## 3. Name the retry text on empty-response recovery's reaction_fired — ✅ DONE (2026-12-16)
+
+NOTES (2026-12-16): the shared adapter is now detailedRetryGuard (sets Outcome.Detail); retryGuard stays as its detail-less form for the other three retry guards, and the builtins.go/builtins_test.go comments say so. RecoverEmpty is unchanged (it still returns only the nudge); recoverEmpty pairs it with floor.EmptyRetryNudge.
+NOTES (2026-12-16): docs/manual/reactions.md left untouched — the plan's guard names configuration.md's `empty-retry-ladder` bullet OR reactions.md's "booked all the same" paragraph; the configuration.md bullet was used, beside the headless.md `reaction_fired` row.
+NOTES (2026-12-16): the recoverEmpty doc comment now says "later recovery retries" (was "second and third"), since the unhonoured fourth firing also picks a ladder line.
 
 Depends on item 1.
 

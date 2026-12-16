@@ -63,7 +63,8 @@ type floorGuard struct {
 // the response the model MEANT, so a Turn whose only call was written into the text is answered
 // by dispatching that call rather than by a retry the model did not need.
 //
-// The four retry guards share one adapter (retryGuard) around their internal/floor policy:
+// The four retry guards share one adapter (detailedRetryGuard, which three of them reach through its
+// detail-less form retryGuard) around their internal/floor policy:
 //
 //   - The tool-loop breaker (floor.ToolLoopBreak): a Turn repeating the previous Turn's tool calls
 //     verbatim, or closing an exact A-B-A-B alternation on identical results, is re-streamed with
@@ -76,7 +77,8 @@ type floorGuard struct {
 //   - Empty-response recovery (floor.RecoverEmpty): a Turn that produced neither text nor a call is
 //     re-streamed with a nudge rather than faulting the Exchange — or, under `empty-retry-ladder`,
 //     with a context-aware line on its later retries (recoverEmpty), which is why its row closes
-//     over the Agent too.
+//     over the Agent too. It is the one retry guard that books a Detail: the id of the text the
+//     retry sent (floor.EmptyRetryNudge, floor.EmptyRetryLadderWrite or floor.EmptyRetryLadderAct).
 //   - The tool-use enforcer (floor.EnforceToolUse): a model narrating a second consecutive
 //     text-only Turn, having never called a tool, is re-streamed with a correction naming the
 //     tools it was offered.
@@ -112,7 +114,7 @@ var floorGuards = []floorGuard{
 		moment: domain.MomentPostResponse,
 		action: guardActionRetry,
 		handler: func(a *Agent) domain.Handler {
-			return retryGuard(a.recoverEmpty)
+			return detailedRetryGuard(a.recoverEmpty)
 		},
 	},
 	{
@@ -206,36 +208,51 @@ func (a *Agent) buildBuiltins(gates domain.FloorConfig, notice bool) []armedReac
 }
 
 // retryGuard adapts one retry-shaped Floor policy — given the response, a correction and whether
-// it fired — into the post-response handler the four retry guards share: a policy that fired asks
-// for the Turn to be re-streamed with its correction injected, and one that did not books nothing.
+// it fired — into the post-response handler the retry guards share: detailedRetryGuard for a
+// policy that names nothing beside its correction, so its firing's Detail stays empty.
 func retryGuard(policy func(*domain.Response) (string, bool)) domain.Handler {
-	return domain.PostResponseFunc(func(_ context.Context, resp *domain.Response) (domain.Outcome, error) {
+	return detailedRetryGuard(func(resp *domain.Response) (string, string, bool) {
 		correction, fired := policy(resp)
+		return correction, "", fired
+	})
+}
+
+// detailedRetryGuard is the one post-response handler the four retry guards share: a policy that
+// fired asks for the Turn to be re-streamed with its correction injected, its detail booked as the
+// firing's Detail (emitFiring copies it onto the reaction_fired event), and one that did not books
+// nothing.
+func detailedRetryGuard(policy func(*domain.Response) (correction, detail string, fired bool)) domain.Handler {
+	return domain.PostResponseFunc(func(_ context.Context, resp *domain.Response) (domain.Outcome, error) {
+		correction, detail, fired := policy(resp)
 		if !fired {
 			return domain.Outcome{}, nil
 		}
-		return domain.Outcome{Retry: true, Inject: correction}, nil
+		return domain.Outcome{Retry: true, Inject: correction, Detail: detail}, nil
 	})
 }
 
 // recoverEmpty is the empty-response recovery's policy as the Agent runs it: floor.RecoverEmpty
 // decides whether the guard fires, and what it carries is the completion-check nudge.
 //
-// Under the `empty-retry-ladder` accessor the Turn's second and third recovery retries carry a
-// context-aware ladder line instead of the nudge (floor.EmptyRetryLine): write the first file now,
-// or make the next tool call now. The first retry is unchanged either way. The accessor is read
-// here, at fire time, so a Bypass switched on after construction stops the ladder at the next fire.
-func (a *Agent) recoverEmpty(resp *domain.Response) (string, bool) {
+// Under the `empty-retry-ladder` accessor the Turn's later recovery retries carry a context-aware
+// ladder line instead of the nudge (floor.EmptyRetryLine): write the first file now, or make the
+// next tool call now. The first retry is unchanged either way. The accessor is read here, at fire
+// time, so a Bypass switched on after construction stops the ladder at the next fire.
+//
+// id names the text sent — floor.EmptyRetryNudge or the ladder line's own id — and is booked as
+// the firing's Detail, the unhonoured firing past the Turn's retry budget included, so a bench
+// reading reaction_fired can tell which text every retry carried.
+func (a *Agent) recoverEmpty(resp *domain.Response) (text, id string, fired bool) {
 	nudge, fired := floor.RecoverEmpty(resp)
 	if !fired {
-		return "", false
+		return "", "", false
 	}
 	if a.emptyRetryLadder() {
-		if line, laddered := floor.EmptyRetryLine(resp); laddered {
-			return line, true
+		if line, lineID, laddered := floor.EmptyRetryLine(resp); laddered {
+			return line, lineID, true
 		}
 	}
-	return nudge, true
+	return nudge, floor.EmptyRetryNudge, true
 }
 
 // engineBuiltin builds one Floor guard: an engine-origin, shape-view Reaction on the single Moment

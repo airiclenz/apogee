@@ -246,7 +246,9 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   on, the second and third retries ask for the next step instead of repeating it. If the
   conversation holds no call that changed a file yet and the model is offered `write_file`, they
   tell the model to write the first file now with `write_file`; otherwise they tell it to make the
-  next tool call now without planning again.
+  next tool call now without planning again. Whichever text a retry sent is named on its
+  `reaction_fired` line in [`apogee headless`](headless.md): `detail` is `nudge`, `ladder-write`
+  or `ladder-act`.
 
 Separately from all of this, every write tool appends its own in-process syntax verdict to the
 success result it hands the model: always on, not configurable, and neither a Floor guard nor a

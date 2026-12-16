@@ -186,7 +186,8 @@ func emptyRetryResponse(history []domain.Message, menu []domain.ToolDef, n int) 
 // The ladder leaves the Turn's first recovery retry alone, and on every later retry asks for the
 // first file when nothing has been written and the menu offers write_file, and for the next tool
 // call otherwise — including a menu with no file-mutating tool, or one whose only writer is another
-// file-mutating tool: the line names write_file, so it must never reach a menu without it.
+// file-mutating tool: the line names write_file, so it must never reach a menu without it. Each
+// line comes back with the id its firing is booked under.
 func TestEmptyRetryLine(t *testing.T) {
 	t.Parallel()
 	explored := []domain.Message{
@@ -208,26 +209,27 @@ func TestEmptyRetryLine(t *testing.T) {
 		menu     []domain.ToolDef
 		retries  int
 		wantLine string
+		wantID   string
 		wantOK   bool
 	}{
 		{name: "first retry keeps the completion-check nudge", history: explored, menu: guardMenu(), retries: 0},
 		{name: "second retry with no writes asks for the first file", history: explored, menu: guardMenu(),
-			retries: 1, wantLine: emptyRetryWrite, wantOK: true},
+			retries: 1, wantLine: emptyRetryWrite, wantID: EmptyRetryLadderWrite, wantOK: true},
 		{name: "third retry with no writes asks for the first file", history: explored, menu: guardMenu(),
-			retries: 2, wantLine: emptyRetryWrite, wantOK: true},
+			retries: 2, wantLine: emptyRetryWrite, wantID: EmptyRetryLadderWrite, wantOK: true},
 		{name: "a later retry after a write asks for the next tool call", history: wrote, menu: guardMenu(),
-			retries: 1, wantLine: emptyRetryAct, wantOK: true},
+			retries: 1, wantLine: emptyRetryAct, wantID: EmptyRetryLadderAct, wantOK: true},
 		{name: "a menu without a write tool asks for the next tool call", history: explored, menu: readOnlyMenu,
-			retries: 1, wantLine: emptyRetryAct, wantOK: true},
+			retries: 1, wantLine: emptyRetryAct, wantID: EmptyRetryLadderAct, wantOK: true},
 		{name: "a menu whose only writer is not write_file asks for the next tool call", history: explored,
-			menu: editOnlyMenu, retries: 1, wantLine: emptyRetryAct, wantOK: true},
+			menu: editOnlyMenu, retries: 1, wantLine: emptyRetryAct, wantID: EmptyRetryLadderAct, wantOK: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			line, ok := EmptyRetryLine(emptyRetryResponse(tc.history, tc.menu, tc.retries))
-			if line != tc.wantLine || ok != tc.wantOK {
-				t.Errorf("EmptyRetryLine = (%q, %v), want (%q, %v)", line, ok, tc.wantLine, tc.wantOK)
+			line, id, ok := EmptyRetryLine(emptyRetryResponse(tc.history, tc.menu, tc.retries))
+			if line != tc.wantLine || id != tc.wantID || ok != tc.wantOK {
+				t.Errorf("EmptyRetryLine = (%q, %q, %v), want (%q, %q, %v)", line, id, ok, tc.wantLine, tc.wantID, tc.wantOK)
 			}
 		})
 	}

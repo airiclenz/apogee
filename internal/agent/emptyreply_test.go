@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -720,7 +721,7 @@ func ladderLines(t *testing.T) (write, act string) {
 	line := func(history ...domain.Message) string {
 		resp := domain.NewResponse("", "", nil, domain.FinishStop, domain.NewRequest("m", history, menu, domain.Budget{}, 0).View())
 		resp.SetEmptyRetries(1)
-		got, ok := floor.EmptyRetryLine(resp)
+		got, _, ok := floor.EmptyRetryLine(resp)
 		if !ok {
 			t.Fatalf("floor.EmptyRetryLine fired no line on a later retry")
 		}
@@ -793,6 +794,62 @@ func TestEmptyReplyRecoveryLadder(t *testing.T) {
 					}
 				}
 				before = msgs
+			}
+		})
+	}
+}
+
+// recoveryDetails lists, in order, the Detail of every reaction_fired event booked for the
+// empty-response recovery.
+func recoveryDetails(events []domain.Event) []string {
+	var details []string
+	for _, e := range events {
+		if re, ok := e.(domain.ReactionFiredEvent); ok && re.Reaction == guardEmptyResponseRecovery {
+			details = append(details, re.Detail)
+		}
+	}
+	return details
+}
+
+// TestEmptyReplyRecoveryNamesTheRetryText pins what every empty-response recovery firing books as
+// its Detail (retry-text-missing-trace): the id of the text that retry sent, so a bench reading
+// reaction_fired can tell the completion-check nudge from the two ladder lines. An always-empty
+// reasoning model fires the guard four times — the Turn's three honoured retries and the fourth
+// past the retry budget — and the unhonoured fourth names its text too.
+func TestEmptyReplyRecoveryNamesTheRetryText(t *testing.T) {
+	alwaysEmpty := stubllm.Turn{Reasoning: "the user asked for a parser; I should start by...", Repeat: true}
+
+	tests := []struct {
+		name   string
+		ladder bool
+		turns  []stubllm.Turn
+		want   []string
+	}{
+		{name: "key off names the nudge every time", turns: []stubllm.Turn{alwaysEmpty},
+			want: []string{floor.EmptyRetryNudge, floor.EmptyRetryNudge, floor.EmptyRetryNudge, floor.EmptyRetryNudge}},
+		{name: "key on with no writes names the write line", ladder: true, turns: []stubllm.Turn{alwaysEmpty},
+			want: []string{floor.EmptyRetryNudge, floor.EmptyRetryLadderWrite, floor.EmptyRetryLadderWrite, floor.EmptyRetryLadderWrite}},
+		{name: "key on after a write names the act line", ladder: true,
+			turns: []stubllm.Turn{toolCallTurn("c1", "write_file", `{"path":"parser.go","content":"x"}`), alwaysEmpty},
+			want:  []string{floor.EmptyRetryNudge, floor.EmptyRetryLadderAct, floor.EmptyRetryLadderAct, floor.EmptyRetryLadderAct}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := configWithTools(sink,
+				fakeTool{name: "read_file", readOnly: true, result: "contents"},
+				fakeTool{name: "write_file", result: "wrote parser.go"})
+			cfg.EmptyRetryLadder = tc.ladder
+			responder := scriptedResponder(t, tc.turns...)
+			a, err := newAgent(cfg, responder)
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+
+			runExchange(t, a, "please implement the parser")
+
+			if got := recoveryDetails(sink.events); !slices.Equal(got, tc.want) {
+				t.Errorf("empty-response recovery firings booked Detail %q, want %q", got, tc.want)
 			}
 		})
 	}

@@ -65,19 +65,39 @@ func TestFloorGuardKeysIsAFreshCopyOfTheTable(t *testing.T) {
 	}
 }
 
-// retryGuard is the one adapter behind the four retry guards: a policy that fired asks for the
-// Turn to be re-streamed with its correction, and one that did not books nothing.
+// retryGuard is the detail-less form of detailedRetryGuard, the one adapter behind the four retry
+// guards: a policy that fired asks for the Turn to be re-streamed with its correction and books no
+// Detail, and one that did not books nothing.
 func TestRetryGuardAsksForARetryOnlyWhenThePolicyFires(t *testing.T) {
 	handler, ok := retryGuard(func(*domain.Response) (string, bool) { return "fix it", true }).(domain.PostResponseFunc)
 	if !ok {
 		t.Fatal("retryGuard did not build a post-response handler")
 	}
 	out, err := handler(context.Background(), &domain.Response{})
-	if err != nil || !out.Retry || out.Inject != "fix it" {
-		t.Errorf("fired policy -> %+v, %v; want Retry with the correction injected", out, err)
+	if err != nil || !out.Retry || out.Inject != "fix it" || out.Detail != "" {
+		t.Errorf("fired policy -> %+v, %v; want Retry with the correction injected and no Detail", out, err)
 	}
 
 	quiet := retryGuard(func(*domain.Response) (string, bool) { return "unused", false }).(domain.PostResponseFunc)
+	out, err = quiet(context.Background(), &domain.Response{})
+	if err != nil || out != (domain.Outcome{}) {
+		t.Errorf("quiet policy -> %+v, %v; want the zero Outcome", out, err)
+	}
+}
+
+// detailedRetryGuard books the detail its policy names beside the correction as the firing's
+// Detail, and a policy that did not fire books nothing, its detail included.
+func TestDetailedRetryGuardBooksThePolicyDetail(t *testing.T) {
+	handler, ok := detailedRetryGuard(func(*domain.Response) (string, string, bool) { return "fix it", "why", true }).(domain.PostResponseFunc)
+	if !ok {
+		t.Fatal("detailedRetryGuard did not build a post-response handler")
+	}
+	out, err := handler(context.Background(), &domain.Response{})
+	if err != nil || out != (domain.Outcome{Retry: true, Inject: "fix it", Detail: "why"}) {
+		t.Errorf("fired policy -> %+v, %v; want Retry with the correction injected and Detail %q", out, err, "why")
+	}
+
+	quiet := detailedRetryGuard(func(*domain.Response) (string, string, bool) { return "unused", "unused", false }).(domain.PostResponseFunc)
 	out, err = quiet(context.Background(), &domain.Response{})
 	if err != nil || out != (domain.Outcome{}) {
 		t.Errorf("quiet policy -> %+v, %v; want the zero Outcome", out, err)
