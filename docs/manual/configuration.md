@@ -254,7 +254,11 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   that offers `write_file` ends with a short note: if the task needs new or changed files, do not
   plan the whole solution first, but write a small first file now with `write_file` (a skeleton of
   the main part is enough) and build on it step by step. The note is gone after the first write,
-  and the system message never changes.
+  and the system message never changes. Later folding of the conversation does not bring the note
+  back, but `/clear` does, since the cleared conversation holds no write; a resumed session that
+  already holds a write gets no note. A sub-agent's writes count only for that sub-agent, so a main
+  agent that hands all its writing to sub-agents keeps getting the note. A sub-agent that has hit
+  its step limit and is wrapping up gets only the wrap-up instruction, not this note.
 
 Separately from all of this, every write tool appends its own in-process syntax verdict to the
 success result it hands the model: always on, not configurable, and neither a Floor guard nor a

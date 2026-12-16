@@ -137,7 +137,12 @@ internal/agent/subagent.go — newChildAgentOn; cmd/apogee/wire_settings.go — 
 - `grep -rn -i "three ship-off\|three more switches" internal cmd docs/manual .capcom/knowledge` prints nothing.
 **Commit:** `feat(config): add the first-write-nudge ship-off key and its /settings row`
 
-## 5. Put the first-write note on the request tail under first-write-nudge
+## 5. Put the first-write note on the request tail under first-write-nudge — ✅ DONE (2026-12-16)
+
+NOTES (2026-12-16): re-derived from the assumption that the agent can hand its conversation to `floor.HasFileMutatingCall(domain.ConversationView)` — `*domain.Conversation` does not implement `ConversationView` (no LastUser/CallByID/ResultFor), so `HasFileMutatingCall` takes the narrow `interface{ Range(func(int, domain.Message) bool) }` that both a `ConversationView` (EmptyRetryLine) and the Agent's `*domain.Conversation` satisfy; `FirstWriteNote(written bool, menu []domain.ToolDef)` as planned.
+NOTES (2026-12-16): internal/agent/construct.go needed no edit — `newAgent` always starts with an empty conversation (latch false is right), and `resumeAgent` seeds through `restoreSnapshot` → `restoreState`, the one seeding site; left off FILES.
+NOTES (2026-12-16): the latch is set by `latchFirstWrite` right after each tool-call reply is committed (loop.go, before dispatch), so a fold run before the next request cannot drop the write unseen; the fact is the call being issued, so a write the user denies at approval also ends the note.
+NOTES (2026-12-16): on an assistant tail that the task list (under `stable-system-message`) has already turned into a note-only user message, `ReplaceNoteOnTail` puts the first-write note before the Exchange's opening ask instead of after the list — still request-scoped and out of the system message; not exercised by the bench config (stable-system-message off).
 
 Depends on item 4.
 

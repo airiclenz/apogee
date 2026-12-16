@@ -24,9 +24,15 @@ var completionCheckNudge = mustPrompt("completion-check-nudge.txt")
 // file now with write_file. An embedded prompt asset, like the nudge.
 var emptyRetryWrite = mustPrompt("empty-retry-write.txt")
 
-// emptyRetryWriteTool is the tool emptyRetryWrite names: the write branch is taken only when the
-// menu offers exactly this name, so the line never asks for a call the model was not given.
+// emptyRetryWriteTool is the tool emptyRetryWrite and firstWriteNudge name: the ladder's write
+// branch is taken, and the first-write note sent, only when the menu offers exactly this name, so
+// neither text asks for a call the model was not given.
 const emptyRetryWriteTool = "write_file"
+
+// firstWriteNudge is the note FirstWriteNote hands back under `first-write-nudge`: if the task needs
+// new or changed files, write a small first file now with write_file instead of planning the whole
+// solution first. The owner-ratified wording (2026-12-16), an embedded prompt asset like the nudge.
+var firstWriteNudge = mustPrompt("first-write-nudge.txt")
 
 // emptyRetryAct is the ladder line a later recovery retry sends otherwise (EmptyRetryLine): make the
 // next tool call now without planning again. An embedded prompt asset, like the nudge.
@@ -103,10 +109,26 @@ func EmptyRetryLine(resp *domain.Response) (line, id string, ok bool) {
 		return "", "", false
 	}
 	view := resp.View()
-	if offersTool(view.Tools(), emptyRetryWriteTool) && !hasFileMutatingCall(view.Conversation()) {
+	if offersTool(view.Tools(), emptyRetryWriteTool) && !HasFileMutatingCall(view.Conversation()) {
 		return emptyRetryWrite, EmptyRetryLadderWrite, true
 	}
 	return emptyRetryAct, EmptyRetryLadderAct, true
+}
+
+// FirstWriteNote is the note a request carries on its tail under the ship-off key
+// `first-write-nudge` (internal/agent stampRequestTail reads the key): while the Agent has made no
+// file-mutating call yet (written is false) and the menu offers write_file — the one tool the note
+// names — it asks the model to write a small first file now rather than plan the whole solution
+// first. ok is false once written is true, and on a menu without write_file, so the note never asks
+// for a call the model cannot make. It is no Floor guard and no Reaction: it steers before any
+// failure, which is why it ships off until a bench arm turns it on. written is the Agent's own
+// first-write latch, never a scan of the request's conversation, so a fold that drops the write
+// does not bring the note back. It is pure: it reads only its arguments.
+func FirstWriteNote(written bool, menu []domain.ToolDef) (note string, ok bool) {
+	if written || !offersTool(menu, emptyRetryWriteTool) {
+		return "", false
+	}
+	return firstWriteNudge, true
 }
 
 // offersTool reports whether the menu offers a tool named name.
@@ -114,8 +136,14 @@ func offersTool(menu []domain.ToolDef, name string) bool {
 	return slices.ContainsFunc(menu, func(def domain.ToolDef) bool { return def.Name == name })
 }
 
-// hasFileMutatingCall reports whether any assistant message in conv issued a file-mutating call.
-func hasFileMutatingCall(conv domain.ConversationView) bool {
+// HasFileMutatingCall reports whether any assistant message in conv issued a file-mutating call
+// (isFileMutatingTool). conv is anything that ranges over messages: a domain.ConversationView, as
+// EmptyRetryLine reads, or the Agent's own *domain.Conversation, which internal/agent seeds and sets
+// its first-write latch from (FirstWriteNote) — the agent's one seam onto the write predicate, so it
+// never calls IsFileMutatingTool itself.
+func HasFileMutatingCall(conv interface {
+	Range(fn func(i int, m domain.Message) bool)
+}) bool {
 	found := false
 	conv.Range(func(_ int, m domain.Message) bool {
 		if m.Role != domain.RoleAssistant {

@@ -14,6 +14,7 @@ import (
 	apogeectx "github.com/airiclenz/apogee/internal/context"
 	"github.com/airiclenz/apogee/internal/doctext"
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/floor"
 	"github.com/airiclenz/apogee/internal/processing"
 	"github.com/airiclenz/apogee/internal/prompt"
 	"github.com/airiclenz/apogee/internal/provider"
@@ -346,6 +347,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 	// each call through Approval. A cancel that reaches the dispatch settles the Turn — the reply
 	// and a result for every call it issued stay, a delegation's included (ADR 0088 D1, D2).
 	a.conv.Append(assistantMessage(resp, calls))
+	a.latchFirstWrite()
 	if a.dispatchTools(ctx, turn, calls) == dispatchSettled {
 		return a.turns.end(ctx, t, endSettled), nil
 	}
@@ -1589,6 +1591,11 @@ func requestMessages(standing string, conv []domain.Message) []domain.Message {
 // faulted-then-retried shape) a note-only user message after it, which a deferred correction then
 // joins (Request.InjectContextOnTail) — one request-scoped message holding both. It has no system
 // fallback: the list never reaches the system message with the key on.
+//
+// The first-write note (firstWriteNote) follows the list and the ledger, under `first-write-nudge`
+// only, and ahead of the wrap-up directive by the same ReplaceNoteOnTail placement as the list, so
+// it never reaches the system message either: the system message is the same with the key on or
+// off. It is never stamped while the Agent wraps up — a capped delegate gets the directive alone.
 func (a *Agent) stampRequestTail(req *domain.Request, deferred []string) {
 	if list, ok := a.taskListNote(); ok {
 		req.ReplaceNoteOnTail(taskListNoteTopic, list, "")
@@ -1598,6 +1605,9 @@ func (a *Agent) stampRequestTail(req *domain.Request, deferred []string) {
 			req.AppendToSystem(delegationsNoteHead, note)
 		}
 	}
+	if note, ok := a.firstWriteNote(req); ok {
+		req.ReplaceNoteOnTail(firstWriteNoteTopic, note, wrapUpNoteTopic)
+	}
 	if a.turns.wrappingUp() {
 		if directive := a.wrapUpDirective(); !req.NoteOnTail(wrapUpNoteTopic, directive) {
 			req.AppendToSystem(wrapUpMarker, directive)
@@ -1606,6 +1616,35 @@ func (a *Agent) stampRequestTail(req *domain.Request, deferred []string) {
 	stable := len(deferred) > 0 && a.stableSystem()
 	for _, inject := range deferred {
 		injectCorrection(req, inject, stable)
+	}
+}
+
+// firstWriteNoteTopic is the engine-note topic the first-write note rides a request's tail under
+// (stampRequestTail).
+const firstWriteNoteTopic = "first write"
+
+// firstWriteNote is the note this request carries under the ship-off key `first-write-nudge`:
+// floor.FirstWriteNote over the Agent's first-write latch and the request's menu, so it goes out on
+// every request until the Agent's first file-mutating call while the menu offers write_file. ok is
+// false with the key off or Bypass on (firstWriteNudge), and while the Agent wraps up, so a capped
+// delegate whose menu still offers write_file gets the wrap-up directive and no note. A sub-agent's
+// writes are its own latch's, never the parent's: a coordinator that delegates its writing keeps the
+// note.
+func (a *Agent) firstWriteNote(req *domain.Request) (string, bool) {
+	if !a.firstWriteNudge() || a.turns.wrappingUp() {
+		return "", false
+	}
+	return floor.FirstWriteNote(a.wroteFile, req.View().Tools())
+}
+
+// latchFirstWrite sets the first-write latch once the conversation holds a file-mutating call
+// (floor.HasFileMutatingCall), and never clears it: a later fold that drops the write leaves the
+// latch standing, so the first-write note does not come back. Only ClearContext clears it, and a
+// restore re-seeds it from the restored conversation (restoreState). It runs as each tool-call
+// reply is committed, before its calls dispatch, so the next request already reads the latch.
+func (a *Agent) latchFirstWrite() {
+	if !a.wroteFile {
+		a.wroteFile = floor.HasFileMutatingCall(&a.conv)
 	}
 }
 

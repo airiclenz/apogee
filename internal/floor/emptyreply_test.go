@@ -234,3 +234,85 @@ func TestEmptyRetryLine(t *testing.T) {
 		})
 	}
 }
+
+// The first-write note goes out while nothing has been written and the menu offers write_file, and
+// never once the Agent's latch says a file was written, nor on a menu without write_file — even one
+// whose only writer is another file-mutating tool, since the note names write_file.
+func TestFirstWriteNote(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		written  bool
+		menu     []domain.ToolDef
+		wantNote string
+		wantOK   bool
+	}{
+		{name: "nothing written and write_file offered sends the note", menu: guardMenu(),
+			wantNote: firstWriteNudge, wantOK: true},
+		{name: "after the first write no note", written: true, menu: guardMenu()},
+		{name: "a menu without write_file sends no note", menu: []domain.ToolDef{{Name: "read_file"}, {Name: "list_dir"}}},
+		{name: "a menu whose only writer is not write_file sends no note",
+			menu: []domain.ToolDef{{Name: "read_file"}, {Name: "edit_file"}}},
+		{name: "an empty menu sends no note"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			note, ok := FirstWriteNote(tc.written, tc.menu)
+			if note != tc.wantNote || ok != tc.wantOK {
+				t.Errorf("FirstWriteNote(%v, menu) = (%q, %v), want (%q, %v)", tc.written, note, ok, tc.wantNote, tc.wantOK)
+			}
+		})
+	}
+}
+
+// The note is the owner-ratified wording, verbatim (the bench arm measures exactly this text).
+func TestFirstWriteNoteCarriesTheRatifiedWording(t *testing.T) {
+	t.Parallel()
+	const want = "If this task needs new or changed files, do not plan the whole solution first: " +
+		"write a small first file now with write_file (a skeleton of the main part is enough) and build on it step by step."
+	if firstWriteNudge != want {
+		t.Errorf("firstWriteNudge = %q, want the ratified wording %q", firstWriteNudge, want)
+	}
+}
+
+// HasFileMutatingCall finds a file-mutating call on any assistant message, reads neither a read nor
+// a tool result naming a write, and answers the same over a ConversationView and over the Agent's
+// own *domain.Conversation.
+func TestHasFileMutatingCall(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		history []domain.Message
+		want    bool
+	}{
+		{name: "an empty conversation"},
+		{name: "reads only", history: []domain.Message{
+			userMsg("implement the parser"), assistantCall(readCall("c1", "a.go")), toolResult("c1", "contents"),
+		}},
+		{name: "a write", want: true, history: []domain.Message{
+			userMsg("implement the parser"), assistantCall(writeCall("c1", "parser.go")), toolResult("c1", "wrote parser.go"),
+		}},
+		{name: "a write after reads", want: true, history: []domain.Message{
+			userMsg("implement the parser"),
+			assistantCall(readCall("c1", "a.go")), toolResult("c1", "contents"),
+			assistantCall(writeCall("c2", "parser.go")), toolResult("c2", "wrote parser.go"),
+			assistantText("Done."),
+		}},
+		{name: "a user message that only names write_file", history: []domain.Message{
+			userMsg("use write_file to create parser.go"), assistantText("Sure."),
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			view := domain.NewRequest("m", tc.history, guardMenu(), domain.Budget{}, 0).View().Conversation()
+			if got := HasFileMutatingCall(view); got != tc.want {
+				t.Errorf("HasFileMutatingCall(view) = %v, want %v", got, tc.want)
+			}
+			if got := HasFileMutatingCall(domain.NewConversation(tc.history)); got != tc.want {
+				t.Errorf("HasFileMutatingCall(*Conversation) = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/floor"
 	"github.com/airiclenz/apogee/internal/tasklist"
 	"github.com/airiclenz/apogee/internal/tools"
 )
@@ -253,6 +254,10 @@ func (a *Agent) restoreState(state json.RawMessage) error {
 		}
 		a.conv = *st.Conversation
 	}
+	// The first-write latch belongs to the conversation, so it is re-seeded from the one just
+	// restored: a session that already holds a write sends no first-write note. A session folded
+	// before its save, so the write is gone from its history, re-seeds false (accepted).
+	a.wroteFile = floor.HasFileMutatingCall(&a.conv)
 	// The lifecycle is put back whole — and its latches cleared with it: a fold that faulted or
 	// saturated against the outgoing history, and the context-fill climb over it, judged a
 	// conversation this swap just replaced (turnLifecycle.restore).

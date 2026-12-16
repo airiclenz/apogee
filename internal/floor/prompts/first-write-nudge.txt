@@ -1,0 +1,1 @@
+If this task needs new or changed files, do not plan the whole solution first: write a small first file now with write_file (a skeleton of the main part is enough) and build on it step by step.

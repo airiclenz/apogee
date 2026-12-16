@@ -375,6 +375,7 @@ type Agent struct {
 	conv         domain.Conversation // serializable conversation state (ADR 0001)
 	turns        *turnLifecycle      // owns the Turn/Exchange lifecycle state whole — index, inExchange, exchangeStart, the pending input, the wrap-up, fold and context-fill latches, the last fault — and the verbs that mutate it (internal/agent/turn.go)
 	compacting   bool                // the fold re-entrancy guard, held by foldFor for every trigger (compact.go)
+	wroteFile    bool                // the first-write latch: set once the conversation holds THIS Agent's first file-mutating call (latchFirstWrite) and never unset by a fold that drops it; seeded from the restored conversation (restoreState), cleared by ClearContext. It gates the `first-write-nudge` note (stampRequestTail)
 	depth        int                 // sub-agent nesting level: 0 = top-level; a sub-agent runs at parent+1 (ADR 0013)
 	callID       string              // the id of the sub_agent call that spawned this Agent, stamped on every Event it emits (domain.EventBase.CallID); empty at depth 0. The model's or server's id, so it can collide — runID is the run identity
 	runID        string              // this Agent's RUN IDENTITY: the engine-minted id of the delegation it runs (runIDMinter), stamped on every Event it emits (domain.EventBase.RunID); empty at depth 0. Unlike callID it is unique across the whole tree, which is what tells two runs whose spawning calls share an id apart
@@ -2481,6 +2482,7 @@ func (a *Agent) ClearContext() error {
 	a.conv = *domain.NewConversation(nil)
 	a.rearmFillNotice()        // the climb the ladder tracked is gone with the conversation
 	a.turns.resetFoldLatches() // so is the history a faulted or saturated fold judged
+	a.wroteFile = false        // the cleared conversation holds no write, so the first-write note returns
 	a.gitTools.clear()         // the next session decides its git tools afresh (decideGitTools)
 	a.announceSessionStart(domain.SessionStartClear)
 	return nil

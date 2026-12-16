@@ -27,7 +27,9 @@
 // apogee-complete file-mutation superset — and the two predicates composed from them. The write
 // predicate and the superset's member names also have exported faces (IsFileMutatingTool,
 // FileMutatingToolNames), the seam the cross-package coverage test in internal/agent reads them
-// through so this package can keep its no-internal/tools rule above.
+// through so this package can keep its no-internal/tools rule above; the engine's own question
+// "has this conversation made a file-mutating call" goes through emptyreply.go's
+// HasFileMutatingCall instead.
 // conversation.go is the read-only history scans a guard asks its question with: the path a call
 // targets, how many assistant messages there are, whether the model wrote recently, narrated last,
 // ever used a tool at all, or is making progress. readerror.go answers whether a committed result
@@ -50,7 +52,10 @@
 // lists the menu and tells the model to call one of it. emptyreply.go is the empty-response
 // recovery — a reply carrying neither text nor a tool call answered with the completion-check
 // nudge — and holds EmptyRetryLine, the context-aware line the Turn's later retries send instead
-// under `empty-retry-ladder`. readcache.go is the read cache — a re-read of a file already read successfully, with no
+// under `empty-retry-ladder`. It also holds FirstWriteNote, the request-tail note the ship-off key
+// `first-write-nudge` sends until the Agent's first file write: no Floor guard and no Reaction, since
+// it steers before any failure, housed here beside the ladder's write line because both read the
+// same write predicate and name the same tool. readcache.go is the read cache — a re-read of a file already read successfully, with no
 // write to it and no non-read-only tool call since, capped to a header-only slice so the copy
 // already in the conversation stands.
 // resultcap.go is the tool-result cap — every older tool result that has outgrown its fraction of
