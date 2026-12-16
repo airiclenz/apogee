@@ -809,7 +809,7 @@ func handlerKey(class Class) string {
 }
 
 // Generation is the whole live shape of the engine at one moment: the Floor enable set, Bypass,
-// the user-origin observe and sync lists, the engine notice switch and the three ship-off keys. It
+// the user-origin observe and sync lists, the engine notice switch and the four ship-off keys. It
 // is the ONE value a live swap carries (ADR 0076 A8), replacing the three separate swap idioms —
 // each with its own setter and its own lock — that preceded it, so nothing downstream can read a
 // half-swapped state.
@@ -844,12 +844,16 @@ type Generation struct {
 	// send a context-aware nudge instead of repeating the first. Off by default; read through
 	// EmptyRetryLadderOn.
 	EmptyRetryLadder bool
+	// FirstWriteNudge is the `first-write-nudge` key: until the first file write, every request
+	// ends with a note asking the model to write a small first file now rather than plan the whole
+	// solution first. Off by default; read through FirstWriteNudgeOn.
+	FirstWriteNudge bool
 }
 
-// StableSystemMessageOn, GitToolsNeedRepoOn and EmptyRetryLadderOn are the ONE read of each
-// ship-off key: the key && !Bypass. Each shapes what the model is sent, so Bypass — the bare loop
-// every model-facing behaviour is measured against (ADR 0006) — takes it away. That is resolved
-// here, per key, rather than by Reaction class: none of the three is a classed Reaction the
+// StableSystemMessageOn, GitToolsNeedRepoOn, EmptyRetryLadderOn and FirstWriteNudgeOn are the ONE
+// read of each ship-off key: the key && !Bypass. Each shapes what the model is sent, so Bypass —
+// the bare loop every model-facing behaviour is measured against (ADR 0006) — takes it away. That
+// is resolved here, per key, rather than by Reaction class: none of the four is a classed Reaction the
 // dispatcher's Bypass gate would skip, so a reader that consulted the raw field would run the
 // behaviour under Bypass.
 
@@ -861,6 +865,9 @@ func (g Generation) GitToolsNeedRepoOn() bool { return g.GitToolsNeedRepo && !g.
 
 // EmptyRetryLadderOn reports whether the later empty-reply retries send the ladder's nudge.
 func (g Generation) EmptyRetryLadderOn() bool { return g.EmptyRetryLadder && !g.Bypass }
+
+// FirstWriteNudgeOn reports whether requests carry the first-write note until the first file write.
+func (g Generation) FirstWriteNudgeOn() bool { return g.FirstWriteNudge && !g.Bypass }
 
 // ObserveRunner is the observe lane's door on the Driver-built Runner (apogee.ReactionRunner): the
 // four methods of it the Agent drives (Config.ObserveRunner).

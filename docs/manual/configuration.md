@@ -226,9 +226,10 @@ reopened session is not told it was at 90 percent an hour ago.
 stable-system-message: false  # keep the system message byte-identical for the whole session
 git-tools-need-repo: false    # leave the git tools off the menu outside a git repository
 empty-retry-ladder: false     # the 2nd and 3rd empty-reply retries ask for the next step
+first-write-nudge: false      # until the first file write, ask for a small first file
 ```
 
-Three more switches change what the model is sent, and so, for the
+Four more switches change what the model is sent, and so, for the
 [context-fill notice](#context-fill-notice)'s reason, each ships **off** until a bench run shows a
 model does better with it on. None of them is a Floor guard, and `--bypass` turns each one off. Each
 is file-only (no flag, no environment variable) and has its own `/settings` row.
@@ -249,6 +250,11 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   next tool call now without planning again. Whichever text a retry sent is named on its
   `reaction_fired` line in [`apogee headless`](headless.md): `detail` is `nudge`, `ladder-write`
   or `ladder-act`.
+- **`first-write-nudge`** — with this on, until the model has written its first file, every request
+  that offers `write_file` ends with a short note: if the task needs new or changed files, do not
+  plan the whole solution first, but write a small first file now with `write_file` (a skeleton of
+  the main part is enough) and build on it step by step. The note is gone after the first write,
+  and the system message never changes.
 
 Separately from all of this, every write tool appends its own in-process syntax verdict to the
 success result it hands the model: always on, not configurable, and neither a Floor guard nor a

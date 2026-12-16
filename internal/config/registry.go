@@ -790,6 +790,15 @@ var KeyRegistry = bindRows([]Key{
 			func(fc fileConfig) *bool { return fc.EmptyRetryLadder }),
 	},
 	{
+		Path: "first-write-nudge", Kind: KindBool, Default: "false",
+		Editable: true,
+		Desc: "Until the first file write, end every request with a note asking the model to " +
+			"write a small first file now rather than plan the whole solution first. Not a Floor " +
+			"guard: off until bench evidence turns it on.",
+		field: boolField(func(o *Options) *bool { return &o.FirstWriteNudge },
+			func(fc fileConfig) *bool { return fc.FirstWriteNudge }),
+	},
+	{
 		Path: "delegate-max-steps", Kind: KindInt, Default: strconv.Itoa(defaultDelegateMaxSteps),
 		Editable: true,
 		Validate: validateDelegateMaxSteps,

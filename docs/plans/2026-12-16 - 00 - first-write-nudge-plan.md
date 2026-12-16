@@ -113,7 +113,11 @@ cmd/apogee/e2e_reactionidentity_test.go — TestE2EReactionIdentity, projectReac
 - `GOMEMLIMIT=2GiB go test -count=1 -run 'TestE2EReactionIdentity' ./cmd/apogee/`
 **Commit:** `feat(agent): name the text an empty-response recovery retry sent on reaction_fired`
 
-## 4. Add the first-write-nudge ship-off key and its /settings row
+## 4. Add the first-write-nudge ship-off key and its /settings row — ✅ DONE (2026-12-16)
+
+NOTES (2026-12-16): internal/agent/subagent_test.go needed no edit — TestSubAgent_ChildInheritsTheLiveShipOffKey reads the shared shipOffKeys table, so the new row in setlive_test.go covers child inheritance; left off FILES.
+NOTES (2026-12-16): added TestAgentFirstWriteNudgeShipOffAccessorResolvesBypass beside the empty-retry-ladder twin so the new locked accessor firstWriteNudge() has a caller (and a pin) before item 5 reads it.
+NOTES (2026-12-16): the manual's and the template's description of the note (every request that offers write_file, gone after the first write) describes item 5's behaviour; in this commit the key is carried end to end but changes no request yet, as the item's Goal says.
 
 Depends on item 2.
 

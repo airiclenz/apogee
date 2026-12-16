@@ -165,7 +165,7 @@ func TestSetReactionsSwapsFloorAndBypassAtomically(t *testing.T) {
 	}
 }
 
-// shipOffKeys names the three ship-off keys' Generation and Config fields for the tests that carry
+// shipOffKeys names the four ship-off keys' Generation and Config fields for the tests that carry
 // them along the live and construction paths: each key reaches the Agent as one field, and
 // nothing in this build reads it yet.
 var shipOffKeys = []struct {
@@ -191,6 +191,12 @@ var shipOffKeys = []struct {
 		setGen: func(g *domain.Generation, on bool) { g.EmptyRetryLadder = on },
 		getGen: func(g domain.Generation) bool { return g.EmptyRetryLadder },
 		setCfg: func(c *domain.Config, on bool) { c.EmptyRetryLadder = on },
+	},
+	{
+		name:   "first-write-nudge",
+		setGen: func(g *domain.Generation, on bool) { g.FirstWriteNudge = on },
+		getGen: func(g domain.Generation) bool { return g.FirstWriteNudge },
+		setCfg: func(c *domain.Config, on bool) { c.FirstWriteNudge = on },
 	},
 }
 
@@ -273,6 +279,29 @@ func TestAgentEmptyRetryLadderShipOffAccessorResolvesBypass(t *testing.T) {
 	mustSetReactions(t, a, domain.Generation{EmptyRetryLadder: true, Bypass: true})
 	if a.emptyRetryLadder() {
 		t.Errorf("emptyRetryLadder() = true under Bypass, want false")
+	}
+}
+
+// TestAgentFirstWriteNudgeShipOffAccessorResolvesBypass proves the Agent's `first-write-nudge`
+// accessor reads the live Generation: a SetReactions that switches the key on turns it on, and one
+// that then switches Bypass on beside the key turns it back off.
+func TestAgentFirstWriteNudgeShipOffAccessorResolvesBypass(t *testing.T) {
+	a, err := newAgent(baseConfig(&recordingSink{}), echoResponder(t, "ok"))
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	if a.firstWriteNudge() {
+		t.Fatalf("firstWriteNudge() = true on a bare Config, want false")
+	}
+
+	mustSetReactions(t, a, domain.Generation{FirstWriteNudge: true})
+	if !a.firstWriteNudge() {
+		t.Errorf("firstWriteNudge() = false after the key was switched on, want true")
+	}
+
+	mustSetReactions(t, a, domain.Generation{FirstWriteNudge: true, Bypass: true})
+	if a.firstWriteNudge() {
+		t.Errorf("firstWriteNudge() = true under Bypass, want false")
 	}
 }
 
