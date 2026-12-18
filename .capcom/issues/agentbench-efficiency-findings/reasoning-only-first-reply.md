@@ -3,8 +3,8 @@ title: On hard tasks the model spends its first long reply on reasoning alone, a
 status: open
 type: task
 priority: 2
-deps: [first-write-bench-arm]
-plan: 2026-12-16 - 00 - first-write-nudge-plan.md
+deps: [first-write-retry-arm]
+plan: 2026-12-18 - 00 - hard-task-completion-plan.md
 created: 2026-12-16T12:40:49Z
 ---
 
@@ -63,3 +63,8 @@ without a gain, and `retry-carries-reasoning` is removed. This issue stays open 
 - On a workflow-dsl-engine bundle with at least 26 scored runs per arm, the key's arm aborts in at
   most half as many runs as the stock arm of the same build and bundle.
 - On the other bench tasks, acceptance does not drop against Bypass.
+
+## Log
+
+- 2026-12-18 Airic Lenz: 2026-12-18: first-write-bench-arm reported. Aborts 2 of 27 against stock's 11 of 26 (bar met); easy tasks 0.979 against Bypass's 0.998 (bar missed as worded). Runs with an empty reply before the first write did not drop in the fresh reps, and episodes rescued at the first retry rose (15 of 21 against 11 of 27): the key helps recovery more than it prevents the empty reply. Next: the key first-write-after-empty (plan 2026-12-18 - 00 - hard-task-completion-plan.md) and first-write-retry-arm, which this issue now waits for.
+- 2026-12-18 Airic Lenz: 2026-12-18: more cases, from rule-deep-spec-findings Finding 5. On the rule-deep tasks two of six stock runs (reactive-sheet-engine rep 1, yard-event-simulator rep 1) faulted on four empty replies in a row, 14,000 to 22,000 reasoning tokens each, after reading the seeded files and before any write, with first-write-nudge off. first-write-retry-arm runs both first-write keys on those three tasks.

@@ -70,3 +70,7 @@ changes none of the code named here.
 - An A/B over hard tasks compares the current verify guidance with a lighter one, scored by hidden
   acceptance tests. The result is recorded here, with acceptance and wall time per arm.
 - The guidance changes only if the lighter arm loses no acceptance.
+
+## Log
+
+- 2026-12-18 Airic Lenz: 2026-12-18: stays parked. spec-test-bench-arm adds a note asking for spec-derived tests and reports requests, wall time and test runs on the four easy tasks against its control; those figures are the cost this issue asks about and will be logged here.

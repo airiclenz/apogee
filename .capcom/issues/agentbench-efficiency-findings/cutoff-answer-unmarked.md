@@ -1,0 +1,36 @@
+---
+title: A long answer cut short at the output cap is committed with no sign that it was cut
+status: open
+type: task
+priority: 3
+created: 2026-12-18T17:05:49Z
+---
+
+When a top-level reply that is mostly visible text hits the output cap, apogee commits it as
+the final answer: shown, saved, exit 0, no re-send. That is right (a human can ask for the
+rest, and a second pass would write the same length again), but nothing tells the user it
+was cut. The finish reason reaches Drivers only on the `usage` event; the TUI does not read
+it, the message event carries only text, and `run_finished` has no member for it. A script
+cannot tell a whole answer from a cut one without reading every `usage` line.
+
+This is the case `cutoff-reply-ends-run` leaves as it is (owner, 2026-12-18: issue only).
+
+## Direction
+
+User-facing only; nothing the model is sent changes.
+- The message event carries the finish reason, and the step result a flag that the
+  Exchange's final committed reply ended on `length`.
+- TUI: one note under the message: "reply was cut off at its output limit — ask for the rest,
+  or raise max-output-tokens: for this server". Not written into the session record.
+- Headless: `message.data.finish_reason`, `run_finished.cut_off` (always present), and the
+  stderr summary ends `· cut off`. The exit code stays 0: a headless "write me a long
+  document" that works today must not start failing.
+- This widens the public event and result types; the manual's headless page documents the
+  new members.
+
+## Acceptance
+
+- A scripted long reply ending on `length` shows the note in the TUI; one ending on `stop`
+  does not.
+- A headless run of it exits 0 with `run_finished.cut_off: true` and `· cut off` on stderr.
+- The manual documents the members.

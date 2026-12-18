@@ -1,9 +1,11 @@
 ---
 title: "On rule-deep spec tasks apogee scores 0.10-0.29 where a rival reaches 0.87-0.97: it writes no spec-derived tests, and cut-off and empty replies end runs"
-status: open
+status: done
 type: task
 priority: 2
 created: 2026-12-18T16:19:16Z
+closed: 2026-12-18T17:05:49Z
+reason: "Split 2026-12-18, each finding filed with a direction. Finding 1 (no tests written from the spec): spec-test-bench-arm, a bench arm first, with the spec-test-nudge key design held in that issue. Finding 2 (a cut-off text reply ends the run as completed): cutoff-reply-ends-run, fixed by plan 2026-12-18 - 00 - hard-task-completion-plan.md; side findings cutoff-answer-unmarked and capped-tool-call-wording. Finding 3 (32,768-token reply cap): reply-cap-bench-arm, and pinned-cap-exceeds-window for a defect the arm exposed. Finding 4 (pruning and re-reads): prune-off-bench-arm, gated on a question the existing log answers. Finding 5 (empty replies end runs): reasoning-only-first-reply and first-write-retry-arm. All arms share hard-task-arms-bundle. Also filed: stock-below-bypass-aborts. Not worth changing, from 'What did not differ': writing in sections (apogee already writes in pieces once it starts; the rival's single 1,350-line write is not a lesson) and reading first (both agents read the spec and every seeded file before the first write)."
 ---
 
 On three new rule-deep specification tasks, a rival agent in apogee-sim's agent bench scored
