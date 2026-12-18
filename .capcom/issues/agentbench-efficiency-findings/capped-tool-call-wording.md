@@ -13,8 +13,15 @@ Exchange faulted. That part is sound. The weakness is the wording: it does not s
 was cut at the output cap, so the model may send the same oversized call (typically one
 large `write_file`) again and hit the cap again.
 
-Found while designing `cutoff-reply-ends-run`. Whether the rule-deep cap hits of 2026-12-18
-were of this kind is not known yet (the raw streams are on the bench machine).
+Found while designing `cutoff-reply-ends-run`. The rule-deep cap hits of 2026-12-18 were not
+of this kind as far as apogee could see (log of 2026-12-18): there were two, one all reasoning,
+and one that ended with a line of text and then 9.4 s of silence, probably a `write_file` cut
+inside its arguments that the server never sent. apogee recorded no tool call for it. By the
+code, apogee keeps every tool-call fragment that carries an id or a name and hands the call to
+the loop whatever the finish reason, so the path above is reached only where the server
+streams a call's arguments as they are generated; the bench endpoint seems to hold a call back
+until it is complete. There the cut call reaches apogee as "an opening line, then the cap",
+which `cutoff-reply-ends-run` handles. No case of the path above has been seen on the bench.
 
 ## Direction
 
@@ -26,8 +33,9 @@ guard) before choosing between always-on and a ship-off key.
 
 ## Acceptance
 
-- The raw streams of the three cap hits of bundle `…20261218-101827` are checked for
-  tool-call deltas, and the result is recorded here.
+- A raw stream of one reply cut off inside a tool call is captured (a logging proxy in front
+  of an endpoint in use, or a local server), and what the server sent of the call is recorded
+  here. The bundle of 2026-12-18 kept no raw streams, so its cap hits cannot answer this.
 - Either the wording is built (with the Floor-guard verdict recorded), or this issue records
   why it is not worth changing.
 

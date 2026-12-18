@@ -3,12 +3,12 @@ title: "Bench lab setup for the hard-task arms: the apogee build, the arm config
 status: open
 type: task
 priority: 1
-deps: [cutoff-reply-ends-run, pinned-cap-exceeds-window]
+deps: [cutoff-reply-ends-run]
 created: 2026-12-18T17:05:49Z
 ---
 
 The hard-task bench (`hard-task-arms-bundle` and its arm issues `first-write-retry-arm`,
-`spec-test-bench-arm`, `reply-cap-bench-arm`, `prune-off-bench-arm`) needs manual work in the
+`spec-test-bench-arm`, `reply-cap-bench-arm`) needs manual work in the
 bench lab and code changes in apogee-sim before a single run can start. This issue is the record
 of that work: an ordered checklist, each step with how to verify it. It is written for an agent
 working in the apogee-sim checkout, with apogee checked out beside it at `../apogee`.
@@ -39,10 +39,8 @@ tools:
 | `apogee` | none |
 | `apogee-bypass` | `bypass: true` |
 | `apogee-first-write-nudge` | `first-write-nudge: true` |
-| `apogee-first-write-after-empty` | `first-write-after-empty: true` |
 | `apogee-spec-tests` | the two lines below |
 | `apogee-max-output-65536` | the block below, and no `--endpoint` flag |
-| `apogee-prune-off` (only if `prune-off-bench-arm` says to run it) | `prune-tool-results: false` |
 
 `apogee-spec-tests` (the note's wording is ratified by the owner: not one character may change):
 
@@ -68,30 +66,25 @@ servers:
    `hard-task-bench-setup`) whose body says only: what it is for, that the checklist is apogee
    issue `bench-lab-setup` (`cd ../apogee && capcom show bench-lab-setup`), and that the arms and
    their bars are apogee issues `hard-task-arms-bundle`, `first-write-retry-arm`,
-   `spec-test-bench-arm`, `reply-cap-bench-arm`, `prune-off-bench-arm`. Verify: `capcom show` of
+   `spec-test-bench-arm`, `reply-cap-bench-arm`. Verify: `capcom show` of
    it in apogee-sim. Log every later tick there, with the evidence.
 
 2. [check] The apogee commit. Goal: `../apogee` is at or past the commit this issue's log names
    as the last code commit of plan `2026-12-18 - 00 - hard-task-completion-plan.md`, and holds
-   all three changes. Verify, in `../apogee`:
+   every change of that plan. Verify, in `../apogee`:
    - `git merge-base --is-ancestor <logged commit> HEAD` exits 0;
-   - `grep -c 'first-write-after-empty' internal/config/defaults/config.yaml` prints 1 or more
-     (the new key is in the config template);
-   - `ls .capcom/knowledge/decisions/adr-0046/ | grep amend-1218` lists two Notes
-     (`adr-0046-amend-1218`: the cut-off reply fix; `adr-0046-amend-1218b`: the pinned cap stays
-     inside the window);
-   - `CHANGELOG.md` under `[Unreleased]` names all three.
+   - `ls .capcom/knowledge/decisions/adr-0046/ | grep amend-1218` lists the Note
+     `adr-0046-amend-1218` (the cut-off reply fix);
+   - `CHANGELOG.md` under `[Unreleased]` names the cut-off reply fix.
    If the log names no commit yet, the plan has not finished: stop.
 
-3. [code] Retire `apogee-retry-carries-reasoning`. Goal: no arm of that name; apogee ignores the
+3. [code, reported done on 2026-12-18: verify and tick] Retire `apogee-retry-carries-reasoning`. Goal: no arm of that name; apogee ignores the
    key, so the arm runs stock under another name. As of 2026-12-16: an entry of
    `apogeeVariantSpecs` in `internal/agentbench/agent_apogee.go`, named in the `agentbench` Note
-   and the variant tests. When done, say so in a log line the owner can post on apogee
-   `first-write-bench-arm`, which waits for exactly this.
+   and the variant tests. apogee `first-write-bench-arm` was closed on that report.
 
-4. [code] One-line arms. Goal: `--arms` accepts `apogee-first-write-nudge`,
-   `apogee-first-write-after-empty` and `apogee-prune-off`, each stock plus its one line. As of
-   2026-12-16: add entries to `apogeeVariantSpecs`; the first may exist already (it ran on
+4. [code] One-line arms. Goal: `--arms` accepts `apogee-first-write-nudge`: stock plus its one line. As of
+   2026-12-16: an entry of `apogeeVariantSpecs`; it may exist already (the arm ran on
    2026-12-17).
 
 5. [code] An arm with more than one line: `apogee-spec-tests`. Goal: the arm writes the stock
@@ -143,7 +136,7 @@ servers:
    went unanswered and exits 2. A temporary body dump in the bench proxy in front of the real
    endpoint does it, or apogee's own stub (`cd ../apogee && go run ./cmd/stubllm serve --script
    cmd/apogee/testdata/stubllm/example.yaml --listen <addr>`) behind any logging proxy. Pass:
-   - `apogee`, `apogee-bypass`, `apogee-first-write-after-empty`, `apogee-prune-off`: bodies
+   - `apogee`, `apogee-bypass`: bodies
      identical to stock's;
    - `apogee-first-write-nudge` and `apogee-spec-tests`: identical to stock's except one fenced
      note on topic `first write` at the end of the last message, and identical to each other;
@@ -169,7 +162,10 @@ servers:
     - edited run: `no_edits` is false in `runs.jsonl`. This is the definition the arm issues use;
     - how a run ended, aborts, faults: `run_finished` in the trace;
     - replies ending on `length`, with or without a tool call, visible text length, re-sends:
-      `usage`, `token`, `tool_call` and `stream_reset` lines in the trace, and `requests.jsonl`;
+      `usage`, `token`, `tool_call` and `stream_reset` lines in the trace, and `requests.jsonl`.
+      A `stream_reset` is a cap re-send only when the attempt before it ended on
+      `finish_reason: length` (a re-stream after an upstream fault emits one too), and
+      `requests.jsonl` marks a capped reply `empty_reply: false`;
     - empty-reply episodes and rescues: `reaction_fired` for `empty-response-recovery`;
     - spec-test note firings: `reaction_fired` for `spec-tests` with action `advise`; count
       action `failed` apart;
@@ -178,13 +174,13 @@ servers:
     - requests that carried the first-write note: no record holds request bodies. The
       2026-12-17 write-up reported such counts, so your checkout may already have a way; if not,
       count them from the trace: under `first-write-nudge`, every top-level model call before
-      the first file-changing call; under `first-write-after-empty`, the same but only from the
-      first `reaction_fired` for `empty-response-recovery` on. Say in the report which way was
+      the first file-changing call. Say in the report which way was
       used.
     If a file or field named here is missing in your tree, fix that before any bundle.
 
 12. [lab] Environment, recorded in the apogee-sim issue before the first bundle: hosted mode on
-    OpenRouter `qwen/qwen4-35b-a3b`, provider Darkbloom, quantization int4, window 196,608 (the
+    OpenRouter `qwen/qwen4-35b-a3b`, provider Darkbloom, quantization int4, window 196,608 as the bench gives it to apogee (the endpoint itself
+    reports 1,048,576 and has answered prompts of up to 288,280 tokens; the
     pin of bundle `openrouter-darkbloom-int4-qwen4-35b-a3b-20261218-101827`; if it has moved,
     name the pin in force and ask the owner); the key from the owner's usual source, never
     written down; `--run-timeout 45m` for workflow-dsl-engine and the easy tasks, `90m` for the
@@ -196,31 +192,34 @@ servers:
     be raised later with `agentbench run --id <bundle> --reps <n>` (as of 2026-12-16, used on
     2026-12-16 for a top-up). The family's unequal run counts are therefore reached with several
     bundles of the same image and pin, run back to back and pooled by hand. The split (owner, 2026-12-18);
-    "four arms" is stock, Bypass, first-write-nudge, first-write-after-empty, and "six" adds
-    spec-tests and max-output-65536:
+    "three arms" is stock, Bypass and first-write-nudge, and "five" adds spec-tests and
+    max-output-65536:
 
     | Bundle | Tasks | Arms | Reps | Runs |
     |---|---|---|---|---|
-    | D1 | workflow-dsl-engine | six | 10 | 60 |
-    | D2 | workflow-dsl-engine | four plus spec-tests | 10 | 50 |
-    | D3 | workflow-dsl-engine | four | 20 | 80 |
-    | E1 | the four easy tasks | six | 5 | 120 |
-    | E2 | the four easy tasks | four | 5 | 80 |
-    | R1 | the three rule-deep tasks | six | 4 | 72 |
-    | R2 | the three rule-deep tasks | stock, Bypass, first-write-nudge, spec-tests, max-output-65536 | 2 | 30 |
-    | R3 | rule-deep tasks still short | first-write-nudge, spec-tests | 2, raised by 2 at a time | up to 48 |
+    | D1 | workflow-dsl-engine | five | 10 | 50 |
+    | D2 | workflow-dsl-engine | three plus spec-tests | 10 | 40 |
+    | D3 | workflow-dsl-engine | three | 20 | 60 |
+    | E1 | the four easy tasks | five | 5 | 100 |
+    | E2 | the four easy tasks | three | 5 | 60 |
+    | R1 | the three rule-deep tasks | five | 6 | 90 |
+    | R2 | rule-deep tasks still short | first-write-nudge, spec-tests | 2, raised by 2 at a time | up to 48 |
 
-    Stage 1 is D1 to D3 and E1, E2 (390 runs); stage 2 is R1 to R3. Check first whether a bundle
-    may leave out the arm `apogee` (the analysis's fixed reference arm, as of 2026-12-16); R3
-    does. If it may not, add `apogee` to R3 and report the extra stock runs.
+    Stage 1 is D1 to D3 and E1, E2 (310 runs); stage 2 is R1 and R2. (Seven bundles, where the
+    split the owner chose on 2026-12-18 had eight: without the `first-write-after-empty` arm
+    every rule-deep arm starts at 6 runs, so the old R1 and R2 are one bundle.) Check first
+    whether a bundle may leave out the arm `apogee` (the analysis's fixed reference arm, as of
+    2026-12-16); R2 does. If it may not, add `apogee` to R2 and report the extra stock runs.
 
-    "Until 8 edited, at most 14" is manual: nothing in the harness stops on a count. After R2,
-    and after each raise of R3, count per rule-deep task the runs with `no_edits` false in
-    `apogee-first-write-nudge` and in `apogee-spec-tests`, over R1 to R3. A task is finished when
-    both arms have 8, or both have 14 scored runs; continue R3 with the unfinished tasks only (a
-    new bundle if the task list changes). Early stop: once both arms have 4 edited runs on every
-    task, compare their mean score over edited runs; if the spec-tests arm's is below, stop
-    stage 2's top-ups and record it (`spec-test-bench-arm` calls that a null).
+    "Until 8 edited, at most 14" is manual: nothing in the harness stops on a count. After R1,
+    and after each raise of R2, count per rule-deep task the runs with `no_edits` false in
+    `apogee-first-write-nudge` and in `apogee-spec-tests`, over R1 and R2. A task is finished
+    when both arms have 8, or both have 14 scored runs; continue R2 with the unfinished tasks
+    only (a new bundle if the task list changes). Early stop, one rule for all three tasks at once: after R1, and after each
+    raise of R2, if both arms have at least 4 edited runs on every one of the three tasks,
+    compare their scores over edited runs (the mean of the three per-task means); if the
+    spec-tests arm's is below, stop R2 for every task and record it (`spec-test-bench-arm`
+    calls that a null). R1 is never cut short, so every arm keeps 6 scored runs per task.
 
     An `infra_failed` triple is not a scored run: top the bundle up as on 2026-12-16.
     `agentbench analyze` contrasts against `apogee` only; the contrasts the arm issues ask for

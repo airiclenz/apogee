@@ -37,7 +37,7 @@ terminal command creates.
 
 Its control is `apogee-first-write-nudge`, not stock: both carry `first-write-nudge: true`, so
 fewer runs stall before the first write, and the two arms send identical requests until that
-write. Half of apogee's rule-deep runs on 2026-12-18 never wrote a file; a note on write
+write. A third of stock's rule-deep runs so far (4 of 12) never changed a file; a note on write
 results cannot reach such runs.
 
 ## What this arm can and cannot claim
@@ -58,13 +58,22 @@ As in `hard-task-arms-bundle`: per rule-deep task, both arms run until 8 edited 
 14 scored; workflow-dsl-engine 20 runs (control 40); each easy task 5 runs (control 10). An
 edited run is a scored run the bench records as `no_edits: false`.
 
-Early stop, rule-deep only: once both arms have 4 edited runs on each task, stop if the arm's
-mean over edited runs is below the control's. That is recorded as a null, not a loss. There
-is no early stop for success.
+Early stop, rule-deep only, one rule for all three tasks at once (there is no stop per
+task). Every arm first runs each rule-deep task 6 times; those runs are never cut. After
+them, and after each further round of 2 runs, look once: if both arms have at least 4 edited
+runs on every one of the three tasks, and the arm's score over edited runs (the mean of the
+three per-task means) is below the control's, stop all further rule-deep runs of both arms.
+That is recorded as a null, not a loss. There is no early stop for success. The stop cannot
+take a run from another measurement: the control keeps at least 6 scored runs per rule-deep
+task, as many as stock has, which is all that gate G4 of `first-write-retry-arm` needs.
 
 Power: with 24 edited runs per arm and a spread of 0.20 between runs, a true gain of 0.15
 meets the bar below four times in five and a gain of 0.20 nearly always; a true gain of 0.10
-meets it half the time. With a spread of 0.30, a gain of 0.20 meets it three times in four.
+meets it half the time. With a spread of 0.30, a gain of 0.20 meets it three times in four. Measured so far (log of
+2026-12-18): the edited apogee runs spread 0.13 on the sheet task and 0.25 on the store task
+(three runs each), inside that range, and score 0.17 on average, so there is room for the
+gain. If the control reaches an edit as often as stock did (8 of 12), a task needs about 12
+scored runs for 8 edited ones and gets there within 14 with probability 0.85.
 
 ## Counted per run
 
@@ -73,7 +82,8 @@ file-changing call whose path's base name is `*_test.go`, `test_*.py`, `*_test.p
 `*.test.*` or `*.spec.*`, or lies under `test/`, `tests/` or `__tests__/`); test runs
 (`run_tests` calls plus terminal commands matching `go test`, `pytest`, `unittest`,
 `node --test`, `npm test`, `jest`, `vitest`); test runs after the first test-file write;
-requests; wall time; how the run ended.
+requests; wall time; how the run ended. The hidden suites enter the workspace only after the
+agent's container has ended, so none of these counts can include them.
 
 ## Decision
 
@@ -82,10 +92,13 @@ Edited runs decide the gain; all scored runs are reported beside them and decide
 - Win: on the rule-deep tasks the arm's mean over edited runs is at least 0.10 above the
   control's with a one-sided stratified permutation p below 0.05; at least half of its edited
   runs wrote a test file; its mean over all scored runs is not more than 0.03 below the
-  control's; on the easy tasks its pooled mean is at most 0.03 below the control's and its
-  median requests and median wall time are at most 1.25 times the control's; on
-  workflow-dsl-engine its mean over edited runs is not below the control's with a one-sided p
-  below 0.10. A win leads to building the `spec-test-nudge` key below.
+  control's; on the easy tasks that ship no specification file (event-schema-migration,
+  export-pagination-gaps and storage-promise-migration; check each, and move one that does
+  ship a specification to the next group) its pooled mean is at most 0.03 below the control's
+  and its median requests and median wall time are at most 1.25 times the control's; on
+  layered-config-loader and workflow-dsl-engine, which ship a `SPEC.md` so that the note
+  applies there, its mean (workflow-dsl-engine: over edited runs) is not below the control's
+  with a one-sided p below 0.10, and requests and wall time are reported without a bar. A win leads to building the `spec-test-nudge` key below.
 - Loss: on the rule-deep tasks the arm's mean over edited runs is at least 0.10 below the
   control's with p below 0.05. The text is recorded as harmful in this form.
 - Null: anything else. Recorded as "this placement shows no effect (or costs easy tasks
@@ -106,8 +119,8 @@ Behaviour: from the main agent's first file-changing call on, every request whos
 offers `write_file` and a runner (`terminal` or `run_tests`) carries the note above, word for
 word, as a request-scoped engine note on the request's tail under the topic `spec tests`,
 ahead of a wrap-up directive, never in the system message (which stays byte-identical with
-the key on or off). No note before the first write (the first-write latch the first-write
-keys use), under Bypass, in Plan mode (no runner on the menu), for a sub-agent (depth 0
+the key on or off). No note before the first write (the first-write latch that
+`first-write-nudge` uses), under Bypass, in Plan mode (no runner on the menu), for a sub-agent (depth 0
 only), or while an agent wraps up. The note does not go away once a test file exists: it is
 worded as a standing habit, and apogee looks for no specification and no test file itself.
 The test file belongs in the project, beside its tests: a file that is kept and rerun is not

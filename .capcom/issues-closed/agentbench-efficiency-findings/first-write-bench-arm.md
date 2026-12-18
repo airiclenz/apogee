@@ -1,9 +1,11 @@
 ---
 title: "apogee-sim bench arm: first-write-nudge vs stock and Bypass (could flip the nudge on)"
-status: open
+status: done
 type: task
 priority: 1
 created: 2026-12-16T14:03:55Z
+closed: 2026-12-18T18:23:45Z
+reason: "Acceptance met. Bundles A and B ran on 2026-12-17: aborts 2 of 27 against stock's 11 of 26, so the gain bar held; on the other four tasks 0.979 against Bypass's 0.998 (p = 0.11), so 'no drop against Bypass' was missed; the note counts were reported; apogee-sim's apogee-retry-carries-reasoning arm is retired (confirmed 2026-12-18). Recorded result: first-write-nudge stays off. It is measured again, with 40 runs a side on one build, in first-write-retry-arm."
 ---
 
 The first-write nudge plan (`docs/plans/2026-12-16 - 00 - first-write-nudge-plan.md`) added one

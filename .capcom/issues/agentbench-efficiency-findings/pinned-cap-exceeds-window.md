@@ -2,8 +2,7 @@
 title: A pinned reply cap can ask for more than the context window has left
 status: open
 type: bug
-priority: 2
-plan: 2026-12-18 - 00 - hard-task-completion-plan.md
+priority: 3
 created: 2026-12-18T17:05:49Z
 ---
 
@@ -12,13 +11,22 @@ know about it: the room for the prompt is the window less the reply reserve (20 
 not less the pin. So with a pin above the reserve, prompt plus `max_tokens` can pass the
 window.
 
-Example, the bench endpoint: window 196,608, reserve 39,321, so the prompt may grow to 157,287.
+Example, with the bench's figures: window 196,608, reserve 39,321, so the prompt may grow to 157,287.
 With `max-output-tokens: 65536` the sum passes the window once the prompt is over 131,072. A
 strict server answers 400 "maximum context length"; apogee then runs the emergency fold, which
-replaces the whole transcript with one summary of at most 4,096 tokens.
+replaces the whole transcript with one summary of at most 4,096 tokens. The bench endpoint is
+not such a server (log of 2026-12-18): it reports a context of 1,048,576 tokens and has
+answered prompts of up to 288,280, so no bench run shows this defect or proves its fix, and no
+case has been reported from use.
 
-Found while designing the reply-cap bench arm (`reply-cap-bench-arm`), which pins 65,536 and
-could die this way for a reason that has nothing to do with what it measures.
+Found while designing the reply-cap bench arm (`reply-cap-bench-arm`), which pins 65,536. On
+the bench endpoint that arm cannot meet the refusal.
+
+Not in the hard-task completion plan (taken out after the bench answers of 2026-12-18): the
+bench cannot show the defect or prove the fix, and lowering the pin near the window's end
+would have changed what `reply-cap-bench-arm` measures on exactly its long runs. The design
+below stands; it is item 7 of that plan as committed in `16de3c2f5`. It wants a server that
+refuses prompt plus `max_tokens` over its window (vLLM-style) to be proven against.
 
 ## What is wanted
 

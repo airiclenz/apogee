@@ -1,9 +1,11 @@
 ---
 title: "apogee-sim bench arm: prune-tool-results false against stock and Bypass, only if the logs show re-reads of pruned content"
-status: open
+status: done
 type: task
 priority: 3
 created: 2026-12-18T17:05:49Z
+closed: 2026-12-18T18:23:45Z
+reason: Closed unrun by its own rule. Reads that re-read pruned content with no edit since are 2 of 144 on src/sheet.js and 0 of 41 on silo/engine.py, under the 25 % bound on every way of counting (16.7 % and 12.2 % with overlapping line ranges and terminal edits counted). Pruning does not drive the re-reads. The reads made while the earlier read was still in the conversation (114 of 144, 30 of 41) are filed as unpruned-file-rereads; the read cache is not their main cause (3 whole-file reads).
 ---
 
 On reactive-sheet-engine rep 0 of bundle

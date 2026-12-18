@@ -45,9 +45,27 @@ and stays exactly as today.
   holds under Bypass (owner, 2026-12-18). ADR 0046 gets a dated amendment.
 
 Fault text at the top level: `reply hit the output cap apogee set (N tokens) after only an
-opening line of visible text and no tool call[, after roughly M tokens of reasoning] — the
-work was cut off, not finished; raise max-output-tokens: for this server or narrow the task[ —
-retried once at N tokens and hit the cap again]`.
+opening line of visible text[, after roughly M tokens of reasoning]; no complete tool call
+arrived — the work was cut off, not finished; raise max-output-tokens: for this server or
+narrow the task[ — retried once at N tokens and hit the cap again]`. It says "no complete tool
+call arrived", not "no tool call": the model had most likely started one (next paragraph).
+
+What this shape most likely is (bench log of 2026-12-18, and the code). The store reply ended
+with its one line of text and then 9.4 s in which the server sent nothing, about 1,500 tokens
+at that speed: most likely a `write_file` call the cap cut inside its arguments, which the
+server never sent because it passes a tool call on only once it is complete (inferred: the
+bench keeps no raw streams). apogee drops nothing here: every tool-call fragment that carries
+an id or a name is kept and handed to the loop whatever the finish reason, and a call with cut
+arguments would have arrived as a malformed call (`capped-tool-call-wording`), which this run
+did not record. So on such a server "an opening line, then the cap" is how a cut-off tool call
+looks, and this rule is the only place apogee sees it. Checked against 767 earlier bench
+traces, the rule matches this one reply and no completed run's final answer (112 of 604 are
+at most 256 tokens, the lowest text share among them 0.251 against the bound of 0.125).
+
+What the re-send is worth (bench log of 2026-12-18): of six identical re-sends of the
+neighbouring shape (cut off with nothing visible), two gave a usable reply and four came back
+empty, which hands the Turn to empty-reply recovery. None has been seen for this shape. It is
+a cheap second chance, not a proven remedy; `hard-task-arms-bundle` counts every one.
 
 Not part of this issue: a long answer cut short (`cutoff-answer-unmarked`), a tool call cut
 mid-arguments (`capped-tool-call-wording`), a note on the re-send (`cap-retry-note`, filed only
@@ -61,6 +79,13 @@ if `hard-task-arms-bundle` shows re-sends being cut again).
   text, one message event before one error naming the cap and the retry, the step result is
   faulted, and a headless run exits 3.
 - The same on a sub-agent: no assistant message, the delegate fault text with the retry clause.
+- A reply of that shape whose re-send comes back empty: empty-reply recovery treats the
+  re-send like any empty reply, and the Exchange goes on when one of its retries answers.
+- A reply of that shape whose re-send is cut off with nothing visible: the cap retry is
+  spent, so that reply is an empty reply like any other. Where empty-reply recovery can fire
+  (tools on the menu, retries left) it retries; once it has spent its retries or cannot fire,
+  the Exchange ends faulted with the empty capped-reply error, which says the cap retry ran,
+  and nothing is committed. On a menu without tools that is two requests and the fault.
 - A capped reply with long reasoning, one short line and a complete `<tool_call>` block for an
   offered tool, on a native profile: one request for that Turn, no stream reset, the tool runs;
   with `tool-call-salvage: false` the same reply is re-sent once.
