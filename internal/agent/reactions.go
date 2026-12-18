@@ -223,7 +223,8 @@ func (a *Agent) fireCascade(
 //   - post-response holds its advice for the Exchange's next request (turnLifecycle.holdAdvice):
 //     the response it read is answered by that request, and nothing of it reaches the
 //     conversation, the snapshot or the deferred queue. A retried pass holds too, as its
-//     deferrals queue: the Turn's rollback drops both (turnLifecycle.end's endCancelled row).
+//     deferrals queue: the Turn's rollback drops both (turnLifecycle.end's endCancelled row), and
+//     so does the cap retry that discards the reply the pass read (dropQueuedSince).
 //   - pre-request fences carried — the advice post-response held, which this request took when
 //     it was armed — and then its own on the request's tail (adviseRequest), so the response
 //     being answered speaks before the request's own advice does. Under Bypass, which a live

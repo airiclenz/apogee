@@ -115,7 +115,8 @@ type turnLifecycle struct {
 	// pre-request pass fences them on its tail ahead of that request's own advice. It is the
 	// deferred correction queue's pattern for a request-only value: a request that is rebuilt
 	// (refold, a rehome) holds them again first, a rolled-back Turn drops what its own response
-	// held and holds the taken copy again (end's endCancelled row), and the Exchange's end clears
+	// held and holds the taken copy again (end's endCancelled row), the cap retry that discards a
+	// reply drops what that reply's pass held (dropQueuedSince), and the Exchange's end clears
 	// them (closeExchange), so advice about one Exchange's response never reaches another's
 	// request. Transient like wrapUp: never serialized, never in the conversation, and empty
 	// whenever no Exchange is open.
@@ -206,14 +207,20 @@ type turnRun struct {
 	restreamsSpent int
 
 	// capRetrySpent is the one-cap-retry-per-Turn latch: it flips once this Turn has re-sent its
-	// request at the same output cap after a reply the engine's own ceiling cut off with reasoning
-	// but no visible text and no tool call — a reasoning model that spent the whole cap thinking
-	// (ADR 0046 decision 4 as amended 2026-09-19 and 2026-12-12). One identical re-send is cheap
-	// next to the Turn faulting for a reply an identical retry has been seen to answer (30a3b2df);
-	// a second cut-off is not a spend that varies, so it faults naming the cap it hit again. Its own
-	// budget for the same reason restreamsSpent is: a blip, a cap and a Reaction's Outcome{Retry}
+	// request at the same output cap after a reply the engine's own ceiling cut off before its
+	// answer, with no tool call: reasoning and no visible text — a reasoning model that spent the
+	// whole cap thinking — or only an opening line of visible text (isCappedReasoningOnly,
+	// isCappedBeforeAnswer; ADR 0046 decision 4 as amended 2026-09-19, 2026-12-12 and 2026-12-18).
+	// The two shapes share the one latch. One identical re-send is cheap next to the Turn faulting
+	// for a reply an identical retry has been seen to answer (30a3b2df); a second cut-off is not a
+	// spend that varies, so it faults naming the cap it hit again. Its own budget for the same reason restreamsSpent is: a blip, a cap and a Reaction's Outcome{Retry}
 	// are different remedies, and none may spend another's.
 	capRetrySpent bool
+
+	// replySpend is the completion tokens the server reported for the Turn's latest reply, 0 when it
+	// sent no usage. It is what the visible text of a reply cut off at the output cap is weighed
+	// against (isCappedBeforeAnswer).
+	replySpend int
 
 	// emptyRetries counts the empty-response recovery retries this Turn HONOURED: a post-response
 	// pass whose retry the loop acted on with the empty-response recovery guard among the ids it
@@ -267,14 +274,16 @@ func (l *turnLifecycle) end(ctx context.Context, t *turnRun, how turnEnd) domain
 		}
 		l.setIndex(l.index + 1)
 	case endAbandoned:
-		// A faulted Turn (an Upstream fault or a recovered reaction panic) produced no usable
-		// outcome. The Exchange ends (there is nothing to continue from) and the counter advances
-		// so resume does not re-run the failed Turn.
+		// A faulted Turn (an Upstream fault, a recovered reaction panic, a reply that is no answer)
+		// produced no usable outcome. The Exchange ends (there is nothing to continue from) and the
+		// counter advances so resume does not re-run the failed Turn. The conversation is left as it
+		// stands: the main agent's reply cut off after only an opening line was committed before this
+		// row ran (turnCutOff), and every other fault committed nothing.
 		// A deferral is a decision about the SAME flow's next request — closeExchange expires it
 		// with the faulted Exchange (F6), so any correction drained this Turn dies here.
 		l.closeExchange(ctx)
 		l.setIndex(l.index + 1)
-		// The Exchange closed with NOTHING to show for it, yet the status it closes on is the
+		// The Exchange closed with NO ANSWER to show for it, yet the status it closes on is the
 		// same StatusExchangeComplete a real final answer returns (a closed Exchange is a closed
 		// Exchange, and a resuming host must treat both the same). Mark the result faulted so a
 		// reader that reports the Exchange's OUTCOME onward — the sub-agent orchestrator
@@ -418,6 +427,27 @@ func (l *turnLifecycle) takeAdvice() []advice {
 // takes it back. It is restoreDeferred's counterpart for the held advice.
 func (l *turnLifecycle) restoreAdvice(taken []advice) {
 	l.heldAdvice = slices.Concat(taken, l.heldAdvice)
+}
+
+// queueMark is how much was waiting for the Exchange's next request at one moment: held advice spans
+// and deferred corrections. queueMark (the method) takes one and dropQueuedSince cuts back to it.
+type queueMark struct {
+	advice   int
+	deferred int
+}
+
+// queueMark marks what waits for the next request now, so a reply the loop discards can take what
+// its own post-response pass queued with it (dropQueuedSince).
+func (l *turnLifecycle) queueMark() queueMark {
+	return queueMark{advice: len(l.heldAdvice), deferred: l.conv.DeferredLen()}
+}
+
+// dropQueuedSince drops the held advice and the deferred corrections queued after mark and keeps
+// what was already waiting. Nothing may have taken from either queue in between: the only caller
+// brackets one post-response pass, which only adds to them.
+func (l *turnLifecycle) dropQueuedSince(mark queueMark) {
+	l.heldAdvice = l.heldAdvice[:mark.advice]
+	l.conv.TruncateDeferred(mark.deferred)
 }
 
 // openExchange marks the boundary a new Exchange opens at — the conversation length BEFORE its

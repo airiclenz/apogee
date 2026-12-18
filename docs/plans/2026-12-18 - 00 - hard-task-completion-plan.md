@@ -37,7 +37,13 @@
 - 3 (item 8 in `16de3c2f5`): recast; it runs the arms against a stub server that answers. Second round: guards folded; it accepts only a `spec-tests` firing with action `advise`, and reruns every arm after a fix.
 - After the bench answers: items 3 to 7 of `16de3c2f5` dropped by the owner; items 1 and 2 reworded (fault text, figures) and two tests added.
 
-## 1. Re-send a reply cut off before its answer; cut again, keep its text and end faulted
+## 1. Re-send a reply cut off before its answer; cut again, keep its text and end faulted — ✅ DONE (2026-12-18)
+
+NOTES (2026-12-18): the two `reviewedOutcome` return points in `respondAndReview` are merged into one (`fireErr == nil` now guards the retry branch), so the opening-line re-send is tested once for both paths instead of at two sites.
+NOTES (2026-12-18): internal/agent/subagent_test.go is listed in the plan's Files but needed no change: the capped child's text there has no reasoning and no usage, so it is not the opening-line shape; its tests pass unchanged.
+NOTES (2026-12-18): consequential edit — internal/agent/reactions.go: made necessary by the cap retry now dropping the advice and deferrals the discarded reply's pass queued (routeAdvice doc comment only).
+NOTES (2026-12-18): the new tests also cover two regression-guard clauses beyond the named list: deferred corrections of the discarded reply are dropped, and advice and corrections an earlier honoured retry queued are kept.
+NOTES (2026-12-18): no CHANGELOG text here; the plan assigns the one entry to item 2's sidecar.
 
 **What:** Recast at the regression check (2026-12-18).
 **Goal:** A reply that ends on `length` with no tool call and only an opening line of visible text (at most 256 estimated tokens, and at most one eighth of what the reply spent) is re-sent once by the cap retry, as the identical request, at every depth. The re-send for this shape is decided after the post-response Moment, so a reply a guard or Reaction turned into a tool call runs that call and is not re-sent. A reply of that shape still under review once the Turn's cap retry is spent ends the Exchange faulted: at depth 0 its text is committed and shown first and the error names the cap; on a delegate nothing is committed. A capped reply whose spend is mostly visible text commits at depth 0 and faults on a delegate, with no re-send.

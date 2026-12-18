@@ -1704,8 +1704,10 @@ type StepResult struct {
 	TurnIndex int           // 0-based index of the Turn just completed
 	Elapsed   time.Duration // wall time for this Turn
 	// Faulted marks a Turn ABANDONED rather than completed: it produced no usable outcome (an
-	// Upstream fault, a recovered extension panic, or an overflow the loop could not fold its way
-	// out of), so the loop degraded it to a clean boundary. It is deliberately ORTHOGONAL to
+	// Upstream fault, a recovered extension panic, an overflow the loop could not fold its way
+	// out of, or a reply that is no answer), so the loop degraded it to a clean boundary. A faulted
+	// Exchange may still hold a committed reply: one the output cap cut off after only an opening
+	// line is kept and shown on the top-level agent before the fault (ADR 0046). It is deliberately ORTHOGONAL to
 	// Status — an abandoned Turn ends its Exchange, so it reports StatusExchangeComplete exactly
 	// as a real final answer does, and this flag is the only thing that tells the two apart.
 	// A host that merely resumes at the boundary can ignore it; anything that reports the

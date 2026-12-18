@@ -14,7 +14,9 @@ package agent
 // faults, because a truncated answer reaches a parent MODEL that cannot see the cut. A fifth pins
 // the one retry the loop runs before any of that judgment: a capped reply that REASONED is re-sent
 // once at the cap it was sent with (apogee-tfp; ADR 0046 amend-1212), on its own latch, and only a
-// second cut-off reaches the fault.
+// second cut-off reaches the fault. A sixth pins the same re-send for a reply cut off after only an
+// opening line of visible text: decided after the post-response Moment, sharing that latch, and cut
+// again it ends the Exchange faulted with the text kept at depth 0.
 
 import (
 	"context"
@@ -850,6 +852,441 @@ func TestEmptyReplyRecoveryNamesTheRetryText(t *testing.T) {
 
 			if got := recoveryDetails(sink.events); !slices.Equal(got, tc.want) {
 				t.Errorf("empty-response recovery firings booked Detail %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// openingLine is the visible text of a reply cut off before its answer.
+const openingLine = "Now let me write the parser."
+
+// cappedPreambleScript is a stream that reasons at length, shows one opening line and is cut off at
+// the output cap — how a tool call that did not fit reaches apogee from a server that holds a call
+// back until it is whole. The reasoning alone puts the text under its share of the spend, with no
+// usage reported.
+func cappedPreambleScript() stubllm.Turn {
+	return stubllm.Turn{
+		Reasoning:    strings.Repeat("the parser needs a tokenizer, a grammar and an error type; ", 20),
+		Text:         openingLine,
+		FinishReason: "length",
+	}
+}
+
+// assertIdenticalRequests fails unless the two requests carried the same body, byte for byte.
+func assertIdenticalRequests(t *testing.T, first, resent stubllm.Request) {
+	t.Helper()
+	if string(first.Body) != string(resent.Body) {
+		t.Errorf("re-sent request = %s, want the first request's body %s", resent.Body, first.Body)
+	}
+}
+
+// TestCappedPreambleReplyIsResentOnceAndTheAnswerCommits pins the remedy for the run that ended as
+// completed on an opening line (cutoff-reply-ends-run): the identical request goes out once more,
+// the first text is superseded, and the answer that comes back commits with no fault. The second row
+// has only the server's reported completion tokens to tell the opening line from an answer.
+func TestCappedPreambleReplyIsResentOnceAndTheAnswerCommits(t *testing.T) {
+	tests := []struct {
+		name  string
+		depth int
+		cut   stubllm.Turn
+	}{
+		{name: "the reasoning shows the spend", cut: cappedPreambleScript()},
+		{name: "only the server's usage shows the spend", cut: stubllm.Turn{
+			Text: openingLine, FinishReason: "length", Usage: &stubllm.Usage{Prompt: 100, Completion: 32768}}},
+		{name: "a delegate is re-sent too", depth: 1, cut: cappedPreambleScript()},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			responder := scriptedResponder(t, tc.cut, contentTurn("the parser is written"))
+			a, err := newAgent(baseConfig(sink), responder)
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+			a.depth = tc.depth
+
+			res := runExchange(t, a, "write the parser")
+
+			if res.Faulted {
+				t.Error("StepResult.Faulted = true, want false — the re-send answered")
+			}
+			reqs := responder.requests()
+			if len(reqs) != 2 {
+				t.Fatalf("provider was called %d times, want 2 (the cut-off reply and its one re-send)", len(reqs))
+			}
+			assertIdenticalRequests(t, reqs[0], reqs[1])
+			if got := countEvents[domain.StreamResetEvent](sink.events); got != 1 {
+				t.Errorf("StreamResetEvents = %d, want 1 — the re-send supersedes the opening line", got)
+			}
+			if errs := errorEvents(sink.events); len(errs) != 0 {
+				t.Errorf("ErrorEvents = %v, want none", errs)
+			}
+			if got := countEvents[domain.MessageEvent](sink.events); got != 1 {
+				t.Errorf("MessageEvents = %d, want 1 — the discarded opening line is never committed", got)
+			}
+			if me, ok := lastMessageEvent(sink.events); !ok || me.Text != "the parser is written" {
+				t.Errorf("final MessageEvent = %+v (ok=%v), want the re-send's answer", me, ok)
+			}
+			if got := a.conv.Len(); got != 2 {
+				t.Errorf("conv.Len() = %d, want 2 (user + the answer)", got)
+			}
+		})
+	}
+}
+
+// TestCappedPreambleCutTwiceKeepsItsTextAndFaults pins the give-up. At depth 0 the text a human
+// watched arrive is committed and shown first, and then the Exchange ends faulted, naming the cap
+// and saying that no complete tool call arrived. A delegate commits nothing and keeps the delegate
+// wording, which now says the re-send was run.
+func TestCappedPreambleCutTwiceKeepsItsTextAndFaults(t *testing.T) {
+	retriedTail := fmt.Sprintf(cappedReplyRetriedTail, 19660)
+	tests := []struct {
+		name         string
+		depth        int
+		wantMessages int
+		wantInFault  []string
+	}{
+		{name: "the main agent keeps the text", wantMessages: 1, wantInFault: []string{
+			"output cap apogee set (19660 tokens)", "tokens of reasoning",
+			"no complete tool call arrived", "max-output-tokens:", "retried once"}},
+		{name: "a delegate commits nothing", depth: 1, wantMessages: 0, wantInFault: []string{
+			fmt.Sprintf(cappedDelegateReplyErrFmt, 19660), "retried once"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := baseConfig(sink)
+			cfg.Context.MaxContextTokens = 98304 // a 19,660-token derived cap
+			responder := scriptedResponder(t, cappedPreambleScript(), cappedPreambleScript())
+			a, err := newAgent(cfg, responder)
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+			a.depth = tc.depth
+
+			res := stepOnce(t, a, "write the parser")
+
+			if res.Status != domain.StatusExchangeComplete || !res.Faulted {
+				t.Errorf("StepResult = {Status:%q Faulted:%v}, want {Status:%q Faulted:true}",
+					res.Status, res.Faulted, domain.StatusExchangeComplete)
+			}
+			if got := responder.calls(); got != 2 {
+				t.Errorf("provider was called %d times, want 2 — one re-send, never a second", got)
+			}
+			errs := errorEvents(sink.events)
+			if len(errs) != 1 {
+				t.Fatalf("ErrorEvents = %d (%v), want exactly 1", len(errs), errs)
+			}
+			for _, want := range tc.wantInFault {
+				if !strings.Contains(errs[0].Err, want) {
+					t.Errorf("ErrorEvent.Err = %q, want it to contain %q", errs[0].Err, want)
+				}
+			}
+			if !strings.HasSuffix(errs[0].Err, retriedTail) {
+				t.Errorf("ErrorEvent.Err = %q, want it to end with %q", errs[0].Err, retriedTail)
+			}
+			if got := a.LastFault(); got != errs[0].Err {
+				t.Errorf("LastFault() = %q, want the ErrorEvent's text %q", got, errs[0].Err)
+			}
+			if got := countEvents[domain.MessageEvent](sink.events); got != tc.wantMessages {
+				t.Errorf("MessageEvents = %d, want %d", got, tc.wantMessages)
+			}
+			if got := a.conv.Len(); got != 1+tc.wantMessages {
+				t.Fatalf("conv.Len() = %d, want %d", got, 1+tc.wantMessages)
+			}
+			if tc.wantMessages == 0 {
+				return
+			}
+			if last := a.conv.At(a.conv.Len() - 1); last.Role != domain.RoleAssistant || last.Content != openingLine {
+				t.Errorf("last message = {%s %q}, want the assistant's opening line", last.Role, last.Content)
+			}
+			message := slices.IndexFunc(sink.events, func(e domain.Event) bool { _, ok := e.(domain.MessageEvent); return ok })
+			fault := slices.IndexFunc(sink.events, func(e domain.Event) bool { _, ok := e.(domain.ErrorEvent); return ok })
+			if message > fault {
+				t.Errorf("MessageEvent at %d, ErrorEvent at %d — want the text shown before the fault", message, fault)
+			}
+		})
+	}
+}
+
+// TestCappedReplyWithVisibleSpendCommitsAtDepthZero pins what the opening-line rule must not touch:
+// a capped reply whose text is long, or is most of what the reply spent, is an answer cut short. It
+// commits at depth 0 as it always did, with no re-send and no fault.
+func TestCappedReplyWithVisibleSpendCommitsAtDepthZero(t *testing.T) {
+	tests := []struct {
+		name      string
+		outputCap int
+		cut       stubllm.Turn
+	}{
+		{name: "2,000 tokens of text under a large spend", cut: stubllm.Turn{
+			Text: strings.Repeat("word ", 1600), Usage: &stubllm.Usage{Completion: 32768}}},
+		{name: "short text with no usage and no reasoning", cut: stubllm.Turn{Text: openingLine}},
+		{name: "a 300-token pin filled with text", outputCap: 300, cut: stubllm.Turn{
+			Text: strings.Repeat("word ", 200), Usage: &stubllm.Usage{Completion: 300}}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := baseConfig(sink)
+			cfg.Context.MaxOutputTokens = tc.outputCap
+			tc.cut.FinishReason = "length"
+			responder := scriptedResponder(t, tc.cut)
+			a, err := newAgent(cfg, responder)
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+
+			res := runExchange(t, a, "write the parser")
+
+			if res.Faulted {
+				t.Error("StepResult.Faulted = true, want false — a long answer cut short stands at depth 0")
+			}
+			if got := responder.calls(); got != 1 {
+				t.Errorf("provider was called %d times, want 1", got)
+			}
+			if errs := errorEvents(sink.events); len(errs) != 0 {
+				t.Errorf("ErrorEvents = %v, want none", errs)
+			}
+			if got := a.conv.Len(); got != 2 {
+				t.Errorf("conv.Len() = %d, want 2 (user + the committed reply)", got)
+			}
+		})
+	}
+}
+
+// TestCapRetryIsSpentOnceAcrossBothCutOffShapes pins the shared latch: whichever cut-off shape comes
+// first spends the Turn's one re-send, and the second is judged as it stands. The config offers no
+// tools, because with a menu empty-response recovery would take the reply with nothing visible.
+func TestCapRetryIsSpentOnceAcrossBothCutOffShapes(t *testing.T) {
+	tests := []struct {
+		name         string
+		turns        []stubllm.Turn
+		wantMessages int
+		wantInFault  string
+	}{
+		{name: "reasoning only, then an opening line", wantMessages: 1,
+			turns:       []stubllm.Turn{cutOffScript(), cappedPreambleScript()},
+			wantInFault: "no complete tool call arrived"},
+		{name: "an opening line, then nothing visible", wantMessages: 0,
+			turns:       []stubllm.Turn{cappedPreambleScript(), cutOffScript()},
+			wantInFault: "with no visible text to show for it"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			responder := scriptedResponder(t, tc.turns...)
+			a, err := newAgent(baseConfig(sink), responder)
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+
+			res := runExchange(t, a, "write the parser")
+
+			if !res.Faulted {
+				t.Error("StepResult.Faulted = false, want true")
+			}
+			if got := responder.calls(); got != 2 {
+				t.Errorf("provider was called %d times, want 2 — the two shapes share one re-send", got)
+			}
+			errs := errorEvents(sink.events)
+			if len(errs) != 1 {
+				t.Fatalf("ErrorEvents = %d (%v), want exactly 1", len(errs), errs)
+			}
+			if !strings.Contains(errs[0].Err, tc.wantInFault) || !strings.Contains(errs[0].Err, "retried once") {
+				t.Errorf("ErrorEvent.Err = %q, want it to contain %q and the retried clause", errs[0].Err, tc.wantInFault)
+			}
+			if got := countEvents[domain.MessageEvent](sink.events); got != tc.wantMessages {
+				t.Errorf("MessageEvents = %d, want %d", got, tc.wantMessages)
+			}
+			if got := a.conv.Len(); got != 1+tc.wantMessages {
+				t.Errorf("conv.Len() = %d, want %d", got, 1+tc.wantMessages)
+			}
+		})
+	}
+}
+
+// TestCappedPreambleResendThatComesBackEmptyGoesToEmptyRecovery pins that the re-send is no dead
+// end: an ordinary empty reply to it is empty-response recovery's, whose correction the third
+// request carries, and the Turn goes on.
+func TestCappedPreambleResendThatComesBackEmptyGoesToEmptyRecovery(t *testing.T) {
+	sink := &recordingSink{}
+	cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents"})
+	responder := scriptedResponder(t,
+		cappedPreambleScript(),
+		emptyScript(),
+		toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
+	)
+	a, err := newAgent(cfg, responder)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+
+	res := stepOnce(t, a, "please implement the parser")
+
+	if res.Status != domain.StatusTurnComplete || !a.InExchange() {
+		t.Errorf("Status = %q, InExchange = %v, want a completed Turn in an open Exchange", res.Status, a.InExchange())
+	}
+	reqs := responder.requests()
+	if len(reqs) != 3 {
+		t.Fatalf("provider was called %d times, want 3", len(reqs))
+	}
+	assertIdenticalRequests(t, reqs[0], reqs[1])
+	if got := countIn(reqs[2].Messages, wave1Nudge); got != 1 {
+		t.Errorf("the third request carries %d recovery corrections, want 1", got)
+	}
+	if errs := errorEvents(sink.events); len(errs) != 0 {
+		t.Errorf("ErrorEvents = %v, want none", errs)
+	}
+}
+
+// TestCappedPreambleAfterTwoEmptyRepliesStillGetsTheCapRetry pins the separate budgets from the
+// other side: two recovery retries leave the Turn's cap retry unspent, and it re-sends the corrected
+// request as it stood.
+func TestCappedPreambleAfterTwoEmptyRepliesStillGetsTheCapRetry(t *testing.T) {
+	sink := &recordingSink{}
+	cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents"})
+	responder := scriptedResponder(t,
+		emptyScript(),
+		emptyScript(),
+		cappedPreambleScript(),
+		toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
+	)
+	a, err := newAgent(cfg, responder)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+
+	res := stepOnce(t, a, "please implement the parser")
+
+	if res.Status != domain.StatusTurnComplete || !a.InExchange() {
+		t.Errorf("Status = %q, InExchange = %v, want a completed Turn in an open Exchange", res.Status, a.InExchange())
+	}
+	reqs := responder.requests()
+	if len(reqs) != 4 {
+		t.Fatalf("provider was called %d times, want 4", len(reqs))
+	}
+	assertIdenticalRequests(t, reqs[2], reqs[3])
+	if errs := errorEvents(sink.events); len(errs) != 0 {
+		t.Errorf("ErrorEvents = %v, want none", errs)
+	}
+}
+
+// TestCappedReplyWithASalvagedCallIsNotResent pins why the opening-line shape is judged after the
+// post-response Moment: a complete call written into the text is read by the salvage guard, also
+// under Bypass, and runs instead of being discarded. With the guard off no call is read, nothing
+// would have run, and the reply is re-sent.
+func TestCappedReplyWithASalvagedCallIsNotResent(t *testing.T) {
+	tests := []struct {
+		name       string
+		configure  func(*domain.Config)
+		wantResent bool
+	}{
+		{name: "default", configure: func(*domain.Config) {}},
+		{name: "Bypass", configure: func(cfg *domain.Config) { cfg.Bypass = true }},
+		{name: "salvage off", configure: func(cfg *domain.Config) { cfg.Floor.DisableToolCallSalvage = true }, wantResent: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			reads := 0
+			cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents", ran: &reads})
+			tc.configure(&cfg)
+			cut := cappedPreambleScript()
+			cut.Text = "Reading it first.\n" +
+				`<tool_call>{"name":"read_file","arguments":{"path":"a.go"}}</tool_call>`
+			responder := scriptedResponder(t, cut, contentTurn("done"))
+			a, err := newAgent(cfg, responder)
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+
+			stepOnce(t, a, "please implement the parser")
+
+			reqs := responder.requests()
+			resets := countEvents[domain.StreamResetEvent](sink.events)
+			if tc.wantResent {
+				if len(reqs) != 2 || resets != 1 || reads != 0 {
+					t.Fatalf("requests = %d, resets = %d, reads = %d, want 2, 1 and 0", len(reqs), resets, reads)
+				}
+				assertIdenticalRequests(t, reqs[0], reqs[1])
+				return
+			}
+			if len(reqs) != 1 || resets != 0 || reads != 1 {
+				t.Errorf("requests = %d, resets = %d, reads = %d, want 1, 0 and 1 — the salvaged call runs",
+					len(reqs), resets, reads)
+			}
+		})
+	}
+}
+
+// TestCappedPreambleResendDropsTheDiscardedReplysAdvice pins that advice and deferred corrections
+// about a reply the model never sees go with it: the next request carries what the passes over the
+// other replies queued, the pass an earlier honoured retry superseded included, and nothing of the
+// cut-off reply's.
+func TestCappedPreambleResendDropsTheDiscardedReplysAdvice(t *testing.T) {
+	call := toolCallTurn("c1", "read_file", `{"path":"a.go"}`)
+	tests := []struct {
+		name       string
+		turns      []stubllm.Turn
+		retryFirst bool  // a Reaction asks for a re-stream of the first reply
+		wantPasses []int // the post-response passes whose advice and correction the next request carries
+	}{
+		{name: "the cut-off reply's is dropped",
+			turns:      []stubllm.Turn{cappedPreambleScript(), call, contentTurn("done")},
+			wantPasses: []int{2}},
+		{name: "what an earlier retry queued is kept", retryFirst: true,
+			turns:      []stubllm.Turn{contentTurn("a draft"), cappedPreambleScript(), call, contentTurn("done")},
+			wantPasses: []int{1, 3}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &recordingSink{}
+			cfg := configWithTools(sink, fakeTool{name: "read_file", readOnly: true, result: "contents"})
+			advised, deferred, retried := 0, 0, 0
+			adviser := postResponseReaction("adviser", func(context.Context, *domain.Response) (domain.Outcome, error) {
+				advised++
+				return domain.Outcome{Inject: fmt.Sprintf("advice on pass %d;", advised)}, nil
+			})
+			adviser.Class = domain.ClassAdvise
+			deferrer := postResponseReaction("deferrer", func(context.Context, *domain.Response) (domain.Outcome, error) {
+				deferred++
+				return domain.Outcome{Defer: fmt.Sprintf("correction on pass %d;", deferred)}, nil
+			})
+			cfg.Reactions = []domain.Reaction{adviser, deferrer}
+			if tc.retryFirst {
+				cfg.Reactions = append(cfg.Reactions, scriptedRetryReaction(&retried, "try again"))
+			}
+			responder := scriptedResponder(t, tc.turns...)
+			a, err := newAgent(cfg, responder)
+			if err != nil {
+				t.Fatalf("newAgent: %v", err)
+			}
+
+			stepOnce(t, a, "please implement the parser")
+			if _, err := a.Step(context.Background()); err != nil {
+				t.Fatalf("Step: %v", err)
+			}
+
+			next := responder.last().Messages
+			if got := countIn(next, domain.AdviceFencePrefix); got != len(tc.wantPasses) {
+				t.Errorf("the next request carries %d advice fences, want %d: %+v", got, len(tc.wantPasses), next)
+			}
+			for pass := 1; pass < len(tc.turns); pass++ {
+				want := 0
+				if slices.Contains(tc.wantPasses, pass) {
+					want = 1
+				}
+				for _, kind := range []string{"advice", "correction"} {
+					if got := countIn(next, fmt.Sprintf("%s on pass %d;", kind, pass)); got != want {
+						t.Errorf("the next request carries pass %d's %s %d times, want %d", pass, kind, got, want)
+					}
+				}
 			}
 		})
 	}

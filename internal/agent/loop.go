@@ -233,13 +233,23 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 	// one-fold-per-Turn budget through t.foldSpent rather than each holding their own counter.
 	var resp *domain.Response
 	for {
-		reviewed, outcome, overflowMsg := a.respondAndReview(ctx, t)
+		reviewed, outcome, faultMsg := a.respondAndReview(ctx, t)
 		if outcome == turnOK {
 			resp = reviewed
 			break
 		}
 		if outcome == turnCancelled {
 			return a.turns.end(ctx, t, endCancelled), nil
+		}
+		if outcome == turnCutOff {
+			// The main agent's reply was cut off after only an opening line, and so was its re-send
+			// (reviewedOutcome). The text is committed and shown, so nothing the human watched arrive
+			// is lost, and THEN the fault surfaces and the Exchange ends faulted: an opening line is
+			// not the answer, and a run that ends on one must not read as completed.
+			a.conv.Append(assistantMessage(reviewed, nil))
+			a.cfg.Events.Emit(domain.MessageEvent{EventBase: a.base(turn), Text: reviewed.Text()})
+			a.emitLoopFault(turn, faultMsg)
+			return a.turns.end(ctx, t, endAbandoned), nil
 		}
 		if outcome == turnSwitched {
 			// The seat's Upstream moved to a fallback (ADR 0105), by this Agent or by another on the
@@ -261,7 +271,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 			// degrades to a clean boundary. No re-queue: the abandoned Exchange clears the deferred
 			// queue regardless (end → closeExchange → F6).
 			if outcome == turnOverflowed {
-				a.emitLoopFault(turn, a.overflowGiveUpErr(overflowMsg))
+				a.emitLoopFault(turn, a.overflowGiveUpErr(faultMsg))
 			}
 			return a.turns.end(ctx, t, endAbandoned), nil
 		}
@@ -281,7 +291,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 			// surfaced that one from source "compaction") — so the same request would overflow
 			// identically. Give up exactly as above; the corrections went back on the queue inside
 			// refold, and the abandoned Exchange clears them (F6).
-			a.emitLoopFault(turn, a.overflowGiveUpErr(overflowMsg))
+			a.emitLoopFault(turn, a.overflowGiveUpErr(faultMsg))
 			return a.turns.end(ctx, t, endAbandoned), nil
 		case foldFolded:
 			// The fold rewrote the conversation and refold re-derived every stale local (rollback,
@@ -326,7 +336,8 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 	if len(calls) == 0 {
 		// Final no-tool response: commit the assistant message and end the Exchange. It is
 		// necessarily substantive — an empty reply never reaches here, the empty-reply guard
-		// (reviewedOutcome) faults the Turn first.
+		// (reviewedOutcome) faults the Turn first, and neither does a reply cut off before its
+		// answer (turnCutOff above).
 		//
 		// The wrap-up Turn takes this exit WHATEVER the reply carried once its calls are dropped
 		// above: the assistant message is committed without them. A wrap-up reply with no text —
@@ -504,6 +515,7 @@ const (
 	turnCancelled                     // ctx was cancelled mid-stream, inside the re-stream hold-off or during the fallback resolver's wait
 	turnFailed                        // an Upstream fault (already surfaced as an ErrorEvent)
 	turnOverflowed                    // the request did not fit the model's context window — NOT surfaced; the caller owns the ErrorEvent
+	turnCutOff                        // the main agent's reply was cut off after only an opening line, its re-send spent: the *Response is returned with the fault — NOT surfaced; the caller commits the text, then owns the ErrorEvent
 	turnSwitched                      // the seat's Upstream moved to a fallback (or this Agent must follow a move made on it): the caller re-arms the request for the new binding and resends — NOT surfaced
 )
 
@@ -571,15 +583,17 @@ func (a *Agent) holdOffRestream(ctx context.Context, n int) bool {
 // (applyRetry). Corrections accumulate across attempts (each retry appends
 // onto the same request — the sim's escalating re-asks), bounded by the cap; at the cap
 // the last response passes through with no further append. It returns the reviewed
-// *Response on turnOK, or nil with turnCancelled / turnFailed / turnOverflowed. Once the
-// hook loop resolves, every response passes the empty-reply guard (reviewedOutcome below),
-// which faults a reply carrying neither visible text nor tool calls.
+// *Response on turnOK and turnCutOff, or nil with turnCancelled / turnFailed / turnOverflowed /
+// turnSwitched. Once the hook loop resolves, every response passes the empty-reply guard
+// (reviewedOutcome below), which faults a reply carrying neither visible text nor tool calls, and
+// one cut off at the output cap before its answer.
 //
-// The third return is the fault message this call did NOT surface: non-empty only on
-// turnOverflowed, where the ErrorEvent is deliberately withheld because an overflow is
+// The third return is the fault message this call did NOT surface, non-empty on two outcomes. On
+// turnOverflowed the ErrorEvent is deliberately withheld because an overflow is
 // recoverable (fold the history, retry the request) and a recovered Turn must stay quiet.
 // The caller owns that decision, so it also owns the give-up event — emitting the carried
-// message verbatim keeps a give-up indistinguishable from the plain-fault path below. Every
+// message verbatim keeps a give-up indistinguishable from the plain-fault path below. On
+// turnCutOff it is withheld because the caller commits and shows the reply's text first. Every
 // other outcome surfaces its own fault here, exactly as before, and carries "".
 //
 // One class of fault is re-streamed rather than surfaced: a TRANSIENT fault (the provider's
@@ -602,20 +616,30 @@ func (a *Agent) holdOffRestream(ctx context.Context, n int) bool {
 // (faultedOnRetiredUpstream).
 //
 // One class of REPLY is re-sent too, at the same ceiling: a reply the engine's own output cap cut
-// off (FinishLength) that carries reasoning but neither a tool call nor one visible token — a
-// reasoning model that spent the whole cap thinking. Its spend under the cap varies from pass to
-// pass and the same request has been seen answering on its second run (30a3b2df), so the Turn
+// off (FinishLength) before its answer, with no tool call. Its spend under the cap varies from pass
+// to pass and the same request has been seen answering on its second run (30a3b2df), so the Turn
 // re-sends the IDENTICAL request once, MaxTokens left at the cap it just sent — the benchmark saw
 // 4 of 5 retry replies fit that cap, so raising it bought little and cost the larger spend
-// (ADR 0046 decision 4 as amended 2026-12-12) — spending its own latch (t.capRetrySpent) so
-// neither the transient re-stream nor a Reaction's Outcome{Retry} pays for it. It runs BEFORE the post-response Moment because the
-// cascade judges a reply the model meant, and a reply with nothing in it but reasoning is not one
-// yet; it is engine behaviour, so it holds under Bypass. The retried reply then takes the ordinary
+// (ADR 0046 decision 4 as amended 2026-12-12). Two shapes share the one latch (t.capRetrySpent,
+// spendCapRetry), which is its own so neither the transient re-stream nor a Reaction's
+// Outcome{Retry} pays for it; they differ in where they are decided:
+//
+//   - Reasoning only, not one visible token (isCappedReasoningOnly): decided BEFORE the
+//     post-response Moment, because the cascade judges a reply the model meant, and a reply with
+//     nothing in it but reasoning is not one yet.
+//   - Only an opening line of visible text (isCappedBeforeAnswer, 2026-12-18): decided AFTER the
+//     Moment, on the response as the cascade left it, because the text may hold a call the tool-call
+//     salvage guard reads, or a Reaction may have edited it — a reply that now carries a call runs
+//     the call. A retry the cascade asked for and the loop honoured goes first. What the discarded
+//     reply's pass queued for the next request goes with it (turnLifecycle.dropQueuedSince).
+//
+// Both are engine behaviour, so they hold under Bypass. The re-sent reply then takes the ordinary
 // path — a second cut-off faults through reviewedOutcome, naming the cap it hit again.
 func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Response, turnOutcome, string) {
 	// The Turn's identity and its request, aliased for readability — everything below reads them
-	// unchanged, and the only writes back to t are the re-stream counter, the cap-retry latch and the
-	// recovered-resend latch (consultFallback).
+	// unchanged, and the only writes back to t are the re-stream counter, the cap-retry latch, the
+	// recovery-retry count, the last reply's reported spend and the recovered-resend latch
+	// (consultFallback).
 	turn, req := t.turn, t.req
 	for attempt := 0; ; {
 		reply := a.streamResponse(ctx, turn, req)
@@ -691,15 +715,13 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 		nativeCalls := parseToolCalls(reply.toolCalls)
 
 		resp := a.assembleResponse(turn, req.View(), reply, nativeCalls)
+		t.replySpend = 0
+		if reply.usage != nil {
+			t.replySpend = reply.usage.CompletionTokens
+		}
 
 		if !t.capRetrySpent && isCappedReasoningOnly(resp) {
-			// The Turn's one cap retry. Spend the latch first, so a second cut-off faults below
-			// however this attempt ends; tell observers the reasoning streamed so far is
-			// superseded; then go round again with the SAME request, its ceiling untouched — the
-			// cap the first attempt was sent with, whether the loop's stamp or a pre-request
-			// hook's. No hold-off: nothing upstream faulted, the model simply ran out.
-			t.capRetrySpent = true
-			a.cfg.Events.Emit(domain.StreamResetEvent{EventBase: a.base(turn)})
+			a.spendCapRetry(t)
 			continue
 		}
 
@@ -712,17 +734,15 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 		// honoured recovery retries ride the response, so the empty-response recovery can tell its
 		// first retry from the later ones under `empty-retry-ladder` (recoverEmpty).
 		resp.SetEmptyRetries(t.emptyRetries)
+		queued := a.turns.queueMark()
 		out, recoveryFired, fireErr := a.firePostResponse(ctx, domain.PostResponseMoment{
 			Resp:      resp,
 			Retryable: attempt < maxPostResponseRetries,
 		})
-		if fireErr != nil {
-			// A post-response reaction faulted (a panic is recovered into an ErrorEvent and the
-			// cascade goes on; only a returned error reaches here): the model did reply, so
-			// proceed with the response as reviewed so far rather than abandon.
-			return a.reviewedOutcome(t, resp, recoveryFired)
-		}
-		if out.Retry && attempt < maxPostResponseRetries {
+		// A post-response reaction that faulted (a panic is recovered into an ErrorEvent and the
+		// cascade goes on; only a returned error reaches here) asks for nothing: the model did
+		// reply, so proceed with the response as reviewed so far rather than abandon.
+		if fireErr == nil && out.Retry && attempt < maxPostResponseRetries {
 			// The retry attempts are counted HERE rather than in the loop header because the
 			// transient-fault re-stream above loops back through that header too, and a blip must
 			// not spend a reaction's retry budget: separate remedies, separate budgets. A retry
@@ -736,8 +756,25 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 			a.applyRetry(turn, req, resp, out.Inject)
 			continue
 		}
+		if !t.capRetrySpent && a.isCappedBeforeAnswer(resp, t.replySpend) {
+			// The model never sees the reply being discarded, so advice and corrections about it
+			// must not ride the next request.
+			a.turns.dropQueuedSince(queued)
+			a.spendCapRetry(t)
+			continue
+		}
 		return a.reviewedOutcome(t, resp, recoveryFired)
 	}
+}
+
+// spendCapRetry spends the Turn's one cap retry, which the caller then runs by going round again
+// with the SAME request, its ceiling untouched — the cap the first attempt was sent with, whether
+// the loop's stamp or a pre-request hook's. It sets the latch first, so a second cut-off faults
+// however this attempt ends, and tells observers that what streamed so far is superseded. No
+// hold-off: nothing upstream faulted, the model simply ran out.
+func (a *Agent) spendCapRetry(t *turnRun) {
+	t.capRetrySpent = true
+	a.cfg.Events.Emit(domain.StreamResetEvent{EventBase: a.base(t.turn)})
 }
 
 // fallbackStep is what consultFallback leaves the respond phase to do with a fault it would abandon
@@ -955,12 +992,14 @@ func emptyRecoveryClause(retries int, firedLast bool) string {
 // decision 4 as amended 2026-09-19 and 2026-12-12) — a reasoning model's spend under the cap varies
 // from pass to pass, and the same request has been seen answering on its second run (30a3b2df,
 // 2026-09-14) — so the message then ends with cappedReplyRetriedTail, naming the cap the retry hit
-// too: the reader is told the cheap remedy was tried and where it got to. A reply with no reasoning never
-// retries and ends at the remedy.
+// too: the reader is told the cheap remedy was tried and where it got to. A reply with nothing
+// visible and no reasoning never retries and ends at the remedy, unless the Turn had already spent
+// the retry on an earlier cut-off reply.
 const cappedReplyErrFmt = "reply hit the output cap apogee set (%d tokens) with no visible text to " +
 	"show for it%s — raise max-output-tokens: for this server or narrow the task%s"
 
-// cappedReplyRetriedTail is the last clause of cappedReplyErrFmt when the Turn spent its cap retry:
+// cappedReplyRetriedTail is the last clause of a cut-off reply's fault when the Turn spent its cap
+// retry — cappedReplyErrFmt, cappedPreambleErrFmt, and cappedDelegateReplyErrFmt for an opening line:
 // the number is the ceiling the re-sent request carried — the same cap the first attempt was sent
 // with — so the reader knows the retry was run and how far it was allowed to go.
 const cappedReplyRetriedTail = " — retried once at %d tokens and hit the cap again"
@@ -972,12 +1011,33 @@ const cappedReplyRetriedTail = " — retried once at %d tokens and hit the cap a
 // which sees a tool result and no cut, so on 2026-08-25 a capped delegate reply was accepted as a
 // delegation's final answer and flowed back to a coordinator as a 223K-character "finding" that
 // stopped mid-sentence. A human reading the main agent's transcript can see the cut and ask for the
-// rest, so depth 0 keeps the old rule; a parent has no such recourse and gets a fault instead.
+// rest, so at depth 0 a long answer cut short still commits; a parent has no such recourse and gets
+// a fault instead. A child's reply of only an opening line (isCappedBeforeAnswer) takes this wording
+// too, after its one re-send, and then ends with cappedReplyRetriedTail.
 const cappedDelegateReplyErrFmt = "delegate's reply hit the output cap apogee set (%d tokens) — " +
 	"a truncated answer is not a result; narrow the task or raise max-output-tokens: for this server"
 
-// reviewedOutcome resolves a reviewed response into respondAndReview's return, guarding the one
-// case the Turn must not commit: a reply with nothing in it for the user — no visible text and no
+// cappedPreambleErrFmt is the fault text for the MAIN agent's reply cut off after only an opening
+// line (isCappedBeforeAnswer) once the Turn's cap retry is spent. The text itself is committed and
+// shown ahead of it (turnCutOff), so the message says why that text is not the end of the work. It
+// says no COMPLETE tool call arrived, not that none was tried: a server that holds a call back until
+// it is whole sends nothing of one the cap cut. The clauses are the cap, the reasoning spent under
+// it (reasoningSpentClause) and cappedReplyRetriedTail.
+const cappedPreambleErrFmt = "reply hit the output cap apogee set (%d tokens) after only an opening line " +
+	"of visible text%s; no complete tool call arrived — the work was cut off, not finished; " +
+	"raise max-output-tokens: for this server or narrow the task%s"
+
+// The two bounds under which a cut-off reply's visible text is an opening line rather than an answer
+// (isCappedBeforeAnswer): at most cutOffPreambleMaxTokens estimated tokens, and at most one part in
+// cutOffPreambleShare of what the reply spent.
+const (
+	cutOffPreambleMaxTokens = 256
+	cutOffPreambleShare     = 8
+)
+
+// reviewedOutcome resolves a reviewed response into respondAndReview's return, guarding the two
+// cases that must not end the Exchange as answered: a reply cut off before its answer (below), and
+// the one the Turn must not commit, a reply with nothing in it for the user — no visible text and no
 // tool calls. That is an Upstream failure wearing a success's clothes (an in-band error delivered
 // on an HTTP 200, a stream that ended before its first token), and committing it writes a blank
 // assistant message that hides the failure behind an apparently-answered Turn. So it fails the Turn
@@ -994,15 +1054,18 @@ const cappedDelegateReplyErrFmt = "delegate's reply hit the output cap apogee se
 // only when recovery is exhausted or switched off (`empty-response-recovery: false`).
 //
 // WHAT counts as a non-answer is replyFault's judgment, and it is one rule wider on a DELEGATE: a
-// child's output-capped reply with no tool call faults even when it carries visible text, because
-// that text is a truncated answer no parent model can tell from a whole one. What the fault SAYS
-// splits by finish reason too (emptyReplyFault): a reply cut off at the engine's own output cap
+// child's output-capped reply with no tool call faults however much visible text it carries, because
+// that text is a truncated answer no parent model can tell from a whole one. At depth 0 such a reply
+// faults only when the text is no more than an opening line (isCappedBeforeAnswer). What the fault
+// SAYS splits by finish reason too (emptyReplyFault): a reply cut off at the engine's own output cap
 // names that cap instead of calling a 20k-token reply "empty" — and, when the Turn already re-sent
-// the request at the same cap (t.capRetrySpent, respondAndReview), names the cap it re-sent at too. What
-// the fault DOES is unchanged for every reply and every depth — one ErrorEvent from source "loop",
-// then turnFailed — so both splits are messages, not a second control flow: the one retry the loop
-// runs happened before this was reached, and here there is no salvage of the reasoning and no
-// Reaction.
+// the request at the same cap (t.capRetrySpent, respondAndReview), names the cap it re-sent at too.
+//
+// What the fault DOES is the same for every reply but one — one ErrorEvent from source "loop", then
+// turnFailed, nothing committed. The one is the main agent's opening line: a human watched that text
+// arrive, so it returns turnCutOff with the response and the fault, emits nothing, and step commits
+// and shows the text ahead of the ErrorEvent. The one retry the loop runs happened before this was
+// reached, and here there is no salvage of the reasoning and no Reaction.
 //
 // recoveryFired says whether the empty-response recovery guard was booked on resp; with the Turn's
 // honoured recovery retries (t.emptyRetries) it picks the recovery clause the empty wording ends
@@ -1012,15 +1075,19 @@ func (a *Agent) reviewedOutcome(t *turnRun, resp *domain.Response, recoveryFired
 	if t.capRetrySpent {
 		retriedAt = a.sentOutputCap(t.req)
 	}
-	fault, faulted := a.replyFault(resp, retriedAt, emptyRecoveryClause(t.emptyRetries, recoveryFired))
+	fault, faulted := a.replyFault(resp, t.replySpend, retriedAt, emptyRecoveryClause(t.emptyRetries, recoveryFired))
 	if !faulted {
 		return resp, turnOK, ""
+	}
+	if !a.isDelegate() && a.isCappedBeforeAnswer(resp, t.replySpend) {
+		return resp, turnCutOff, fault
 	}
 	a.emitLoopFault(t.turn, fault)
 	return nil, turnFailed, ""
 }
 
-// isCappedReasoningOnly reports whether a reply is the one shape the cap retry re-sends for: cut
+// isCappedReasoningOnly reports whether a reply is the first of the two shapes the cap retry
+// re-sends for (isCappedBeforeAnswer is the other): cut
 // off at the output cap (FinishLength) with no tool call and no visible text, but with reasoning
 // present. A capped reply that never reasoned is not that shape — nothing about it says a second
 // pass would spend differently — and a reply with a tool call or visible text is not empty at all.
@@ -1033,6 +1100,31 @@ func isCappedReasoningOnly(resp *domain.Response) bool {
 	}
 	_, reasoned := resp.Thinking()
 	return reasoned
+}
+
+// isCappedBeforeAnswer reports whether a reply was cut off at the output cap (FinishLength) having
+// shown only an opening line: no tool call, and visible text that is both short
+// (cutOffPreambleMaxTokens) and a small part of what the reply spent (cutOffPreambleShare). Both
+// bounds are needed: a short answer under a small cap is most of its spend, and a long answer cut
+// short is an answer whatever it spent on reasoning. reported is the completion tokens the server
+// counted, 0 when it sent no usage; the spend is the larger of that and the estimate of the text
+// plus the reasoning, because a server may count neither or hide the reasoning it spent.
+//
+// On a server that passes a tool call on only once it is complete, a call cut at the cap reaches
+// apogee as this shape and never as a malformed call. apogee itself drops nothing: openToolCalls.flush
+// (internal/provider/reply_accumulator.go) yields every opened call on every finish reason.
+func (a *Agent) isCappedBeforeAnswer(resp *domain.Response, reported int) bool {
+	if resp.FinishReason() != domain.FinishLength || len(resp.ToolCalls()) > 0 {
+		return false
+	}
+	text := strings.TrimSpace(resp.Text())
+	if text == "" {
+		return false
+	}
+	visible := a.tokens.EstimateTokens(len(text))
+	thinking, _ := resp.Thinking()
+	spent := max(reported, visible+a.tokens.EstimateTokens(len(thinking)))
+	return visible <= cutOffPreambleMaxTokens && visible*cutOffPreambleShare <= spent
 }
 
 // sentOutputCap is the reply ceiling the request carries right now — the loop's own stamp
@@ -1051,27 +1143,61 @@ func (a *Agent) sentOutputCap(req *domain.Request) int {
 // A reply carrying tool calls is never one: the loop has work to do, so a cut-off reply that still
 // asked for a tool runs it and continues, at every depth.
 //
-// With no tool calls, two rules apply in this order. The historical rule goes first and stands
+// With no tool calls, three rules apply in this order. The historical rule goes first and stands
 // unchanged for every depth: only a reply with no visible text either is empty, and emptyReplyFault
 // picks between the empty and the capped wording for it. Its placement is load-bearing — a child's
 // EMPTY capped reply is the reply whose reasoning spend is worth the most and the delegate wording
 // below carries no such number, so emptiness is judged before depth is. Only a reply that did carry
 // visible text reaches the DELEGATE rule: a child's (isDelegate) that hit the output cap faults
 // for that text — see cappedDelegateReplyErrFmt for why a truncated delegate answer cannot be
-// allowed to pose as the delegation's result. retriedAt is the cap the Turn's one cap retry
-// re-sent at, or 0 when no retry ran; only the empty capped wording reads it. recovery is the
+// allowed to pose as the delegation's result. The last rule is the main agent's: a reply cut off
+// after only an opening line (isCappedBeforeAnswer) faults, while a longer capped one is an answer a
+// human can ask the rest of, and stands.
+//
+// spend is the completion tokens the server reported for the reply (turnRun.replySpend). retriedAt
+// is the cap the Turn's one cap retry re-sent at, or 0 when no retry ran; the empty capped wording
+// and both opening-line wordings read it. recovery is the
 // empty-response recovery clause (emptyRecoveryClause); only the empty uncapped wording reads it.
-func (a *Agent) replyFault(resp *domain.Response, retriedAt int, recovery string) (string, bool) {
+func (a *Agent) replyFault(resp *domain.Response, spend, retriedAt int, recovery string) (string, bool) {
 	if len(resp.ToolCalls()) > 0 {
 		return "", false
 	}
 	if strings.TrimSpace(resp.Text()) == "" {
 		return a.emptyReplyFault(resp, retriedAt, recovery), true
 	}
+	cutBeforeAnswer := a.isCappedBeforeAnswer(resp, spend)
 	if a.isDelegate() && resp.FinishReason() == domain.FinishLength {
-		return fmt.Sprintf(cappedDelegateReplyErrFmt, a.maxOutputTokens()), true
+		fault := fmt.Sprintf(cappedDelegateReplyErrFmt, a.maxOutputTokens())
+		if cutBeforeAnswer {
+			fault += capRetriedClause(retriedAt)
+		}
+		return fault, true
+	}
+	if cutBeforeAnswer {
+		return fmt.Sprintf(cappedPreambleErrFmt,
+			a.maxOutputTokens(), a.reasoningSpentClause(resp), capRetriedClause(retriedAt)), true
 	}
 	return "", false
+}
+
+// reasoningSpentClause is the clause of a cut-off reply's fault that names roughly what the reply
+// spent on reasoning, or "" when it did not reason. The number is an estimate through the calibrated
+// chars→token estimator (emptyReplyFault).
+func (a *Agent) reasoningSpentClause(resp *domain.Response) string {
+	thinking, reasoned := resp.Thinking()
+	if !reasoned {
+		return ""
+	}
+	return fmt.Sprintf(", after roughly %d tokens of reasoning", a.tokens.EstimateTokens(len(thinking)))
+}
+
+// capRetriedClause is cappedReplyRetriedTail for the cap the Turn's cap retry re-sent at, or "" when
+// retriedAt is 0 and no retry ran.
+func capRetriedClause(retriedAt int) string {
+	if retriedAt == 0 {
+		return ""
+	}
+	return fmt.Sprintf(cappedReplyRetriedTail, retriedAt)
 }
 
 // emitLoopFault surfaces a loop-level fault as the ErrorEvent it has always been AND records its
@@ -1105,15 +1231,8 @@ func (a *Agent) emptyReplyFault(resp *domain.Response, retriedAt int, recovery s
 	if resp.FinishReason() != domain.FinishLength {
 		return fmt.Sprintf(emptyReplyErrFmt, resp.FinishReason()) + recovery
 	}
-	spent := ""
-	if thinking, ok := resp.Thinking(); ok {
-		spent = fmt.Sprintf(", after roughly %d tokens of reasoning", a.tokens.EstimateTokens(len(thinking)))
-	}
-	retried := ""
-	if retriedAt > 0 {
-		retried = fmt.Sprintf(cappedReplyRetriedTail, retriedAt)
-	}
-	return fmt.Sprintf(cappedReplyErrFmt, a.maxOutputTokens(), spent, retried)
+	return fmt.Sprintf(cappedReplyErrFmt,
+		a.maxOutputTokens(), a.reasoningSpentClause(resp), capRetriedClause(retriedAt))
 }
 
 // assembleResponse applies the model profile's parse seam to the collected completion (D5/D6).
