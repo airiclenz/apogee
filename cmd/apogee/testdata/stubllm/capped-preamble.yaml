@@ -1,0 +1,27 @@
+# The upstream TestHeadlessCappedPreambleFinalReplyExitsFaulted talks to: a model that spends its
+# whole output cap and shows one opening line, twice — the reply, then the one re-send apogee makes
+# of it (ADR 0046, amendment of 2026-12-18).
+#
+# Hand-written rather than recorded: the shape depends on where a server's cap happens to fall. The
+# `usage` is what makes the line an opening line: the text is far under an eighth of the completion
+# tokens the server reports. The two texts differ so a test can tell which reply was kept.
+model: capped-preamble-model
+turns:
+    # The reply. Superseded by the re-send, so its text must never be committed.
+    - when:
+        last_message: ^Write the parser
+      reasoning: The parser needs a tokenizer, a grammar and an error type.
+      text: Now let me write the parser.
+      finish_reason: length
+      usage:
+        prompt: 420
+        completion: 6553
+    # The re-send of the identical request, cut off in the same place.
+    - when:
+        last_message: ^Write the parser
+      reasoning: A tokenizer first, then the grammar.
+      text: I will write the parser now.
+      finish_reason: length
+      usage:
+        prompt: 420
+        completion: 6553

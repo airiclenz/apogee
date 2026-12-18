@@ -2049,11 +2049,16 @@ its place. If that one retry is cut off too, the turn fails as above and the mes
 cap it was retried at. Because the retry relies on that variation, a server whose sampling you
 have pinned through `request-extra:` (a fixed seed with greedy decoding, say) reasons the same
 way twice and gains nothing from it: give such a server a larger `max-output-tokens:` instead.
-A reply cut off without any reasoning is never retried. A
+A reply cut off with nothing visible and no reasoning is never retried. The same re-send covers
+a reply that got only as far as an opening line before the ceiling — usually a tool call that
+did not fit, because a server that passes a call on only once it is whole sends nothing of one
+the limit cut. Cut off twice, the turn fails and names the cap, and the opening text stays in
+the conversation. A long answer that hits the ceiling is kept as it is. A
 **sub-agent** is held to a stricter rule, because its answer is read by a model rather than by
 you: a delegate's reply that runs into the ceiling without asking for a tool fails the turn
-even when it carries text, and the delegating agent is told the cap was the cause — a
-truncated answer is never passed back as the delegated result.
+even when it carries text (after that one re-send, when the text is only an opening line), and
+the delegating agent is told the cap was the cause — a truncated answer is never passed back as
+the delegated result.
 
 Every streamed reply is also **watched for silence**. A server that stops sending — before
 its first byte, or in the middle of a reply — would otherwise hold your agent, or a sub-agent nobody

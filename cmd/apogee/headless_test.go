@@ -5562,3 +5562,52 @@ func TestHeadlessToolLoopBreakerRetryKeepsEveryToolCallAnswered(t *testing.T) {
 		t.Errorf("the retried request does not carry the loop breaker's directive:\n%+v", requests[2].Messages)
 	}
 }
+
+// The run the bench booked as a success (cutoff-reply-ends-run): its final reply was cut off at the
+// output cap after one opening line, and it exited 0 with nothing written. With the one re-send cut
+// off too, the run must exit 3 and name the cap, and the text that did arrive must still reach the
+// stream as one `message` line, ahead of the `error` line that says it is not the answer.
+func TestHeadlessCappedPreambleFinalReplyExitsFaulted(t *testing.T) {
+	const keptText = "I will write the parser now." // the fixture's second reply, the one kept
+	stub := stubllm.New(t, loadScript(t, "capped-preamble"))
+	t.Setenv(config.EnvMode, "")
+	home := eventLinesHome(t, stub.URL, stub.Model)
+
+	out, errOut, err := headlessEventLines(t, run.Once, home, e2eWorkspace(t), "Write the parser")
+
+	if code := exitCodeFor(err); err == nil || code != exitRunFaulted {
+		t.Fatalf("err = %v (exit code %d); want exit %d (stderr: %q)", err, code, exitRunFaulted, errOut)
+	}
+	stub.AssertConsumed(t)
+
+	lines := jsonEventLines(t, out)
+	_, data := finishedFrame(t, lines)
+	wantExitCode(t, data, exitRunFaulted)
+	if data["faulted"] != true {
+		t.Errorf("run_finished.faulted = %v; want true", data["faulted"])
+	}
+	if data["final_text"] != keptText {
+		t.Errorf("run_finished.final_text = %v; want %q", data["final_text"], keptText)
+	}
+	fault, _ := data["fault"].(string)
+	for _, want := range []string{"output cap", "max-output-tokens:", "no complete tool call arrived", "retried once"} {
+		if !strings.Contains(fault, want) {
+			t.Errorf("run_finished.fault = %q; want it to contain %q", fault, want)
+		}
+	}
+
+	var ending []string
+	for _, line := range lines {
+		event, _ := line["event"].(string)
+		if event != "message" && event != "error" {
+			continue
+		}
+		ending = append(ending, event)
+		if d, _ := line["data"].(map[string]any); event == "message" && d["text"] != keptText {
+			t.Errorf("message line text = %v; want %q", d["text"], keptText)
+		}
+	}
+	if want := []string{"message", "error"}; !reflect.DeepEqual(ending, want) {
+		t.Errorf("message and error lines = %v; want %v, in that order", ending, want)
+	}
+}

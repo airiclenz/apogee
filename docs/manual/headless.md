@@ -252,7 +252,7 @@ The exit status says which kind of thing happened:
 | `0` | the run completed |
 | `1` | the run started — at least one Turn was driven — and failed: a model or tool error, cancellation (Ctrl-C), a record that would not save, a `--recipe` workflow that did not run, was stopped, failed or blocked on every fan-out item |
 | `2` | the run never started — nothing was sent and nothing saved: a usage mistake (an unknown flag, a second argument, an empty prompt, an unknown `--format`, a recipe input left unbound), a configuration that would not load or left no server to start on, a refused mode (`ask-before` or `allow-edits`, or `auto` on a host that cannot confine it), an engine that would not construct or a model that would not bind, a server that did not answer at all |
-| `3` | the run started and reached its boundary, but its final turn was abandoned (a model or upstream fault the loop could not recover) — stdout holds the run's last text, not an answer; the record is saved |
+| `3` | the run started and reached its boundary, but its final turn was abandoned (a model or upstream fault the loop could not recover) — stdout holds the run's last text, not an answer; the record is saved. A final reply cut off at its output cap after only an opening line, and cut off again on its one re-send, is such a fault; under `--format json` its `message` line is still written, ahead of the `error` line |
 | `4` | the run started and was stopped between Turns at its `--max-turns` or `--max-wall-time` budget — every finished Turn stands and the record is saved |
 
 A run whose final turn was **abandoned** also says so on the one-line stderr summary — the stats

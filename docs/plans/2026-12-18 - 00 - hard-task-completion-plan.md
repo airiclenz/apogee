@@ -56,7 +56,11 @@ internal/floor/emptyreply.go — shouldRecoverEmpty, isEmptyResponse; internal/a
 **Acceptance:** `go build ./... && go vet ./internal/agent/`; `GOMEMLIMIT=2GiB go test -race -count=1 -run 'Capped|CapRetry|CutOffReply|SalvagedCall' ./internal/agent/`; then `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestSubAgent_CappedChild' ./internal/agent/`
 **Commit:** `fix(agent): re-send a reply cut off before its answer, and end faulted with its text kept when the re-send is cut too`
 
-## 2. Record the cut-off rule: ADR 0046 amendment, manual, changelog, headless proof
+## 2. Record the cut-off rule: ADR 0046 amendment, manual, changelog, headless proof — ✅ DONE (2026-12-18)
+
+NOTES (2026-12-18): the amendment's text is the plan's, split into headed paragraphs and reordered, with its opening sentence as the Note's title, like the other ADR 0046 amendments.
+NOTES (2026-12-18): the manual says a server that passes a tool call on only once it is whole sends nothing of one the limit cut, where the plan's wording said so of every server; the ADR amendment makes the same distinction.
+NOTES (2026-12-18): the manual's sub-agent sentence in the same paragraph also gained "(after that one re-send, when the text is only an opening line)", since the re-send applies at every depth.
 
 **What:** Depends on item 1.
 **Goal:** ADR 0046 carries a dated amendment for the rule and names it on its Status line and in its reading-order list. The manual's `max-output-tokens` paragraph and the headless exit-code prose describe it. A headless run whose final reply is cut twice before its answer prints its `message` line, then the `error` line, and exits 3.
