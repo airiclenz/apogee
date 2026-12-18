@@ -1,10 +1,12 @@
 ---
 title: A reply cut off before its answer ends the run as completed
-status: open
+status: done
 type: bug
 priority: 1
 plan: 2026-12-18 - 00 - hard-task-completion-plan.md
 created: 2026-12-18T17:05:49Z
+closed: 2026-12-18T19:04:07Z
+reason: Resolved by plan 2026-12-18 - 00 - hard-task-completion-plan (items 1 and 2), archived in 7f175e843
 ---
 
 When the model's reply hits the output cap after only an opening line of visible text and with
