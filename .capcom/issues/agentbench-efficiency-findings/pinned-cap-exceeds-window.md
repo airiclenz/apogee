@@ -46,3 +46,7 @@ unpinned session's cap.
   today; a pre-request Reaction's cap is still the one sent.
 - ADR 0046 carries the amendment; the manual and the config template's `max-output-tokens:`
   comment say the pin is a ceiling.
+
+## Log
+
+- 2026-12-18 Airic Lenz: What the bench endpoint does (OpenRouter qwen/qwen4-35b-a3b, Darkbloom int4): it does not refuse prompts above 196,608. 16 requests in three earlier bundles went over that and all returned 200; the largest prompt was 288,280 tokens (bundle openrouter-darkbloom-int4-qwen4-35b-a3b-20261217-152603, export-pagination-gaps). 196,608 is the window the bench gives apogee; the endpoint reports a context length of 1,048,576. So on this pin the reply-cap arm would not meet the 400 described above, and a bench run cannot prove this fix.

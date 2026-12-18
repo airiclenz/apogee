@@ -69,3 +69,7 @@ if `hard-task-arms-bundle` shows re-sends being cut again).
   fault.
 - ADR 0046 carries the amendment and names it on its Status line and reading list; the manual's
   `max-output-tokens` paragraph and the headless exit-code section describe the rule.
+
+## Log
+
+- 2026-12-18 Airic Lenz: The rule checked against all 20 agent-bench bundles (767 apogee traces). One of 605 apogee exit-0 runs ended on a length reply: the store run above, 36 estimated text tokens against 32,768 reported, and the rule catches it. The other 604 final answers: 112 have 256 tokens or fewer, but none has a text share at or below one eighth (lowest 0.251), so the ratio bound does the separating. Finish reasons of 171 runs on v0.38.1 are inferred from their size. Untested: the data holds no real answer cut at the cap, and only one apogee reply of this shape. All 34 other capped replies without a tool call (any Turn) had no visible text, so today's cap retry already covers them. How well an identical re-send works: on workflow-dsl-engine (2026-12-16 bundle) 1 of 5 cap retries gave a usable reply and 4 came back empty; the one on sheet rep 0 worked. The store reply probably held a cut tool call: 9.4 s of silence between its last text and its end, where other long replies had at most 0.34 s (inferred, see capped-tool-call-wording). If so, 'and no tool call' in the fault text may mislead.

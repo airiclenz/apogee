@@ -185,3 +185,7 @@ runs are more cases of the shape that key targets, on a new kind of task.
   direction to build or measure, or recorded here as not worth changing, with the reason.
 - Any change to what the model is sent ships off and gets an apogee-sim arm on these three tasks
   before a default-on proposal.
+
+## Log
+
+- 2026-12-18 Airic Lenz: Corrections from the bench logs (bundle openrouter-darkbloom-int4-qwen4-35b-a3b-20261218-101827); the text above stays as written. Finding 3: apogee's replies hit the 32,768-token cap twice, not three times (sheet rep 0 turn 3, store rep 0 turn 5); the third length reply, sheet rep 0 turn 431, was a history summary cut at 4,096. Finding 4, size: the 171 prunes on sheet rep 0 removed 243,137 tokens in all, median 192, largest 30,941, not about 30,000 each. Finding 4, title: the log does not support that pruning makes apogee re-read the files; 2 of 144 reads of src/sheet.js and 0 of 41 of silo/engine.py followed a prune of the previous read (figures on prune-off-bench-arm).

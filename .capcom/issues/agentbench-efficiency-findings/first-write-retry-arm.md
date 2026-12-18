@@ -92,3 +92,7 @@ A proposal goes to the owner; the flip itself is apogee work.
 - Rule-deep tasks: per arm, the score per run, runs without a file edit and how each ended.
 - G1 to G4 are stated pass or fail per key, and one of the three outcomes is named.
 - The result is logged on `reasoning-only-first-reply`.
+
+## Log
+
+- 2026-12-18 Airic Lenz: From the 2026-12-16 workflow-dsl-engine bundle. First-retry rescues whose reply changed a file: stock 1 of 11, Bypass 5 of 10, always-on note 5 of 15; the note's other 10 were reads or task lists, with the first write 1 to 3 turns later. So the note does not visibly turn the retry into a write. Cap retries: stock 2, Bypass 3, note 0. Counting trap for the acceptance line above: a stream_reset with no reaction_fired also matches a re-stream after an upstream fault (4, 3 and 4 in that bundle). Count a cap retry only when the attempt before the reset ended on finish_reason length. requests.jsonl records capped replies with empty_reply false, so that field misses them.

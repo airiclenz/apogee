@@ -131,3 +131,7 @@ did not ask for.
   the key design and the figures on a null.
 - The requests, wall time and test runs on the easy tasks are logged on
   `verification-depth-hard-tasks`.
+
+## Log
+
+- 2026-12-18 Airic Lenz: From the bench logs (bundle openrouter-darkbloom-int4-qwen4-35b-a3b-20261218-101827, and the 45-minute bundle ...-20261217-203241). When the rival wrote its first test file: about 14, 19 and 17 minutes in, always 8 to 14 minutes after its first implementation file, which fits a note that arrives with a file write. Edited apogee runs so far (stock, the 45-minute runs mostly cut off by the limit): sheet 0.29, 0.13, 0.03; store 0.23, 0.53, 0.03; yard 0.10, 0.03; sample standard deviation 0.13 on sheet and 0.25 on store. Stock reached an edit in 8 of 12 rule-deep runs; no rule-deep run has had first-write-nudge on. On workflow-dsl-engine stock reached one in 16 of 27, Bypass 22 of 27, the note 25 of 27. Tasks with a SPEC.md besides the rule-deep three: workflow-dsl-engine, layered-config-loader, ledger-reconcile-spec. The hidden suites are written into the workspace only after the agent's container has ended.

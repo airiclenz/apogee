@@ -72,3 +72,7 @@ Decision rule, fixed before the run:
 5. If run, the report gives per arm and task: requests, `read_file` calls and reads of the
    most-read file, folds (`usage` lines with `maintenance`), failed folds, the largest
    prompt, wall time and score; and the result is recorded here.
+
+## Log
+
+- 2026-12-18 Airic Lenz: The log question, answered by the replay method above (bundle openrouter-darkbloom-int4-qwen4-35b-a3b-20261218-101827; one analysis, replayed tokens within 2.2 % of the logged sums). src/sheet.js, 144 reads: (1) after an edit 26, (2) pruned with no edit 2 (1.4 %), (3) still whole 114, of which 22 had a non-read-only call since, (4) first read 1; 1 more had its previous read removed by the history summary. silo/engine.py, 41 reads: 10, 0, 30 (13), 1. Group 2 is under 25 %, so by the rule above the arm closes unrun; left open for the owner. Weakness: 'previous read of the file' ignores line ranges, and most reads are slices. Comparing only reads of overlapping lines, and counting terminal edits, the pruned share is 16.7 % and 12.2 %, still under 25 %; counting reads regardless of edits it is 24.3 % and 36.6 %. The read cache is not the main cause either: only 3 of the sheet's group-3 reads were whole-file reads. Compaction already happens with pruning on: sheet rep 0 folded once at turn 431 (its summary was cut at 4,096 tokens and the run went on from it), store rep 1 once at turn 395.

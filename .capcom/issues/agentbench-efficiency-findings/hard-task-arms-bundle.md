@@ -106,3 +106,7 @@ it is no Floor guard and needs its own arm.
   filed or recorded as not needed, by the rule above.
 - On the four easy tasks no run exits 3 with the cut-off fault.
 - Each arm issue has been given its figures.
+
+## Log
+
+- 2026-12-18 Airic Lenz: The acceptance check 'under 1,000 characters of visible text' differs from the rule in cutoff-reply-ends-run: a short capped reply whose text is more than one eighth of its spend is left alone by the rule on purpose but would fail this check, and text of 1,001 to 1,024 characters passes the check though the rule treats it as cut off. No case in the 20 bundles so far falls between the two. --parallel-arms runs different arms side by side (default 4); the repetitions of one arm always run one after another.

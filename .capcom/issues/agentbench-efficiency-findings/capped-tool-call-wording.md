@@ -30,3 +30,7 @@ guard) before choosing between always-on and a ship-off key.
   tool-call deltas, and the result is recorded here.
 - Either the wording is built (with the Floor-guard verdict recorded), or this issue records
   why it is not worth changing.
+
+## Log
+
+- 2026-12-18 Airic Lenz: The raw-stream check (bundle openrouter-darkbloom-int4-qwen4-35b-a3b-20261218-101827) cannot be done: the bench keeps no raw streams, and apogee's trace has no event for partial tool-call arguments. There were two 32,768-token cap hits, not three (the third length reply was a history summary cut at 4,096). Sheet rep 0 turn 3 was all reasoning. Store rep 0 turn 5 ended with one line of text announcing silo/parser.py and then 9.4 s of silence, at that speed roughly 1,500 tokens: probably a write_file cut mid-arguments (inferred). apogee recorded no tool call for it, malformed or not, so on this endpoint a cut call may not reach the path this issue describes. A raw stream capture of one such reply would settle it.
