@@ -77,7 +77,13 @@ cmd/apogee/e2e_eventlines_test.go — headlessEventLines, eventLinesHome; cmd/ap
 **Acceptance:** `capcom know show "ADR 0046" --with-children | grep -c amend-1218` prints at least 2; `grep -c "without any reasoning is never retried" docs/manual/configuration.md` prints 0; `grep -c "opening line" docs/manual/configuration.md docs/manual/headless.md` prints 1 or more for each; `capcom check` exits 0; `GOMEMLIMIT=2GiB go test -race -count=1 -run 'TestHeadlessCappedPreambleFinalReplyExitsFaulted' ./cmd/apogee/`
 **Commit:** `docs(adr): amend ADR 0046 for replies cut off before their answer`
 
-## 3. Prove the bench arm configs against the build and log the commit on `bench-lab-setup`
+## 3. Prove the bench arm configs against the build and log the commit on `bench-lab-setup` — ✅ DONE (2026-12-18)
+
+NOTES (2026-12-18): the log entry on bench-lab-setup was written with `capcom log` by the implementer, because the item itself asks for it; no ticket was closed and no other one touched.
+NOTES (2026-12-18): each arm also ran with `HOME` set to its fresh home, so nothing of this machine's own apogee setup could take part; the flags are the plan's.
+NOTES (2026-12-18): the logged commit is the HEAD the binaries were built from, eb06b166b (item 2, which adds a test and docs); the last change to shipped Go code is 01f802535 (item 1), its parent.
+NOTES (2026-12-18): in the JSON stream the `spec-tests` `reaction_fired` line comes after the write's `tool_call` and `audit` lines and directly before its `tool_result` line; the write was already done (moment `post-tool-result`), so this is read as "after the write".
+NOTES (2026-12-18): no CHANGELOG text: nothing in apogee changed.
 
 **What:** Recast at the regression check (2026-12-18). Depends on item 2.
 **Goal:** The issue `bench-lab-setup` carries a log line that names the last code commit of this plan and states, per bench arm, that a binary built from it starts and finishes a run on that arm's config file, with no unknown-key notice and no refused entry. The apogee-sim agent refuses to build until that line exists.

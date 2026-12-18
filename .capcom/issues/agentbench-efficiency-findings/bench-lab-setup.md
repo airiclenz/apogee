@@ -264,3 +264,7 @@ owner's OK, then 13 and 14.
 - The smoke runs of step 10 passed for every arm, and the environment of step 12 is recorded.
 - This issue's log names the apogee commit and the result of loading every arm's config in a
   build of it.
+
+## Log
+
+- 2026-12-18 Airic Lenz: Last code commit of plan 2026-12-18 - 00 - hard-task-completion-plan.md: eb06b166bb6bf58596734ac53c2162a1e83b5c3e (apogee --version: v0.40.0+geb06b166bb6b). A plain build of that commit ran every arm's config file from this issue, word for word, against apogee's scripted stub server (headless, auto, --no-save). All five arms: exit 0, a run_started line, write_file with is_error false, run_finished not faulted, no unknown-key notice, no refused entry. Per arm: apogee passed; apogee-bypass passed (run_started shows bypass true); apogee-first-write-nudge passed; apogee-spec-tests passed, with one reaction_fired line, reaction spec-tests, action advise, its detail the ratified wording; apogee-max-output-65536 passed without --endpoint, on the server entry bench. For step 10: the reaction_fired line stands after the write's tool_call and audit lines and just before its tool_result line. Not checked here: request bodies (step 9), the image's own printf and confinement (steps 7 and 10).
