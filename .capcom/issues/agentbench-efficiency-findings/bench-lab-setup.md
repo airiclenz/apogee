@@ -75,7 +75,7 @@ servers:
    - `git merge-base --is-ancestor <logged commit> HEAD` exits 0;
    - `ls .capcom/knowledge/decisions/adr-0046/ | grep amend-1218` lists the Note
      `adr-0046-amend-1218` (the cut-off reply fix);
-   - `CHANGELOG.md` under `[Unreleased]` names the cut-off reply fix.
+   - `CHANGELOG.md` names the cut-off reply fix, under `[Unreleased]` or a release after v0.40.0.
    If the log names no commit yet, the plan has not finished: stop.
 
 3. [code, reported done on 2026-12-18: verify and tick] Retire `apogee-retry-carries-reasoning`. Goal: no arm of that name; apogee ignores the
