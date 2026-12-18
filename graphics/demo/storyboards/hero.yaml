@@ -1,10 +1,11 @@
-# The README hero clip, beat by beat, in photon's storyboard schema: apogee fixes a failing test
-# through a sub-agent while a queued message adds the CHANGELOG entry.
+# The README hero clip, beat by beat, in photon's storyboard schema: one request sends three
+# sub-agents after three failing tests, a look inside one of them, a question back to the user,
+# and the answer in the code as a side-by-side diff.
 #
 # It carries no `cassette:` (the model service in ../photon.yaml serves storyboards/hero.cassette)
 # and no `fonts:` (photon's own faces), and every expect is a `seen` or a `run`. Each session
 # expect runs cmd/sessionexpect, which setup.sh builds into the rig's bin dir, against the session
-# the take saved; the stage expect is a `git status` of the stage repo.
+# the take saved; the stage expects read the stage repo.
 #
 # Read by photon: `photon lint` checks it against ../photon.yaml (found by walk-up), `photon
 # record` performs it (`--profile capture` against the live model), `photon check` re-judges a
@@ -16,216 +17,190 @@
 
 clip: hero
 ship: ../../demo.gif             # relative to this storyboard file's own directory
-# 100 × 40 cells rasterize to ≈ 3728 × 3008 px at scale 2 (≈ 1.24 : 1); the render downscales to a
-# 1250-wide GIF, so a zoom has ≥2× of real pixels to draw on.
-frame: {cols: 100, rows: 40, padding: 32, font_size: 30, line_height: 1.2, scale: 2, width: 1250, fps: 24, max_colors: 192}
-# The fix and the CHANGELOG entry are still in the stage repo after the take: nothing reverted them.
+# 150 columns dock the side panel (it needs 137) and still leave the transcript wide enough to paint
+# an edit as a split diff (each pane needs 40 columns of code: at 146 the diff falls back to one
+# stacked column); 40 rows make the frame close to 16:9. Scale 1 already draws ≈ 2800 px across, three
+# times the GIF's width, so the 2× zoom stays sharp.
+#
+# Width, fps and the number of camera moves set the file size: a moving camera redraws every pixel, and
+# the moves are nearly all of the bytes. 900 px is the width GitHub shows the README image at; below 96
+# colours the palette loses the green of `done` and `PASS`.
+frame: {cols: 150, rows: 40, padding: 32, font_size: 30, line_height: 1.2, scale: 1, width: 900, fps: 15, max_colors: 96}
+# All three fixes are still in the stage repo after the take, and its tests pass.
 expect:
-  - run: test -n "$(git -C "$PHOTON_WORK/home/Repos/taskman" status --porcelain)"
+  - run: test "$(git -C "$PHOTON_WORK/home/Repos/taskman" status --porcelain | wc -l)" -ge 3
+  - run: . "$PHOTON_WORK/env.sh" && go test ./...
 
 beats:
   - id: 1
-    title: the clip opens inside apogee, footer shows ask before
-    why: no dead air — the take starts at apogee's first paint, so there is no shell launch to cut
+    title: apogee starts, already in confined Auto — performed, cut from the render
+    why: the footer says Auto is confined, so no beat is spent on switching modes
     do:
-      - wait: {screen: "◐ ask before", timeout: 30s}
-    duration: 1s
-    notes: |
-      apogee starts in its default mode, ask before, so the next beat has something to change.
-      The footer carries the server alias, the model id and `~/Repos/taskman` for the whole clip
-      (setup.sh chooses all three), so all three are on camera deliberately.
-
-  - id: 2
-    title: click the mode marker, pick Auto — confined
-    why: OS-confined Auto is a README pillar, and the mouse works
-    do:
-      - pause: {for: 1200ms}
-      - click: {target: {text: "◐ ask before", area: footer}}
-      - pause: {for: 1200ms}
-      - click: {target: {text: "⏵⏵ auto"}}
-      - pause: {for: 700ms}
-      - click: {target: {text: "⏵⏵ auto"}}
-      - wait: {screen: "auto · confined", timeout: 5s}
-    duration: 5s
+      - wait: {screen: "auto · confined", timeout: 30s}
+    cut: true
     expect: [{seen: "auto · confined"}]
     notes: |
-      The switch happens BEFORE the prompt on purpose: a sub-agent keeps the mode it was spawned
-      in (ADR 0013), so a switch made after the fan-out would leave the children gated. The click
-      on the footer marker opens the mode picker; the picker row is clicked twice — the first
-      click lands the picker's cursor on it, the second picks it. Every click is preceded by a
-      pause of at least the render's cursor glide (900 ms, photon's cursor overlay), so the drawn
-      cursor travels at its eased pace instead of being cut short by the next press; the two
-      picker clicks are separate actions for the same reason. The word after the marker is
-      Auto's blast radius on this host (confinementWord, internal/tui/model.go): a take that shows
-      `unconfined` or `gated` is recorded on a host that cannot fence, and is not a keeper.
+      Cut because the first paint can be half a footer, and the clip's first frame is also its still
+      preview. The opening rest is the next beat's first pause.
+      setup.sh starts the rig in `mode: auto`: a sub-agent keeps the mode it was spawned in (ADR
+      0013), and only Auto runs the shell unsupervised. The word after the marker is Auto's blast
+      radius on this host; a take that shows `unconfined` or `gated` is not a keeper.
 
-  - id: 3
-    title: the prompt — one natural sentence, no flags
+  - id: 2
+    title: the prompt — one plain sentence
     why: one sentence and no ceremony is the whole pitch of a coding agent
     do:
-      - pause: {for: 800ms}
-      - click: {target: {text: "Send a message…"}}
-      - pause: {for: 500ms}
-      - type: {text: "tests are failing — send a sub-agent to find out why, then fix it"}
+      - pause: {for: 1500ms}
+      - type: {text: "three tests are failing — send a sub-agent into each one, ask me about anything undecided, then fix them"}
       - pause: {for: 600ms}
       - key: {name: enter}
-    duration: 6s
+    duration: 6600ms
     notes: |
-      The cursor leaves the mode picker for the prompt box and clicks it before typing, so the eye
-      follows it to where the text appears; a click there only places the caret (mouse.go).
-      The typing is humanized (photon's default keystroke profile); the pause before Enter is the
-      beat the eye needs to read the sentence. The sentence asks for a sub-agent by name so the
-      fan-out in the next beat is the model doing what it was told, not a coincidence.
+      The sentence asks for one sub-agent per test and for questions by name, so the fan-out and
+      the question are the model doing what it was told. It is the cassette's first user message:
+      a reworded prompt needs a re-capture.
+
+  - id: 3
+    title: the model finds the three failures, fast-forwarded
+    why: nobody wants to watch the waiting at 1×
+    do:
+      - wait: {screen: "Sub-agents \\(3\\)", timeout: 120s}
+    duration: 3s
 
   - id: 4
-    title: the sub-agent fan-out
-    why: delegation is visible — a child run with its own tool calls, summarized in the parent
+    title: three sub-agents at once, live in the side panel
+    why: parallel delegation and the side panel are the two biggest things the last clip lacked
     do:
-      - wait: {screen: "Sub-agent", timeout: 90s}
-      - wait: {screen: "tool calls", timeout: 90s}
-    duration: 7.2s
+      - pause: {for: 3s}
+    duration: 3s
     expect:
+      - seen: "Sub-agents \\(3\\)"
       - run: >-
-          "$PHOTON_WORK/bin/sessionexpect" --entry 'kind=toolCall,tool=Sub-agent' --contains Sub-agent
+          "$PHOTON_WORK/bin/sessionexpect" --entry 'kind=toolCall,tool=Sub-agent,nth=3' --contains Sub-agent
     notes: |
-      The wait is on the card label `Sub-agent`, never on its `✦` lead: the lead blinks while the
-      child runs, so a screen can miss it. `tool calls` is the member row's summary
-      (subAgentSummaryLine, internal/tui/subagentblock.go), painted once the child has made at
-      least two calls. The expect selects the card by its label — `tool:` prefix-matches the
-      card's label, and the label is `Sub-agent`, not the tool name `sub_agent`. About 24 s of
-      take play in 10 s (2.4×), close to beat 7's pace so the clip's speed stays even: at 5× the
-      child's rows streamed past too fast to read.
+      The sub-agents of the 2026-12-18 captures finish about 6 s after they start, so this pause
+      and the next beat's are sized to open the run view while its run is still working. Whether the
+      sub-agents only find the cause or also fix it is the model's choice; in the committed take
+      they fix it, and the panel lists each changed file as it lands.
 
   - id: 5
-    title: a message typed while it works, visibly queued
-    why: the headline UX — type while it works; delivered at the next tool boundary
+    title: drill into one sub-agent and back
+    why: every child run is inspectable while it works — one click in, one click out
     do:
-      - type: {text: "also add an entry to @CHANGELOG.md"}
-      - pause: {for: 1800ms}
-      - type: {text: " for the fix"}
-      - pause: {for: 800ms}
-      - key: {name: enter}
-      - wait: {screen: "⧖", timeout: 10s}
-    duration: 6s
-    expect:
-      - run: >-
-          "$PHOTON_WORK/bin/sessionexpect" --entry 'kind=interjected' --contains CHANGELOG
-    notes: |
-      Typed while the fan-out still runs, so the message is QUEUED (the `⧖` staged row above the
-      prompt box) rather than an ordinary next turn. The tell of a miss is the session: the entry
-      reads `user` instead of `interjected`. Wording matters more than it looks: "also note the
-      fix in the CHANGELOG" made the model read CHANGELOG.md and then forget to write it; the
-      imperative form lands it first try. The file is named as an `@` reference, so the `@` file
-      completion opens on camera while it is typed, and the file rides the queued message into
-      the model's context (docs/manual/commands.md) — which makes the reference part of the
-      request, so changing it needs a re-capture. The typing halts on the finished token so the
-      `files` completion, which shows only while the caret is inside the token, stays on screen
-      long enough to read. The token sits mid-sentence on purpose: the space after it closes the
-      completion, so the Enter is a plain send.
-
-  - id: 6
-    title: click into the sub-agent's run view and back
-    why: every child run is inspectable — one click in, one click out
-    do:
-      - pause: {for: 1s}
-      - click: {target: {text: "Sub-agent", nth: last, area: transcript}}
+      - click: {target: {text: "[a-z]+ +\\d+s$", nth: last}}
       - wait: {screen: "← main ›", timeout: 5s}
-      - pause: {for: 3s}
+      - pause: {for: 4800ms}
       - click: {target: {text: "← main ›"}}
       - wait: {screen: "← main ›", gone: true, timeout: 5s}
-    duration: 7s
+    duration: 5500ms
+    expect: [{seen: "← main ›"}]
     notes: |
-      A lone delegation's `Sub-agent` title row opens its run view, exactly as its `┕ … tool
-      calls` member row does — a transcript click acts on the whole line, never the column
-      (toggleBlockAt, internal/tui/mouse.go) — so the click aims at the title, where a reader
-      would, rather than at the middle of the member row's dotted leader. The view's header band
-      reads `← main › <run>`, and clicking the band goes back up. No zoom: this clip has none.
+      The click lands on the last sub-agent row of the side panel. The names are the model's own
+      words, so the target is the row's phase and elapsed time at the screen's right edge
+      (`running     4s`), which only the panel paints; the whole row is the click surface.
+      The run view opens on the sub-agent's brief, so read it before keeping a take: a brief with
+      an absolute path shows the staging. The stage's AGENTS.md asks for relative ones (setup.sh).
+
+  - id: 6
+    title: the reports land, fast-forwarded to the question
+    why: nobody wants to watch the waiting at 1×
+    do:
+      - wait: {screen: "type for a custom answer", timeout: 180s}
+    duration: 2s
 
   - id: 7
-    title: the model writes the fix, fast-forwarded
-    why: the work happens on camera, but nobody wants to watch it at 1×
+    title: apogee asks, two clicks answer
+    why: it checks with you instead of guessing at a decision that is yours
     do:
-      - wait: {screen: "Replace \\(2\\)", timeout: 120s}
+      - pause: {for: 3s}
+      - click: {target: {text: "│ [❯·] .*Priority"}}
+      - pause: {for: 1200ms}
+      - click: {target: {text: "│ [❯·] .*Priority"}}
+      - wait: {screen: "type for a custom answer", gone: true, timeout: 5s}
     duration: 5s
+    expect: [{seen: "type for a custom answer"}]
     notes: |
-      The stretch from the run view closing to the fix and the CHANGELOG edit landing as one
-      `Replace (2)` row. Its length is the model's: 42 s in the first 2026-09-25 cassette, about
-      8.5 s in the current one, which 5 s plays at 1.7× — a light fast-forward near beat 4's
-      2.4×, so the pace stays even rather than lurching between 1× and a sprint. It is its own beat so the clicks that
-      open the card (beat 8) play at 1×: folded into one beat with them, the whole section
-      played at 7× and the split diff flashed by.
-      Waiting for `(2)` rather than the first `+1 −1` matters: a click on the lone first Replace
-      row is carried onto the group row when the CHANGELOG edit joins it, and the card never opens.
+      stage/sort.go says in a comment that the order of two tasks due on the same day is undecided
+      and is the owner's call, which is what the model asks about. The answers are the model's own
+      words, but the comment offers Priority or Title, so both clicks take the first answer that
+      names Priority: the first click puts the pointer on it, the second sends it
+      (docs/layout/user-questions-layout.md). The highlighted row is no safe target: in two
+      captures it was "leave ties as they are", which leaves nothing of the answer in the code.
 
   - id: 8
-    title: the Replace card opened by a click, split diff on camera
-    why: the split diff is the biggest visual upgrade since the last clip
+    title: the answer goes into the code and the tests run green, fast-forwarded
+    why: red to green closes the arc
     do:
-      - pause: {for: 1s}
-      - click: {target: {text: "Replace \\(2\\)", nth: last, area: transcript}}
-      - wait: {screen: "task\\.go ⋯", timeout: 5s}
-      - pause: {for: 1s}
-      - click: {target: {text: "task\\.go ⋯", nth: last, area: transcript}}
-      - pause: {for: 3s}
-      - key: {name: pgdown, repeat: 4}
-    duration: 6s
-    expect:
-      - run: >-
-          "$PHOTON_WORK/bin/sessionexpect" --entry 'kind=toolCall,tool=Replace,target=task.go' --contains '+1 −1'
+      - wait: {screen: "sort\\.go +\\+\\d+ −\\d+", timeout: 180s}
+      - wait: {screen: "Send a message…", timeout: 180s}
+    duration: 3500ms
     notes: |
-      Tool blocks paint COLLAPSED, always (layout.md, "Collapsed and expanded blocks"), and the
-      fix and the CHANGELOG edit land in one `Tools` group as a `Replace (2)` row — so the split
-      diff paints only once two clicks open it: the first expands `Replace (2)` into its members,
-      the second opens the `task.go … +1 −1` card. Each click aims at the row's name, not the
-      middle of its dotted leader; the whole row is the click surface either way. The `+1 −1`
-      diffstat is checked by the expect below. The beat runs about 5 s of take, so it plays
-      at 1× and holds its last frame. A toggle keeps the toggled row where it is on screen, which
-      detaches the viewport from the live tail; the PageDowns re-attach it (layout.md), or every
-      later beat paints below the fold. Extra presses clamp at the bottom and cost nothing.
-
-      `+1 −1` is this fix's diffstat as the TUI spells it (diffCounts, internal/tui/toolview.go). A
-      changed edit size means a changed pattern — here and in the expect: re-derive both from the
-      new card when the planted bug or the model's fix changes.
+      `sort.go` followed by blanks and a diffstat is the side panel's changed-files row; a
+      transcript row has a dotted leader there. The idle prompt box marks the end of the run.
 
   - id: 9
-    title: zoom on the context gauge — performed, cut from the render
-    why: the gauge says how full the window is — a small-model pillar
+    title: the fix as a side-by-side diff, opened from the side panel
+    why: the answer just given is visible in the code, and the clip ends on it
     do:
-      - wait: {screen: "\\d+(\\.\\d)?[kMG]?/\\d+(\\.\\d)?[kMG] \\d+%", timeout: 30s}
-      - pause: {for: 2s}
-    cut: true
-    notes: |
-      Cut: on the rig's model (a 1.3M-token window) the zoom lands on `9k/1.3M 0%`, which sells
-      nothing. Pinning a small `context-window:` would make the gauge read well but misstate the
-      model on camera. The beat is still performed, so a future clip on a small-window model
-      only has to drop `cut:` and give it a `duration:` (3s). The gauge is the status line's right
-      slot (layout.md, "The status line's right slot"): used out of the window, then the fill. The
-      pattern follows layout.md, "How a size is spelled" — a bare count below a thousand, one
-      decimal below ten of a unit.
-
-  - id: 10
-    title: the CHANGELOG entry lands and the tests run green
-    why: red → green closes the arc, and the queued message provably mattered
-    do:
-      - wait: {screen: "PASS", timeout: 120s}
-      - pause: {for: 1s}
-    duration: 4s
+      - pause: {for: 1500ms}
+      - click: {target: {text: "sort\\.go +\\+\\d+ −\\d+"}}
+      - pause: {for: 6s}
+    duration: 8s
     expect:
+      - seen: "\\d+ - .*│ +\\d+ \\+ "
+      - seen: "│ +\\d+ \\+ .*\\.Priority"
       - run: >-
-          "$PHOTON_WORK/bin/sessionexpect" --entry 'kind=toolCall,target=CHANGELOG.md' --after 'kind=interjected'
-      - run: >-
-          "$PHOTON_WORK/bin/sessionexpect" --entry 'kind=toolCall,tool=Tests,nth=last' --contains PASS
+          "$PHOTON_WORK/bin/sessionexpect" --entry 'kind=toolCall,target=sort.go,nth=last' --after 'kind=toolCall,tool=Sub-agent'
     notes: |
-      The CHANGELOG edit must come after the queued message was delivered (beat 5's entry), or the
-      message did nothing. The closing Tests card's stat is the bare verdict (testVerdictStat,
-      internal/tui/toolregistry.go), so a green run reads PASS.
+      A click on a changed-files row unfolds that write's tool block and scrolls to it, however
+      the run's edits were grouped, so this beat does not depend on how the model batched them. The
+      first `seen` is a removed and an added line on one row, which only the split diff paints; the
+      second is the chosen tie-break as an added line of code.
 
-  - id: 11
-    title: hold on the final frame
-    why: loop-read comfort
-    do:
-      - pause: {for: 2s}
-    duration: 3s
-    notes: |
-      The render freezes the last frame for whatever this beat's recording runs short of its
-      duration, so the eye gets a still frame before the GIF loops.
+# The camera and the captions are render-only, like every duration: edit, render, look, repeat. One
+# move per thought, each on the default `smooth` ease, and every shot rests before the next move.
+# The clip stays wide through the typing, so the logo and the whole window are in view before the
+# first push-in, on the side panel.
+camera:
+  positions:
+    - {cell: {x: 130, y: 8}, at: {beat: 3, offset: 2s}, hold: 4900ms}        # the side panel
+    - {cell: {x: 45, y: 8}, at: {beat: 5, offset: 2200ms}, hold: 5s}         # the run view, then main
+    - {cell: {x: 51, y: 28}, at: {beat: 7, offset: 1s}, hold: 4200ms}        # the question
+    - {cell: {x: 51, y: 19}, at: {beat: 9}, hold: 8s}                        # the diff
+  zooms:
+    - {to: 2, at: {beat: 3, offset: 2200ms}, over: 1300ms}                   # in on the panel
+    - {to: 1.35, at: {beat: 5, offset: 900ms}, over: 1300ms}                 # across to the run view
+    - {to: 1.42, at: {beat: 7, offset: -300ms}, over: 1300ms}                # down to the question
+    - {to: 1, at: {beat: 8, offset: 100ms}, over: 1100ms}                    # wide
+    - {to: 1.45, at: {beat: 9, offset: 2200ms}, over: 1800ms}                # in on the diff, and stay
+
+captions:
+  - text: Parallel sub-agents
+    at: {beat: 4, offset: 600ms}
+    for: 2700ms
+    align: right
+    offset: {x: -60, y: -40}
+    font: {size: 64, weight: bold}
+    box: {opacity: 0.7}
+    fade: {in: 400ms, out: 400ms}
+  - text: Look inside any of them
+    at: {beat: 5, offset: 1900ms}
+    for: 2900ms
+    offset: {x: 0, y: -40}
+    font: {size: 64, weight: bold}
+    box: {opacity: 0.7}
+    fade: {in: 400ms, out: 400ms}
+  - text: It asks when the call is yours
+    at: {beat: 7, offset: 900ms}
+    for: 3800ms
+    font: {size: 64, weight: bold}
+    box: {opacity: 0.7}
+    fade: {in: 400ms, out: 400ms}
+  - text: Every change, side by side
+    at: {beat: 9, offset: 3800ms}
+    for: 3800ms
+    align: left
+    offset: {x: 60, y: -10}
+    font: {size: 64, weight: bold}
+    box: {opacity: 0.7}
+    fade: {in: 400ms, out: 400ms}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the demo rig: an isolated apogee home, the taskman stage repo with its planted
-# bug, the env.sh a take launches apogee under, and the rig's tools (stubllm and
+# bugs, the env.sh a take launches apogee under, and the rig's tools (stubllm and
 # sessionexpect, which photon.yaml runs) in bin/. Idempotent — re-run it any
 # time; it rebuilds the stage from the templates in stage/ and leaves the warm Go cache alone.
 #
@@ -28,8 +28,14 @@ PORT=18181
 # conversation (wire, stream flag, tool names, first user message and the assistant turns) and
 # leaves the model id out, so a changed model still replays the old model's replies without
 # complaint — change either and re-capture.
-HOST_ALIAS=openrouter
-MODEL='z-ai/glm-5.3-flash'
+#
+# The alias is neutral on purpose: it names neither the hosted service the capture ran on nor a
+# local server the replies did not come from.
+HOST_ALIAS=demo-server
+MODEL='qwen/qwen4-35b-a3b'
+# The window OpenRouter advertises for MODEL. Pinned so the take does not open on the notice
+# apogee prints when it discovers the window after start-up.
+CONTEXT_WINDOW=1048576
 
 DEMO_HOME="$WORK/home"
 STAGE="$DEMO_HOME/Repos/taskman"
@@ -39,9 +45,14 @@ STAGE="$DEMO_HOME/Repos/taskman"
 # a long absolute path that would give the staging away.
 mkdir -p "$STAGE" "$DEMO_HOME/.apogee"
 
-cp "$HERE/stage/go.mod" "$HERE/stage/task.go" "$HERE/stage/task_test.go" \
-   "$HERE/stage/CHANGELOG.md" "$STAGE/"
+# Files of an earlier stage would linger in a reused work dir, so the old ones go first.
+rm -f "$STAGE"/*.go "$STAGE"/*.md
+cp "$HERE/stage/go.mod" "$HERE"/stage/*.go "$STAGE/"
 cp "$HERE/stage/gitignore" "$STAGE/.gitignore"
+# The stage's AGENTS.md asks for relative paths, because a model left alone writes the workspace's
+# absolute path into every sub-agent's brief, where the run view shows the staging on camera. The
+# template goes by another name so that no agent working in this checkout reads it as its own.
+cp "$HERE/stage/agents-template.md" "$STAGE/AGENTS.md"
 
 # A git repo makes resets trivial (git checkout) and makes the workspace realistic on camera.
 if [ ! -d "$STAGE/.git" ]; then
@@ -50,7 +61,7 @@ fi
 git -C "$STAGE" add -A
 git -C "$STAGE" -c user.email=demo@local -c user.name=demo \
     diff --cached --quiet || git -C "$STAGE" -c user.email=demo@local -c user.name=demo \
-    commit -qm "taskman: stage with the planted Pending() bug"
+    commit -qm "taskman: stage with three planted bugs"
 
 # Seed the isolated apogee config from the binary's own template, then append the one server the
 # clip runs on. The `servers:` list is the single definition of what apogee can talk to and
@@ -66,6 +77,7 @@ git -C "$STAGE" -c user.email=demo@local -c user.name=demo \
   printf '\nservers:\n  - name: %s\n    endpoint: http://127.0.0.1:%s\n    model: "%s"\n    parallel-agents: 4\n' \
       "$HOST_ALIAS" "$PORT" "$MODEL"
   printf '\nserver: %s\n' "$HOST_ALIAS"
+  printf '\nmode: auto\ncontext-window: %s\n' "$CONTEXT_WINDOW"
 } > "$DEMO_HOME/.apogee/config.yaml"
 
 # env.sh is generated (not checked in) because it bakes in machine-specific absolute paths.

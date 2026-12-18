@@ -23,7 +23,7 @@ also runs on any OpenAI-compatible API, on OpenRouter, and on Claude through the
 API. One small binary for Windows, macOS and Linux.
 
 <p align="center">
-  <img src="graphics/demo.gif" alt="apogee, an AI coding agent in the terminal: a click switches the mode to Auto, then asked to fix failing Go tests it sends a sub-agent to find the cause, takes a follow-up instruction typed mid-run and queues it, opens the sub-agent's run view and comes back, shows the fix as a side-by-side diff, and finishes with a CHANGELOG entry and the tests passing">
+  <img src="graphics/demo.gif" alt="apogee, an AI coding agent in the terminal: asked to fix three failing Go tests, it sends three sub-agents to work in parallel, tracked live in a side panel; one is opened to watch its work; apogee asks how to order tasks due on the same day, two clicks answer, and the fix is shown as a side-by-side diff with the tests passing">
 </p>
 
 ## At a glance

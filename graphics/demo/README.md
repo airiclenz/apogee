@@ -60,14 +60,15 @@ clip. `photon lint graphics/demo/storyboards/hero.yaml` checks the storyboard ag
 re-judges the last take without recording it again.
 
 **The server alias and the model id are on camera** in the footer for the whole clip, so they are
-chosen deliberately and fixed in `setup.sh`: the `openrouter` alias and
-`~deepseek/deepseek-v4-flash-latest` (fast inference, so a capture is short). Both must match the
-committed cassette — change either in `setup.sh` and re-capture. apogee itself never talks to the
-live server: its one server entry is `http://127.0.0.1:18181`, keyless, where `photon.yaml`'s
-`model` service runs. The key travels only through `--key-env OPENROUTER_API_KEY` on the capture
-proxy's command line — it names the variable, the proxy reads it and adds it to each forwarded
-request, and it is never written anywhere; naming a variable that is unset is refused rather than
-capturing a cassette of 401s.
+chosen deliberately and fixed in `setup.sh`: the `demo-server` alias, which names neither the
+hosted service a capture runs on nor a local server the replies did not come from, and
+`qwen/qwen4-35b-a3b`, a model people also run at home, captured from OpenRouter so a capture is
+short. The model must match the committed cassette — change it in `setup.sh` and re-capture. apogee
+itself never talks to the live server: its one server entry is `http://127.0.0.1:18181`, keyless,
+where `photon.yaml`'s `model` service runs. The key travels only through `--key-env
+OPENROUTER_API_KEY` on the capture proxy's command line — it names the variable, the proxy reads it
+and adds it to each forwarded request, and it is never written anywhere; naming a variable that is
+unset is refused rather than capturing a cassette of 401s.
 
 ## Layout
 
@@ -75,7 +76,7 @@ capturing a cassette of 401s.
 |---|---|
 | `photon.yaml` | photon's project config: the rig's setup and reset, apogee's launch, the `model` service and its `capture` profile, apogee's quit keys and the `footer`, `status` and `transcript` areas |
 | `setup.sh` | builds the rig: isolated apogee home, stage repo, generated `env.sh`, the rig's tools in `<work>/bin`, warm Go cache; `photon setup` runs it |
-| `reset.sh` | restores the planted bug + CHANGELOG stub, wipes session state; `photon record` runs it before every take |
+| `reset.sh` | restores the planted bugs, wipes session state; `photon record` runs it before every take |
 | `storyboards/<clip>.yaml` | one storyboard per clip — the whole clip: the actions of every beat, its section timing and expects, and the director's notes; `hero.yaml` is the README clip |
 | `storyboards/<clip>.cassette` | the model replies a capture saved and the `model` service replays (JSON, committed beside its storyboard) |
 | `stage/` | templates for the taskman stage repo (copied out by `setup.sh`) |
@@ -96,7 +97,7 @@ closing hint names it.
 `photon record` and `photon record --profile capture` run the same take; only the model service
 differs. The take runs `reset.sh`, starts the `model` service on port 18181 and waits for it to
 accept connections, then launches `apogee` in a pty sized to the storyboard's `frame.cols` ×
-`frame.rows` (135 × 44 for the hero) under the generated `env.sh`, waits for the first paint, and
+`frame.rows` (150 × 40 for the hero) under the generated `env.sh`, waits for the first paint, and
 performs the beats in order. The take starts at apogee's first paint, so there is no shell launch
 to trim. After the last beat photon waits for apogee to go idle and quits it with ⌃c⌃c (`end.keys`
 in `photon.yaml`): the first press arms apogee's quit and the second confirms it, and a clean quit
@@ -126,12 +127,11 @@ uses two kinds:
   where apogee saves an edit's diffstat and a test run's verdict), `--before` and `--after` (each a
   second selector the entry must come before or after). Exit 0 is a pass, 1 a fail, 2 a mistyped
   command line.
-- **The stage expect** at the top of `hero.yaml` is a `git status --porcelain` of the stage repo:
-  the fix and the CHANGELOG entry must still be there after the take.
+- **The stage expects** at the top of `hero.yaml` read the stage repo: the three fixes must still
+  be there after the take, and its tests must pass.
 
-A missed queued message fails beat 5, because the entry is saved as `user` instead of
-`interjected`. For the deep dive — exactly where the queued message landed in the tool sequence,
-and what the stage looks like — read the session and the stage directly:
+For the deep dive — the tool sequence, and what the stage looks like — read the session and the
+stage directly:
 
 ```sh
 python3 -c "import json,sys; e=json.load(open(sys.argv[1]))['transcript']['entries']; \
@@ -166,11 +166,11 @@ hold is answered HTTP 500, naming the key and the request's first user message, 
 moment the run drifted from the capture. apogee retries a 5xx, gets the same 500, reports a failed
 turn; the next wait times out and the take fails.
 That is the signal to run `photon record --profile capture` again. It happens when something the
-key reads has changed: a typed prompt (beat 3's sentence *is* the first user message), apogee's
+key reads has changed: a typed prompt (beat 2's sentence *is* the first user message), apogee's
 tool menu, the orientation text in the first message, or the model's own earlier replies — which
 is to say any storyboard change that makes the model answer differently. A change the key does
-not read replays silently, so re-capture on purpose after changing the model id or the alias,
-too: the footer would show a model the replies never came from.
+not read replays silently, so re-capture on purpose after changing the model id, too: the footer
+would show a model the replies never came from.
 
 A cassette is committed beside its storyboard, so a re-record on another machine is offline from
 the first take.
@@ -186,10 +186,12 @@ is strict: an unknown field is an error, so `photon lint` catches a typo before 
 
 - **No `cassette:` and no `fonts:`.** The model is a service in `photon.yaml`, not a storyboard
   field, and the faces are the ones embedded in photon.
-- **The frame.** `hero.yaml`'s `frame` is both the recorded terminal (135 × 44 cells) and the
-  shipped geometry: rasterized at scale 2 and downscaled to a 1250-wide GIF, so a zoom has real
-  pixels to draw on. `photon.yaml` sets no `theme`, so frames draw on photon's defaults: Catppuccin
-  Mocha's foreground and ANSI colours on a near-black `#0e1117`.
+- **The frame.** `hero.yaml`'s `frame` is both the recorded terminal (150 × 40 cells) and the
+  shipped geometry: rasterized at scale 1 (≈ 2800 px across) and downscaled to a 900-wide GIF, so
+  a zoom has real pixels to draw on. 150 columns dock the side panel (from 137) and keep the
+  transcript wide enough for a split diff (at 146 it falls back to a stacked one). `photon.yaml`
+  sets no `theme`, so frames draw on photon's defaults: Catppuccin Mocha's foreground and ANSI
+  colours on a near-black `#0e1117`.
 - **Areas.** `photon.yaml` declares the three bands of apogee's screen a target or a `seen` is
   searched in, read off apogee's own chrome (`layout.md`) and found afresh on every screen:
 
@@ -235,13 +237,12 @@ before spending a take on it.
 `model:` so the clip never needs a `/model` beat; an OpenRouter "latest" alias starts with `~`,
 which is why `setup.sh` quotes the value.
 
-**Mode before prompt, and the mode is Auto.** apogee launches in its default mode, ask before,
-and beat 2 clicks the footer's mode marker and picks Auto *before* the prompt is typed: a
-sub-agent keeps the mode it was spawned in (ADR 0013), so a switch made after the fan-out would
-leave the children gated. Auto, not allow-edits: in allow-edits apogee's own workspace edits run
-freely but shell commands still gate on approval, so an unattended take stalls on `Approve
-terminal?`. Only Auto runs the shell surface unsupervised, fenced by confinement — and the footer
-word after the marker is Auto's blast radius on the recording host, so a take that shows
+**The mode is Auto from the first frame.** `setup.sh` writes `mode: auto` into the rig's config, so
+no beat is spent on switching: a sub-agent keeps the mode it was spawned in (ADR 0013), so the mode
+has to be set before the fan-out. Auto, not allow-edits: in allow-edits apogee's own workspace
+edits run freely but shell commands still gate on approval, so an unattended take stalls on
+`Approve terminal?`. Only Auto runs the shell surface unsupervised, fenced by confinement — and the
+footer word after the marker is Auto's blast radius on the recording host, so a take that shows
 `unconfined` or `gated` was recorded where apogee cannot fence, and is not a keeper.
 
 **Go's build cache has to be moved inside the workspace.** In Auto, confinement fences writes to
@@ -252,19 +253,24 @@ generated `env.sh` sets `GOCACHE`, `GOPATH`, `GOMODCACHE` and `TMPDIR` inside th
 gitignored so they survive resets warm. This is genuine friction any user hits running Auto in a
 Go project, not a demo artefact.
 
-**Prompt wording is load-bearing.** "also note the fix in the CHANGELOG" made the model read
-`CHANGELOG.md` and then never write it. "also add a CHANGELOG entry for the fix" landed it first
-try. If a beat silently doesn't happen during a capture, suspect the verb before suspecting the
-model — and remember that a reworded prompt is a new cassette key, so it needs a re-capture.
+**Prompt wording is load-bearing.** The prompt asks for a sub-agent per failing test and to be
+asked about anything undecided, because both beats depend on it. If a beat silently doesn't happen
+during a capture, suspect the wording before suspecting the model — and remember that a reworded
+prompt is a new cassette key, so it needs a re-capture.
+
+**The stage has an `AGENTS.md`, and each of its rules answers something a capture did.** The
+template is `stage/agents-template.md`, which `setup.sh` copies under the real name. Left to
+itself the model wrote the workspace's absolute path into every sub-agent's brief, where the run
+view shows it, and in two captures it asked its question before it had sent out any sub-agent.
+
+**The question comes from the stage, not from luck.** A comment in `stage/sort.go` says the order of
+two tasks due on the same day is undecided and the owner's call. No test covers it, so either
+answer leaves the tests green.
 
 **Nothing on camera opens itself.** Tool blocks paint collapsed, always (`layout.md`, "Collapsed
-and expanded blocks"), and consecutive tool calls fold into one `Tools` group: the fix and the
-CHANGELOG edit land as a single `Replace (2)` row, and the split diff is not on camera unless a beat
-opens it. Beat 7 waits for that `(2)`; beat 8 clicks the row open, clicks its `task.go … +1 −1` member
-open, then pages back to the bottom. Clicking the lone first `Replace` row instead does not work:
-when the second edit joins it the click carries onto the group row and the card stays shut. The
-page-down matters too: a toggle keeps the toggled row at its screen position, which detaches the
-viewport from the live tail, and left detached every later beat paints below the fold.
+and expanded blocks"), and how a run's edits are grouped depends on how the model batched them. So
+the diff beat clicks the file's row in the side panel, which unfolds that write's block wherever it
+sits, rather than a transcript row whose label the model decides.
 
 **Budget captures, not takes.** The live model is nondeterministic: the 2026-08-24 session needed
 8 takes to bank one that carried every beat (the red test before the fix landed in roughly 3 of 8
@@ -283,10 +289,11 @@ it, and record it with `--profile`.
 
 Worth knowing when writing a new one:
 
-- The stage repo is deliberately tiny (4 files, one planted single-line bug) so a model finishes
+- The stage repo is deliberately tiny (three planted bugs, one small file each) so a model finishes
   fast and the diff is legible at a glance. Keep new scenarios equally small.
 - Features the hero clip deliberately leaves out, each a good candidate for its own clip:
-  `/sessions`, the `/model` launcher picker, Shift+Tab mode switching, MCP tools, `/undo`, and the
+  `/sessions`, the `/model` launcher picker, mode switching, a message queued mid-run, workflows,
+  MCP tools, `/undo`, and the
   `ask-before` approval flow (which, unlike Auto, needs a beat that waits for the approval prompt
   and answers it).
 - Wait on text that stays put. A glyph that blinks or animates (the sub-agent card's `✦` lead,
@@ -296,8 +303,8 @@ Worth knowing when writing a new one:
   stage's `.go` files must stay gofmt-clean even though they are never compiled — an unformatted
   planted bug fails the repo's gate. Deliberately broken *formatting* is not available as a demo
   scenario; broken *behaviour* is.
-- Sanity-check the stage before any take: `<work>/reset.sh` prints `stage reset: bug present,
-  tests red` and exits non-zero if the stage is wrong.
+- Sanity-check the stage before any take: `<work>/reset.sh` prints `stage reset: three bugs
+  present, tests red` and exits non-zero if the stage is wrong.
 - After changing the rig itself — `setup.sh`, `reset.sh`, `photon.yaml`, `stubllm` or
   `sessionexpect` — re-run `photon setup` and a `photon record` of the hero: a take that passes
   every expect proves the rig, the model service and the session expects together.
