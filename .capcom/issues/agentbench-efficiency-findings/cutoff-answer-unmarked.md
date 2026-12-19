@@ -34,3 +34,7 @@ User-facing only; nothing the model is sent changes.
   does not.
 - A headless run of it exits 0 with `run_finished.cut_off: true` and `· cut off` on stderr.
 - The manual documents the members.
+
+## Log
+
+- 2026-12-19 Airic Lenz: 2026-12-19: a real case where the cut-off text was not an answer. apogee-sim bundle openrouter-darkbloom-int4-qwen4-35b-a3b-20261218-194101 (build 8dd9998c1), reactive-sheet-engine, stock, turn 501: the last reply hit the 32,768-token cap with no tool call and 134,417 characters of visible text, a debugging monologue going in circles. The run ended as completed, exit 0, in the middle of its work (score 0.355, the bundle's best). cutoff-reply-ends-run rightly does not match it: the text is far over 256 tokens. Question for the owner: this issue keeps exit 0 for such a reply. Should a headless run that has tools, and whose last reply was cut off, go on or end faulted instead? run_finished.cut_off alone would let a script see it, but would not save the run.
