@@ -137,6 +137,10 @@ type StreamResetEvent struct {
 type MessageEvent struct {
 	EventBase
 	Text string
+	// FinishReason is why the model stopped writing this message, as the Upstream reported it;
+	// FinishLength says the text was cut off at the output cap, so an observer can tell a whole
+	// answer from a cut one. The set is open, and "" means the stream named no reason.
+	FinishReason FinishReason
 }
 
 // ToolCallEvent reports that the model requested a tool call (post-parse).

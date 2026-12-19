@@ -410,6 +410,23 @@ func TestWatchFollowsTheJournalLikeALiveSession(t *testing.T) {
 	})
 }
 
+// A watcher is told that the reply it is watching was cut off, as the owner is: the finish reason
+// travels on the journal's line.
+func TestWatchShowsTheCutOffReplyNote(t *testing.T) {
+	t.Parallel()
+	f := newWatchFixture(t, "fix the parser", nil, 0)
+	m := enterWatchOn(t, watchEngine(), f)
+
+	f.emit(domain.MessageEvent{
+		EventBase: domain.EventBase{Turn: 1}, Text: "Half an answer", FinishReason: domain.FinishLength,
+	})
+	m = pollWatch(t, m)
+
+	if got := entryTexts(m, entryNote); !slices.Contains(got, cutOffNoteText) {
+		t.Errorf("note entries = %q, want the cut-off note", got)
+	}
+}
+
 // A watch folds the watched journal into a side panel of its own: the watched view starts with none,
 // the journal's first Event the panel reads allocates it without a panic, and the owner's panel
 // waits parked, untouched.

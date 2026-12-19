@@ -243,6 +243,7 @@ type Journal struct {
 	groups     []*group
 	redo       []*group
 	pending    bool
+	joinNext   bool // the next BeginGroup marks no boundary (JoinNextGroup)
 	generation uint64
 	snap       Snapshotter
 	workspace  string
@@ -282,7 +283,24 @@ func (j *Journal) BeginGroup() {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 
+	if j.joinNext {
+		j.joinNext = false
+		return
+	}
 	j.pending = true
+}
+
+// JoinNextGroup makes the next [Journal.BeginGroup] mark no boundary, so the exchange it opens goes
+// on writing into the group of the exchange before it and the two are one undo step. It is for a
+// Driver that sends a second message of its own to finish what one prompt asked for, where a human
+// who undoes the prompt means both. Closing the joined exchange takes the group's post-image again
+// over the pre-image it already has. An exchange that left no group leaves the boundary standing,
+// and the joined one then opens its own; only the one BeginGroup is affected.
+func (j *Journal) JoinNextGroup() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+
+	j.joinNext = true
 }
 
 // Record adds one completed mutation to the current group, opening a group first when

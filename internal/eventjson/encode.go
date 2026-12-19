@@ -145,7 +145,7 @@ func encode(ev domain.Event, currency string) (kind string, base domain.EventBas
 	case domain.StreamResetEvent:
 		return kindStreamReset, e.EventBase, streamResetData{}, true
 	case domain.MessageEvent:
-		return kindMessage, e.EventBase, messageData{Text: e.Text}, true
+		return kindMessage, e.EventBase, messageData{Text: e.Text, FinishReason: string(e.FinishReason)}, true
 	case domain.ToolCallEvent:
 		return kindToolCall, e.EventBase, toolCallData{
 			Call:         toolCallOf(e.Call),
@@ -310,9 +310,12 @@ type reasoningData struct {
 // object is empty — and it is still an object, because `data` is never null on an Event line.
 type streamResetData struct{}
 
-// messageData is the message line: a completed assistant message.
+// messageData is the message line: a completed assistant message, and why the model stopped writing
+// it — "length" for one cut off at the output cap, "" where the stream named no reason. FinishReason
+// joined the line additively (ADR 0075 decision 10), so it sits last.
 type messageData struct {
-	Text string `json:"text"`
+	Text         string `json:"text"`
+	FinishReason string `json:"finish_reason"`
 }
 
 // toolCallData is the tool_call line: the requested call, and where its path argument really

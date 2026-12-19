@@ -1081,6 +1081,10 @@ func (t *transcript) addWorkflowNote(text, name string, spent domain.Usage) {
 // exactly as a "resumed:" line would. Nothing a Reaction does may reach the Session record at all,
 // which is what makes this the only seam a Reaction notice can use.
 //
+// The note under a cut-off reply (cutOffNoteText) is here by decision (ADR 0046, amendment of
+// 2026-12-19): it tells whoever watches the reply arrive to ask for the rest, and stale advice under
+// an old reply would tell a later reader nothing.
+//
 // It escape-strips exactly as addNote does, and for a sharper reason: its two biggest callers word
 // their notice from a stored session title (replayScrollback, from a record's seat) and from the
 // workspace context-file names the session loaded — untrusted DISK input in both cases, since no
@@ -1088,6 +1092,12 @@ func (t *transcript) addWorkflowNote(text, name string, spent domain.Usage) {
 func (t *transcript) addEphemeralNote(text string) {
 	t.commit(entry{kind: entryNote, text: stripEscapes(text), ephemeral: true})
 }
+
+// cutOffNoteText is the note under a top-level reply that ended at its output cap: the text reads
+// like any other answer, so nothing else says it stops short, and the human can ask for the rest. A
+// watcher of a live journal sees it too, since it folds the same Event.
+const cutOffNoteText = "reply was cut off at its output limit — ask for the rest, or raise " +
+	"max-output-tokens: for this server"
 
 // addLogNote places one routine start-up note in the session's start-up log, creating the log's
 // entry on the first note and appending to it after that. Whether the log still takes notes is not
@@ -1488,7 +1498,8 @@ const (
 // case folds its event: tokens grow the in-progress buffer at the depth that emitted them (the
 // routing every other assistant-text case does through its own e.Depth); a StreamReset discards
 // the buffer its own level owns; a
-// Message commits it (canonical text); the first ToolCall of a Turn finalises the pre-tool
+// Message commits it (canonical text), with a display-only note under a top-level one that was cut
+// off at its output cap (cutOffNoteText); the first ToolCall of a Turn finalises the pre-tool
 // narration before recording the call; results, approvals, and recovered faults append
 // their own entries; a SubAgentPhase appends none — like a reading it lands ON the block a
 // delegation already has, marking it running or folding in the report its child just returned
@@ -1512,6 +1523,9 @@ func (t *transcript) apply(e domain.Event) {
 		t.discardPending(runOf(e.EventBase))
 	case domain.MessageEvent:
 		t.commitAssistant(e.Text, runOf(e.EventBase))
+		if e.Depth == 0 && e.FinishReason == domain.FinishLength {
+			t.addEphemeralNote(cutOffNoteText)
+		}
 	case domain.ToolCallEvent:
 		run := runOf(e.EventBase)
 		t.finalizeNarration(run)

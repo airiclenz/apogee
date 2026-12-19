@@ -14,7 +14,8 @@ wins wherever both see a path. Coverage is therefore the workspace tree, `termin
 MCP and git-checkout writes included; without git only the funnel remains. A revert touches only
 the paths that Exchange changed, and one whose content no longer matches what the agent left is
 **skipped and reported**: the human's own later edit outranks the undo. Groups materialize
-**lazily**, an Interjection opens none, and a sub-agent writes into its
+**lazily**, an Interjection opens none, the Exchange in which a headless run continues a cut-off reply
+joins the one before it, and a sub-agent writes into its
 parent's. It is **persisted host state, never Session state** (ADR 0022 §8):
 kept per session id, reopened under the id `/new`, `/clear` or a resume puts in force. See
 ADR 0074.

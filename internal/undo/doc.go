@@ -18,7 +18,9 @@
 // "undo that": one instruction to the agent, however many tool calls it took. Groups
 // materialize LAZILY — [Journal.BeginGroup] only marks the boundary, and the group
 // comes into being on the first write after it — so an Exchange that wrote nothing
-// never becomes an undo step the human has to walk past. Delegated sub-agents write
+// never becomes an undo step the human has to walk past. A Driver that submits a second
+// message of its own to finish one prompt's work joins that Exchange to the one before it
+// ([Journal.JoinNextGroup]), so the prompt stays one step. Delegated sub-agents write
 // into their parent's current group (ADR 0039 fans them out concurrently, which is
 // why every method here is mutex-guarded).
 //

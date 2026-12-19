@@ -269,7 +269,8 @@ type RunStarted struct {
 //
 // Error is a pointer because the run either failed or did not — an empty string would make a
 // successful run and a run that failed with an unworded error read alike. FinalText duplicates the
-// last top-level `message` line on purpose: the simplest consumer of all reads `token`s, and
+// last top-level `message` line on purpose (both lines of a reply that was cut off and continued,
+// joined): the simplest consumer of all reads `token`s, and
 // without this it would have to implement both an accumulator and the stream_reset rule to reach
 // the answer. Saved says whether a record was actually written, so a consumer never feeds the id
 // of an unsaved run to `apogee undo`.
@@ -299,6 +300,9 @@ type RunFinished struct {
 	// written `null` — on every other exit. It is a pointer for the reason Error is: a run either
 	// stopped at a budget or did not, and a zero-valued object would read as a budget with no name.
 	BudgetStop *BudgetStop `json:"budget_stop"`
+	// CutOff says the run's last top-level reply ended at the output cap, so FinalText stops short of
+	// its end; false on every other exit, a run that never got a reply included.
+	CutOff bool `json:"cut_off"`
 }
 
 // BudgetStop is RunFinished's account of a budget stop: which budget ended the run ("max-turns" or

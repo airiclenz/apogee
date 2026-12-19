@@ -2116,7 +2116,8 @@ func TestRaiseMintsTheIDFromTheFiringsClock(t *testing.T) {
 // The headless run budgets are headless's own: raise builds run.Spec for every Driver, so it must
 // never read the budget keys off the Options it is handed. A TUI, daemon or /schedule Firing raised
 // over Options with both keys set still hands the runner a Spec with no budget; headless copies its
-// budget on in the runner it passes raise (budgetedRunner), which this test does not go through.
+// budget on in the runner it passes raise (headlessRunner), which this test does not go through. The
+// continuation of a cut-off reply is set in the same place, so a raised Spec never asks for it either.
 func TestRaiseCarriesNoBudgetFromOptions(t *testing.T) {
 	stub := &stubRunner{res: run.Result{Turns: 1}}
 	in := raiseInputs(t, stub, heartbeat.Beat{State: heartbeat.Up})

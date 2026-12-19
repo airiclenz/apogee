@@ -2053,7 +2053,11 @@ A reply cut off with nothing visible and no reasoning is never retried. The same
 a reply that got only as far as an opening line before the ceiling — usually a tool call that
 did not fit, because a server that passes a call on only once it is whole sends nothing of one
 the limit cut. Cut off twice, the turn fails and names the cap, and the opening text stays in
-the conversation. A long answer that hits the ceiling is kept as it is. A
+the conversation. A long answer that hits the ceiling is kept as it is, with a note under it:
+`reply was cut off at its output limit — ask for the rest, or raise max-output-tokens: for this
+server`. The note is for whoever is watching, a second window on the live session included, and is
+not saved with the session. A headless run, with nobody there to ask,
+[asks for the rest itself, once](headless.md#a-reply-cut-off-at-its-output-cap). A
 **sub-agent** is held to a stricter rule, because its answer is read by a model rather than by
 you: a delegate's reply that runs into the ceiling without asking for a tool fails the turn
 even when it carries text (after that one re-send, when the text is only an opening line), and

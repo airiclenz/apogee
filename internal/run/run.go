@@ -39,7 +39,7 @@ type Spec struct {
 	// once the run is over. Everything else is used as given.
 	Config domain.Config
 
-	// Prompt is the single user message the Firing submits. It is unused with Recipe set — the
+	// Prompt is the user message the Firing submits; ContinueCutOff may add one more. It is unused with Recipe set — the
 	// launch carries its own text — and every Driver leaves it empty then.
 	Prompt string
 
@@ -146,6 +146,15 @@ type Spec struct {
 	// started always finishes, and nothing it did is rolled back. Its zero value sets no budget,
 	// and the run is then driven exactly as it always was. Result.BudgetStop reports a stop.
 	Budget Budget
+
+	// ContinueCutOff asks for one continuation of a final reply the output cap cut off (ADR 0046,
+	// amendment of 2026-12-19): when the Exchange ends on an answer whose finish reason is "length" —
+	// not on a fault, a cancel or a budget — Once submits one more user message asking the model to go
+	// on, and drives that Exchange under the same Budget and clock. A continuation cut off as well ends
+	// the Firing faulted. The model reads text its caller never wrote, so it is the Driver's to ask
+	// for: `apogee headless` does, Bypass included; the daemon and `/schedule` leave it false, and
+	// their runs end on the first reply, cut or whole.
+	ContinueCutOff bool
 }
 
 // Budget is a Firing's optional run budget: how many Turns it may take and how much wall time it
@@ -153,7 +162,8 @@ type Spec struct {
 // means that budget is not set. Once checks both at every Turn boundary the Exchange is not yet
 // finished at; when either is reached it ends the Exchange there, keeping every finished Turn,
 // saves the record as it saves any other, and names the budget on Result.BudgetStop. A Turn that
-// itself ends the Exchange ends the run normally, even one that reached a limit exactly.
+// itself ends the Exchange ends the run normally, even one that reached a limit exactly — unless its
+// reply was cut off and Spec.ContinueCutOff would go on: the budget is checked before that, too.
 //
 // The fields are Driver-neutral facts about the run (ADR 0031): which Driver sets them, from which
 // flag or key, is that Driver's own business.
@@ -208,19 +218,19 @@ func (b Budget) reached(turns int, elapsed func() time.Duration) *BudgetStop {
 // delegate — and after each Turn that left the Exchange open it checks the budget. On a hit the
 // Exchange is closed keeping its finished Turns (Agent.SettleExchange), so the record that follows
 // is saved at a clean boundary, and the Turn that reached the budget is the one returned.
-func runWithin(ctx context.Context, a *agent.Agent, b Budget, elapsed func() time.Duration) (domain.StepResult, *BudgetStop, error) {
+func runWithin(ctx context.Context, a *agent.Agent, b Budget, elapsed func() time.Duration) drive {
 	if !b.isSet() {
 		step, err := a.Run(ctx)
-		return step, nil, err
+		return drive{step: step, err: err}
 	}
 	for {
 		step, err := a.Step(ctx)
 		if err != nil || step.Status != domain.StatusTurnComplete {
-			return step, nil, err
+			return drive{step: step, err: err}
 		}
 		if stop := b.reached(step.TurnIndex+1, elapsed); stop != nil {
 			a.SettleExchange()
-			return step, stop, nil
+			return drive{step: step, stop: stop}
 		}
 	}
 }
@@ -270,13 +280,20 @@ type Result struct {
 	Title string
 	// FinalText is the Firing's answer: the text of the run's final TOP-LEVEL assistant
 	// message, empty when the run produced none (cancelled mid-tool, errored before an
-	// answer). Two halves to its contract, and a caller must honour both. It is RAW model
+	// answer). A reply that was cut off and continued (Spec.ContinueCutOff) is both parts, joined
+	// (joinReplies). Two halves to its contract, and a caller must honour both. It is RAW model
 	// output — a surface escape-strips it at its own render seam, this library does not
 	// (ADR 0010: the answer crosses as plain data). And it is top-level ONLY: a
 	// sub-agent's message (Depth > 0) reports to its parent, not to the Firing's caller,
 	// so it never fills this field.
 	FinalText string
-	// Turns is how many Turns the Exchange took (the final Turn's index plus one).
+	// CutOff reports that the Firing's last top-level reply ended at the output cap (finish reason
+	// "length"), so FinalText stops short of its end. It is independent of Faulted: a long answer cut
+	// short is still committed as one, and CutOff alone says it is not whole. A continuation that ran
+	// to its end clears it; one that never got to a reply of its own leaves it set.
+	CutOff bool
+	// Turns is how many Turns the run took (the final Turn's index plus one), a continuation's
+	// included.
 	Turns int
 	// Denied is how many gated actions the fail-safe denier refused. A non-zero count on a
 	// Plan Firing means the model kept reaching past its read-only floor (scratch dir aside —
@@ -624,8 +641,9 @@ func Once(ctx context.Context, spec Spec) (Result, error) {
 	// first: after the final save below and before the hold is released, and the journal never
 	// outlives the hold that makes it this run's. The prompt line follows the opening frame at
 	// once: the engine reports no event for a submission.
+	var live LiveJournal
 	if isHeld && spec.Journal != nil {
-		if live := spec.Journal(JournalStart{
+		if live = spec.Journal(JournalStart{
 			RecordID:      spec.RecordID,
 			Title:         spec.title(startedAt),
 			Workspace:     cfg.WorkspaceDir,
@@ -699,7 +717,23 @@ func Once(ctx context.Context, spec Spec) (Result, error) {
 	}
 
 	elapsed := func() time.Duration { return now().Sub(startedAt) }
-	step, budgetStop, runErr := runWithin(ctx, a, spec.Budget, elapsed)
+	end, userMsgs, fault := runWithin(ctx, a, spec.Budget, elapsed), 1, ""
+	if spec.ContinueCutOff {
+		next := continuation{
+			agent: a, tap: tap, journal: journal, live: live, budget: spec.Budget, elapsed: elapsed,
+		}
+		if next.isOwed(ctx, end) {
+			var isSubmitted bool
+			end, fault, isSubmitted = next.run(ctx, end)
+			if isSubmitted {
+				userMsgs++
+			}
+		}
+	}
+	if fault == "" {
+		fault = a.LastFault()
+	}
+	step, runErr := end.step, end.err
 	if runErr == nil && step.Status == domain.StatusCancelled {
 		// A cancel is not a loop error, but it IS the reason this Firing has no answer, and
 		// an unattended caller has no event stream to learn that from.
@@ -709,10 +743,11 @@ func Once(ctx context.Context, spec Spec) (Result, error) {
 	res := Result{
 		Title:        spec.title(startedAt),
 		FinalText:    tap.finalText(),
+		CutOff:       tap.isCutOff(),
 		Turns:        step.TurnIndex + 1,
 		Denied:       den.count(),
 		Faulted:      step.Faulted,
-		Fault:        a.LastFault(),
+		Fault:        fault,
 		SubAgents:    tap.subAgentRuns(),
 		Usage:        tap.totals(),
 		Currency:     spec.Currency,
@@ -723,7 +758,7 @@ func Once(ctx context.Context, spec Spec) (Result, error) {
 		UndoNote:     reason,
 		Err:          runErr,
 		Workflow:     tap.workflowOutcome(),
-		BudgetStop:   budgetStop,
+		BudgetStop:   end.stop,
 	}
 	if spec.Store == nil {
 		return res, runErr
@@ -752,7 +787,7 @@ func Once(ctx context.Context, spec Spec) (Result, error) {
 			Model:         tap.boundModel(),
 			ScheduleID:    spec.ScheduleID,
 			ScheduleName:  spec.ScheduleName,
-			UserMsgs:      1, // a Firing submits exactly one prompt
+			UserMsgs:      userMsgs,
 			CtxUsed:       tap.fill(),
 			Usage:         sessionUsage(tap.totals()),
 			DelegateUsage: delegateTotals(tap.subAgentRuns()),
@@ -943,7 +978,11 @@ type eventTap struct {
 	// usage is the top-level agent's latest cumulative reading — its running totals for the
 	// whole Firing, which become Result.Usage.
 	usage Usage
-	final string
+	// final is the latest top-level message's text and finish the reason it ended; carried is the
+	// cut-off reply a continuation goes on from (carryCutReply), empty when none ran.
+	final   string
+	finish  domain.FinishReason
+	carried string
 	// firstCall is the top-level agent's FIRST non-maintenance reading at Turn 0 — the server's own
 	// per-call figures for the run's first call, which become Result.Turn1Usage. Calls is 1 once a
 	// reading has landed, and it is the latch: a Turn-0 retry that reported again does not
@@ -1005,7 +1044,7 @@ func (t *eventTap) Emit(e domain.Event) {
 			break
 		}
 		t.mu.Lock()
-		t.final = ev.Text
+		t.final, t.finish = ev.Text, ev.FinishReason
 		t.mu.Unlock()
 	case domain.ToolCallEvent:
 		switch ev.Call.Tool {
@@ -1431,10 +1470,26 @@ func (t *eventTap) fill() int {
 	return t.total
 }
 
-// finalText reports the last observed top-level assistant message, "" when the run produced
-// none.
+// finalText reports the last observed top-level assistant message, joined to the cut-off reply it
+// continues when there is one; "" when the run produced none.
 func (t *eventTap) finalText() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.final
+	return joinReplies(t.carried, t.final)
+}
+
+// isCutOff reports whether the last observed top-level assistant message ended at the output cap.
+func (t *eventTap) isCutOff() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.finish == domain.FinishLength
+}
+
+// carryCutReply sets the cut-off reply aside as the first part of the answer its continuation
+// completes. The finish reason stays until the continuation's own message replaces it, so a
+// continuation that ends without one leaves the run cut off.
+func (t *eventTap) carryCutReply() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.carried, t.final = t.final, ""
 }

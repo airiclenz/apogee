@@ -52,13 +52,15 @@ const (
 	// cannot honour, or a mode a headless run may not use. Nothing was sent and nothing saved.
 	exitNotStarted = 2
 	// exitRunFaulted is a run that started and reached its boundary, but whose final Turn the
-	// engine ABANDONED: whatever is on stdout is the run's last words, not its answer. It is a
+	// engine ABANDONED, or whose final reply was cut off at its output cap twice, the reply and its
+	// one continuation: whatever is on stdout is the run's last words, not its answer. It is a
 	// third thing a script must tell apart — the run did not fail (its record saved, its Turns
 	// did their work) and it did not answer either, so neither 0 nor 1 says what happened.
 	exitRunFaulted = 3
 	// exitBudgetStop is a run that started and was stopped at a Turn boundary by a budget the user
 	// set (--max-turns, --max-wall-time or their keys): its finished Turns stand and its record is
-	// saved, but the Exchange was cut short, so it is neither a completion nor a failure.
+	// saved, but the Exchange was cut short, or its cut-off reply had no room left to be continued, so it
+	// is neither a completion nor a failure.
 	exitBudgetStop = 4
 )
 
@@ -115,8 +117,7 @@ func exitCodeFor(err error) int {
 // the whole package.
 //
 // A nil field is the production value, resolved where it is used and never at construction: a nil
-// runner leaves firingInputs.runner nil and raise runs the Firing through run.Once (or, with a run
-// budget set, budgetedRunner wraps run.Once itself); a nil confiner
+// runner is run.Once, which headlessRunner wraps like any other; a nil confiner
 // lets the Driver host build the production backend when the run opens it (openDriverHost).
 type headlessDeps struct {
 	// runner is what the Firing runs through once its gates have passed (firingInputs.runner).
@@ -496,14 +497,18 @@ func newHeadlessCommandWith(deps headlessDeps) *cobra.Command {
 			"headless-max-wall-time: keys set them too. Each is checked only between turns,\n" +
 			"so a running turn always finishes, and a run past either stops there, saves\n" +
 			"its record and names the budget on stderr.\n\n" +
+			"A final reply cut off at the model's output cap is continued once: the run asks\n" +
+			"for the rest and prints both parts. No key or flag turns this off; a budget\n" +
+			"with no room left for another turn stops the run instead.\n\n" +
 			"Exit codes: 0 the run\n" +
 			"completed, 1 the run started and failed (model or tool error, cancellation, a\n" +
 			"record that would not save, a --recipe workflow that did not run, stopped,\n" +
 			"failed or blocked on every fan-out item), 2 the run never started (usage,\n" +
 			"configuration, a refused mode, a server that did not answer), 3 the run started\n" +
-			"but its final turn was abandoned (stdout holds its last text, not an answer;\n" +
-			"the record is saved), 4 the run stopped between turns at its --max-turns or\n" +
-			"--max-wall-time budget (the record is saved).",
+			"but its final turn was abandoned, or its answer was cut off at the output cap\n" +
+			"twice (stdout holds its last text, not an answer; the record is saved),\n" +
+			"4 the run stopped between turns at its --max-turns or --max-wall-time budget\n" +
+			"(the record is saved).",
 		Args:          headlessArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -673,6 +678,7 @@ func runFinishedFrame(res run.Result, err error) eventjson.RunFinished {
 		// figures for the run's first call (run.Result.Turn1Usage), zero when none landed.
 		Turn1PromptTokens:       res.Turn1Usage.PromptTokens,
 		Turn1CachedPromptTokens: res.Turn1Usage.CachedPromptTokens,
+		CutOff:                  res.CutOff,
 	}
 	// The budget that stopped the run, restated from internal/run's own report; nil, written `null`,
 	// on every run no budget stopped.
@@ -1123,8 +1129,9 @@ func runHeadlessBody(
 		recipe:   launch,
 		skills:   skillCatalog,
 		report:   reportReaction,
-		// The user's run budgets ride on this Driver's own runner, never on raise (budgetedRunner).
-		runner: budgetedRunner(deps.runner, run.Budget{
+		// The user's run budgets and the one continuation of a cut-off reply ride on this Driver's own
+		// runner, never on raise (headlessRunner).
+		runner: headlessRunner(deps.runner, run.Budget{
 			MaxTurns:    opts.HeadlessMaxTurns,
 			MaxWallTime: opts.HeadlessMaxWallTime,
 		}),
@@ -1298,27 +1305,26 @@ func runHeadlessBody(
 	return res, nil
 }
 
-// budgetedRunner returns the runner this Driver hands raise, with the user's run budget copied onto
-// the Spec on the way through. The copy lives HERE, in headless's own runner, and never in the
-// Options resolution or in raise: raise builds run.Spec for every Driver, and the TUI, the daemon
-// and the runs /schedule raises are never bounded by these keys, whatever the file or the
-// environment says (docs/manual/configuration.md, Headless run budgets).
+// headlessRunner returns the runner this Driver hands raise, with what only a headless run asks for
+// set on the Spec on the way through: the user's run budget, and the one continuation of a final
+// reply cut off at its output cap (run.Spec.ContinueCutOff; ADR 0046, amendment of 2026-12-19). Both
+// are set HERE, in headless's own runner, and never in the Options resolution or in raise: raise
+// builds run.Spec for every Driver, and the TUI, the daemon and the runs /schedule raises are never
+// bounded by these keys, whatever the file or the environment says (docs/manual/configuration.md,
+// Headless run budgets), nor do they continue a reply by themselves.
 //
-// A zero budget returns next untouched, nil included, so a run with no budget reaches raise exactly
-// as it always has (a nil runner is raise's run.Once). next is called after the copy, so a test that
-// wraps run.Once to inject a clock sees the budget already on the Spec it is handed.
-func budgetedRunner(
+// A nil next is run.Once, as it is for raise. next is called after the Spec is completed, so a test
+// that wraps run.Once to inject a clock sees the Spec a production run would.
+func headlessRunner(
 	next func(context.Context, run.Spec) (run.Result, error),
 	budget run.Budget,
 ) func(context.Context, run.Spec) (run.Result, error) {
-	if budget == (run.Budget{}) {
-		return next
-	}
 	if next == nil {
 		next = run.Once
 	}
 	return func(ctx context.Context, spec run.Spec) (run.Result, error) {
 		spec.Budget = budget
+		spec.ContinueCutOff = true
 		return next(ctx, spec)
 	}
 }
@@ -1375,6 +1381,12 @@ func headlessSummary(res run.Result) string {
 		// a pipeline that keeps the summary and drops the status would otherwise read a faulted
 		// run as a completed one.
 		stats += " · faulted"
+	}
+	if res.CutOff {
+		// The text on stdout stops short of its end: on a faulted run the continuation did not complete
+		// it (cut off too, or failed for another reason, which Fault names), and on one a budget left
+		// no room to continue it is the only sign a text-mode caller gets.
+		stats += " · cut off"
 	}
 	if res.SessionID == "" {
 		return stats

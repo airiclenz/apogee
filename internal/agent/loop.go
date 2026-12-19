@@ -247,7 +247,9 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 			// is lost, and THEN the fault surfaces and the Exchange ends faulted: an opening line is
 			// not the answer, and a run that ends on one must not read as completed.
 			a.conv.Append(assistantMessage(reviewed, nil))
-			a.cfg.Events.Emit(domain.MessageEvent{EventBase: a.base(turn), Text: reviewed.Text()})
+			a.cfg.Events.Emit(domain.MessageEvent{
+				EventBase: a.base(turn), Text: reviewed.Text(), FinishReason: reviewed.FinishReason(),
+			})
 			a.emitLoopFault(turn, faultMsg)
 			return a.turns.end(ctx, t, endAbandoned), nil
 		}
@@ -349,7 +351,9 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 		// the latch the text is never empty here, so nothing changes for it.
 		if text := resp.Text(); strings.TrimSpace(text) != "" {
 			a.conv.Append(assistantMessage(resp, nil))
-			a.cfg.Events.Emit(domain.MessageEvent{EventBase: a.base(turn), Text: text})
+			a.cfg.Events.Emit(domain.MessageEvent{
+				EventBase: a.base(turn), Text: text, FinishReason: resp.FinishReason(),
+			})
 		}
 		return a.turns.end(ctx, t, endExchangeDone), nil
 	}
@@ -2479,6 +2483,11 @@ const (
 func (a *Agent) maxOutputTokens() int {
 	return a.maxOutputTokensFor(a.budget())
 }
+
+// OutputCap reports the reply ceiling, in tokens, the Agent states on its requests (ADR 0046): the
+// `max-output-tokens:` pin, else the value derived from the Budget's response reserve. It is for a
+// Driver that names the cap to a human, and is an idle-only read like Snapshot.
+func (a *Agent) OutputCap() int { return a.maxOutputTokens() }
 
 // maxOutputTokensFor is maxOutputTokens's body over a Budget already read: a projection built
 // from a request room's Budget (newProjection) derives its reply cap from that Budget rather than

@@ -32,6 +32,7 @@ func roundTripEvents() []domain.Event {
 		domain.ReasoningEvent{EventBase: topLevelBase, Text: "weighing"},
 		domain.StreamResetEvent{EventBase: topLevelBase},
 		domain.MessageEvent{EventBase: topLevelBase, Text: "done"},
+		domain.MessageEvent{EventBase: topLevelBase, Text: "cut sho", FinishReason: domain.FinishLength},
 		domain.ToolCallEvent{
 			EventBase:    topLevelBase,
 			Call:         domain.ToolCall{ID: "call-1", Tool: "read_file", Arguments: json.RawMessage(`{"path": "a.go", "limit": 5}`)},
@@ -246,6 +247,7 @@ var (
 		Turn1PromptTokens:       11,
 		Turn1CachedPromptTokens: 3,
 		BudgetStop:              &BudgetStop{Budget: "max-turns", Limit: "4"},
+		CutOff:                  true,
 	}
 )
 
@@ -310,16 +312,16 @@ func TestDecodeRoundTripsBudgetStop(t *testing.T) {
 		stop       *BudgetStop
 		wantMember string
 	}{
-		{name: "ordinary exit", stop: nil, wantMember: `"budget_stop":null}`},
+		{name: "ordinary exit", stop: nil, wantMember: `"budget_stop":null`},
 		{
 			name:       "turn budget",
 			stop:       &BudgetStop{Budget: "max-turns", Limit: "2"},
-			wantMember: `"budget_stop":{"budget":"max-turns","limit":"2"}}`,
+			wantMember: `"budget_stop":{"budget":"max-turns","limit":"2"}`,
 		},
 		{
 			name:       "wall-time budget",
 			stop:       &BudgetStop{Budget: "max-wall-time", Limit: "30m0s"},
-			wantMember: `"budget_stop":{"budget":"max-wall-time","limit":"30m0s"}}`,
+			wantMember: `"budget_stop":{"budget":"max-wall-time","limit":"30m0s"}`,
 		},
 	}
 	for _, tc := range cases {
@@ -331,8 +333,8 @@ func TestDecodeRoundTripsBudgetStop(t *testing.T) {
 			w.RunFinished(RunFinished{ExitCode: 4, Turns: 2, BudgetStop: tc.stop})
 
 			raw := lines(t, &out)
-			if len(raw) != 1 || !strings.HasSuffix(raw[0], tc.wantMember+"}") {
-				t.Fatalf("wrote %q, want one line ending in %s}", raw, tc.wantMember)
+			if len(raw) != 1 || !strings.Contains(raw[0], ","+tc.wantMember+",") {
+				t.Fatalf("wrote %q, want one line carrying %s", raw, tc.wantMember)
 			}
 			line, err := Decode([]byte(raw[0]))
 			if err != nil {

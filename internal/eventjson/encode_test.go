@@ -52,10 +52,10 @@ func TestEncodeJSONGolden(t *testing.T) {
 		},
 		{
 			name:     "message",
-			event:    domain.MessageEvent{EventBase: domain.EventBase{Turn: 5}, Text: "done"},
+			event:    domain.MessageEvent{EventBase: domain.EventBase{Turn: 5}, Text: "done", FinishReason: domain.FinishLength},
 			wantKind: "message",
 			wantBase: domain.EventBase{Turn: 5},
-			wantData: `{"text":"done"}`,
+			wantData: `{"text":"done","finish_reason":"length"}`,
 		},
 		{
 			name: "tool_call with raw arguments",

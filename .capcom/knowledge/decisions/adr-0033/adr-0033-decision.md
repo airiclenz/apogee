@@ -73,3 +73,7 @@ reach of the bench, which is a **separate module** and cannot import `internal/`
 a scheduled run injects model-visible content — a preamble, a carry-over summary, chained steps —
 that content lands as a catalogued Mechanism (engine-side, already benchable) or the
 facade-export question re-opens. It does not get to stay unbenched inside a Driver's library.
+
+> **Amended 2026-12-19 (`adr-0046-amend-1219`).** One exception, by the owner's decision: `internal/run`
+> submits one fixed user message when a headless run's final reply was cut off at the output cap, on by
+> default and unbenched. A scheduled run does not.

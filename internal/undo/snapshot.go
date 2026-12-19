@@ -255,13 +255,13 @@ func (j *Journal) closeGroup(ctx context.Context) ([]string, error) {
 
 	post, skipped, err := j.snap.Capture(ctx)
 	if err != nil {
-		j.dropIfEmpty(current)
+		j.dropUnclosed(current)
 		return nil, incomplete("capture the post-image of %s: %w", j.workspace, err)
 	}
 	fresh := j.newlySkipped(skipped)
 	diff, err := j.snap.Diff(ctx, current.pre, post)
 	if err != nil {
-		j.dropIfEmpty(current)
+		j.dropUnclosed(current)
 		return fresh, incomplete("diff the exchange's images: %w", err)
 	}
 	if len(diff) == 0 && len(current.entries) == 0 {
@@ -299,6 +299,17 @@ func (j *Journal) dropIfEmpty(g *group) {
 	}
 	j.groups = j.groups[:len(j.groups)-1]
 	j.pending = true
+}
+
+// dropUnclosed is dropIfEmpty for a closing step that failed. A group a joined exchange went on with
+// ([Journal.JoinNextGroup]) already has the post-image and the diff of the close before, so it stays
+// the step it was; only a group that never closed is judged by its funnel entries. Callers hold the
+// lock.
+func (j *Journal) dropUnclosed(g *group) {
+	if g.snapshotted() {
+		return
+	}
+	j.dropIfEmpty(g)
 }
 
 // resolver is what a ctx-free step reads images through: the group whose trees hold them and

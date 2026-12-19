@@ -2827,3 +2827,49 @@ func TestTranscriptCodecReDerivesSoloFromTheGroupingClass(t *testing.T) {
 		}
 	})
 }
+
+// TestCutOffReplyNote: a top-level reply that ended at its output cap carries a note telling the
+// human how to get the rest, which the session record never keeps. A whole reply carries none, and
+// neither does a delegate's: nobody can ask a delegate for more.
+func TestCutOffReplyNote(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		event    domain.MessageEvent
+		wantNote bool
+	}{
+		{name: "length", event: domain.MessageEvent{Text: "the answer", FinishReason: domain.FinishLength}, wantNote: true},
+		{name: "stop", event: domain.MessageEvent{Text: "the answer", FinishReason: domain.FinishStop}},
+		{name: "a delegate's length", event: domain.MessageEvent{
+			EventBase: domain.EventBase{Depth: 1}, Text: "the answer", FinishReason: domain.FinishLength,
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tr := &transcript{}
+
+			tr.apply(tc.event)
+
+			want := []string{"the answer"}
+			if tc.wantNote {
+				want = append(want, "reply was cut off at its output limit — ask for the rest, or raise max-output-tokens: for this server")
+			}
+			var got []string
+			for _, e := range tr.entries {
+				got = append(got, e.text)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("the transcript shows %q, want %q", got, want)
+			}
+			data, err := encodeTranscript(tr)
+			if err != nil {
+				t.Fatalf("encodeTranscript: %v", err)
+			}
+			if strings.Contains(string(data), "cut off") {
+				t.Errorf("the note reached the saved record: %s", data)
+			}
+		})
+	}
+}

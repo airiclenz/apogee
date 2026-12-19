@@ -252,12 +252,49 @@ The exit status says which kind of thing happened:
 | `0` | the run completed |
 | `1` | the run started — at least one Turn was driven — and failed: a model or tool error, cancellation (Ctrl-C), a record that would not save, a `--recipe` workflow that did not run, was stopped, failed or blocked on every fan-out item |
 | `2` | the run never started — nothing was sent and nothing saved: a usage mistake (an unknown flag, a second argument, an empty prompt, an unknown `--format`, a recipe input left unbound), a configuration that would not load or left no server to start on, a refused mode (`ask-before` or `allow-edits`, or `auto` on a host that cannot confine it), an engine that would not construct or a model that would not bind, a server that did not answer at all |
-| `3` | the run started and reached its boundary, but its final turn was abandoned (a model or upstream fault the loop could not recover) — stdout holds the run's last text, not an answer; the record is saved. A final reply cut off at its output cap after only an opening line, and cut off again on its one re-send, is such a fault; under `--format json` its `message` line is still written, ahead of the `error` line |
-| `4` | the run started and was stopped between Turns at its `--max-turns` or `--max-wall-time` budget — every finished Turn stands and the record is saved |
+| `3` | the run started and reached its boundary, but its final turn was abandoned (a model or upstream fault the loop could not recover) — stdout holds the run's last text, not an answer; the record is saved. A final reply cut off at its output cap after only an opening line, and cut off again on its one re-send, is such a fault; under `--format json` its `message` line is still written, ahead of the `error` line. So is an answer cut off there whose [one continuation](#a-reply-cut-off-at-its-output-cap) was cut off too, or failed for another reason: stdout holds what arrived |
+| `4` | the run started and was stopped between Turns at its `--max-turns` or `--max-wall-time` budget — every finished Turn stands and the record is saved. A run whose answer was cut off and whose budget left no room to [continue it](#a-reply-cut-off-at-its-output-cap) ends here too |
 
 A run whose final turn was **abandoned** also says so on the one-line stderr summary — the stats
 segment ends `· faulted` — so the one line a script greps reports it even where the exit
-status is not read.
+status is not read. A run whose last reply was **cut off** at its output cap ends that segment
+`· cut off`, after `· faulted` when it is both.
+
+## A reply cut off at its output cap
+
+Every reply is bounded ([`max-output-tokens:`](configuration.md#the-context-window-and-the-reply-stream)), and an answer that
+runs into that ceiling stops mid-sentence. In a session you would ask for the rest. A headless run
+has nobody to ask, so it does that itself, **once**: when its final reply was cut off there, it
+sends one more user message —
+
+> Your last reply was cut off at the output limit. Continue from where it stopped; do not repeat it.
+
+— and goes on until the model is done. Both parts are the answer: stdout prints them in order, with
+a line break between them unless the reply already had whitespace there. This is on for every
+headless run, `--bypass`, `--recipe` and `--no-save` ones included, and no key or flag turns it off.
+
+- **When it does not happen.** Only an answer is continued, and only on a run nothing else ended: a
+  run that faulted, was cancelled or was stopped by a budget ends as it did before. The re-send of
+  a reply that got only [as far as an opening line](configuration.md#the-context-window-and-the-reply-stream) is a different
+  thing and stays as it is — cut off twice, that run is faulted and is not continued on top.
+- **Cut off again.** There is no second continuation. The run exits `3`, the error naming the cap
+  and `max-output-tokens:`, with both parts printed and the record saved.
+- **Budgets** cover the whole run: the continuation's Turns count on from the ones before it, and
+  the clock keeps running. With no room left for another Turn nothing is sent, and the run ends on
+  its budget, exit `4`, its reply still cut off.
+- **The record** holds the extra message as a user message, so a resumed session shows what was
+  asked and `/sessions` counts two.
+- **Undo** treats the run as one step: the `apogee undo` line it prints takes back what was written
+  before and after the cut together.
+- **Reactions** see two exchanges, because there are two: `exchange-finished` and the other
+  exchange- and turn-level moments fire again for the continuation. When the continuation is cut
+  off too, the `error` notice carries the fault; that exchange's own `exchange-finished` does not
+  say `faulted`, since the model did finish its turn.
+
+Only `apogee headless` continues a reply by itself. An `apogee daemon` firing and a run `/schedule`
+raises end on the cut reply, as they always did, and a delegate's cut-off report is the
+delegation's failure. In a session a note under the reply
+[tells you](configuration.md#the-context-window-and-the-reply-stream) instead.
 
 ## Run budgets — `--max-turns` and `--max-wall-time`
 
@@ -278,7 +315,8 @@ limit written as a Go duration (`1h30m0s`), and without the saved clause under `
 then exits `4`. Under `--format json` the closing frame carries `exit_code: 4` and the
 [`budget_stop`](#the-opening-and-closing-lines--run_started-and-run_finished) member. A run whose
 final Turn ends the Exchange inside the budget is an ordinary completion, exit `0`, even when that
-Turn reached the limit exactly; and a run whose final Turn was abandoned exits `3` whatever budget it also reached. Only `apogee headless` reads
+Turn reached the limit exactly — unless its reply was [cut off](#a-reply-cut-off-at-its-output-cap)
+and the limit leaves no room to continue it; and a run whose final Turn was abandoned exits `3` whatever budget it also reached. Only `apogee headless` reads
 these budgets: the TUI, `apogee daemon` and the runs `/schedule` raises are never bounded by them.
 
 ## Machine-readable output — `--format json`
@@ -336,7 +374,7 @@ moment, and the case difference is the signal.
 | `token` | one streamed chunk of the assistant's text |
 | `reasoning` | one newly revealed chunk of the model's reasoning channel |
 | `stream_reset` | the text streamed so far was discarded — an accumulator starts again here |
-| `message` | a completed assistant message |
+| `message` | a completed assistant message. `data.finish_reason` is why the reply ended, in the server's word: `stop`, or `length` for one cut off at its output cap, whose text stops short (`""` when the server gave none) |
 | `tool_call` | a tool call the model requested, with its arguments and any resolved path. `data.call.malformed` is `null` for a well-formed call; for one whose arguments were not a JSON object (its `arguments` then read `{}`) it carries `err`, the parse failure's text, and `raw`, the argument text exactly as the model sent it |
 | `tool_result` | that call's outcome after execution, with `data.tool` — the tool it ran under, as the pre-tool-exec Reactions left the call — and `data.write_target`, the resolved path the call wrote (the same resolution `tool_call`'s `resolved_path` comes from; `""` for a call that is not a write, and a value that is a *changed* file only together with `is_error: false`). `data.result.summary` is the result's [tool summary](#the-tool-summary) — the structured facts the tool reported beside its prose — or `null` when it reported none. `data.estimated_tokens` is apogee's estimate of the tokens that result's content adds to the emitting agent's context, `0` where it made none |
 | `sub_agent_phase` | one delegation crossing a lifecycle boundary; a `finished` carries the delegation's result, a cancelled run's included (a finished child's report, a running one's stopped summary, a queued one's not-started result). `data.result.summary` is that result's [tool summary](#the-tool-summary) — a `delegation_outcome` for a run that started and for one that never did — pre-empted, refused past the fan-out ceiling, or cancelled or stopped while queued, its `unstarted` naming why — or `null`. `data.cancelled` is always `false` — a cancel no longer rolls a delegation back — and stays on the line only so its shape is unchanged. A `started` carries the step cap the delegation runs under as `data.step_cap` (`0` when unbounded) and, as `data.cap_requested`, the `max_steps` its call asked for when that was above the configured cap and clamped to it (`0` otherwise); both are `0` on a `finished`. Both phases carry `data.at`, the moment the delegation crossed the phase (RFC3339Nano; `null` when the event carries none), so a reader computes a run's elapsed time from its `started` and `finished` without a clock of its own |
@@ -412,12 +450,20 @@ binary that wrote it).
 `run_finished` is the whole outcome: `exit_code`, `turns`, `denied`, `faulted`, `fault`, `error`
 (the run's error text, `null` when there was none), `title`, `final_text`, `wrote`,
 `context_files`, `context_cost`, `undo_note`, `saved`, `usage`, `sub_agents`,
-`turn1_prompt_tokens`, `turn1_cached_prompt_tokens` and `budget_stop`.
+`turn1_prompt_tokens`, `turn1_cached_prompt_tokens`, `budget_stop` and `cut_off`.
 
 `budget_stop` is `null` unless the run stopped at a budget, when it is
 `{"budget":"max-turns"|"max-wall-time","limit":"<value>"}` — the budget that ended the run between
 Turns and the limit it was set to, a whole count for `max-turns` and a Go duration (`30m0s`) for
 `max-wall-time`.
+
+`cut_off` is always present, and `true` when the run's last reply ended at its output cap, so
+`final_text` stops short of its end. It is `false` when [the continuation](#a-reply-cut-off-at-its-output-cap)
+completed the answer. The other members say how the run ended: `cut_off` beside `faulted` is a reply
+that was cut off and whose continuation did not complete it — cut off as well, or failed for another
+reason, which `fault` names; beside a `budget_stop` it is one the budget left no room to finish. The continuation has no
+line kind of its own: it shows as a `message` whose `finish_reason` is `length`, the `turn` that
+closes that exchange, and then more lines under the next `turn` number.
 
 `usage` and each `sub_agents` entry carry the token counters — `calls`, `prompt_tokens`,
 `completion_tokens`, `total_tokens`, `cached_prompt_tokens` — and the priced spend beside them:
@@ -448,7 +494,9 @@ behind it: such a run opened no snapshot store, and its `undo_note` says so as `
 `undo_note` is otherwise the reason the run's undo was the narrower in-memory one
 (`undo-snapshots is off`, `git not found`, …) and empty when the session's snapshots were taken.
 
-`final_text` duplicates the last top-level `message` on purpose. A consumer reading `message` lines
+`final_text` duplicates the last top-level `message` on purpose. For a run that
+[continued a cut-off reply](#a-reply-cut-off-at-its-output-cap) it is both parts joined — that
+`message` and the cut one before it — exactly as `--format text` prints them. A consumer reading `message` lines
 needs no accumulator; but the simplest consumer of all reads `token`s, and that one would otherwise
 have to implement both an accumulator and the `stream_reset` rule to reach the answer.
 

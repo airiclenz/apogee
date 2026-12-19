@@ -327,6 +327,97 @@ func TestClose_DroppedEmptyGroup_LeavesTheBoundaryForTheNextWrite(t *testing.T) 
 	}
 }
 
+// A joined exchange is the same undo step as the one before it, whichever of
+// the two wrote.
+func TestJoinNextGroup_JoinedExchange_IsOneStepWithTheOneBefore(t *testing.T) {
+	journal, _, root := snapshotJournal(t)
+	path := seedFile(t, root, "notes.md", "before")
+	var built string
+
+	exchange(t, journal, func() { funnelWrite(t, journal, root, "notes.md", "first") })
+	journal.JoinNextGroup()
+	exchange(t, journal, func() {
+		funnelWrite(t, journal, root, "notes.md", "second")
+		built = subprocessWrite(t, root, "build/out.txt", "made")
+	})
+
+	step, ok := journal.Preview()
+	if !ok || step.Ordinal != 1 || len(step.Changes) != 2 {
+		t.Fatalf("Preview = (%+v, %v), want one step holding both exchanges' two paths", step, ok)
+	}
+	if _, err := journal.Revert(journal.Generation()); err != nil {
+		t.Fatalf("Revert: %v", err)
+	}
+	assertContent(t, path, "before")
+	assertAbsent(t, built)
+}
+
+func TestJoinNextGroup_AfterAnExchangeThatWroteNothing_TheJoinedOneOpensItsOwnStep(t *testing.T) {
+	journal, _, root := snapshotJournal(t)
+	exchange(t, journal, func() { funnelWrite(t, journal, root, "earlier.md", "an earlier prompt's") })
+	exchange(t, journal, func() {})
+
+	journal.JoinNextGroup()
+	exchange(t, journal, func() { funnelWrite(t, journal, root, "later.md", "fresh") })
+
+	step, ok := journal.Preview()
+	if change := onlyChange(t, step, ok); change.Path != filepath.Join(root, "later.md") || step.Ordinal != 2 {
+		t.Fatalf("Preview = %+v, want the joined write in a step of its own", step)
+	}
+}
+
+func TestJoinNextGroup_JoinsOneExchangeOnly(t *testing.T) {
+	journal, _, root := snapshotJournal(t)
+	exchange(t, journal, func() { funnelWrite(t, journal, root, "one.md", "1") })
+	journal.JoinNextGroup()
+	exchange(t, journal, func() { funnelWrite(t, journal, root, "two.md", "2") })
+	exchange(t, journal, func() { funnelWrite(t, journal, root, "three.md", "3") })
+
+	step, ok := journal.Preview()
+	if change := onlyChange(t, step, ok); change.Path != filepath.Join(root, "three.md") || step.Ordinal != 2 {
+		t.Fatalf("Preview = %+v, want the exchange after the joined one in a step of its own", step)
+	}
+}
+
+// A joined exchange whose closing snapshot fails must not take the first exchange's step with it:
+// what that one's own close recorded still reverts.
+func TestJoinNextGroup_ClosingSnapshotFails_KeepsTheStepTheFirstExchangeClosed(t *testing.T) {
+	cause := errors.New("git is wedged")
+	for _, tt := range []struct {
+		name string
+		fail func(f *fakeSnapshotter)
+	}{
+		{name: "the post-image capture", fail: func(f *fakeSnapshotter) { f.fail = cause }},
+		{name: "the diff", fail: func(f *fakeSnapshotter) { f.failDiff = cause }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			journal, snap, root := snapshotJournal(t)
+			var built string
+			exchange(t, journal, func() { built = subprocessWrite(t, root, "out.txt", "made") })
+
+			journal.JoinNextGroup()
+			journal.BeginGroup()
+			if _, err := journal.MarkPre(context.Background()); err != nil {
+				t.Fatalf("MarkPre: %v", err)
+			}
+			snap.mu.Lock()
+			tt.fail(snap)
+			snap.mu.Unlock()
+			if _, err := journal.Close(context.Background()); !errors.Is(err, ErrSnapshotIncomplete) {
+				t.Fatalf("Close returned %v, want ErrSnapshotIncomplete", err)
+			}
+			snap.mu.Lock()
+			snap.fail, snap.failDiff = nil, nil
+			snap.mu.Unlock()
+
+			step, ok := journal.Preview()
+			if change := onlyChange(t, step, ok); change.Path != built || change.Action != ActionDelete {
+				t.Errorf("Preview = %+v, want the first exchange's step kept", change)
+			}
+		})
+	}
+}
+
 func TestClose_SubprocessWriteTheFunnelNeverSaw_BecomesADiffScopedStep(t *testing.T) {
 	journal, _, root := snapshotJournal(t)
 	var written string

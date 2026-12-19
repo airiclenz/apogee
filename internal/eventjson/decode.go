@@ -152,7 +152,9 @@ var eventDecoders = map[string]eventDecoder{
 		return domain.StreamResetEvent{EventBase: base}, nil
 	}),
 	kindMessage: decodeWith(func(base domain.EventBase, d messageData) (domain.Event, error) {
-		return domain.MessageEvent{EventBase: base, Text: d.Text}, nil
+		return domain.MessageEvent{
+			EventBase: base, Text: d.Text, FinishReason: domain.FinishReason(d.FinishReason),
+		}, nil
 	}),
 	kindToolCall: decodeWith(func(base domain.EventBase, d toolCallData) (domain.Event, error) {
 		return domain.ToolCallEvent{

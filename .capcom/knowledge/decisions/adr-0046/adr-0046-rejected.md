@@ -13,6 +13,8 @@ title: ADR 0046 considered and rejected
   outcome; the honest failure is the cheaper answer and the one the operator can act on.~~ *Struck
   2026-09-19 for the retry half (decision 4's second note): a capped reasoning-only reply is
   retried once at twice the cap. Continuing a reply stays rejected.*
+  *Amended 2026-12-19 (`adr-0046-amend-1219`): a headless run continues its final reply once; everywhere
+  else it stays rejected.*
 - **Salvaging the visible text of a cut-off reply**: a reasoning-only reply has none, and half an
   answer committed as a Turn is the blank-assistant-message failure wearing better clothes.
 - **Capping the auxiliaries too**: `internal/title/title.go` and `internal/agent/compact.go`

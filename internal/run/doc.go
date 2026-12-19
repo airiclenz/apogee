@@ -34,6 +34,12 @@
 // the conversation. This is ADR 0031's invariant 2 in code: parking is a Driver's
 // composition, and this Driver's composition is "don't".
 //
+// # One continuation of a cut-off reply, on request
+//
+// A Spec that sets ContinueCutOff has a final reply that ended at the output cap continued once
+// (continuation.go; ADR 0046, amendment of 2026-12-19). It is the one model-visible text this
+// package adds to a run, and only `apogee headless` asks for it.
+//
 // # Auto-eligibility is the caller's gate
 //
 // Once trusts a Spec that says Auto exactly as agent.New trusts a Config that says Auto:

@@ -150,7 +150,7 @@ passing.
 
 | Notice | Fires when | Depth |
 |---|---|---|
-| `exchange-finished` | A top-level exchange closed — the model produced a final answer with no tool call, or the loop abandoned or capped it. `faulted` and `step_capped` in the payload say which, and `denied` counts the approvals refused on the way. | Top-level only |
+| `exchange-finished` | A top-level exchange closed — the model produced a final answer with no tool call, or the loop abandoned or capped it. `faulted` and `step_capped` in the payload say which, and `denied` counts the approvals refused on the way. A headless run that [continues a cut-off reply](headless.md#a-reply-cut-off-at-its-output-cap) closes two. | Top-level only |
 | `turn-finished` | Every top-level turn boundary, whatever its outcome. A turn that closed its exchange fires **both** this and `exchange-finished`, in that order. | Top-level only |
 | `file-changed` | A workspace write tool succeeded. A delete, copy or move reports its **destination**, because that is the path whose content changed. A refused or failed write fires nothing. | Any, sub-agents included |
 | `approval-requested` | An approval was **raised** and is waiting on you — before you answer, not after. A headless, daemon or `/schedule` run fires none: nobody is asked there, and each gated call is refused the moment it is raised — subscribe to `approval-decided` and read its `decision` of `deny` instead. | Any, sub-agents included |
