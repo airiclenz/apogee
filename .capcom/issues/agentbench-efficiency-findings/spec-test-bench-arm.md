@@ -8,10 +8,17 @@ created: 2026-12-18T17:05:49Z
 ---
 
 On three rule-deep specification tasks a rival agent that turned the numbered rules into test
-files and reran them scored 0.87 to 0.97; apogee, which wrote no such tests, scored 0.10 to
-0.29 (Finding 1 of `rule-deep-spec-findings`; three runs a side, and the rival also differs
-in reply cap, pruning and API). apogee's yard run ended "go build, go vet and go test all
-pass" and scored 2 of 28 checks: the visible tests cover only the seeded helpers.
+files and reran them scored 0.87 to 0.97; apogee scored 0.10 to 0.29 (Finding 1 of
+`rule-deep-spec-findings`, with its Log correction of 2026-12-19; three runs a side, and the
+rival also differs in reply cap, pruning and API). Two of apogee's three runs also wrote checks
+from the specification, each as one script in apogee's scratch directory: `accept.js` on the
+sheet task (63 checks, run about 20 times) and `verify_store.py` on the store task (run 8
+times). Both passed in full at the end, while the hidden suites scored 0.290 and 0.233. Only
+the yard run wrote none: it ended "go build, go vet and go test all pass" and scored 2 of 28
+checks, because the visible tests cover only the seeded helpers. So the gap is in what the
+tests covered, not in whether there were any. That weakens the case for this arm: its note
+asks mainly for tests to exist, and only its "a small test for each rule" bears on coverage.
+
 `verification-depth-hard-tasks` found the opposite risk: apogee already verifies several times
 more than another agent for the same score.
 
