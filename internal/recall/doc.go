@@ -5,8 +5,9 @@
 // One JSONL file per workspace lives under an injected directory (the composition root passes
 // <config-home>/prompts); the Store NEVER reaches for an ambient ~/.apogee itself (ADR 0001),
 // and it writes nothing into the project tree. A Store is bound to one workspace at New, so it
-// serves the TUI's recall seam directly — AppendPrompt and LoadPrompts name no workspace — with
-// no adapter between them; this package does not import the TUI. Each line is a self-describing record — the
+// has the shape of the TUI's recall seam — AppendPrompt and LoadPrompts name no workspace — and
+// knows nothing of the `prompt-recall:` switch the composition root puts in front of it; this
+// package does not import the TUI. Each line is a self-describing record — the
 // workspace it belongs to, a UTC stamp, and the prompt text — so a filename digest collision
 // costs a filtered line, not a wrong recall, and a multi-line prompt still occupies exactly
 // one line on disk.

@@ -172,11 +172,17 @@ for the two keys.
 
 Separately from session records, apogee keeps the prompts you type so `↑` can recall
 them: one file per workspace under `~/.apogee/prompts/` (named by a hash of the workspace
-path), each line a prompt with the workspace path and when you sent it. It keeps the
-newest 1000 prompts per workspace, readable only by you (0600). The history belongs to the
+path), each line a prompt with the workspace path and when you sent it. `↑` offers the
+newest 1000 per workspace; a file that grows past 2000 is trimmed to those, so up to 2000 can be
+on disk. Only you can read the files (0600). The history belongs to the
 workspace, not to a session: deleting a session in `/sessions` and the `max-age` /
-`max-count` sweep leave it as it is, and there is no key that turns it off. To clear it,
-delete the workspace's file, or the whole `~/.apogee/prompts/` folder.
+`max-count` sweep leave it as it is. To clear it, delete the workspace's file, or the whole
+`~/.apogee/prompts/` folder.
+
+Set [`prompt-recall: false`](configuration.md#keeping-the-session-store-bounded--sessions) in
+`~/.apogee/config.yaml` to stop keeping it. apogee then neither writes nor reads those files, and
+`↑` recalls only the prompts sent since apogee started, across sessions you open in that run, held
+in memory until you quit. Turning it off deletes nothing: clear the files you already have as above.
 
 ## What a session record stores
 

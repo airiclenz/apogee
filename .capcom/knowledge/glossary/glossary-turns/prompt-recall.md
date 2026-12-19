@@ -19,6 +19,8 @@ speak the human's own input, and **not** the session-reset pair `/new`/`/clear`,
 deliberately never recorded so a walk cannot hand back a line whose ⏎ wipes the session. Storage is one JSONL file per workspace under the config home
 (`~/.apogee/prompts/<digest-of-workspace-path>.jsonl`, `internal/recall`) — nothing is written into
 the project tree; consecutive duplicates collapse, and a start-up load hands back the newest 1000.
+`prompt-recall:` (default on, global-only) switches that storage off: the files are neither read nor
+written, none is deleted, and the walk covers only what was sent since apogee started, from memory.
 It is **driver-side state only**
 (ADR 0031):
 the engine never sees it, and a Driver that wires no recall seam has the feature simply off.

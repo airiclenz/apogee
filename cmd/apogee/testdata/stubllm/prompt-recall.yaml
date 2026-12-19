@@ -1,0 +1,7 @@
+# The upstream the prompt-recall journeys talk to: one plain reply per prompt sent, each worded
+# differently so a test can wait on the reply to the prompt it just sent.
+model: recall-model
+turns:
+    - text: The first answer.
+    - text: The second answer.
+    - text: The third answer.

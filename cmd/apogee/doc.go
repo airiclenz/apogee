@@ -51,7 +51,9 @@
 // wire_present.go the presentation ladder this host can walk and the holder that
 // rebuilds and re-installs it; wire_session.go the session-persistence host plus
 // the resume resolution a --resume/--continue start goes through (the prompt-recall
-// host is a workspace-bound *recall.Store, asserted in wire_options.go);
+// seam is promptrecall.go's);
+// promptrecall.go the `prompt-recall:` switch over the workspace-bound recall store — on, the
+// store itself; off, neither read nor written, with the box's in-memory walk kept;
 // wire_update.go the boot update check behind [tui.Options.Update] — the gate that wires it only
 // for a clean release build with `update-check:` on, and the host that asks internal/update for
 // the latest release and names this install's upgrade command (ADR 0097);

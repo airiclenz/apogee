@@ -895,6 +895,15 @@ first-write-nudge: false
 server-stats: true
 
 # =============================================================================
+# Keep the prompts you send, so ↑ in an empty prompt box recalls them in later sessions. With this
+# on, apogee writes each prompt, with the workspace's path and the time, to one file per workspace
+# under ~/.apogee/prompts/, trimmed to the newest 1000 once it passes 2000. Off, those files are
+# neither written nor read: ↑ still walks the prompts sent since apogee started, held in memory
+# only. Files already there are not deleted; remove ~/.apogee/prompts/ to clear them. An edit through /settings
+# applies at once. Config-file only (no flag or env). Default: true (on).
+prompt-recall: true
+
+# =============================================================================
 # Snapshot the workspace for /undo. With this on, apogee images your whole workspace around each
 # exchange — once immediately before the exchange's first write-capable tool call, once when the
 # exchange ends — into a small object database of that session's own under <home>/snapshots/, <home>

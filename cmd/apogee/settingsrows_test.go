@@ -85,6 +85,7 @@ func fabricatedSettings() config.Options {
 		WorkflowContinuations: 0,
 		WorkflowWake:          false,
 		ServerStats:           false,
+		PromptRecall:          false,
 		AutoTitle:             false,
 		RememberModel:         true,
 		UpdateCheck:           false,
@@ -488,6 +489,7 @@ func TestSettingsRowsFormatEffectiveValues(t *testing.T) {
 		"headless-max-turns":      "0",     // unset in the fixture: no Turn budget
 		"headless-max-wall-time":  "0s",    // unset, and a duration's zero prints itself
 		"server-stats":            "false", // switched off in the fixture: the row reports the value, never the default
+		"prompt-recall":           "false", // likewise switched off in the fixture
 		"auto-title":              "false",
 		"remember-model":          "true",
 		"update-check":            "false", // switched off in the fixture: the row reports the value, never the default

@@ -175,8 +175,9 @@ type LiveSession struct {
 // (AppendPrompt) and read back what this workspace has already recorded (LoadPrompts), which is
 // what the prompt box walks with Up/Down. It is defined here — like [SessionHost] — so the
 // renderer stays unit-testable with a fake while the composition root owns the store, the file
-// format, and the directory it lives in. The binary wires an internal/recall Store directly: it
-// satisfies this interface as it stands, with no adapter in between.
+// format, and the directory it lives in. The binary wires an internal/recall Store behind
+// its `prompt-recall:` switch; switched off, that host records nothing and loads nothing while the
+// box still walks what this session sent.
 //
 // The WORKSPACE is pre-bound by the host side and appears in neither method. Recall is
 // per-workspace (internal/recall keys its files on the absolute path), and resolving that path is

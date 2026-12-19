@@ -1060,6 +1060,9 @@ type settingsApplier struct {
 	// stats is the session's per-server stats recorder (ADR 0085), which the `server-stats` row
 	// opens or stops live.
 	stats *statsRecorder
+	// recall is the session's gate over the prompt-recall store, which the `prompt-recall` row opens
+	// or closes live.
+	recall *recallGate
 	// secretEnv is the live credential scrub the execution tools and the sync Reaction lane read
 	// per call (apogee.Config.SecretEnv): a reload of the layered MCP servers or reactions widens it
 	// by the token variables the re-read names (widenSecretEnv). nil widens nothing.
@@ -1468,6 +1471,12 @@ var settingsTable = slices.Concat([]settingsEntry{
 		// The recorder alone: the store it opens or stops is a Driver sink, never an engine seam,
 		// so the switch is in force at the next upstream attempt (ADR 0037 decision 8).
 		apply: applyServerStats,
+	},
+	{
+		key: "prompt-recall",
+		// The gate over the recall store alone, a Driver seam as server-stats's recorder is: the next
+		// prompt sent is stored or not accordingly.
+		apply: applyPromptRecall,
 	},
 	{
 		key:   "undo-snapshots",
@@ -1903,6 +1912,18 @@ func applyServerStats(a settingsApplier, key, value string) (string, error) {
 		return "", err
 	}
 	a.stats.set(landed.ServerStats)
+	return "", nil
+}
+
+// applyPromptRecall is `prompt-recall:`, live: the session's gate over the recall store opens or
+// closes, so the next prompt sent is stored or not. Off deletes nothing, on disk or in the box's
+// memory; on does not load the file into a session that started without it.
+func applyPromptRecall(a settingsApplier, key, value string) (string, error) {
+	landed, err := mirrorSetting(a, key, value)
+	if err != nil {
+		return "", err
+	}
+	a.recall.set(landed.PromptRecall)
 	return "", nil
 }
 

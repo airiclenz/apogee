@@ -1268,6 +1268,11 @@ type fileConfig struct {
 	// themselves still fire. File-only (no flag/env), and a pointer for auto-title's reason: absent
 	// ⇒ on. YAML's `on` / `off` spellings decode into it as true / false.
 	ServerStats *bool `yaml:"server-stats"`
+	// PromptRecall gates the stored half of Prompt recall: with it on, the TUI keeps every sent input
+	// in one file per workspace under ~/.apogee/prompts/ and loads it back at start-up; off, the
+	// files are neither written nor read — and never deleted — while ↑ still walks what the running
+	// session sent. File-only (no flag/env), and a pointer for auto-title's reason: absent ⇒ on.
+	PromptRecall *bool `yaml:"prompt-recall"`
 	// UndoSnapshots gates the SNAPSHOT-backed undo store (ADR 0074): with it on, apogee images the
 	// workspace around each exchange in a git object database of the session's own, outside the
 	// workspace, so `/undo` survives a relaunch and reaches writes that never went through apogee's

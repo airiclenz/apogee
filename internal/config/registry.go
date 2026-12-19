@@ -994,6 +994,17 @@ var KeyRegistry = bindRows([]Key{
 			func(fc fileConfig) *bool { return fc.ServerStats }),
 	},
 	{
+		// server-stats's shape and as live: the Driver's gate over the recall store is all it moves.
+		// It names no Class, so a Project config cannot set it: whether the user's own prompts are
+		// kept is not a repository's to say.
+		Path: "prompt-recall", Kind: KindBool, Default: "true",
+		Editable: true,
+		Desc: "Keep the prompts you send in ~/.apogee/prompts/ so ↑ recalls them in later sessions; " +
+			"off neither writes nor reads the files, and deletes none.",
+		field: boolField(func(o *Options) *bool { return &o.PromptRecall },
+			func(fc fileConfig) *bool { return fc.PromptRecall }),
+	},
+	{
 		Path: "undo-snapshots", Kind: KindBool, Default: "true",
 		Editable: true,
 		Desc: "Snapshot the workspace around each exchange so /undo survives a relaunch and " +

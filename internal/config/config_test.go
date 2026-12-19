@@ -457,6 +457,7 @@ func wantDefaults() Options {
 		WorkflowContinuations: domain.DefaultWorkflowContinuations,
 		WorkflowWake:          true,
 		ServerStats:           true,
+		PromptRecall:          true,
 		Currency:              DefaultCurrency,
 		AutoTitle:             true, RememberModel: true, UpdateCheck: true, ContextFiles: []string{"AGENTS.md"},
 		Present: PresentSettings{AutoOpen: true}, UI: wantUIDefault,
@@ -676,6 +677,7 @@ func TestEveryConfigKeyReachesTheOptions(t *testing.T) {
 		"HeadlessMaxTurns":      true,
 		"HeadlessMaxWallTime":   true,
 		"ServerStats":           true,
+		"PromptRecall":          true,
 		"UseShippedSkills":      true,
 		"UseDefaultPrompt":      true,
 		"AutoTitle":             true, "RememberModel": true, "UpdateCheck": true,
@@ -755,6 +757,7 @@ func everyKeyFileConfig() fileConfig {
 		HeadlessMaxTurns:      countptr(25),
 		HeadlessMaxWallTime:   strptr("90m"),
 		ServerStats:           boolptr(false),
+		PromptRecall:          boolptr(false),
 		RememberModel:         boolptr(false),
 		UpdateCheck:           boolptr(false),
 		ContextWindow:         64000, WorkingWindow: countptr(32000), ResponseReserve: 0.3,
@@ -2015,6 +2018,42 @@ func TestApplyConfigServerStats(t *testing.T) {
 			}
 			if opts.ServerStats != tt.want {
 				t.Errorf("opts.ServerStats = %v; want %v", opts.ServerStats, tt.want)
+			}
+		})
+	}
+}
+
+// The prompt-recall key parses into opts.PromptRecall: a file-only, default-ON switch, so sent
+// prompts are kept for ↑ unless a config opts out, in either of YAML's spellings.
+func TestApplyConfigPromptRecall(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		fileYAML string
+		want     bool
+	}{
+		{name: "absent key ⇒ the default", want: true},
+		{name: "an explicit false switches it off", fileYAML: "prompt-recall: false\n", want: false},
+		{name: "off is the same as false", fileYAML: "prompt-recall: off\n", want: false},
+		{name: "on is the same as true", fileYAML: "prompt-recall: on\n", want: true},
+		{name: "the seeded template resolves the default", fileYAML: string(defaultConfigYAML), want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			home := testConfigHome(t, "")
+			if tt.fileYAML != "" {
+				writeConfigHome(t, home, tt.fileYAML)
+			}
+			opts := Options{ConfigDir: home}
+
+			err := ApplyConfig(&opts, func(string) bool { return false }, func(string) string { return "" }, os.ReadFile, noNotify)
+
+			if err != nil {
+				t.Fatalf("ApplyConfig: %v", err)
+			}
+			if opts.PromptRecall != tt.want {
+				t.Errorf("opts.PromptRecall = %v; want %v", opts.PromptRecall, tt.want)
 			}
 		})
 	}

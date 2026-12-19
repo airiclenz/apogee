@@ -12,6 +12,8 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+- **New key `prompt-recall` turns the stored prompt history off.** apogee keeps the prompts you send in `~/.apogee/prompts/`, one file per workspace, so `↑` recalls them in later sessions, and until now nothing switched that off. With `prompt-recall: false` (default `true`, config-file only, with its own `/settings` row) those files are neither written nor read, and `↑` recalls only the prompts sent since apogee started, from memory. An edit in `/settings` or on disk applies from the next prompt sent. Files already there are not deleted; the sessions page and `PRIVACY.md` say how to clear them. A project's `.apogee/config.yaml` cannot set the key. Deleting a session still leaves its prompts in the file.
+
 ## [0.41.0] — 2026-12-18
 
 - **Empty-response recovery now fires for a model that explored through any tool, not only `read_file`.** Past the first three assistant messages, the guard's progress gate used to count only a file write or reads of two distinct `read_file` paths, so a model that read the workspace with `cat` through `terminal` (or `list_dir`) faulted the Turn on its first empty reply with `upstream returned an empty reply`. The gate now counts a file write or at least two distinct tool calls of any tool, by tool name and arguments (whitespace and key order do not make two calls distinct); a model repeating one identical call still gets no recovery. Recorded as ADR 0071 amendment `adr-0071-amend-1215`.

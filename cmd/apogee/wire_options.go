@@ -24,14 +24,9 @@ import (
 	"github.com/airiclenz/apogee/internal/config"
 	"github.com/airiclenz/apogee/internal/platform"
 	"github.com/airiclenz/apogee/internal/probe"
-	"github.com/airiclenz/apogee/internal/recall"
 	"github.com/airiclenz/apogee/internal/scheme"
 	"github.com/airiclenz/apogee/internal/tui"
 )
-
-// A recall store bound to this run's workspace is the prompt-recall seam the TUI drives: the binding
-// is the only thing an adapter here would add, and recall.New already takes it.
-var _ tui.RecallHost = (*recall.Store)(nil)
 
 // options projects the wired session onto [tui.Options] — the renderer's whole view of this host.
 func (w *rootWiring) options() tui.Options {
@@ -253,11 +248,9 @@ func (w *rootWiring) options() tui.Options {
 		// stored scrollback beneath the start-up box and relights the gauge.
 		Sessions: w.host,
 		// Prompt recall: this workspace's own list of sent inputs, which the box walks with ↑/↓.
-		// The workspace is bound HERE, into the store itself — the renderer resolves no paths — and
-		// the store is always wired, because an empty recall file and an unwired seam look identical
-		// to the human until they have sent something. recall.New touches no disk: the directory is
-		// created on the first recorded prompt.
-		Recall: recall.New(w.roots.prompts, w.roots.workspace),
+		// The gate is always wired, whatever `prompt-recall:` says: off, it touches no file and the
+		// box still walks what this session sent.
+		Recall: w.recall,
 		// The boot update check (ADR 0097, wire_update.go): wired only here — the interactive TUI is
 		// the one Driver that asks — and only while `update-check:` is on (APOGEE_NO_UPDATE_CHECK
 		// forces it off) and this binary is a clean release build; nil otherwise, and nil sends
@@ -320,6 +313,7 @@ func (w *rootWiring) settingsApplier() settingsApplier {
 		caps:       w.caps,
 		delegation: w.delegation,
 		stats:      w.stats,
+		recall:     w.recall,
 		secretEnv:  w.cfg.SecretEnv,
 	}
 }

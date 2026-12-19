@@ -4,8 +4,8 @@ package main
 //
 // What a run persists between launches: the host that owns the active session's id and the metadata
 // only the binary knows, and the resume resolution a --resume/--continue start goes through before
-// that host exists. Prompt recall needs no host here: a recall.Store bound to the workspace is the
-// TUI's recall seam itself (wire_options.go).
+// that host exists. Prompt recall needs no host here: the TUI's recall seam is the gate over the
+// workspace's recall store (promptrecall.go).
 
 import (
 	"bufio"

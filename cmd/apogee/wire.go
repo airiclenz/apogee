@@ -30,8 +30,9 @@ package main
 //   - wire_present.go — the presentation ladder this host can walk, and the holder that rebuilds it
 //     and re-installs it on the presenter.
 //   - wire_session.go — the session-persistence host, and the resume resolution a --resume/--continue
-//     start goes through. (Prompt recall has no host: a workspace-bound *recall.Store is the seam,
-//     asserted in wire_options.go.)
+//     start goes through. (Prompt recall has no host here: its seam is the gate in
+//     promptrecall.go.)
+//   - promptrecall.go — the `prompt-recall:` switch over the workspace-bound recall store.
 //   - wire_engine.go — Agent construction through the public surface, and the late-bound
 //     [tui.Engine] that stands in until a server is picked.
 //   - wire_firing.go — the one construction surface every unattended run is composed through, so
@@ -258,6 +259,9 @@ type rootWiring struct {
 	// decorates the Reaction host's Runner as Config.Events, and the `/settings` row opens or stops
 	// it live.
 	stats *statsRecorder
+	// recall is the renderer's prompt-recall seam: this workspace's recall store behind the
+	// `prompt-recall:` switch, which the `/settings` row flips live.
+	recall *recallGate
 	// events is the outermost sink of Config.Events, over stats: the live Event journal's (ADR 0103),
 	// which the session host points at the active record's journal (sessionHost.attachEventJournal).
 	events *liveJournalSink

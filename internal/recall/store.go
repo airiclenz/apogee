@@ -52,9 +52,9 @@ type record struct {
 
 // Store is the file-backed prompt recall of ONE workspace: that workspace's JSONL file under an
 // injected directory. It is bound at construction, so its two methods carry no workspace — which is
-// exactly the shape of the TUI's recall seam, and a *Store is what the composition root hands the
-// renderer (asserted in cmd/apogee/wire_options.go; this package imports no tui). Resolving the
-// workspace path is the caller's job (ADR 0001).
+// exactly the shape of the TUI's recall seam, and a *Store behind the `prompt-recall:` switch is what
+// the composition root hands the renderer (cmd/apogee/promptrecall.go; this package imports no tui).
+// Resolving the workspace path is the caller's job (ADR 0001).
 //
 // It is process-local — the mutex serializes this Store's appends and loads, but the Store makes no
 // cross-process locking claims in v1 (internal/library's posture). It NEVER reaches for an ambient

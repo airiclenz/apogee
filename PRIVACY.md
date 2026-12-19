@@ -1,6 +1,6 @@
 # Privacy policy — apogee
 
-*Last updated: 2026-12-13. Applies to the apogee program from version 0.39.0 onward, however it
+*Last updated: 2026-12-19. Applies to the apogee program from version 0.39.0 onward, however it
 is installed (Homebrew, Scoop, winget, `go install` or a release archive).*
 
 apogee is an open-source AI coding agent that runs in your terminal. It is published by Airic
@@ -45,7 +45,7 @@ your user account (0700) and files likewise (0600), unless you opt into `session
 | Live session journal | `sessions/*.events.jsonl` | The same conversation, streamed while a session is open | Removed when the session closes; leftovers from a crash are removed at the next start |
 | Undo snapshots | `snapshots/` | Copies of the workspace files the agent changed, so you can undo its edits (paths your `.gitignore` excludes are skipped) | Removed with the session, or after 14 days unused. `undo-snapshots: false` turns them off |
 | Scratch space | `scratch/` | Working files the agent writes for a session, including helper agents' conversations in workflows | Removed after 14 days unused |
-| Prompt history | `prompts/` | The prompts you typed, per workspace, for up-arrow recall, with the workspace path and time | The newest 1000 per workspace |
+| Prompt history | `prompts/` | The prompts you typed, per workspace, for up-arrow recall, with the workspace path and time | Up to 2000 per workspace, then trimmed to the newest 1000. `prompt-recall: false` stops apogee writing and reading them; files already there stay until you delete them |
 | Server statistics | `server-stats.jsonl` | Response times and outcomes per model server (host and model name, no conversation content) | The newest 50 per server and model. `server-stats: off` turns it off |
 | MCP sign-ins | `mcp-auth/` | Access and refresh tokens for MCP servers you signed in to | Until `apogee mcp logout <name>` |
 | Settings and records | `config.yaml`, `workspaces/`, `probe/`, `daemon/`, `skills/`, `schemes/` | Your settings, which project settings you adopted, model probe results, daemon schedules, items you exported | Until you delete them |
@@ -117,7 +117,10 @@ use your data for advertising, profiling or training, and does not sell or share
 - **Automatic retention**: set `sessions.max-age` (for example `720h`) or `sessions.max-count`
   in `~/.apogee/config.yaml`.
 - **Not recording at all**: `apogee headless --no-save` runs without writing a session.
-- **Prompt history**: delete the files in `~/.apogee/prompts/`.
+- **Prompt history**: delete the files in `~/.apogee/prompts/`. Deleting a session does not
+  remove its prompts from them. Set `prompt-recall: false` in `~/.apogee/config.yaml` to stop
+  apogee keeping your prompts there (releases after 0.41.0); that setting deletes nothing by
+  itself.
 - **MCP sign-ins**: `apogee mcp logout <name>`. This deletes the local tokens; revoke access at
   the MCP provider as well if you want the grant itself withdrawn.
 - **Everything**: delete the `~/.apogee` folder. Uninstalling the program does not delete it.

@@ -2458,6 +2458,20 @@ streamed and how the attempt ended. No prompt, reply, request body or key name i
 through `/settings` applies at once — the next request is recorded or not accordingly. The daemon
 reads the key once, at startup, like the rest of `config.yaml`; a change reaches its firings on restart.
 
+**Keeping the prompts you send for `↑` — `prompt-recall:`.** The last root key beside the block. It
+is a switch that defaults to **on** (`true`; `on` and `off` work too) and is config-file only (no
+flag, no environment variable). With it on, the interactive TUI appends every prompt you send to
+this workspace's file under `~/.apogee/prompts/`, with the workspace path and the time, and loads
+the newest 1000 at start-up so `↑` in an empty prompt box recalls them. Set `prompt-recall: off` and
+those files are neither written nor read; `↑` still recalls the prompts sent since apogee started,
+from memory only. No file is deleted: to clear what is already there, delete `~/.apogee/prompts/`, or the
+one file of a workspace. An edit through `/settings` applies at once. Switched off, the next prompt
+is not stored, and prompts already loaded stay in memory until you quit; switched on, prompts are
+stored from the next one, and the stored ones are loaded at the next start. The key is
+**global-only**: a [Project config](#a-projects-own-config--apogeeconfigyaml) that sets it is
+ignored, with a notice. What the files hold is on the
+[sessions page](sessions.md#prompt-history--up-arrow-recall).
+
 ## The servers you run models on
 
 The `servers:` list is the **single definition** of what apogee can talk to — one

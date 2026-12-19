@@ -1167,6 +1167,7 @@ func TestRegistrySetIsTheInverseOfRead(t *testing.T) {
 		"headless-max-turns":     "HeadlessMaxTurns",
 		"headless-max-wall-time": "HeadlessMaxWallTime",
 		"server-stats":           "ServerStats",
+		"prompt-recall":          "PromptRecall",
 		"auto-title":             "AutoTitle", "remember-model": "RememberModel",
 		"update-check":   "UpdateCheck",
 		"context-window": "ContextWindow", "working-window": "WorkingWindow",

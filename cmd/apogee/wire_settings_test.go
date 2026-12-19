@@ -1061,15 +1061,17 @@ func TestApplyDelegateTimeoutReadsThroughTheOneParser(t *testing.T) {
 	}
 }
 
-// Every settings row that applies through applyMirror (or applyServerStats, which mirrors the same
-// way) is a key whose registry row carries a Copy: mirrorSetting refuses a key without one, so a
-// row pointed at the mirror over a hand-written registry row would refuse every edit.
+// Every settings row that applies through applyMirror (or applyServerStats or applyPromptRecall,
+// which mirror the same way) is a key whose registry row carries a Copy: mirrorSetting refuses a key
+// without one, so a row pointed at the mirror over a hand-written registry row would refuse every
+// edit.
 func TestMirrorRowsCarryACopy(t *testing.T) {
 	t.Parallel()
 
 	mirrors := map[uintptr]bool{
-		reflect.ValueOf(applyMirror).Pointer():      true,
-		reflect.ValueOf(applyServerStats).Pointer(): true,
+		reflect.ValueOf(applyMirror).Pointer():       true,
+		reflect.ValueOf(applyServerStats).Pointer():  true,
+		reflect.ValueOf(applyPromptRecall).Pointer(): true,
 	}
 	for _, entry := range settingsTable {
 		if !mirrors[reflect.ValueOf(entry.apply).Pointer()] {

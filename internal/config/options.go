@@ -352,6 +352,12 @@ type Options struct {
 	// stops the Driver's recorder from it, live on a `/settings` edit.
 	ServerStats bool
 
+	// promptRecall gates the stored half of Prompt recall: on, the TUI records every sent input into
+	// this workspace's file under ~/.apogee/prompts/ and loads it at start-up; off, those files are
+	// neither written nor read, and ↑ walks the running session's own inputs only. Loaded from the
+	// config file only (default true); live on a `/settings` edit.
+	PromptRecall bool
+
 	// autoTitle gates the automatic session-naming call — the cosmetic out-of-band completion that
 	// names a new Session record from its first prompt (default true), loaded from the config file
 	// only. ApplyConfig sets it from settings; runRoot folds it into tui.Options.AutoTitle. It gates

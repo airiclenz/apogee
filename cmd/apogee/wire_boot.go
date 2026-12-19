@@ -20,6 +20,7 @@ import (
 	"github.com/airiclenz/apogee/internal/config"
 	"github.com/airiclenz/apogee/internal/domain"
 	"github.com/airiclenz/apogee/internal/reactions"
+	"github.com/airiclenz/apogee/internal/recall"
 	"github.com/airiclenz/apogee/internal/skills"
 	"github.com/airiclenz/apogee/internal/tui"
 )
@@ -148,6 +149,10 @@ func newRootWiringOn(opts config.Options, mode apogee.Mode, h *driverHost, deps 
 	// key says, because the key is live-editable — an off recorder opens nothing and records nothing
 	// until the `/settings` row switches it on. resolveConfig wraps this session's sink in it.
 	w.stats = h.stats
+	// The prompt-recall seam, built whatever the `prompt-recall:` key says for the same reason. The
+	// workspace is bound HERE, into the store itself, since the renderer resolves no paths; neither
+	// constructor touches the disk, and the directory is created on the first recorded prompt.
+	w.recall = newRecallGate(recall.New(roots.prompts, roots.workspace), opts.PromptRecall)
 
 	return w
 }
