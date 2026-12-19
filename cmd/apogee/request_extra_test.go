@@ -174,10 +174,11 @@ func TestE2ERequestExtraFollowsAServerSwitch(t *testing.T) {
 			t.Parallel()
 
 			run := launchRequestExtraSession(t, tc.targetExtra)
-			// The model the target advertises binding is what says the move's first beat landed; a
-			// send before it is refused with a note (ADR 0024).
+			// The "connected:" note is what says the move's first beat landed and bound the model; a
+			// send before it is refused with a note (ADR 0024). The model's name alone proves nothing:
+			// the target is the Sub-agent server too, so the routing notice shows it before the move.
 			submit(run.drv, "/server "+seatTargetServer)
-			run.drv.WaitText(run.target.Model)
+			awaitNotice(t, run.drv, "connected: "+run.target.Model)
 			submit(run.drv, seatPlainPrompt)
 			run.drv.WaitFor(func() bool {
 				for _, req := range run.target.Requests() {
