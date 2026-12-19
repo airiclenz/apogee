@@ -1,10 +1,12 @@
 ---
 title: "apogee-sim: one staged bundle family for the hard-task bench arms, with shared stock and Bypass"
-status: open
+status: done
 type: task
 priority: 1
 deps: [bench-lab-setup]
 created: 2026-12-18T17:05:49Z
+closed: 2026-12-19T13:30:23Z
+reason: "Cancelled unrun by the owner, 2026-12-19. Stock and Bypass are the same agent in the default config, so gates G1 and G2 each read half of one control; and less reasoning is the better first test (apogee-sim agentbench-effort-arm). Evidence: docs/reviews/retrospective-2026-12-19.md, sections 6 and 7a."
 ---
 
 Three bench arms came out of `rule-deep-spec-findings` and `first-write-bench-arm`:

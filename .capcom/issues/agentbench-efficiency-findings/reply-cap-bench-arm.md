@@ -1,6 +1,6 @@
 ---
 title: "apogee-sim bench arm: max-output-tokens 65536 against stock and Bypass (could lead to a proposal to raise the reply cap)"
-status: open
+status: parked
 type: task
 priority: 2
 deps: [hard-task-arms-bundle]
@@ -56,3 +56,7 @@ Note that a re-send of a cut-off reply costs up to 65,536 tokens in this arm.
    stock's except `max_tokens` (65536 against 32768), and no request of the arm was refused with a context-length 400.
 5. The result is recorded here, and the cap is either proposed to the owner with its evidence
    or recorded as staying, with the reason.
+
+## Log
+
+- 2026-12-19 Airic Lenz: Parked 2026-12-19: the owner cancelled the shared bundle family (hard-task-arms-bundle). No run is planned. Pull it forward only after the reasoning-effort comparison (apogee-sim agentbench-effort-arm). Reasons: docs/reviews/retrospective-2026-12-19.md, 'Stop, or do not do'.

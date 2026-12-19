@@ -1,10 +1,12 @@
 ---
 title: "apogee-sim bench arm: first-write-nudge measured again against stock and Bypass, 40 runs a side on one build (could flip it on)"
-status: open
+status: done
 type: task
 priority: 1
 deps: [hard-task-arms-bundle]
 created: 2026-12-18T17:05:49Z
+closed: 2026-12-19T13:30:23Z
+reason: "Closed unrun with hard-task-arms-bundle (owner, 2026-12-19). first-write-nudge stays off. One last run is worth it only if stalls remain after the reasoning-effort comparison and the 27B control; otherwise remove the key. Evidence for and against: docs/reviews/retrospective-2026-12-19.md, step 6."
 ---
 
 apogee has a ship-off key, `first-write-nudge`, that sends one short note on every request

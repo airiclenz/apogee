@@ -1,10 +1,12 @@
 ---
 title: "Bench lab setup for the hard-task arms: the apogee build, the arm configs and the apogee-sim changes, as a checklist"
-status: open
+status: done
 type: task
 priority: 1
 deps: [cutoff-reply-ends-run]
 created: 2026-12-18T17:05:49Z
+closed: 2026-12-19T13:30:23Z
+reason: Steps 2 to 12 done and logged in apogee-sim hard-task-bench-setup; the family it prepared was cancelled on 2026-12-19, so nothing is left to set up.
 ---
 
 The hard-task bench (`hard-task-arms-bundle` and its arm issues `first-write-retry-arm`,
