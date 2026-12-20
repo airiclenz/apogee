@@ -1197,6 +1197,11 @@ type Engine interface {
 	// replaced by it.
 	// Goroutine-safe like ConfineToWorkspace.
 	ThinkingEffort() (override, profile domain.ThinkingEffort)
+	// ReasoningPaused reports whether the engine's requests ask for reasoning off for now, whatever
+	// the two layers above say: a reply was reasoning only and `reasoning-off-after-stall` is on. It
+	// ends by itself, at the next file-changing tool call or the Exchange's end, so the footer and
+	// the /effort note read it fresh rather than remember it. Goroutine-safe like ThinkingEffort.
+	ReasoningPaused() bool
 	// Wake opens an Exchange on the finish notes of the background workflows that ended while the
 	// agent was idle (ADR 0089 D3): the notes are queued as the Exchange's opening message, which
 	// the Driver then Steps exactly as it Steps a Submitted one. It reports whether it opened one;

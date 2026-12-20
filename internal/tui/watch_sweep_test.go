@@ -623,6 +623,11 @@ func (r recEngine) ThinkingEffort() (domain.ThinkingEffort, domain.ThinkingEffor
 	return r.inner.ThinkingEffort()
 }
 
+func (r recEngine) ReasoningPaused() bool {
+	r.log.add(r.seam + ".ReasoningPaused")
+	return r.inner.ReasoningPaused()
+}
+
 func (r recEngine) Wake(ctx context.Context) (bool, error) {
 	r.log.add(r.seam + ".Wake")
 	return r.inner.Wake(ctx)

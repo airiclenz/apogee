@@ -4873,6 +4873,11 @@ func (m Model) footerLeftText() footerInput {
 	support := m.effortSupport()
 	if label, show := footerEffortLabel(override, profile, stripEscapes(support.Default), support.Supported); show {
 		effort = label
+		// A model that always reasons keeps its level: the engine asks for off there too, and gets
+		// a reasoning reply anyway.
+		if m.eng.ReasoningPaused() && !support.Mandatory {
+			effort = string(domain.EffortOff)
+		}
 	}
 	watching := ""
 	if m.watch.isActive {

@@ -1078,6 +1078,7 @@ func (inertEngine) RedoPreview() (undo.Step, bool)              { return undo.St
 func (inertEngine) RedoRevert(uint64) (undo.Report, error)      { return undo.Report{}, nil }
 func (inertEngine) UndoNote() string                            { return "" }
 func (inertEngine) SetEffortOverride(domain.ThinkingEffort)     {}
+func (inertEngine) ReasoningPaused() bool                       { return false }
 func (inertEngine) Wake(context.Context) (bool, error)          { return false, nil }
 func (inertEngine) TakeWorkflowNotes() (domain.UserInput, bool) { return domain.UserInput{}, false }
 func (inertEngine) WorkflowPrompts() []domain.WorkflowPrompt    { return nil }

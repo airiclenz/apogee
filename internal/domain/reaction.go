@@ -809,7 +809,7 @@ func handlerKey(class Class) string {
 }
 
 // Generation is the whole live shape of the engine at one moment: the Floor enable set, Bypass,
-// the user-origin observe and sync lists, the engine notice switch and the four ship-off keys. It
+// the user-origin observe and sync lists, the engine notice switch and the five ship-off keys. It
 // is the ONE value a live swap carries (ADR 0076 A8), replacing the three separate swap idioms —
 // each with its own setter and its own lock — that preceded it, so nothing downstream can read a
 // half-swapped state.
@@ -848,12 +848,16 @@ type Generation struct {
 	// ends with a note asking the model to write a small first file now rather than plan the whole
 	// solution first. Off by default; read through FirstWriteNudgeOn.
 	FirstWriteNudge bool
+	// ReasoningOffAfterStall is the `reasoning-off-after-stall` key: after a reply of reasoning only,
+	// the Agent's requests ask for reasoning off until its next file-changing tool call or the
+	// Exchange's end. Off by default; read through ReasoningOffAfterStallOn.
+	ReasoningOffAfterStall bool
 }
 
-// StableSystemMessageOn, GitToolsNeedRepoOn, EmptyRetryLadderOn and FirstWriteNudgeOn are the ONE
-// read of each ship-off key: the key && !Bypass. Each shapes what the model is sent, so Bypass —
+// StableSystemMessageOn, GitToolsNeedRepoOn, EmptyRetryLadderOn, FirstWriteNudgeOn and
+// ReasoningOffAfterStallOn are the ONE read of each ship-off key: the key && !Bypass. Each shapes what the model is sent, so Bypass —
 // the bare loop every model-facing behaviour is measured against (ADR 0006) — takes it away. That
-// is resolved here, per key, rather than by Reaction class: none of the four is a classed Reaction the
+// is resolved here, per key, rather than by Reaction class: none of the five is a classed Reaction the
 // dispatcher's Bypass gate would skip, so a reader that consulted the raw field would run the
 // behaviour under Bypass.
 
@@ -868,6 +872,10 @@ func (g Generation) EmptyRetryLadderOn() bool { return g.EmptyRetryLadder && !g.
 
 // FirstWriteNudgeOn reports whether requests carry the first-write note until the first file write.
 func (g Generation) FirstWriteNudgeOn() bool { return g.FirstWriteNudge && !g.Bypass }
+
+// ReasoningOffAfterStallOn reports whether a reply of reasoning only switches reasoning off for the
+// requests after it.
+func (g Generation) ReasoningOffAfterStallOn() bool { return g.ReasoningOffAfterStall && !g.Bypass }
 
 // ObserveRunner is the observe lane's door on the Driver-built Runner (apogee.ReactionRunner): the
 // four methods of it the Agent drives (Config.ObserveRunner).

@@ -147,7 +147,11 @@ func (m Model) runEffort(level domain.ThinkingEffort) (tea.Model, tea.Cmd) {
 	m.picker = picker{}
 	m.eng.SetEffortOverride(level)
 	override, profile := m.eng.ThinkingEffort()
-	m.transcript.addNote(effortResolutionNote(override, profile))
+	note := effortResolutionNote(override, profile)
+	if m.eng.ReasoningPaused() {
+		note += effortPausedSuffix
+	}
+	m.transcript.addNote(note)
 	return m, nil
 }
 
@@ -155,8 +159,13 @@ func (m Model) runEffort(level domain.ThinkingEffort) (tea.Model, tea.Cmd) {
 // The rendered note (pure)
 // ----------------------------------------------------------------------------
 
+// effortPausedSuffix ends the /effort note while the engine holds reasoning off after a stall
+// (Engine.ReasoningPaused): the level just stated is kept, but the next request does not carry it.
+const effortPausedSuffix = " — applies after the next file change or the end of this exchange: " +
+	"after a reply of reasoning only, apogee asks for reasoning off until then"
+
 // effortResolutionNote renders the line every /effort form ends on: the effort the next request will
-// actually carry, then the two layers it was resolved from. Both layers are shown even when only one
+// carry (unless a stall holds reasoning off, which effortPausedSuffix adds), then the two layers it was resolved from. Both layers are shown even when only one
 // says anything, because the same level means something different depending on WHERE it sits — an
 // override survives a model switch, a profile setting is replaced by one — and a single number could
 // not tell the human which of those they are looking at.
@@ -165,7 +174,7 @@ func effortResolutionNote(override, profile domain.ThinkingEffort) string {
 		effortEffectiveLabel(override, profile), effortLayerLabel(override), effortLayerLabel(profile))
 }
 
-// effortEffectiveLabel names the effort the next request carries: the override when there is one,
+// effortEffectiveLabel names the effort the two layers resolve to: the override when there is one,
 // the profile's setting otherwise, and — when neither layer says anything — the plain fact that
 // nothing is put on the wire at all and the model's own template decides (ADR 0050's wire anchor).
 func effortEffectiveLabel(override, profile domain.ThinkingEffort) string {

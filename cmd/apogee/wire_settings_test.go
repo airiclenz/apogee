@@ -615,7 +615,7 @@ func TestBuiltInAllowRulesRowReinstallsTheSet(t *testing.T) {
 	}
 }
 
-// shipOffSettingKeys names the four ship-off keys' Options and Generation fields for the tests
+// shipOffSettingKeys names the five ship-off keys' Options and Generation fields for the tests
 // that carry them from the file and the settings rows to the engine seam.
 var shipOffSettingKeys = []struct {
 	key    string
@@ -656,6 +656,14 @@ var shipOffSettingKeys = []struct {
 		setGen: func(g *apogee.Generation, on bool) { g.FirstWriteNudge = on },
 		getGen: func(g apogee.Generation) bool { return g.FirstWriteNudge },
 		getCfg: func(c apogee.Config) bool { return c.FirstWriteNudge },
+	},
+	{
+		key:    "reasoning-off-after-stall",
+		setOpt: func(o *config.Options, on bool) { o.ReasoningOffAfterStall = on },
+		getOpt: func(o config.Options) bool { return o.ReasoningOffAfterStall },
+		setGen: func(g *apogee.Generation, on bool) { g.ReasoningOffAfterStall = on },
+		getGen: func(g apogee.Generation) bool { return g.ReasoningOffAfterStall },
+		getCfg: func(c apogee.Config) bool { return c.ReasoningOffAfterStall },
 	},
 }
 

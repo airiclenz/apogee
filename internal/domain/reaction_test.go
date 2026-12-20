@@ -1402,6 +1402,11 @@ func TestGenerationShipOffKeyAccessorsResolveBypass(t *testing.T) {
 			set:  func(g *Generation) { g.FirstWriteNudge = true },
 			read: Generation.FirstWriteNudgeOn,
 		},
+		{
+			name: "reasoning-off-after-stall",
+			set:  func(g *Generation) { g.ReasoningOffAfterStall = true },
+			read: Generation.ReasoningOffAfterStallOn,
+		},
 	}
 	for _, key := range keys {
 		t.Run(key.name, func(t *testing.T) {

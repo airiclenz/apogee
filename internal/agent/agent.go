@@ -2118,12 +2118,13 @@ func (a *Agent) installGeneration(gen domain.Generation) {
 	a.gen.GitToolsNeedRepo = gen.GitToolsNeedRepo
 	a.gen.EmptyRetryLadder = gen.EmptyRetryLadder
 	a.gen.FirstWriteNudge = gen.FirstWriteNudge
+	a.gen.ReasoningOffAfterStall = gen.ReasoningOffAfterStall
 }
 
 // Generation reports the live Generation this Agent is running — the Floor enable set, Bypass,
-// the notice switch, the four ship-off keys and the sync lane as SetReactions last installed them,
+// the notice switch, the five ship-off keys and the sync lane as SetReactions last installed them,
 // and the observe lane as the Runner was last handed it, seeded at construction from cfg.Floor,
-// cfg.Bypass, cfg.ContextFillNotice, the four ship-off keys' cfg fields, cfg.Observe and the
+// cfg.Bypass, cfg.ContextFillNotice, the five ship-off keys' cfg fields, cfg.Observe and the
 // construction seed's cfg.Sync, scoped to the workspace
 // (Config.Reactions is the OTHER route and is not folded in here).
 //
@@ -2184,6 +2185,15 @@ func (a *Agent) firstWriteNudge() bool {
 	a.genMu.RLock()
 	defer a.genMu.RUnlock()
 	return a.gen.FirstWriteNudgeOn()
+}
+
+// reasoningOffAfterStall reports the live `reasoning-off-after-stall` accessor under the lock
+// (Generation.ReasoningOffAfterStallOn: the key, and Bypass off), so a SetReactions that moves the
+// key or Bypass reaches the next request.
+func (a *Agent) reasoningOffAfterStall() bool {
+	a.genMu.RLock()
+	defer a.genMu.RUnlock()
+	return a.gen.ReasoningOffAfterStallOn()
 }
 
 // bypassEnabled reports the live Bypass flag under the lock, so the worker goroutine's per-hook

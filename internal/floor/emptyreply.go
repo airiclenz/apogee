@@ -139,8 +139,8 @@ func offersTool(menu []domain.ToolDef, name string) bool {
 // HasFileMutatingCall reports whether any assistant message in conv issued a file-mutating call
 // (isFileMutatingTool). conv is anything that ranges over messages: a domain.ConversationView, as
 // EmptyRetryLine reads, or the Agent's own *domain.Conversation, which internal/agent seeds and sets
-// its first-write latch from (FirstWriteNote) — the agent's one seam onto the write predicate, so it
-// never calls IsFileMutatingTool itself.
+// its first-write latch from (FirstWriteNote). With HasIntactFileMutatingCall it is the agent's seam
+// onto the write predicate, so the agent never calls IsFileMutatingTool itself.
 func HasFileMutatingCall(conv interface {
 	Range(fn func(i int, m domain.Message) bool)
 }) bool {
@@ -153,6 +153,16 @@ func HasFileMutatingCall(conv interface {
 		return !found
 	})
 	return found
+}
+
+// HasIntactFileMutatingCall reports whether calls hold a file-mutating call (isFileMutatingTool)
+// whose arguments decoded. It is the one reply's counterpart of HasFileMutatingCall, for a reader
+// that needs a write the model got out whole: a call cut off mid-arguments is marked Malformed and
+// never runs, so it wrote nothing. Whether an intact call then succeeds is not asked.
+func HasIntactFileMutatingCall(calls []domain.ToolCall) bool {
+	return slices.ContainsFunc(calls, func(call domain.ToolCall) bool {
+		return call.Malformed == nil && isFileMutatingTool(call.Tool)
+	})
 }
 
 // isEmptyResponse reports whether the model returned nothing actionable — no tool calls and no

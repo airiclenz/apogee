@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -363,6 +364,9 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 	// and a result for every call it issued stay, a delegation's included (ADR 0088 D1, D2).
 	a.conv.Append(assistantMessage(resp, calls))
 	a.latchFirstWrite()
+	if floor.HasIntactFileMutatingCall(calls) {
+		a.turns.reasoningStalled.Store(false) // the model is writing again, so the user's effort returns
+	}
 	if a.dispatchTools(ctx, turn, calls) == dispatchSettled {
 		return a.turns.end(ctx, t, endSettled), nil
 	}
@@ -637,7 +641,9 @@ func (a *Agent) holdOffRestream(ctx context.Context, n int) bool {
 //     the call. A retry the cascade asked for and the loop honoured goes first. What the discarded
 //     reply's pass queued for the next request goes with it (turnLifecycle.dropQueuedSince).
 //
-// Both are engine behaviour, so they hold under Bypass. The re-sent reply then takes the ordinary
+// Both are engine behaviour, so they hold under Bypass. What Bypass takes away is the key
+// `reasoning-off-after-stall`, under which the re-send of the first shape, like every request after a
+// reply of reasoning only, asks for reasoning off (ReasoningPaused). The re-sent reply then takes the ordinary
 // path — a second cut-off faults through reviewedOutcome, naming the cap it hit again.
 func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Response, turnOutcome, string) {
 	// The Turn's identity and its request, aliased for readability — everything below reads them
@@ -646,6 +652,7 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 	// (consultFallback).
 	turn, req := t.turn, t.req
 	for attempt := 0; ; {
+		isPaused := a.ReasoningPaused() // read before the send: what this attempt asks for
 		reply := a.streamResponse(ctx, turn, req)
 		if ctx.Err() != nil {
 			return nil, turnCancelled, "" // a cancel masquerades as a stream error; ctx wins
@@ -665,6 +672,14 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 				if a.rehomePending() {
 					return nil, turnSwitched, ""
 				}
+				continue
+			}
+			if isPaused && a.refusedReasoningOff(reply) {
+				// The server will not take the off rung — a model whose reasoning is mandatory, say —
+				// so this request goes out once more at the user's effort, as it would have without
+				// the key. Dropping the latch first is what bounds this: only a further stall sets it.
+				a.turns.reasoningStalled.Store(false)
+				a.cfg.Events.Emit(domain.StreamResetEvent{EventBase: a.base(turn)})
 				continue
 			}
 			if reply.retryable && t.restreamsSpent < a.restreamBudget() {
@@ -725,6 +740,7 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 		}
 
 		if !t.capRetrySpent && isCappedReasoningOnly(resp) {
+			a.turns.reasoningStalled.Store(true)
 			a.spendCapRetry(t)
 			continue
 		}
@@ -743,6 +759,11 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 			Resp:      resp,
 			Retryable: attempt < maxPostResponseRetries,
 		})
+		// Judged on the response as the cascade left it, so a call a guard salvaged out of the reply is
+		// no stall, and before any retry is decided, so the retry is already sent with reasoning off.
+		if isReasoningStall(resp) {
+			a.turns.reasoningStalled.Store(true)
+		}
 		// A post-response reaction that faulted (a panic is recovered into an ErrorEvent and the
 		// cascade goes on; only a returned error reaches here) asks for nothing: the model did
 		// reply, so proceed with the response as reviewed so far rather than abandon.
@@ -1104,6 +1125,29 @@ func isCappedReasoningOnly(resp *domain.Response) bool {
 	}
 	_, reasoned := resp.Thinking()
 	return reasoned
+}
+
+// isReasoningStall reports whether a reply is a stall: reasoning, but no visible text and no tool
+// call, whatever it ended on. Reasoning is the readable channel or the opaque blocks, because some
+// Claude models return their thinking as signed blocks with an empty text.
+func isReasoningStall(resp *domain.Response) bool {
+	if len(resp.ToolCalls()) > 0 || strings.TrimSpace(resp.Text()) != "" {
+		return false
+	}
+	_, isReadable := resp.Thinking()
+	_, blocks := resp.ThinkingBlocks()
+	return isReadable || len(blocks) > 0
+}
+
+// refusedReasoningOff reports whether a failed reply may be a server refusing the off rung a stall
+// asked for: a 4xx that is no transient class and no overflow (the caller has routed that one), on a
+// request the user's own effort would have worded differently. The title call drops its own off rung
+// on a refusal too (cmd/apogee, respondDroppingThinkingOff), but then states no effort at all. Any other 4xx costs one more request
+// and then fails as it would have.
+func (a *Agent) refusedReasoningOff(reply completion) bool {
+	isClientError := reply.fault.Code >= http.StatusBadRequest && reply.fault.Code < http.StatusInternalServerError
+	return isClientError && reply.fault.Code != http.StatusTooManyRequests &&
+		!reply.retryable && a.resolvedEffort() != domain.EffortOff
 }
 
 // isCappedBeforeAnswer reports whether a reply was cut off at the output cap (FinishLength) having

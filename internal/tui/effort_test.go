@@ -139,6 +139,66 @@ func TestFooterShowsTheEffortSegmentOnlyWhenDialled(t *testing.T) {
 	}
 }
 
+// While the engine holds reasoning off after a stall the footer says `off`, not the user's level, and
+// goes back to that level once the engine lets go. A model that always reasons keeps its level: it
+// reasons whatever the engine asks for. A model with no dial still shows no word.
+func TestFooterShowsOffWhileReasoningIsPaused(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		support  domain.EffortSupport
+		wantRun  string // the footer's run while paused
+		wantThen string // and once the pause is over
+	}{
+		{name: "a model with an off switch", support: domain.EffortSupport{Supported: true, Dialect: domain.EffortDialectKwargs},
+			wantRun: "test-model ✦ off ✦ ", wantThen: "test-model ✦ high ✦ "},
+		{name: "a model that always reasons", support: domain.EffortSupport{Supported: true, Dialect: domain.EffortDialectReasoning, Mandatory: true},
+			wantRun: "test-model ✦ high ✦ ", wantThen: "test-model ✦ high ✦ "},
+		{name: "a model with no dial",
+			wantRun: "test-model ✦ " + filepath.FromSlash("/ws/proj"), wantThen: "test-model ✦ " + filepath.FromSlash("/ws/proj")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := testOpts
+			opts.Workspace = "/ws/proj"
+			serverSeams(&opts).beat = (&fakeHeartbeat{}).beat
+			eng := &fakeEngine{effortProfile: domain.EffortHigh, isReasoningPaused: true}
+			m := newTestModelEng(t, eng, opts)
+			beat := upBeat("test-model", 32768)
+			beat.EffortSupport = tt.support
+			m = foldBeatMsg(t, m, beat)
+
+			if footer := ansiPattern.ReplaceAllString(m.footerContent(120), ""); !strings.Contains(footer, tt.wantRun) {
+				t.Errorf("paused footer = %q, want the run %q", footer, tt.wantRun)
+			}
+			eng.mu.Lock()
+			eng.isReasoningPaused = false
+			eng.mu.Unlock()
+			if footer := ansiPattern.ReplaceAllString(m.footerContent(120), ""); !strings.Contains(footer, tt.wantThen) {
+				t.Errorf("footer after the pause = %q, want the run %q", footer, tt.wantThen)
+			}
+		})
+	}
+}
+
+// A level picked while the engine holds reasoning off is kept, and the note says it applies later
+// rather than claiming the next request carries it.
+func TestEffortNoteSaysReasoningIsPaused(t *testing.T) {
+	t.Parallel()
+
+	eng := &fakeEngine{effortProfile: domain.EffortLow, isReasoningPaused: true}
+	m := step(t, openEffortPicker(t, eng, dialledEffort()), keyEnter())
+
+	if got := eng.effortsSet(); len(got) != 1 {
+		t.Errorf("SetEffortOverride calls = %v, want the picked level", got)
+	}
+	if got := lastNote(m); !strings.HasPrefix(got, "thinking effort: ") || !strings.HasSuffix(got, effortPausedSuffix) {
+		t.Errorf("note = %q, want the resolution ending in %q", got, effortPausedSuffix)
+	}
+}
+
 // /effort on a dialled model opens the popup and returns: the pane is laid out by Update's tail
 // (doc.go, "an arm mutates").
 func TestEffortPickerIsSettledByTheTail(t *testing.T) {

@@ -2245,7 +2245,9 @@ where the session is pointed. It states the level the NEXT request will actually
 session override ▸ profile `thinking.effort:` ▸ the level the server reported as its own default ▸
 the word `auto` when a supported dial has no default anyone can name (ADR 0060). It is present
 exactly when `/effort` is: a model whose server advertises no dial contributes no word, and the
-segment leaves with its separator like any other the run does not name.
+segment leaves with its separator like any other the run does not name. While the engine holds
+reasoning off after a stall (`reasoning-off-after-stall`) the word is `off`, whatever the layers say,
+except on a model whose server reports its reasoning as mandatory, which keeps its level.
 
 **The mode marker's symbol.** The mode is stated as a glyph and its word, one rung per shape:
 `⊞ plan`, `◐ ask before`, `✔ allow edits`, `⏵⏵ auto`. The glyph is rendered in the SAME styled run

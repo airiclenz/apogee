@@ -1175,15 +1175,16 @@ type fileConfig struct {
 	// auto-compact's reason, and — unlike the Floor — taken away by Bypass with the rest of the
 	// advise class.
 	ContextFillNotice *bool `yaml:"context-fill-notice"`
-	// StableSystemMessage, GitToolsNeedRepo, EmptyRetryLadder and FirstWriteNudge gate the four
-	// ship-off keys: model-facing behaviour above the Floor, so — context-fill-notice's shape
+	// StableSystemMessage, GitToolsNeedRepo, EmptyRetryLadder, FirstWriteNudge and
+	// ReasoningOffAfterStall gate the five ship-off keys: model-facing behaviour above the Floor, so — context-fill-notice's shape
 	// — absent ⇒ OFF, and only an explicit `true` switches one on. File-only (no flag/env),
 	// pointers for auto-compact's reason, and taken away by Bypass at the engine's per-key
 	// accessor.
-	StableSystemMessage *bool `yaml:"stable-system-message"`
-	GitToolsNeedRepo    *bool `yaml:"git-tools-need-repo"`
-	EmptyRetryLadder    *bool `yaml:"empty-retry-ladder"`
-	FirstWriteNudge     *bool `yaml:"first-write-nudge"`
+	StableSystemMessage    *bool `yaml:"stable-system-message"`
+	GitToolsNeedRepo       *bool `yaml:"git-tools-need-repo"`
+	EmptyRetryLadder       *bool `yaml:"empty-retry-ladder"`
+	FirstWriteNudge        *bool `yaml:"first-write-nudge"`
+	ReasoningOffAfterStall *bool `yaml:"reasoning-off-after-stall"`
 	// DelegateMaxSteps bounds a CHILD agent's one Exchange, in Turns: the engine ends the
 	// delegation when it reaches this many Turns and hands the parent what the child has.
 	// File-only (no flag/env), like auto-compact above it, and a POINTER for auto-compact's

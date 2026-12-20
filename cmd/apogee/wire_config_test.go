@@ -47,11 +47,12 @@ func projectionOptions(t *testing.T) config.Options {
 		ToolUseEnforcer:      true,
 		ToolLoopBreaker:      true,
 		ContextFillNotice:    true,
-		// The four ship-off keys on, off their default, so a projection that dropped one fails.
-		StableSystemMessage: true,
-		GitToolsNeedRepo:    true,
-		EmptyRetryLadder:    true,
-		FirstWriteNudge:     true,
+		// The five ship-off keys on, off their default, so a projection that dropped one fails.
+		StableSystemMessage:    true,
+		GitToolsNeedRepo:       true,
+		EmptyRetryLadder:       true,
+		FirstWriteNudge:        true,
+		ReasoningOffAfterStall: true,
 		Servers: []config.ServerEntry{
 			{Name: "box", Endpoint: "http://box.example/v1", APIKeyEnv: "BOX_KEY"},
 		},
@@ -178,10 +179,11 @@ func assertCarriesProjection(t *testing.T, got, want apogee.Config) {
 		t.Errorf("Config.ContextFillNotice = %v, want %v", got.ContextFillNotice, want.ContextFillNotice)
 	}
 	if got.StableSystemMessage != want.StableSystemMessage || got.GitToolsNeedRepo != want.GitToolsNeedRepo ||
-		got.EmptyRetryLadder != want.EmptyRetryLadder || got.FirstWriteNudge != want.FirstWriteNudge {
-		t.Errorf("Config ship-off keys = (%v, %v, %v, %v), want (%v, %v, %v, %v)",
-			got.StableSystemMessage, got.GitToolsNeedRepo, got.EmptyRetryLadder, got.FirstWriteNudge,
-			want.StableSystemMessage, want.GitToolsNeedRepo, want.EmptyRetryLadder, want.FirstWriteNudge)
+		got.EmptyRetryLadder != want.EmptyRetryLadder || got.FirstWriteNudge != want.FirstWriteNudge ||
+		got.ReasoningOffAfterStall != want.ReasoningOffAfterStall {
+		t.Errorf("Config ship-off keys = (%v, %v, %v, %v, %v), want (%v, %v, %v, %v, %v)",
+			got.StableSystemMessage, got.GitToolsNeedRepo, got.EmptyRetryLadder, got.FirstWriteNudge, got.ReasoningOffAfterStall,
+			want.StableSystemMessage, want.GitToolsNeedRepo, want.EmptyRetryLadder, want.FirstWriteNudge, want.ReasoningOffAfterStall)
 	}
 }
 

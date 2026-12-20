@@ -743,7 +743,7 @@ tool-call-salvage: true
 # Set this to true to try it on your own work.
 context-fill-notice: false
 
-# Four more switches that change what the model is sent, and so — context-fill-notice's reason —
+# Five more switches that change what the model is sent, and so — context-fill-notice's reason —
 # start off until a bench run shows a model does better with them; Bypass turns each one off.
 #
 # Keep the system message the same, byte for byte, for the whole session. The task list and the
@@ -766,6 +766,14 @@ empty-retry-ladder: false
 # a skeleton of the main part is enough — and build on it step by step, rather than plan the whole
 # solution first. The note is gone once a file has been written.
 first-write-nudge: false
+
+# Switch reasoning off after a stall. When a reply is reasoning only — no text, no tool call —
+# apogee asks again at the same thinking effort, so the model can start the same long plan again;
+# with this on, the requests after it ask for reasoning off until the model's next call to a
+# file-changing tool, or until the exchange ends, and your own effort setting then applies again.
+# It works on `wire: anthropic` servers and where the effort dialect is detected as, or set to,
+# `kwargs` or `reasoning` (`effort-dialect:` on the server's entry); elsewhere it does nothing.
+reasoning-off-after-stall: false
 
 # =============================================================================
 # How far a delegated sub-agent may run. A sub-agent works its task in one exchange of its own, and

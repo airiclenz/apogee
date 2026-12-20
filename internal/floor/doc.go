@@ -29,7 +29,8 @@
 // FileMutatingToolNames), the seam the cross-package coverage test in internal/agent reads them
 // through so this package can keep its no-internal/tools rule above; the engine's own question
 // "has this conversation made a file-mutating call" goes through emptyreply.go's
-// HasFileMutatingCall instead.
+// HasFileMutatingCall instead, and "did this reply make an intact one" through its
+// HasIntactFileMutatingCall.
 // conversation.go is the read-only history scans a guard asks its question with: the path a call
 // targets, how many assistant messages there are, whether the model wrote recently, narrated last,
 // ever used a tool at all, or is making progress. readerror.go answers whether a committed result

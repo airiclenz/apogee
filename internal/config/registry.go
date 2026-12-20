@@ -799,6 +799,15 @@ var KeyRegistry = bindRows([]Key{
 			func(fc fileConfig) *bool { return fc.FirstWriteNudge }),
 	},
 	{
+		Path: "reasoning-off-after-stall", Kind: KindBool, Default: "false",
+		Editable: true,
+		Desc: "After a reply of reasoning only (no text, no tool call), ask for reasoning off " +
+			"until the next file-changing tool call or the end of the exchange, where the server " +
+			"can switch it off. Not a Floor guard: off until bench evidence turns it on.",
+		field: boolField(func(o *Options) *bool { return &o.ReasoningOffAfterStall },
+			func(fc fileConfig) *bool { return fc.ReasoningOffAfterStall }),
+	},
+	{
 		Path: "delegate-max-steps", Kind: KindInt, Default: strconv.Itoa(defaultDelegateMaxSteps),
 		Editable: true,
 		Validate: validateDelegateMaxSteps,

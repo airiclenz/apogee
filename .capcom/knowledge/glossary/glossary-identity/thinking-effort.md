@@ -29,7 +29,10 @@ model's effort never drops its parsing
 A session can overlay the resolved profile with the **`/effort` override** — the human's "keep it
 brief" intent, which rides above whatever profile each model switch resolves, is never persisted,
 and is dropped only when a switch binds a model whose reported levels exclude it. Effort is
-**configuration, not a Reaction** — it holds under Bypass. The deliberate contrast is the
+**configuration, not a Reaction** — it holds under Bypass. One engine rule can stand over it for a
+while: under `reasoning-off-after-stall` (off by default, taken away by Bypass) a reply of reasoning
+only — a **stall** — makes the Agent's requests ask for `off` until its next file-changing tool call
+or the Exchange's end, without touching either layer (`adr-0050-amend-1220`). The deliberate contrast is the
 Thinking channel: the channel says what the reasoning stream *is* and how
 apogee parses it; effort says how much of it to ask for. See
 ADR 0050 and

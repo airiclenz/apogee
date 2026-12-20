@@ -16,7 +16,7 @@ import (
 // multi-Turn tool exchange, and an assistant message's signed reasoning blocks under the replay
 // rule — replayedThinking, and a user message's images under the vision rule — projectedImages),
 // the tool menu, the sampling a pre-request hook shaped, and the resolved Thinking effort
-// (resolvedEffort — override ▸ profile ▸ nothing) in the wire dialect the bound SERVER reads it in
+// (requestEffort — override ▸ profile ▸ nothing, or off while a stall holds) in the wire dialect the bound SERVER reads it in
 // (a.effortDialect, committed by Rebind — ADR 0060), and whether the call yields a loading
 // server's wait to the seat's fallback resolver (yieldsLoadingWait); the provider wire has no
 // carrier for SetExtra fields yet (response_format is a Phase-4 concern).
@@ -65,7 +65,7 @@ func (a *Agent) toProviderRequest(req *domain.Request) provider.Request {
 		Messages:       messages,
 		Tools:          tools,
 		Sampling:       toProviderSampling(st.Sampling),
-		ThinkingEffort: toProviderEffort(a.resolvedEffort()),
+		ThinkingEffort: toProviderEffort(a.requestEffort()),
 		EffortDialect:  a.effortDialect,
 		// Per call, so a seat that moved onto an entry with or without a `fallback:` list answers
 		// for the entry it is on now (yieldsLoadingWait).
@@ -139,7 +139,8 @@ func (a *Agent) replayedThinking(m domain.Message, model string) []json.RawMessa
 	return stored.Blocks
 }
 
-// resolvedEffort resolves the Thinking effort THIS request asks for, in the one order ADR 0050
+// resolvedEffort resolves the Thinking effort the USER asks for (requestEffort is what a request
+// carries, which a stall can hold at off), in the one order ADR 0050
 // fixes: the session override (SetEffortOverride) when a user stated one, else the bound model's
 // profile, else nothing at all. The last rung is the wire anchor — no override and no profile
 // entry means no effort key is emitted, so an out-of-the-box request stays byte-identical to the
@@ -151,6 +152,34 @@ func (a *Agent) resolvedEffort() domain.ThinkingEffort {
 		return override
 	}
 	return a.cfg.Profile.Thinking.Effort
+}
+
+// requestEffort is the Thinking effort the next request carries: the user's (resolvedEffort), except
+// that it is off while a stall holds (ReasoningPaused — ADR 0050, amendment 2026-12-20). The override
+// is read per request and stored nowhere, so the user's setting is never touched and applies again
+// on the first request after the stall ends.
+func (a *Agent) requestEffort() domain.ThinkingEffort {
+	if a.ReasoningPaused() {
+		return domain.EffortOff
+	}
+	return a.resolvedEffort()
+}
+
+// ReasoningPaused reports whether this Agent's requests ask for reasoning off because a reply of the
+// open Exchange was reasoning only: the stall latch is set (turnLifecycle.reasoningStalled),
+// `reasoning-off-after-stall` is on and Bypass off, and the bound server reads the off rung as no
+// reasoning (offMeansOff). The user's effort stands untouched beside it (ThinkingEffort), so a
+// Driver showing the effort in force asks both.
+//
+// It is safe to call from another goroutine while a Step runs: the latch is atomic, and the two
+// locks are taken one after the other, never nested.
+func (a *Agent) ReasoningPaused() bool {
+	if !a.turns.stalled() || !a.reasoningOffAfterStall() {
+		return false
+	}
+	a.bindMu.RLock()
+	defer a.bindMu.RUnlock()
+	return a.offMeansOff()
 }
 
 // toProviderEffort maps the domain effort onto the provider's own vocabulary at this translation

@@ -122,6 +122,17 @@ type turnLifecycle struct {
 	// whenever no Exchange is open.
 	heldAdvice []advice
 
+	// reasoningStalled is the stall latch of `reasoning-off-after-stall`: set when a reply of the
+	// open Exchange was reasoning only (isReasoningStall), cleared by this Agent's next intact
+	// file-mutating call (at the commit in step), by a server that refuses the off rung
+	// (refusedReasoningOff) and by the Exchange's end (closeExchange). While it is set, requests ask
+	// for reasoning off where the key, Bypass and the server allow it (Agent.ReasoningPaused); the
+	// latch itself follows the replies whatever the key says, so a key switched on mid-Exchange
+	// applies at once. A cancelled Turn leaves it, since its Exchange stays open. Atomic because a
+	// Driver reads it from its own goroutine while a Turn runs. Never serialized: a session restored
+	// mid-Exchange starts at the user's effort.
+	reasoningStalled atomic.Bool
+
 	// recipeOpening marks an open Exchange whose opening user message carries a recipe launch's
 	// result lines (carryRecipeResult, set by launchRecipe once the workflow ran). It is what lets
 	// settle keep a cancelled launch that committed no tool result: the opening holds the user's
@@ -388,6 +399,7 @@ func (l *turnLifecycle) end(ctx context.Context, t *turnRun, how turnEnd) domain
 func (l *turnLifecycle) closeExchange(ctx context.Context) {
 	l.inExchange = false
 	l.recipeOpening = false
+	l.reasoningStalled.Store(false)
 	l.conv.ClearDeferred()
 	l.heldAdvice = nil // advice about this Exchange's response never rides into another's request
 	// And the one thing an Exchange's END means outside this type: the undo journal's closing
@@ -608,6 +620,10 @@ func (l *turnLifecycle) capped() (release func()) {
 // tool menu, the request builder, the reply-salvage and step()'s exits share.
 func (l *turnLifecycle) wrappingUp() bool { return l.wrapUp }
 
+// stalled reports whether the open Exchange's stall latch is set (reasoningStalled). A nil lifecycle
+// answers false: the wire projection reads it, and it runs on a bare Agent literal too.
+func (l *turnLifecycle) stalled() bool { return l != nil && l.reasoningStalled.Load() }
+
 // noteFault records the text of a loop-level fault as the reason the Exchange it ends was
 // ABANDONED (lastFault) — read back by fault for the parent of a faulted delegation, and by
 // Agent.LastFault for a Driver.
@@ -720,6 +736,7 @@ func (l *turnLifecycle) restore(s turnSnapshot) {
 	l.exchangeStart = s.exchangeStart
 	l.pendingInput = s.pendingInput
 	l.heldAdvice = nil // it was about the conversation the snapshot replaces
+	l.reasoningStalled.Store(false)
 	l.resetFoldLatches()
 	l.rearmFill()
 }

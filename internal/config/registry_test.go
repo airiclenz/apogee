@@ -693,7 +693,7 @@ func TestContextFillNoticeRowIsABoolDefaultingOff(t *testing.T) {
 	}
 }
 
-// The four ship-off keys' rows are editable bools that default OFF and say they are not Floor
+// The five ship-off keys' rows are editable bools that default OFF and say they are not Floor
 // guards, the context-fill notice row's terms; each reads back what this session resolved.
 func TestRegistryShipOffKeyRowsAreBoolsDefaultingOff(t *testing.T) {
 	t.Parallel()
@@ -706,6 +706,7 @@ func TestRegistryShipOffKeyRowsAreBoolsDefaultingOff(t *testing.T) {
 		{key: "git-tools-need-repo", on: Options{GitToolsNeedRepo: true}},
 		{key: "empty-retry-ladder", on: Options{EmptyRetryLadder: true}},
 		{key: "first-write-nudge", on: Options{FirstWriteNudge: true}},
+		{key: "reasoning-off-after-stall", on: Options{ReasoningOffAfterStall: true}},
 	}
 	for _, r := range rows {
 		row, ok := LookupKey(r.key)
@@ -1156,9 +1157,10 @@ func TestRegistrySetIsTheInverseOfRead(t *testing.T) {
 		"read-cache": "ReadCache", "context-fill-notice": "ContextFillNotice",
 		"stable-system-message": "StableSystemMessage",
 		"git-tools-need-repo":   "GitToolsNeedRepo", "empty-retry-ladder": "EmptyRetryLadder",
-		"first-write-nudge":   "FirstWriteNudge",
-		"builtin-allow-rules": "BuiltInAllowRules",
-		"delegate-max-steps":  "DelegateMaxSteps", "delegate-fanout-rounds": "DelegateFanOutRounds",
+		"first-write-nudge":         "FirstWriteNudge",
+		"reasoning-off-after-stall": "ReasoningOffAfterStall",
+		"builtin-allow-rules":       "BuiltInAllowRules",
+		"delegate-max-steps":        "DelegateMaxSteps", "delegate-fanout-rounds": "DelegateFanOutRounds",
 		"delegate-max-depth": "DelegateMaxDepth", "delegate-max-tokens": "DelegateMaxTokens",
 		"delegate-timeout": "DelegateTimeout", "stream-idle-timeout": "StreamIdleTimeout",
 		"re-stream-budget": "RestreamBudget", "undo-snapshots": "UndoSnapshots",

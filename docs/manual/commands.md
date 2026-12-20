@@ -1003,9 +1003,9 @@ like any other boolean and applied to the running session: `tool-call-repair`, `
 `tool-loop-breaker`, `empty-response-recovery`, `tool-use-enforcer`, `read-cache` and
 `tool-result-cap`. The [`context-fill-notice`](configuration.md#context-fill-notice) row beside
 them is the same kind of row — `on`/`off`, applied to the running session the moment you commit it
-— but it is not a Floor guard and starts `off`. So do the four
+— but it is not a Floor guard and starts `off`. So do the five
 [ship-off keys](configuration.md#the-ship-off-keys) after it: `stable-system-message`,
-`git-tools-need-repo`, `empty-retry-ladder` and `first-write-nudge`.
+`git-tools-need-repo`, `empty-retry-ladder`, `first-write-nudge` and `reasoning-off-after-stall`.
 
 **Allow rules have a section of their own.** Below `Model profiles` comes `Allow rules`, one row per
 [Allow rule](configuration.md#commands-that-run-without-asking--allow) the session knows — the rules

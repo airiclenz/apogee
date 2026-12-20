@@ -1760,12 +1760,13 @@ func (a *Agent) newChildAgentOn(seat delegationSeat, spawnCallID, runID, task, n
 	//                              the same floor the parent is running (ADR 0071) —
 	childCfg.ContextFillNotice = gen.ContextFillNotice // and its context-fill notice switch, so a
 	//                                                    child inherits the notice (ADR 0077 D1) —
-	childCfg.StableSystemMessage = gen.StableSystemMessage     // and the four ship-off keys, so a
-	childCfg.GitToolsNeedRepo = gen.GitToolsNeedRepo           // child runs the switches
-	childCfg.EmptyRetryLadder = gen.EmptyRetryLadder           // the parent runs
-	childCfg.FirstWriteNudge = gen.FirstWriteNudge             // at spawn —
-	childCfg.Context.CompactionEnabled = a.compactionEnabled() // and the auto-Compaction and Pruning gates,
-	childCfg.Context.PruneToolResults = a.pruneEnabled()       // which the settings surface may have swapped
+	childCfg.StableSystemMessage = gen.StableSystemMessage       // and the five ship-off keys, so a
+	childCfg.GitToolsNeedRepo = gen.GitToolsNeedRepo             // child runs the switches
+	childCfg.EmptyRetryLadder = gen.EmptyRetryLadder             // the parent runs
+	childCfg.FirstWriteNudge = gen.FirstWriteNudge               // at spawn
+	childCfg.ReasoningOffAfterStall = gen.ReasoningOffAfterStall // —
+	childCfg.Context.CompactionEnabled = a.compactionEnabled()   // and the auto-Compaction and Pruning gates,
+	childCfg.Context.PruneToolResults = a.pruneEnabled()         // which the settings surface may have swapped
 	// The context-file NAMES are deliberately NOT re-read from the live list: the child copies the
 	// parent's context-file CONTENT verbatim below, because a sub-agent is not a session boundary.
 	childCfg.Tools = a.defaultSubAgentTools()

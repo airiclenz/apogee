@@ -772,7 +772,7 @@ func (c compactCompleter) request(msgs []domain.Message) provider.Request {
 	// No reasoning pass for the summarizer, wherever the "off" rung means off — this type's doc
 	// carries the incident and why the remaining dialects keep the session's resolved effort.
 	preq := c.a.toProviderRequest(req)
-	if c.offMeansOff() {
+	if c.a.offMeansOff() {
 		preq.ThinkingEffort = provider.EffortOff
 	}
 	// A fold waits out a server still loading its model even on an entry naming a `fallback:`
@@ -788,9 +788,12 @@ func (c compactCompleter) request(msgs []domain.Message) provider.Request {
 // model's no-effort shape) whatever the dialect, or an openai-wire server on the kwargs or
 // reasoning dialect. See compactCompleter for why the other dialects keep the session's resolved
 // effort.
-func (c compactCompleter) offMeansOff() bool {
-	if provider.WireFor(c.a.cfg.Wire) == provider.WireAnthropic {
+//
+// A stalled Agent's requests read it too (ReasoningPaused). It takes no lock: the worker goroutine
+// calls it bare, and a reader on another goroutine holds bindMu around it.
+func (a *Agent) offMeansOff() bool {
+	if provider.WireFor(a.cfg.Wire) == provider.WireAnthropic {
 		return true
 	}
-	return c.a.effortDialect == provider.EffortDialectKwargs || c.a.effortDialect == provider.EffortDialectReasoning
+	return a.effortDialect == provider.EffortDialectKwargs || a.effortDialect == provider.EffortDialectReasoning
 }

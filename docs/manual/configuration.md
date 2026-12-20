@@ -227,9 +227,10 @@ stable-system-message: false  # keep the system message byte-identical for the w
 git-tools-need-repo: false    # leave the git tools off the menu outside a git repository
 empty-retry-ladder: false     # the 2nd and 3rd empty-reply retries ask for the next step
 first-write-nudge: false      # until the first file write, ask for a small first file
+reasoning-off-after-stall: false  # after a reply of reasoning only, switch reasoning off for a while
 ```
 
-Four more switches change what the model is sent, and so, for the
+Five more switches change what the model is sent, and so, for the
 [context-fill notice](#context-fill-notice)'s reason, each ships **off** until a bench run shows a
 model does better with it on. None of them is a Floor guard, and `--bypass` turns each one off. Each
 is file-only (no flag, no environment variable) and has its own `/settings` row.
@@ -259,6 +260,32 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   already holds a write gets no note. A sub-agent's writes count only for that sub-agent, so a main
   agent that hands all its writing to sub-agents keeps getting the note. A sub-agent that has hit
   its step limit and is wrapping up gets only the wrap-up instruction, not this note.
+- **`reasoning-off-after-stall`** — a reasoning model sometimes spends a whole reply on reasoning and
+  ends it with no text and no tool call. apogee asks again, and by default at the same
+  [thinking effort](#how-hard-a-model-thinks--effort), so the model can start the same long plan
+  again. With this on, every request after such a reply asks for reasoning **off**, the retries
+  included, until the model next calls a file-changing tool such as `write_file`, or until the
+  exchange ends (or the server refuses such a request, see below). Your own effort setting is not changed and then applies again. A later reply of
+  reasoning only starts it again.
+  - The call counts even if it is refused or fails, but not if it was cut off before it was complete.
+    Files written through `terminal`, or by a sub-agent, do not count, so there reasoning stays off
+    until the exchange ends. A sub-agent has its own state.
+  - It works on a `wire: anthropic` server, and on a server where apogee **detected** that the effort
+    goes into `chat_template_kwargs` (llama.cpp, Splash) or OpenRouter's `reasoning` object. On any
+    other server nothing changes, and that includes one that tells apogee nothing about a dial, such
+    as a proxy that hides `/props`: name the shape with
+    [`effort-dialect:`](#how-hard-a-model-thinks--effort) on its `servers:` entry there. A model that
+    cannot switch reasoning off gains little or nothing; if the server refuses the request, apogee
+    sends it once more at your own effort and stays there until the next reply of reasoning only.
+  - While it holds, the footer shows `off` as the effort, except on a model whose server reports that
+    it always reasons. That is what apogee asks for, not what every model does: the Claude models
+    [without an off switch](#extra-fields-in-every-request--request-extra) still think a little. A
+    level picked with `/effort` applies once it ends. Effort keys you pin in
+    [`request-extra:`](#extra-fields-in-every-request--request-extra) are still merged over what
+    apogee sends.
+  - On a `wire: anthropic` server the model may keep answering without thinking after the change
+    back, until your next message. If you use Anthropic's prompt cache through `request-extra:`, each
+    change also makes the server re-read the conversation once.
 
 Separately from all of this, every write tool appends its own in-process syntax verdict to the
 success result it hands the model: always on, not configurable, and neither a Floor guard nor a
@@ -2046,7 +2073,9 @@ ceiling deciding what to say — apogee re-sends the same request once, at the s
 because a thinking model's reasoning varies from pass to pass and the same request has been
 seen answering on a second pass; the streamed reasoning is discarded and the retry streams in
 its place. If that one retry is cut off too, the turn fails as above and the message adds the
-cap it was retried at. Because the retry relies on that variation, a server whose sampling you
+cap it was retried at. (With
+[`reasoning-off-after-stall`](#the-ship-off-keys) on, that retry asks for reasoning off; nothing else
+in it changes.) Because the retry relies on that variation, a server whose sampling you
 have pinned through `request-extra:` (a fixed seed with greedy decoding, say) reasons the same
 way twice and gains nothing from it: give such a server a larger `max-output-tokens:` instead.
 A reply cut off with nothing visible and no reasoning is never retried. The same re-send covers
@@ -2174,7 +2203,8 @@ model-profiles:
       effort: medium
 ```
 
-Leave the key out and **nothing at all** is sent, so the model's own default stands —
+Leave the key out and **nothing at all** is sent (except while
+[`reasoning-off-after-stall`](#the-ship-off-keys) asks for off), so the model's own default stands —
 which is exactly why you would set it: Qwen3.8's template reasons at its `xhigh` default
 unless told otherwise, which is a great deal of thinking for a one-line edit. `off` asks
 for no reasoning at all, except on the `wire: anthropic` models that cannot switch thinking
@@ -2192,7 +2222,8 @@ object that mixes shapes; Splash's keys (`thinks`, `efforts`, `default`) mean th
 kwargs, with that list and default — and `thinks: false` means no dial, whatever the chat
 template says; any other object, `{}` included, tells apogee nothing, and the chat template
 decides. When there
-is a dial, the effort the next request will carry shows in the status footer and
+is a dial, the effort the next request will carry shows in the status footer (`off` while
+[`reasoning-off-after-stall`](#the-ship-off-keys) holds it there) and
 `/effort` opens a **picker** of the levels this model reports; when there is none, the
 footer segment is gone and `/effort` is not offered in the command menu — type it anyway
 and it tells you the model reports no dial. Picking a level layers a **session override**

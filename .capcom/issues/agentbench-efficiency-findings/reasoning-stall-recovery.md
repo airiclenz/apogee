@@ -1,6 +1,6 @@
 ---
 title: After a reply of reasoning only, the next requests let the model fall into the same long plan again
-status: open
+status: active
 type: task
 priority: 1
 created: 2026-12-20T13:29:54Z
@@ -70,3 +70,7 @@ A model that never stalls sees no difference.
 - The profile's effort and the `/effort` override are unchanged afterwards.
 - The manual, the `CHANGELOG.md` and the decision record are updated.
 - A bench run against stock is filed in apogee-sim and named here, and the owner has decided whether the key ships on.
+
+## Log
+
+- 2026-12-20 Airic Lenz: Built behind the ship-off key reasoning-off-after-stall (default false); ADR 0050 and 0046 amended 2026-12-20. Every acceptance point but the bench run is met and tested. Open: (1) the bench run in apogee-sim and the owner's decision on the default. (2) Whether Splash honours chat_template_kwargs enable_thinking false: the replay used a top-level reasoning_effort none, and the server was not reachable from the Pi. Check this before the bench. (3) For the bench: a proxy that hides /props makes the key do nothing unless the servers: entry sets effort-dialect: kwargs. Check that the first request after a stall really carries the off rung.

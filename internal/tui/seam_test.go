@@ -125,9 +125,10 @@ type fakeEngine struct {
 
 	allowRules [][]domain.AllowRule // records SetAllowRules calls, in order
 
-	effortSet      []domain.ThinkingEffort // records SetEffortOverride calls (the /effort command)
-	effortOverride domain.ThinkingEffort   // the live session override ThinkingEffort reports as its first layer
-	effortProfile  domain.ThinkingEffort   // the bound profile's own effort — scripted, never moved from the TUI
+	effortSet         []domain.ThinkingEffort // records SetEffortOverride calls (the /effort command)
+	effortOverride    domain.ThinkingEffort   // the live session override ThinkingEffort reports as its first layer
+	effortProfile     domain.ThinkingEffort   // the bound profile's own effort — scripted, never moved from the TUI
+	isReasoningPaused bool                    // the engine holds reasoning off after a stall — scripted
 
 	clearCalls   int  // records ClearContext calls (the /clear command)
 	abortCalls   int  // records AbortExchange calls (the /clear close of an interrupted Exchange)
@@ -703,6 +704,13 @@ func (f *fakeEngine) ThinkingEffort() (override, profile domain.ThinkingEffort) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.effortOverride, f.effortProfile
+}
+
+// ReasoningPaused answers what the test scripted: the engine holding reasoning off after a stall.
+func (f *fakeEngine) ReasoningPaused() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.isReasoningPaused
 }
 
 // effortsSet reports the levels SetEffortOverride was called with, in order — empty when the UI

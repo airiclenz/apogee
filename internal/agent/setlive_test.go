@@ -165,7 +165,7 @@ func TestSetReactionsSwapsFloorAndBypassAtomically(t *testing.T) {
 	}
 }
 
-// shipOffKeys names the four ship-off keys' Generation and Config fields for the tests that carry
+// shipOffKeys names the five ship-off keys' Generation and Config fields for the tests that carry
 // them along the live and construction paths: each key reaches the Agent as one field, and
 // nothing in this build reads it yet.
 var shipOffKeys = []struct {
@@ -198,6 +198,12 @@ var shipOffKeys = []struct {
 		getGen: func(g domain.Generation) bool { return g.FirstWriteNudge },
 		setCfg: func(c *domain.Config, on bool) { c.FirstWriteNudge = on },
 	},
+	{
+		name:   "reasoning-off-after-stall",
+		setGen: func(g *domain.Generation, on bool) { g.ReasoningOffAfterStall = on },
+		getGen: func(g domain.Generation) bool { return g.ReasoningOffAfterStall },
+		setCfg: func(c *domain.Config, on bool) { c.ReasoningOffAfterStall = on },
+	},
 }
 
 // TestAgentShipOffKeySeedsTheGeneration proves each ship-off key's construction Config field is
@@ -227,7 +233,7 @@ func TestAgentShipOffKeySeedsTheGeneration(t *testing.T) {
 
 // TestAgentSetReactionsCarriesTheShipOffKey proves a live SetReactions swap moves each ship-off
 // key on the Agent's Generation, on and back off, beside the fields the swap already carried — and
-// leaves the builtin ladder exactly as it was, since none of the four is an enable-set input.
+// leaves the builtin ladder exactly as it was, since none of the five is an enable-set input.
 func TestAgentSetReactionsCarriesTheShipOffKey(t *testing.T) {
 	for _, key := range shipOffKeys {
 		t.Run(key.name, func(t *testing.T) {
