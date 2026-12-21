@@ -801,7 +801,8 @@ var KeyRegistry = bindRows([]Key{
 	{
 		Path: "reasoning-off-after-stall", Kind: KindBool, Default: "false",
 		Editable: true,
-		Desc: "After a reply of reasoning only (no text, no tool call), ask for reasoning off " +
+		Desc: "After a reply of reasoning only, or one cut off at the output cap that showed little " +
+			"else and no complete tool call, ask for reasoning off " +
 			"until the next file-changing tool call or the end of the exchange, where the server " +
 			"can switch it off. Not a Floor guard: off until bench evidence turns it on.",
 		field: boolField(func(o *Options) *bool { return &o.ReasoningOffAfterStall },

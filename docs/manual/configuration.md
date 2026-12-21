@@ -227,7 +227,7 @@ stable-system-message: false  # keep the system message byte-identical for the w
 git-tools-need-repo: false    # leave the git tools off the menu outside a git repository
 empty-retry-ladder: false     # the 2nd and 3rd empty-reply retries ask for the next step
 first-write-nudge: false      # until the first file write, ask for a small first file
-reasoning-off-after-stall: false  # after a reply of reasoning only, switch reasoning off for a while
+reasoning-off-after-stall: false  # after a reply of (nearly) all reasoning, switch reasoning off for a while
 ```
 
 Five more switches change what the model is sent, and so, for the
@@ -267,6 +267,11 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   included, until the model next calls a file-changing tool such as `write_file`, or until the
   exchange ends (or the server refuses such a request, see below). Your own effort setting is not changed and then applies again. A later reply of
   reasoning only starts it again.
+  - A reply cut off at its [output limit](#the-context-window-and-the-reply-stream) counts too when it
+    reasoned and showed little else: at most one eighth of what it spent went into visible text and
+    into the arguments of tool calls the limit cut off, and no tool call in it is complete. That is a
+    model that spent the limit thinking and got only as far as an opening line or the start of a
+    call. A reply with a complete tool call, or one that showed more, does not count.
   - The call counts even if it is refused or fails, but not if it was cut off before it was complete.
     Files written through `terminal`, or by a sub-agent, do not count, so there reasoning stays off
     until the exchange ends. A sub-agent has its own state.
@@ -276,7 +281,7 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
     as a proxy that hides `/props`: name the shape with
     [`effort-dialect:`](#how-hard-a-model-thinks--effort) on its `servers:` entry there. A model that
     cannot switch reasoning off gains little or nothing; if the server refuses the request, apogee
-    sends it once more at your own effort and stays there until the next reply of reasoning only.
+    sends it once more at your own effort and stays there until the next such reply.
   - While it holds, the footer shows `off` as the effort, except on a model whose server reports that
     it always reasons. That is what apogee asks for, not what every model does: the Claude models
     [without an off switch](#extra-fields-in-every-request--request-extra) still think a little. A
@@ -2075,7 +2080,9 @@ seen answering on a second pass; the streamed reasoning is discarded and the ret
 its place. If that one retry is cut off too, the turn fails as above and the message adds the
 cap it was retried at. (With
 [`reasoning-off-after-stall`](#the-ship-off-keys) on, that retry asks for reasoning off; nothing else
-in it changes.) Because the retry relies on that variation, a server whose sampling you
+in it changes. The same holds for the re-send of an opening line described below, and for the retry
+of a tool call the ceiling cut off, when that reply reasoned and put at most one eighth of what it
+spent into what it showed.) Because the retry relies on that variation, a server whose sampling you
 have pinned through `request-extra:` (a fixed seed with greedy decoding, say) reasons the same
 way twice and gains nothing from it: give such a server a larger `max-output-tokens:` instead.
 A reply cut off with nothing visible and no reasoning is never retried. The same re-send covers

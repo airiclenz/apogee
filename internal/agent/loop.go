@@ -642,8 +642,9 @@ func (a *Agent) holdOffRestream(ctx context.Context, n int) bool {
 //     reply's pass queued for the next request goes with it (turnLifecycle.dropQueuedSince).
 //
 // Both are engine behaviour, so they hold under Bypass. What Bypass takes away is the key
-// `reasoning-off-after-stall`, under which the re-send of the first shape, like every request after a
-// reply of reasoning only, asks for reasoning off (ReasoningPaused). The re-sent reply then takes the ordinary
+// `reasoning-off-after-stall`, under which the re-send of either shape, like every request after a
+// reply of reasoning only or a capped one that showed little else (isCappedMostlyReasoning), asks for
+// reasoning off (ReasoningPaused). The re-sent reply then takes the ordinary
 // path — a second cut-off faults through reviewedOutcome, naming the cap it hit again.
 func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Response, turnOutcome, string) {
 	// The Turn's identity and its request, aliased for readability — everything below reads them
@@ -760,8 +761,10 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 			Retryable: attempt < maxPostResponseRetries,
 		})
 		// Judged on the response as the cascade left it, so a call a guard salvaged out of the reply is
-		// no stall, and before any retry is decided, so the retry is already sent with reasoning off.
-		if isReasoningStall(resp) {
+		// no stall, and before any retry is decided, so the retry is already sent with reasoning off —
+		// the tool-call-repair retry of a call the cap cut off and the cap re-send of an opening line
+		// included (isCappedMostlyReasoning).
+		if isReasoningStall(resp) || a.isCappedMostlyReasoning(resp, t.replySpend) {
 			a.turns.reasoningStalled.Store(true)
 		}
 		// A post-response reaction that faulted (a panic is recovered into an ErrorEvent and the
@@ -1170,9 +1173,47 @@ func (a *Agent) isCappedBeforeAnswer(resp *domain.Response, reported int) bool {
 		return false
 	}
 	visible := a.tokens.EstimateTokens(len(text))
+	return visible <= cutOffPreambleMaxTokens && visible*cutOffPreambleShare <= a.cappedSpend(resp, reported, visible)
+}
+
+// cappedSpend is what a reply cut off at the output cap spent, for weighing what it showed against
+// (isCappedBeforeAnswer, isCappedMostlyReasoning): the larger of reported, the completion tokens the
+// server counted (0 when it sent no usage), and visible plus the estimate of the reasoning, because a
+// server may count neither or hide the reasoning it spent. visible is the caller's estimate of what
+// the reply showed.
+func (a *Agent) cappedSpend(resp *domain.Response, reported, visible int) int {
 	thinking, _ := resp.Thinking()
-	spent := max(reported, visible+a.tokens.EstimateTokens(len(thinking)))
-	return visible <= cutOffPreambleMaxTokens && visible*cutOffPreambleShare <= spent
+	return max(reported, visible+a.tokens.EstimateTokens(len(thinking)))
+}
+
+// isCappedMostlyReasoning reports whether a reply cut off at the output cap (FinishLength) is a stall
+// although it shows something (2026-12-21, issue `reasoning-stall-capped-call`): it reasoned (the
+// readable channel or signed blocks), it carries no intact tool call — none, or only calls whose
+// arguments were cut off before they decoded — and what it showed, its visible text plus the raw
+// arguments of those cut calls, is at most one part in cutOffPreambleShare of what it spent
+// (cappedSpend). A cut call is weighed by its Malformed.Raw, the text the model sent, because its
+// Arguments is "{}". Such a reply is a model that spent the cap reasoning and got only as far as an
+// opening line or the start of a call, so for `reasoning-off-after-stall` it is a stall like a reply of
+// reasoning only (isReasoningStall). An intact call is work to run, and a reply that showed more is an
+// answer cut short, so neither is one.
+func (a *Agent) isCappedMostlyReasoning(resp *domain.Response, reported int) bool {
+	if resp.FinishReason() != domain.FinishLength {
+		return false
+	}
+	_, isReadable := resp.Thinking()
+	_, blocks := resp.ThinkingBlocks()
+	if !isReadable && len(blocks) == 0 {
+		return false
+	}
+	shown := len(strings.TrimSpace(resp.Text()))
+	for _, call := range resp.ToolCalls() {
+		if call.Malformed == nil {
+			return false
+		}
+		shown += len(call.Malformed.Raw)
+	}
+	visible := a.tokens.EstimateTokens(shown)
+	return visible*cutOffPreambleShare <= a.cappedSpend(resp, reported, visible)
 }
 
 // sentOutputCap is the reply ceiling the request carries right now — the loop's own stamp

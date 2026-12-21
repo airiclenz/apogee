@@ -3,8 +3,10 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/airiclenz/apogee/internal/domain"
@@ -492,5 +494,99 @@ func TestReasoningStall_IsPerAgent(t *testing.T) {
 	child.effortDialect = provider.EffortDialectOpenAI // a routed server that cannot switch reasoning off
 	if child.ReasoningPaused() {
 		t.Error("a child on a server that cannot switch reasoning off reports a pause")
+	}
+}
+
+// cutCallScript is the stall a Qwen3.8-27B bench run showed (apogee-sim bundle
+// mlx-community-qwen3-8-27b-4bit-20261221-103203): a reply cut off at the output cap that is nearly
+// all reasoning, then one opening line and a write_file call cut off mid-arguments.
+func cutCallScript() stubllm.Turn {
+	return stubllm.Turn{
+		Reasoning: strings.Repeat("the engine needs a two-pass compiler, a runtime and timers; ", 40),
+		Text:      "Now the engine itself:",
+		ToolCalls: []stubllm.ToolCall{{ID: "c0", Name: "write_file",
+			Arguments: `{"path":"engine.js","content":"'use strict';\n\nfunction compile(src) {`}},
+		FinishReason: "length",
+		Usage:        &stubllm.Usage{Prompt: 25000, Completion: 32765},
+	}
+}
+
+// A capped reply that showed little next to what it spent is a stall too, though it carries an
+// opening line or a call cut off mid-arguments: the requests after it, the tool-call-repair retry and
+// the cap re-send included, ask for reasoning off until the next intact write. With the key off,
+// every request keeps the user's effort.
+func TestReasoningStall_CappedReplyThatShowedLittle(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stall stubllm.Turn
+		keyOn bool
+		want  []string
+	}{
+		{name: "cut call, retried by tool-call-repair", stall: cutCallScript(), keyOn: true,
+			want: []string{"high", "off", "off", "high"}},
+		{name: "opening line, re-sent at the cap", stall: cappedPreambleScript(), keyOn: true,
+			want: []string{"high", "off", "off", "high"}},
+		{name: "cut call, key off", stall: cutCallScript(),
+			want: []string{"high", "high", "high", "high"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := stallConfig(domain.EffortDialectKwargs)
+			cfg.ReasoningOffAfterStall = tc.keyOn
+			a, up := newStallAgent(t, cfg, tc.stall, readTurn("c1"), writeTurn("c2"), contentTurn("done"))
+
+			if res := runExchange(t, a, stallAsk); res.Faulted {
+				t.Errorf("the Exchange faulted, want it finished")
+			}
+			assertEfforts(t, up, tc.want...)
+		})
+	}
+}
+
+// Which capped replies count as having shown little: reasoning, no intact call, and text plus the
+// cut calls' raw arguments at most one eighth of the spend. A reply that ended by itself, that never
+// reasoned, that carries an intact call or that showed more is something else.
+func TestReasoningStall_WhatCountsAsCappedMostlyReasoning(t *testing.T) {
+	a, _ := newStallAgent(t, stallConfig(domain.EffortDialectKwargs))
+	plan := strings.Repeat("plan the compiler, the runtime and the timers; ", 40) // ~1,900 bytes
+	cut := func(raw string) domain.ToolCall {
+		return domain.ToolCall{ID: "c1", Tool: "write_file", Arguments: json.RawMessage(`{}`),
+			Malformed: &domain.MalformedArguments{Err: errors.New("unexpected end of JSON input"), Raw: raw}}
+	}
+	intact := domain.ToolCall{ID: "c1", Tool: "read_file", Arguments: json.RawMessage(`{"path":"a.go"}`)}
+	for _, tc := range []struct {
+		name           string
+		text, thinking string
+		calls          []domain.ToolCall
+		finish         domain.FinishReason
+		reported       int
+		want           bool
+	}{
+		{name: "the bench shape", text: "Now the engine itself:", thinking: plan,
+			calls:  []domain.ToolCall{cut(`{"path":"engine.js","content":"'use strict';`)},
+			finish: domain.FinishLength, reported: 32765, want: true},
+		{name: "the bench shape, no usage", text: "Now the engine itself:", thinking: plan,
+			calls: []domain.ToolCall{cut(`{"path":"engine.js"`)}, finish: domain.FinishLength, want: true},
+		{name: "an opening line only", text: "Now let me write the parser.", thinking: plan,
+			finish: domain.FinishLength, reported: 32765, want: true},
+		{name: "reasoning only", thinking: plan, finish: domain.FinishLength, reported: 32765, want: true},
+		{name: "ended by itself", text: "Now the engine itself:", thinking: plan,
+			finish: domain.FinishStop, reported: 32765},
+		{name: "mostly text", text: strings.Repeat("the answer goes on; ", 200), thinking: "plan",
+			finish: domain.FinishLength, reported: 1000},
+		{name: "a cut call that showed much", thinking: "plan",
+			calls:  []domain.ToolCall{cut(`{"path":"engine.js","content":"` + strings.Repeat("x", 20000))},
+			finish: domain.FinishLength, reported: 6000},
+		{name: "an intact call", text: "Reading.", thinking: plan, calls: []domain.ToolCall{intact},
+			finish: domain.FinishLength, reported: 32765},
+		{name: "an intact call beside a cut one", thinking: plan,
+			calls:  []domain.ToolCall{intact, cut(`{"path":"b.go"`)},
+			finish: domain.FinishLength, reported: 32765},
+		{name: "no reasoning", text: "Now:", finish: domain.FinishLength, reported: 32765},
+		{name: "nothing at all", finish: domain.FinishLength},
+	} {
+		resp := domain.NewResponse(tc.text, tc.thinking, tc.calls, tc.finish, nil)
+		if got := a.isCappedMostlyReasoning(resp, tc.reported); got != tc.want {
+			t.Errorf("%s: isCappedMostlyReasoning = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

@@ -31,8 +31,10 @@ brief" intent, which rides above whatever profile each model switch resolves, is
 and is dropped only when a switch binds a model whose reported levels exclude it. Effort is
 **configuration, not a Reaction** — it holds under Bypass. One engine rule can stand over it for a
 while: under `reasoning-off-after-stall` (off by default, taken away by Bypass) a reply of reasoning
-only — a **stall** — makes the Agent's requests ask for `off` until its next file-changing tool call
-or the Exchange's end, without touching either layer (`adr-0050-amend-1220`). The deliberate contrast is the
+only — a **stall**, which also covers a reply cut off at the output cap that showed little but
+reasoning and no complete tool call — makes the Agent's requests ask for `off` until its next
+file-changing tool call or the Exchange's end, without touching either layer (`adr-0050-amend-1220`,
+`adr-0050-amend-1221`). The deliberate contrast is the
 Thinking channel: the channel says what the reasoning stream *is* and how
 apogee parses it; effort says how much of it to ask for. See
 ADR 0050 and

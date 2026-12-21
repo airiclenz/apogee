@@ -849,6 +849,7 @@ type Generation struct {
 	// solution first. Off by default; read through FirstWriteNudgeOn.
 	FirstWriteNudge bool
 	// ReasoningOffAfterStall is the `reasoning-off-after-stall` key: after a reply of reasoning only,
+	// or one cut off at the output cap having shown little else,
 	// the Agent's requests ask for reasoning off until its next file-changing tool call or the
 	// Exchange's end. Off by default; read through ReasoningOffAfterStallOn.
 	ReasoningOffAfterStall bool
@@ -873,8 +874,8 @@ func (g Generation) EmptyRetryLadderOn() bool { return g.EmptyRetryLadder && !g.
 // FirstWriteNudgeOn reports whether requests carry the first-write note until the first file write.
 func (g Generation) FirstWriteNudgeOn() bool { return g.FirstWriteNudge && !g.Bypass }
 
-// ReasoningOffAfterStallOn reports whether a reply of reasoning only switches reasoning off for the
-// requests after it.
+// ReasoningOffAfterStallOn reports whether a reply of reasoning only, or one cut off at the output cap
+// having shown little else, switches reasoning off for the requests after it.
 func (g Generation) ReasoningOffAfterStallOn() bool { return g.ReasoningOffAfterStall && !g.Bypass }
 
 // ObserveRunner is the observe lane's door on the Driver-built Runner (apogee.ReactionRunner): the

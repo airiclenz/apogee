@@ -123,7 +123,8 @@ type turnLifecycle struct {
 	heldAdvice []advice
 
 	// reasoningStalled is the stall latch of `reasoning-off-after-stall`: set when a reply of the
-	// open Exchange was reasoning only (isReasoningStall), cleared by this Agent's next intact
+	// open Exchange was reasoning only (isReasoningStall) or was cut off at the output cap having shown
+	// little else (isCappedMostlyReasoning), cleared by this Agent's next intact
 	// file-mutating call (at the commit in step), by a server that refuses the off rung
 	// (refusedReasoningOff) and by the Exchange's end (closeExchange). While it is set, requests ask
 	// for reasoning off where the key, Bypass and the server allow it (Agent.ReasoningPaused); the

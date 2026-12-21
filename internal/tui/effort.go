@@ -162,7 +162,7 @@ func (m Model) runEffort(level domain.ThinkingEffort) (tea.Model, tea.Cmd) {
 // effortPausedSuffix ends the /effort note while the engine holds reasoning off after a stall
 // (Engine.ReasoningPaused): the level just stated is kept, but the next request does not carry it.
 const effortPausedSuffix = " — applies after the next file change or the end of this exchange: " +
-	"after a reply of reasoning only, apogee asks for reasoning off until then"
+	"after a reply that was all or nearly all reasoning, apogee asks for reasoning off until then"
 
 // effortResolutionNote renders the line every /effort form ends on: the effort the next request will
 // carry (unless a stall holds reasoning off, which effortPausedSuffix adds), then the two layers it was resolved from. Both layers are shown even when only one
