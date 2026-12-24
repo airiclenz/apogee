@@ -3,6 +3,7 @@ title: With reasoning back on at the first file change, the model often stalls a
 status: open
 type: task
 priority: 1
+plan: 2026-12-24 - 00 - reasoning-cut-and-later-return-plan.md
 created: 2026-12-24T18:58:09Z
 ---
 

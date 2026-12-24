@@ -3,6 +3,7 @@ title: A reasoning-only reply runs to the output cap, 10 to 28 minutes on a loca
 status: open
 type: task
 priority: 1
+plan: 2026-12-24 - 00 - reasoning-cut-and-later-return-plan.md
 created: 2026-12-20T13:31:27Z
 ---
 
