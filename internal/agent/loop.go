@@ -364,7 +364,7 @@ func (a *Agent) step(ctx context.Context) (domain.StepResult, error) {
 	// and a result for every call it issued stay, a delegation's included (ADR 0088 D1, D2).
 	a.conv.Append(assistantMessage(resp, calls))
 	a.latchFirstWrite()
-	if floor.HasIntactFileMutatingCall(calls) {
+	if floor.HasIntactFileMutatingCall(calls) && !a.reasoningOffUntilExchangeEnd() {
 		a.turns.reasoningStalled.Store(false) // the model is writing again, so the user's effort returns
 	}
 	if a.dispatchTools(ctx, turn, calls) == dispatchSettled {

@@ -590,3 +590,105 @@ func TestReasoningStall_WhatCountsAsCappedMostlyReasoning(t *testing.T) {
 		}
 	}
 }
+
+// untilEndConfig is stallConfig with `reasoning-off-until-exchange-end` on beside the key it extends.
+func untilEndConfig() domain.Config {
+	cfg := stallConfig(domain.EffortDialectKwargs)
+	cfg.ReasoningOffUntilExchangeEnd = true
+	return cfg
+}
+
+// With `reasoning-off-until-exchange-end` on, writes do not end a stall: reasoning stays off to the
+// Exchange's end. The next Exchange starts at the user's effort, and a stall there starts it again.
+func TestReasoningStall_UntilExchangeEndOutlastsWrites(t *testing.T) {
+	a, up := newStallAgent(t, untilEndConfig(),
+		thinkingOnlyScript(), writeTurn("c1"), writeTurn("c2"), contentTurn("done"),
+		writeTurn("c3"), thinkingOnlyScript(), writeTurn("c4"), contentTurn("done"))
+
+	runExchange(t, a, stallAsk)
+	assertEfforts(t, up, "high", "off", "off", "off")
+
+	runExchange(t, a, "and now?")
+	assertEfforts(t, up, "high", "off", "off", "off", "high", "high", "off", "off")
+}
+
+// A cut starts `reasoning-off-until-exchange-end` as a stall does: the writes after it end nothing.
+func TestReasoningCut_OffUntilTheExchangeEnds(t *testing.T) {
+	sink := &recordingSink{}
+	cfg := cutConfig(sink)
+	cfg.ReasoningOffUntilExchangeEnd = true
+	a, up := newStallAgent(t, cfg,
+		runawayTurn(), writeTurn("c1"), writeTurn("c2"), contentTurn("done"), contentTurn("done"))
+
+	runExchange(t, a, stallAsk)
+	runExchange(t, a, "and now?")
+
+	assertEfforts(t, up, "high", "off", "off", "off", "high")
+	assertCuts(t, sink.events, 1)
+}
+
+// A server that refuses the off rung still ends the stall under `reasoning-off-until-exchange-end`.
+func TestReasoningStall_UntilExchangeEndYieldsToARefusal(t *testing.T) {
+	refusal := stubllm.Turn{HTTP: &stubllm.HTTPReply{Status: http.StatusBadRequest,
+		Body: `{"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled."}}`}}
+	a, up := newStallAgent(t, untilEndConfig(),
+		thinkingOnlyScript(), writeTurn("c1"), refusal, writeTurn("c2"), contentTurn("done"))
+
+	if res := runExchange(t, a, stallAsk); res.Faulted {
+		t.Error("the Exchange faulted, want it finished at the user's effort")
+	}
+
+	assertEfforts(t, up, "high", "off", "off", "high", "high")
+}
+
+// `reasoning-off-until-exchange-end` changes nothing where it has nothing to extend: with
+// `reasoning-off-after-stall` off, under Bypass, and in a task that writes no file, every request and
+// event is the one sent and told without it.
+func TestReasoningStall_UntilExchangeEndInertWhereItMustBe(t *testing.T) {
+	writes := []stubllm.Turn{thinkingOnlyScript(), writeTurn("c1"), writeTurn("c2"), contentTurn("done")}
+	for _, tc := range []struct {
+		name      string
+		configure func(*domain.Config)
+		script    []stubllm.Turn
+	}{
+		{name: "reasoning-off-after-stall off", script: writes,
+			configure: func(cfg *domain.Config) { cfg.ReasoningOffAfterStall = false }},
+		{name: "Bypass", script: writes,
+			configure: func(cfg *domain.Config) { cfg.Bypass = true }},
+		{name: "a task that writes nothing", configure: func(*domain.Config) {},
+			script: []stubllm.Turn{thinkingOnlyScript(), readTurn("c1"), readTurn("c2"), contentTurn("done")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			onCfg := untilEndConfig()
+			tc.configure(&onCfg)
+			offCfg := onCfg
+			offCfg.ReasoningOffUntilExchangeEnd = false
+
+			on, off := traceCutRun(t, onCfg, 0, tc.script...), traceCutRun(t, offCfg, 0, tc.script...)
+
+			if !reflect.DeepEqual(on.bodies, off.bodies) {
+				t.Errorf("request bodies with the key on = %q\nwithout = %q", on.bodies, off.bodies)
+			}
+			if !reflect.DeepEqual(on.events, off.events) {
+				t.Errorf("events with the key on = %+v\nwithout = %+v", on.events, off.events)
+			}
+		})
+	}
+}
+
+// The key is read as a write commits: switched off while a stall holds, it lets the next write end it.
+func TestReasoningStall_UntilExchangeEndLiveSwitch(t *testing.T) {
+	a, up := newStallAgent(t, untilEndConfig(),
+		thinkingOnlyScript(), writeTurn("c1"), writeTurn("c2"), contentTurn("done"))
+
+	stepOnce(t, a, stallAsk) // the stall, its retry and the first write
+	if !a.ReasoningPaused() {
+		t.Fatal("ReasoningPaused() = false after the first write, want true")
+	}
+	mustSetReactions(t, a, domain.Generation{ReasoningOffAfterStall: true})
+	if _, err := a.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	assertEfforts(t, up, "high", "off", "off", "high")
+}

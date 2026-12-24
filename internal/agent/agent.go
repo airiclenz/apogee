@@ -2119,12 +2119,13 @@ func (a *Agent) installGeneration(gen domain.Generation) {
 	a.gen.EmptyRetryLadder = gen.EmptyRetryLadder
 	a.gen.FirstWriteNudge = gen.FirstWriteNudge
 	a.gen.ReasoningOffAfterStall = gen.ReasoningOffAfterStall
+	a.gen.ReasoningOffUntilExchangeEnd = gen.ReasoningOffUntilExchangeEnd
 }
 
 // Generation reports the live Generation this Agent is running — the Floor enable set, Bypass,
-// the notice switch, the five ship-off keys and the sync lane as SetReactions last installed them,
+// the notice switch, the six ship-off keys and the sync lane as SetReactions last installed them,
 // and the observe lane as the Runner was last handed it, seeded at construction from cfg.Floor,
-// cfg.Bypass, cfg.ContextFillNotice, the five ship-off keys' cfg fields, cfg.Observe and the
+// cfg.Bypass, cfg.ContextFillNotice, the six ship-off keys' cfg fields, cfg.Observe and the
 // construction seed's cfg.Sync, scoped to the workspace
 // (Config.Reactions is the OTHER route and is not folded in here).
 //
@@ -2194,6 +2195,16 @@ func (a *Agent) reasoningOffAfterStall() bool {
 	a.genMu.RLock()
 	defer a.genMu.RUnlock()
 	return a.gen.ReasoningOffAfterStallOn()
+}
+
+// reasoningOffUntilExchangeEnd reports the live `reasoning-off-until-exchange-end` accessor under the
+// lock (Generation.ReasoningOffUntilExchangeEndOn: that key and `reasoning-off-after-stall`, and
+// Bypass off). It is read as a file-changing call commits (step), so a SetReactions that switches the
+// key off lets the next write end a stall already held.
+func (a *Agent) reasoningOffUntilExchangeEnd() bool {
+	a.genMu.RLock()
+	defer a.genMu.RUnlock()
+	return a.gen.ReasoningOffUntilExchangeEndOn()
 }
 
 // bypassEnabled reports the live Bypass flag under the lock, so the worker goroutine's per-hook

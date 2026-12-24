@@ -126,11 +126,11 @@ type turnLifecycle struct {
 	// open Exchange was reasoning only (isReasoningStall) or was cut off at the output cap having shown
 	// little else (isCappedMostlyReasoning), or was ended past its model's reasoning limit
 	// (spendReasoningCut), cleared by this Agent's next intact
-	// file-mutating call (at the commit in step), by a server that refuses the off rung
+	// file-mutating call (at the commit in step) unless `reasoning-off-until-exchange-end` holds it
+	// past the writes (Agent.reasoningOffUntilExchangeEnd), by a server that refuses the off rung
 	// (refusedReasoningOff) and by the Exchange's end (closeExchange). While it is set, requests ask
 	// for reasoning off where the key, Bypass and the server allow it (Agent.ReasoningPaused); the
-	// latch itself follows the replies whatever the key says, so a key switched on mid-Exchange
-	// applies at once. A cancelled Turn leaves it, since its Exchange stays open. Atomic because a
+	// latch is set whatever that key says, so a key switched on mid-Exchange applies at once. A cancelled Turn leaves it, since its Exchange stays open. Atomic because a
 	// Driver reads it from its own goroutine while a Turn runs. Never serialized: a session restored
 	// mid-Exchange starts at the user's effort.
 	reasoningStalled atomic.Bool

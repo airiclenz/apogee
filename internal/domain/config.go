@@ -175,17 +175,18 @@ type Config struct {
 	// surface swaps whole; a child inherits the parent's LIVE value at spawn.
 	ContextFillNotice bool
 
-	// StableSystemMessage, GitToolsNeedRepo, EmptyRetryLadder, FirstWriteNudge and
-	// ReasoningOffAfterStall are the construction seeds of the live Generation's members of the same
-	// names: five model-facing
+	// StableSystemMessage, GitToolsNeedRepo, EmptyRetryLadder, FirstWriteNudge,
+	// ReasoningOffAfterStall and ReasoningOffUntilExchangeEnd are the construction seeds of the live
+	// Generation's members of the same names: six model-facing
 	// switches that ship OFF until a bench arm turns them on, each taken away by Bypass through its
 	// Generation accessor (Generation.StableSystemMessageOn and its siblings). A child inherits the
 	// parent's LIVE values at spawn, as it does ContextFillNotice.
-	StableSystemMessage    bool
-	GitToolsNeedRepo       bool
-	EmptyRetryLadder       bool
-	FirstWriteNudge        bool
-	ReasoningOffAfterStall bool
+	StableSystemMessage          bool
+	GitToolsNeedRepo             bool
+	EmptyRetryLadder             bool
+	FirstWriteNudge              bool
+	ReasoningOffAfterStall       bool
+	ReasoningOffUntilExchangeEnd bool
 
 	// Unconfined tunes Auto's blast radius (ADR 0012), and fences argv reactions in every mode.
 	// false — the zero value, so a Config that omits it confines, as FloorConfig's Disable

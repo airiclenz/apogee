@@ -1370,8 +1370,9 @@ func TestLanesOfCarriesBothLanesAndNothingElse(t *testing.T) {
 	}
 }
 
-// TestGenerationShipOffKeyAccessorsResolveBypass pins the one read of each ship-off key: the key
-// on reads on, the key on under Bypass reads off — none of the four is a classed Reaction the
+// TestGenerationShipOffKeyAccessorsResolveBypass pins the one read of each ship-off key that
+// acts on its own (TestGenerationReasoningOffUntilExchangeEndTakesBothKeys has the sixth): the key
+// on reads on, the key on under Bypass reads off — none of them is a classed Reaction the
 // dispatcher's Bypass gate would skip, so the accessor is what takes it away — and the key off
 // reads off whatever Bypass says.
 func TestGenerationShipOffKeyAccessorsResolveBypass(t *testing.T) {
@@ -1432,6 +1433,30 @@ func TestGenerationShipOffKeyAccessorsResolveBypass(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestGenerationReasoningOffUntilExchangeEndTakesBothKeys pins the one ship-off key that acts only
+// beside another: it reads on with `reasoning-off-after-stall` on too and Bypass off, and off in
+// every other case.
+func TestGenerationReasoningOffUntilExchangeEndTakesBothKeys(t *testing.T) {
+	t.Parallel()
+
+	for _, afterStall := range []bool{false, true} {
+		for _, untilEnd := range []bool{false, true} {
+			for _, bypass := range []bool{false, true} {
+				gen := Generation{
+					Bypass:                       bypass,
+					ReasoningOffAfterStall:       afterStall,
+					ReasoningOffUntilExchangeEnd: untilEnd,
+				}
+				want := afterStall && untilEnd && !bypass
+				if got := gen.ReasoningOffUntilExchangeEndOn(); got != want {
+					t.Errorf("after-stall %v, until-end %v, Bypass %v: accessor = %v, want %v",
+						afterStall, untilEnd, bypass, got, want)
+				}
+			}
+		}
 	}
 }
 

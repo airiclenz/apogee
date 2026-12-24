@@ -195,7 +195,10 @@ A second test: a child agent on another model uses its own profile's limit and i
 
 **Commit:** `test(agent): pin that a reasoning cut changes nothing where it may not act`
 
-## 7. Keep reasoning off until the Exchange ends, in the engine
+## 7. Keep reasoning off until the Exchange ends, in the engine — ✅ DONE (2026-12-24)
+
+NOTES (2026-12-24): internal/floor/doc.go is listed but unchanged: it says nothing about when a stall ends and does not count the ship-off keys
+NOTES (2026-12-24): the /effort note's text (effortPausedSuffix, internal/tui/effort.go) still says the level "applies after the next file change or the end of this exchange", which is wrong about the file change while the new key is on; no item names it, and it is left alone because it is user-visible text, not a comment
 
 **What:** Depends on item 5.
 **Goal:** with `ReasoningOffUntilExchangeEnd` and `ReasoningOffAfterStall` both on, a file-changing call does not end a stall; the Exchange's end and a refused off rung still do. With `ReasoningOffUntilExchangeEnd` off, or without `ReasoningOffAfterStall`, or under Bypass, requests are byte-equal to those sent without the new key.

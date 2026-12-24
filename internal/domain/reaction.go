@@ -809,7 +809,7 @@ func handlerKey(class Class) string {
 }
 
 // Generation is the whole live shape of the engine at one moment: the Floor enable set, Bypass,
-// the user-origin observe and sync lists, the engine notice switch and the five ship-off keys. It
+// the user-origin observe and sync lists, the engine notice switch and the six ship-off keys. It
 // is the ONE value a live swap carries (ADR 0076 A8), replacing the three separate swap idioms —
 // each with its own setter and its own lock — that preceded it, so nothing downstream can read a
 // half-swapped state.
@@ -850,15 +850,23 @@ type Generation struct {
 	FirstWriteNudge bool
 	// ReasoningOffAfterStall is the `reasoning-off-after-stall` key: after a reply of reasoning only,
 	// or one cut off at the output cap having shown little else,
-	// the Agent's requests ask for reasoning off until its next file-changing tool call or the
-	// Exchange's end. Off by default; read through ReasoningOffAfterStallOn.
+	// the Agent's requests ask for reasoning off until its next file-changing tool call
+	// (ReasoningOffUntilExchangeEnd takes that ending away) or the Exchange's end. Off by default;
+	// read through ReasoningOffAfterStallOn.
 	ReasoningOffAfterStall bool
+	// ReasoningOffUntilExchangeEnd is the `reasoning-off-until-exchange-end` key: reasoning that
+	// ReasoningOffAfterStall switched off stays off past the file-changing tool calls, until the
+	// Exchange's end (ADR 0050, amendment 2026-12-24). It does nothing without that key. Off by
+	// default; read through ReasoningOffUntilExchangeEndOn.
+	ReasoningOffUntilExchangeEnd bool
 }
 
-// StableSystemMessageOn, GitToolsNeedRepoOn, EmptyRetryLadderOn, FirstWriteNudgeOn and
-// ReasoningOffAfterStallOn are the ONE read of each ship-off key: the key && !Bypass. Each shapes what the model is sent, so Bypass —
+// StableSystemMessageOn, GitToolsNeedRepoOn, EmptyRetryLadderOn, FirstWriteNudgeOn,
+// ReasoningOffAfterStallOn and ReasoningOffUntilExchangeEndOn are the ONE read of each ship-off key:
+// the key && !Bypass, and for the last also the key it extends. Each shapes what the model is sent,
+// so Bypass —
 // the bare loop every model-facing behaviour is measured against (ADR 0006) — takes it away. That
-// is resolved here, per key, rather than by Reaction class: none of the five is a classed Reaction the
+// is resolved here, per key, rather than by Reaction class: none of the six is a classed Reaction the
 // dispatcher's Bypass gate would skip, so a reader that consulted the raw field would run the
 // behaviour under Bypass.
 
@@ -877,6 +885,13 @@ func (g Generation) FirstWriteNudgeOn() bool { return g.FirstWriteNudge && !g.By
 // ReasoningOffAfterStallOn reports whether a reply of reasoning only, or one cut off at the output cap
 // having shown little else, switches reasoning off for the requests after it.
 func (g Generation) ReasoningOffAfterStallOn() bool { return g.ReasoningOffAfterStall && !g.Bypass }
+
+// ReasoningOffUntilExchangeEndOn reports whether reasoning switched off after a stall stays off until
+// the Exchange ends, rather than until the next file-changing tool call. It takes both keys, since
+// without ReasoningOffAfterStall nothing is switched off; that accessor carries the Bypass rule.
+func (g Generation) ReasoningOffUntilExchangeEndOn() bool {
+	return g.ReasoningOffUntilExchangeEnd && g.ReasoningOffAfterStallOn()
+}
 
 // ObserveRunner is the observe lane's door on the Driver-built Runner (apogee.ReactionRunner): the
 // four methods of it the Agent drives (Config.ObserveRunner).

@@ -1199,8 +1199,9 @@ type Engine interface {
 	ThinkingEffort() (override, profile domain.ThinkingEffort)
 	// ReasoningPaused reports whether the engine's requests ask for reasoning off for now, whatever
 	// the two layers above say: a reply was reasoning only and `reasoning-off-after-stall` is on. It
-	// ends by itself, at the next file-changing tool call or the Exchange's end, so the footer and
-	// the /effort note read it fresh rather than remember it. Goroutine-safe like ThinkingEffort.
+	// ends by itself, at the next file-changing tool call (unless `reasoning-off-until-exchange-end`
+	// is on) or the Exchange's end, so the footer and the /effort note read it fresh rather than
+	// remember it. Goroutine-safe like ThinkingEffort.
 	ReasoningPaused() bool
 	// Wake opens an Exchange on the finish notes of the background workflows that ended while the
 	// agent was idle (ADR 0089 D3): the notes are queued as the Exchange's opening message, which
