@@ -177,7 +177,7 @@ NOTES (2026-12-24): the provider yields tool calls only just before Done, so a r
 
 **Commit:** `feat(agent): cut a reply that only reasons past the model's limit`
 
-## 6. Prove that nothing changes where a cut may not act
+## 6. Prove that nothing changes where a cut may not act — ✅ DONE (2026-12-24)
 
 **What:** Test-only. Depends on item 5.
 One table test, `TestReasoningCut_OffIsByteIdentical`: a script whose first reply reasons past the limit runs once per row with a limit set and once with none, and both runs must send byte-equal request bodies and emit equal events (times and random ids normalised in one helper). Rows: `reasoning-off-after-stall` off; Bypass on; dialects `openai`, `off` and none; user effort `off` and `none`; anthropic wire on one model of each no-off shape (`claude-opus-5-5`, `claude-sonnet-5-5`); a server that streams no reasoning. A control row (kwargs, effort high, key on) must differ, so the table can fail.
