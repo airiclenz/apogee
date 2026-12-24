@@ -809,6 +809,15 @@ var KeyRegistry = bindRows([]Key{
 			func(fc fileConfig) *bool { return fc.ReasoningOffAfterStall }),
 	},
 	{
+		Path: "reasoning-off-until-exchange-end", Kind: KindBool, Default: "false",
+		Editable: true,
+		Desc: "Needs reasoning-off-after-stall on; without it this does nothing. Reasoning that " +
+			"key switched off then stays off until the exchange ends, instead of until the next " +
+			"file-changing tool call. Not a Floor guard: off until bench evidence turns it on.",
+		field: boolField(func(o *Options) *bool { return &o.ReasoningOffUntilExchangeEnd },
+			func(fc fileConfig) *bool { return fc.ReasoningOffUntilExchangeEnd }),
+	},
+	{
 		Path: "delegate-max-steps", Kind: KindInt, Default: strconv.Itoa(defaultDelegateMaxSteps),
 		Editable: true,
 		Validate: validateDelegateMaxSteps,

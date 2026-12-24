@@ -222,7 +222,7 @@ NOTES (2026-12-24): the /effort note's text (effortPausedSuffix, internal/tui/ef
 
 **Commit:** `feat(agent): add a rule that keeps reasoning off until the exchange ends`
 
-## 8. Add the config key and settings row for the return rule
+## 8. Add the config key and settings row for the return rule — ✅ DONE (2026-12-24)
 
 **What:** Depends on item 7.
 **Goal:** `reasoning-off-until-exchange-end: true` in the config file reaches the engine at start, in a Firing and by a live `/settings` flip; it defaults to false, has no flag and no environment variable, and its row says it needs `reasoning-off-after-stall`.

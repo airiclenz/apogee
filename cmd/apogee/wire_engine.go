@@ -266,12 +266,13 @@ func (e *lateEngine) Bind(cfg apogee.Config, construct func(apogee.Config, ...ap
 }
 
 // seedGeneration writes the Generation the settings surface last installed — the Floor enable set,
-// Bypass, the context-fill notice switch, the five ship-off keys and both lanes in one value —
+// Bypass, the context-fill notice switch, the six ship-off keys and both lanes in one value —
 // onto cfg as the construction seed (Config.Floor, Bypass, ContextFillNotice, StableSystemMessage,
-// GitToolsNeedRepo, EmptyRetryLadder, FirstWriteNudge, ReasoningOffAfterStall, Observe, Sync). It
-// is how the file's `advise:` and `gate:` entries FIRST reach a session's Agent: the composition root seeds them here
-// (seedReactions, wire_live.go), and so is an edit made while unbound. A nil pending Generation
-// leaves cfg as the caller built it.
+// GitToolsNeedRepo, EmptyRetryLadder, FirstWriteNudge, ReasoningOffAfterStall,
+// ReasoningOffUntilExchangeEnd, Observe, Sync). It is how the file's `advise:` and `gate:` entries
+// FIRST reach a session's Agent: the composition root seeds them here (seedReactions,
+// wire_live.go), and so is an edit made while unbound. A nil pending Generation leaves cfg as the
+// caller built it.
 //
 // The observe list has a second holder: the Runner cfg.ObserveRunner names, built over cfg.Observe.
 // When the pending list differs from that one, the Runner is handed it (Replace) HERE, before
@@ -306,6 +307,7 @@ func (e *lateEngine) seedGeneration(cfg *apogee.Config) (restoreRunner func() er
 	cfg.EmptyRetryLadder = gen.EmptyRetryLadder
 	cfg.FirstWriteNudge = gen.FirstWriteNudge
 	cfg.ReasoningOffAfterStall = gen.ReasoningOffAfterStall
+	cfg.ReasoningOffUntilExchangeEnd = gen.ReasoningOffUntilExchangeEnd
 	cfg.Observe, cfg.Sync = gen.Observe, gen.Sync
 	return restoreRunner, nil
 }

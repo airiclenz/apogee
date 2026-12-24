@@ -61,39 +61,40 @@ func fabricatedSettings() config.Options {
 		PruneToolResults:   true,
 		// The seven Floor guards as a resolved session actually carries them: on, bar the one this
 		// fixture opts out of, so the pane is asserted to report the VALUE rather than the default.
-		ToolUseEnforcer:        true,
-		EmptyResponseRecovery:  true,
-		ToolCallRepair:         true,
-		ToolCallSalvage:        true,
-		ToolLoopBreaker:        true,
-		ToolResultCap:          true,
-		ReadCache:              false,
-		ContextFillNotice:      true,
-		StableSystemMessage:    true,
-		GitToolsNeedRepo:       true,
-		EmptyRetryLadder:       true,
-		FirstWriteNudge:        true,
-		ReasoningOffAfterStall: true,
-		UndoSnapshots:          true,
-		DelegateMaxSteps:       40,
-		DelegateFanOutRounds:   3,
-		DelegateMaxDepth:       2,
-		DelegateMaxTokens:      5000000,
-		DelegateTimeout:        90 * time.Minute,
-		StreamIdleTimeout:      45 * time.Second,
-		RestreamBudget:         1,
-		WorkflowRetries:        3,
-		WorkflowContinuations:  0,
-		WorkflowWake:           false,
-		ServerStats:            false,
-		PromptRecall:           false,
-		AutoTitle:              false,
-		RememberModel:          true,
-		UpdateCheck:            false,
-		ContextWindow:          32768,
-		WorkingWindow:          16384,
-		ResponseReserve:        0.35,
-		Present:                config.PresentSettings{AutoOpen: true, Command: "zed {path}", Port: 8080},
+		ToolUseEnforcer:              true,
+		EmptyResponseRecovery:        true,
+		ToolCallRepair:               true,
+		ToolCallSalvage:              true,
+		ToolLoopBreaker:              true,
+		ToolResultCap:                true,
+		ReadCache:                    false,
+		ContextFillNotice:            true,
+		StableSystemMessage:          true,
+		GitToolsNeedRepo:             true,
+		EmptyRetryLadder:             true,
+		FirstWriteNudge:              true,
+		ReasoningOffAfterStall:       true,
+		ReasoningOffUntilExchangeEnd: true,
+		UndoSnapshots:                true,
+		DelegateMaxSteps:             40,
+		DelegateFanOutRounds:         3,
+		DelegateMaxDepth:             2,
+		DelegateMaxTokens:            5000000,
+		DelegateTimeout:              90 * time.Minute,
+		StreamIdleTimeout:            45 * time.Second,
+		RestreamBudget:               1,
+		WorkflowRetries:              3,
+		WorkflowContinuations:        0,
+		WorkflowWake:                 false,
+		ServerStats:                  false,
+		PromptRecall:                 false,
+		AutoTitle:                    false,
+		RememberModel:                true,
+		UpdateCheck:                  false,
+		ContextWindow:                32768,
+		WorkingWindow:                16384,
+		ResponseReserve:              0.35,
+		Present:                      config.PresentSettings{AutoOpen: true, Command: "zed {path}", Port: 8080},
 		UI: domain.UIPrefs{Spinner: tui.SpinnerGlitter, SpinnerColor: true, Glyphs: domain.GlyphsSafe, ShowScrollbar: false,
 			ColorScheme: "dark", StallAfter: 2 * time.Minute, Inspector: true, SkillSuggestions: false,
 			TaskListOpen: false, ToolsOpen: true, ToolsFoldOver: 3, ToolsAutoCollapse: false, Notify: domain.NotifyBoth,
@@ -435,71 +436,72 @@ func TestSettingsRowsFormatEffectiveValues(t *testing.T) {
 
 	byPath := rowsByPath(t, settingsRowsOffered(fabricatedSettings(), fabricatedOffer()))
 	want := map[string]string{
-		"servers":                   "3 servers",
-		"currency":                  "EUR", // a label printed as written, not the USD default
-		"server":                    "rented-box",
-		"sub-agents-server":         "auto (session server)",
-		"sub-agents-choice":         "fixed", // unset in the fixture, so the declared default is in force
-		"sub-agents-context":        "on",    // the enum's own word, never a YAML bool
-		"mode":                      "auto",
-		"system-prompt-text":        "2 lines",
-		"system-prompt-file":        "", // unset, and an editable string row's blank is what the field seeds from
-		"system-prompt-models":      "1 model",
-		"system-prompt-layers":      noneSettingValue, // unset: the additive channel is opt-in (ADR 0067)
-		"use-default-prompt":        "false",          // the fabricated session runs on a prompt of its own
-		"context-files.enable":      "true",
-		"context-files.names":       "[AGENTS.md, CLAUDE.md]",
-		"confine-to-workspace":      "false",
-		"unconfined-hosts":          "1 host",
-		"web-search-endpoint":       "off",
-		"mcp-servers":               noneSettingValue,
-		"tools.disabled":            "[view_diff]",
-		"tools.enabled":             "[]", // unset: nothing is added back, which is the whole default menu
-		"url-safety.allow-hosts":    "[docs.example.com]",
-		"url-safety.deny-hosts":     "[]", // unset: a list row's empty spelling, and every host is still floored
-		"dangerous-rules":           "1 rule added, 1 removed",
-		"allow":                     "2 rules, 1 proposed",
-		"builtin-allow-rules":       "false", // unset in the fixture: the row reports the value, never the default
-		"use-project-skills":        "false",
-		"use-shipped-skills":        "false",
-		"auto-compact":              "true",
-		"prune-tool-results":        "true",
-		"tool-use-enforcer":         "true",
-		"empty-response-recovery":   "true",
-		"tool-call-repair":          "true",
-		"tool-call-salvage":         "true",
-		"tool-loop-breaker":         "true",
-		"tool-result-cap":           "true",
-		"read-cache":                "false", // opted out in the fixture: a guard row reports the value, never the floor
-		"context-fill-notice":       "true",  // opted IN in the fixture: a default-off row reports the value, never the default
-		"stable-system-message":     "true",  // the five ship-off keys likewise opted IN
-		"git-tools-need-repo":       "true",
-		"empty-retry-ladder":        "true",
-		"first-write-nudge":         "true",
-		"reasoning-off-after-stall": "true",
-		"undo-snapshots":            "true",
-		"delegate-max-steps":        "40",
-		"delegate-fanout-rounds":    "3",
-		"delegate-max-depth":        "2",
-		"delegate-max-tokens":       "5000000",
-		"delegate-timeout":          "1h30m0s", // a duration prints itself, ui.stall-after's spelling
-		"stream-idle-timeout":       "45s",
-		"re-stream-budget":          "1",
-		"workflow-retries":          "3",
-		"workflow-continuations":    "0",     // a stated 0 is a value (no continuation), never the default
-		"workflow-wake":             "off",   // the enum's own word, never a YAML bool
-		"headless-max-turns":        "0",     // unset in the fixture: no Turn budget
-		"headless-max-wall-time":    "0s",    // unset, and a duration's zero prints itself
-		"server-stats":              "false", // switched off in the fixture: the row reports the value, never the default
-		"prompt-recall":             "false", // likewise switched off in the fixture
-		"auto-title":                "false",
-		"remember-model":            "true",
-		"update-check":              "false", // switched off in the fixture: the row reports the value, never the default
-		"context-window":            "32768",
-		"working-window":            "16384",
-		"response-reserve":          "0.35", // the shortest spelling that reads back as the same share
-		"present.auto-open":         "true",
-		"present.command":           "zed {path}",
+		"servers":                          "3 servers",
+		"currency":                         "EUR", // a label printed as written, not the USD default
+		"server":                           "rented-box",
+		"sub-agents-server":                "auto (session server)",
+		"sub-agents-choice":                "fixed", // unset in the fixture, so the declared default is in force
+		"sub-agents-context":               "on",    // the enum's own word, never a YAML bool
+		"mode":                             "auto",
+		"system-prompt-text":               "2 lines",
+		"system-prompt-file":               "", // unset, and an editable string row's blank is what the field seeds from
+		"system-prompt-models":             "1 model",
+		"system-prompt-layers":             noneSettingValue, // unset: the additive channel is opt-in (ADR 0067)
+		"use-default-prompt":               "false",          // the fabricated session runs on a prompt of its own
+		"context-files.enable":             "true",
+		"context-files.names":              "[AGENTS.md, CLAUDE.md]",
+		"confine-to-workspace":             "false",
+		"unconfined-hosts":                 "1 host",
+		"web-search-endpoint":              "off",
+		"mcp-servers":                      noneSettingValue,
+		"tools.disabled":                   "[view_diff]",
+		"tools.enabled":                    "[]", // unset: nothing is added back, which is the whole default menu
+		"url-safety.allow-hosts":           "[docs.example.com]",
+		"url-safety.deny-hosts":            "[]", // unset: a list row's empty spelling, and every host is still floored
+		"dangerous-rules":                  "1 rule added, 1 removed",
+		"allow":                            "2 rules, 1 proposed",
+		"builtin-allow-rules":              "false", // unset in the fixture: the row reports the value, never the default
+		"use-project-skills":               "false",
+		"use-shipped-skills":               "false",
+		"auto-compact":                     "true",
+		"prune-tool-results":               "true",
+		"tool-use-enforcer":                "true",
+		"empty-response-recovery":          "true",
+		"tool-call-repair":                 "true",
+		"tool-call-salvage":                "true",
+		"tool-loop-breaker":                "true",
+		"tool-result-cap":                  "true",
+		"read-cache":                       "false", // opted out in the fixture: a guard row reports the value, never the floor
+		"context-fill-notice":              "true",  // opted IN in the fixture: a default-off row reports the value, never the default
+		"stable-system-message":            "true",  // the six ship-off keys likewise opted IN
+		"git-tools-need-repo":              "true",
+		"empty-retry-ladder":               "true",
+		"first-write-nudge":                "true",
+		"reasoning-off-after-stall":        "true",
+		"reasoning-off-until-exchange-end": "true",
+		"undo-snapshots":                   "true",
+		"delegate-max-steps":               "40",
+		"delegate-fanout-rounds":           "3",
+		"delegate-max-depth":               "2",
+		"delegate-max-tokens":              "5000000",
+		"delegate-timeout":                 "1h30m0s", // a duration prints itself, ui.stall-after's spelling
+		"stream-idle-timeout":              "45s",
+		"re-stream-budget":                 "1",
+		"workflow-retries":                 "3",
+		"workflow-continuations":           "0",     // a stated 0 is a value (no continuation), never the default
+		"workflow-wake":                    "off",   // the enum's own word, never a YAML bool
+		"headless-max-turns":               "0",     // unset in the fixture: no Turn budget
+		"headless-max-wall-time":           "0s",    // unset, and a duration's zero prints itself
+		"server-stats":                     "false", // switched off in the fixture: the row reports the value, never the default
+		"prompt-recall":                    "false", // likewise switched off in the fixture
+		"auto-title":                       "false",
+		"remember-model":                   "true",
+		"update-check":                     "false", // switched off in the fixture: the row reports the value, never the default
+		"context-window":                   "32768",
+		"working-window":                   "16384",
+		"response-reserve":                 "0.35", // the shortest spelling that reads back as the same share
+		"present.auto-open":                "true",
+		"present.command":                  "zed {path}",
 		// Unset in the fixture: the opt-in that lets that command run on a model-named document
 		// is off unless the file says otherwise, and a bool row reports the value, never a hope.
 		"present.command-on-model-documents": "false",

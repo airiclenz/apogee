@@ -47,12 +47,13 @@ func projectionOptions(t *testing.T) config.Options {
 		ToolUseEnforcer:      true,
 		ToolLoopBreaker:      true,
 		ContextFillNotice:    true,
-		// The five ship-off keys on, off their default, so a projection that dropped one fails.
-		StableSystemMessage:    true,
-		GitToolsNeedRepo:       true,
-		EmptyRetryLadder:       true,
-		FirstWriteNudge:        true,
-		ReasoningOffAfterStall: true,
+		// The six ship-off keys on, off their default, so a projection that dropped one fails.
+		StableSystemMessage:          true,
+		GitToolsNeedRepo:             true,
+		EmptyRetryLadder:             true,
+		FirstWriteNudge:              true,
+		ReasoningOffAfterStall:       true,
+		ReasoningOffUntilExchangeEnd: true,
 		Servers: []config.ServerEntry{
 			{Name: "box", Endpoint: "http://box.example/v1", APIKeyEnv: "BOX_KEY"},
 		},
@@ -180,10 +181,13 @@ func assertCarriesProjection(t *testing.T, got, want apogee.Config) {
 	}
 	if got.StableSystemMessage != want.StableSystemMessage || got.GitToolsNeedRepo != want.GitToolsNeedRepo ||
 		got.EmptyRetryLadder != want.EmptyRetryLadder || got.FirstWriteNudge != want.FirstWriteNudge ||
-		got.ReasoningOffAfterStall != want.ReasoningOffAfterStall {
-		t.Errorf("Config ship-off keys = (%v, %v, %v, %v, %v), want (%v, %v, %v, %v, %v)",
-			got.StableSystemMessage, got.GitToolsNeedRepo, got.EmptyRetryLadder, got.FirstWriteNudge, got.ReasoningOffAfterStall,
-			want.StableSystemMessage, want.GitToolsNeedRepo, want.EmptyRetryLadder, want.FirstWriteNudge, want.ReasoningOffAfterStall)
+		got.ReasoningOffAfterStall != want.ReasoningOffAfterStall ||
+		got.ReasoningOffUntilExchangeEnd != want.ReasoningOffUntilExchangeEnd {
+		t.Errorf("Config ship-off keys = (%v, %v, %v, %v, %v, %v), want (%v, %v, %v, %v, %v, %v)",
+			got.StableSystemMessage, got.GitToolsNeedRepo, got.EmptyRetryLadder, got.FirstWriteNudge,
+			got.ReasoningOffAfterStall, got.ReasoningOffUntilExchangeEnd,
+			want.StableSystemMessage, want.GitToolsNeedRepo, want.EmptyRetryLadder, want.FirstWriteNudge,
+			want.ReasoningOffAfterStall, want.ReasoningOffUntilExchangeEnd)
 	}
 }
 

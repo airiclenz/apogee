@@ -228,9 +228,10 @@ git-tools-need-repo: false    # leave the git tools off the menu outside a git r
 empty-retry-ladder: false     # the 2nd and 3rd empty-reply retries ask for the next step
 first-write-nudge: false      # until the first file write, ask for a small first file
 reasoning-off-after-stall: false  # after a reply of (nearly) all reasoning, switch reasoning off for a while
+reasoning-off-until-exchange-end: false  # needs the key above: keep reasoning off until the exchange ends
 ```
 
-Five more switches change what the model is sent, and so, for the
+Six more switches change what the model is sent, and so, for the
 [context-fill notice](#context-fill-notice)'s reason, each ships **off** until a bench run shows a
 model does better with it on. None of them is a Floor guard, and `--bypass` turns each one off. Each
 is file-only (no flag, no environment variable) and has its own `/settings` row.
@@ -291,6 +292,10 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   - On a `wire: anthropic` server the model may keep answering without thinking after the change
     back, until your next message. If you use Anthropic's prompt cache through `request-extra:`, each
     change also makes the server re-read the conversation once.
+- **`reasoning-off-until-exchange-end`** — needs `reasoning-off-after-stall` on; without it, this
+  does nothing. With both on, reasoning that was switched off stays off until the exchange ends: a
+  call to a file-changing tool no longer brings your own effort setting back. If the server refuses a
+  request with reasoning off, your own effort setting still applies again right away.
 
 Separately from all of this, every write tool appends its own in-process syntax verdict to the
 success result it hands the model: always on, not configurable, and neither a Floor guard nor a
