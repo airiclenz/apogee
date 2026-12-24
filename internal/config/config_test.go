@@ -7156,6 +7156,41 @@ func TestApplyConfigModelProfileEffort(t *testing.T) {
 	}
 }
 
+// The thinking block's `cut-tokens:` reaches the domain profile as the reasoning limit (ADR 0050,
+// amendment 2026-12-24). Absent and 0 are the same word, "never cut", so both arrive as 0.
+func TestApplyConfigModelProfileThinkingCutTokens(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		thinking string
+		want     int
+	}{
+		{name: "a limit reaches the profile", thinking: "cut-tokens: 8000", want: 8000},
+		{name: "a spelled 0 is no limit", thinking: "cut-tokens: 0", want: 0},
+		{name: "an absent key is no limit", thinking: "effort: low", want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			home := testConfigHome(t, "")
+			writeConfigHome(t, home, "model-profiles:\n  qwen3.8:\n    thinking:\n      "+tt.thinking+"\n")
+			opts := Options{ConfigDir: home}
+
+			err := ApplyConfig(&opts, func(string) bool { return false }, func(string) string { return "" }, os.ReadFile, noNotify)
+
+			if err != nil {
+				t.Fatalf("ApplyConfig: %v", err)
+			}
+			if len(opts.ModelProfiles) != 1 {
+				t.Fatalf("opts.ModelProfiles = %+v; want the one entry written", opts.ModelProfiles)
+			}
+			if got := opts.ModelProfiles[0].Profile.Thinking.CutTokens; got != tt.want {
+				t.Errorf("CutTokens = %d; want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 // The thinking block's `pre-opened:` reaches the domain profile as ThinkingProfile.PreOpened — the
 // flag that marks a chat template opening the channel before the model's first byte, so the loop
 // holds the live stream until the first closer (item 12 of the 2026-09-21 audit plan) — and an
@@ -7350,6 +7385,34 @@ func TestApplyConfigBadModelProfileAxisErrors(t *testing.T) {
 				"model-profiles.qwen3.8.thinking.effort", "hihg",
 				"off", "low", "medium", "high", "minimal", "xhigh", "max", "none",
 			},
+		},
+		{
+			name: "a negative reasoning limit",
+			configYAML: `model-profiles:
+  qwen3.8:
+    thinking:
+      cut-tokens: -1
+`,
+			wantIn: []string{"model-profiles.qwen3.8.thinking.cut-tokens", "-1", "0 or more"},
+		},
+		{
+			// The decoder refuses these two before any key is known, so the message names the value.
+			name: "a fractional reasoning limit",
+			configYAML: `model-profiles:
+  qwen3.8:
+    thinking:
+      cut-tokens: 1.5
+`,
+			wantIn: []string{`"1.5"`, "whole number"},
+		},
+		{
+			name: "a whole reasoning limit written with a decimal point",
+			configYAML: `model-profiles:
+  qwen3.8:
+    thinking:
+      cut-tokens: 8000.0
+`,
+			wantIn: []string{`"8000.0"`, "whole number"},
 		},
 		{
 			name: "a delimited style with no token pair to strip with",

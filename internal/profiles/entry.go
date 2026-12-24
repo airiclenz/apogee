@@ -62,9 +62,15 @@ func (e Entry) spellsThinkingStyle() bool { return e.Profile.Thinking.Style != "
 // Self-describing as well, though differently: "" is the ABSENCE of the dial and the wire anchor
 // (ADR 0050), and any of the four words is a spelled value — there is no spelled zero to tell
 // apart from the unwritten one, so no config-layer field is needed the way SpellsTools is. The
-// two halves resolve independently (ADR 0058): an entry that spells only `effort:` says nothing
+// halves resolve independently (ADR 0058): an entry that spells only `effort:` says nothing
 // about how the reasoning ARRIVES, so the layer below keeps that word.
 func (e Entry) spellsThinkingEffort() bool { return e.Profile.Thinking.Effort != "" }
+
+// spellsThinkingCut reports whether this entry writes the reasoning limit, the third half of the
+// thinking axis (ADR 0050, amendment 2026-12-24). Only a value above 0 is a word: 0 means "never
+// cut", which is also what the unwritten key means. The two need no telling apart, because the
+// shipped table never carries a limit, so there is none below for a user's 0 to turn off.
+func (e Entry) spellsThinkingCut() bool { return e.Profile.Thinking.CutTokens > 0 }
 
 // spellsTools reports whether this entry writes the roster axis, so all three axes are asked the
 // same question the same way at the resolution seam.

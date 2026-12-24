@@ -65,12 +65,13 @@ type Decision struct {
 // gpt-oss build keeps the table's harmony parsing, which whole-entry replacement would have
 // wiped without a word.
 //
-// The thinking axis itself resolves as two sub-axes (ADR 0058): the channel style — Style with
-// the Start/End tokens and the PreOpened flag that only mean something under it — and the effort
-// dial. Each is self-describing from the domain value, so neither needs the presence flag the
-// roster carries: `style: none` is a spelled zero distinct from the unwritten "", and effort has
-// no zero to spell — "" is the absence of the dial and the wire anchor (ADR 0050), any of the
-// four words a value. Taking the whole struct on either would re-open the trap one level down:
+// The thinking axis itself resolves as three sub-axes (ADR 0058; ADR 0050, amendment 2026-12-24):
+// the channel style — Style with the Start/End tokens and the PreOpened flag that only mean
+// something under it — the effort dial, and the reasoning limit CutTokens. Each is self-describing
+// from the domain value, so none needs the presence flag the roster carries: `style: none` is a
+// spelled zero distinct from the unwritten "", effort has no zero to spell — "" is the absence of
+// the dial and the wire anchor (ADR 0050), any of the four words a value — and a limit of 0 means
+// what an unwritten one does. Taking the whole struct on any would re-open the trap one level down:
 // an `effort:`-only entry for a gpt-oss build — the idiom the README teaches — would wipe the
 // table's harmony parsing exactly as a tools-only one used to.
 func Resolve(model string, user, shipped []Entry) Decision {
@@ -106,6 +107,7 @@ func Resolve(model string, user, shipped []Entry) Decision {
 			End:       style.End,
 			PreOpened: style.PreOpened,
 			Effort:    supplier(Entry.spellsThinkingEffort).Profile.Thinking.Effort,
+			CutTokens: supplier(Entry.spellsThinkingCut).Profile.Thinking.CutTokens,
 		},
 		Tools: supplier(Entry.spellsTools).Profile.Tools,
 	}

@@ -1238,6 +1238,12 @@ type ThinkingProfile struct {
 	// ("") is the wire anchor: absent means NOTHING is emitted for it, so an out-of-the-box
 	// request stays byte-identical and the model's own template default stands (ADR 0050).
 	Effort ThinkingEffort
+
+	// CutTokens is how much a reply of this model may reason, in apogee's own token estimate,
+	// before apogee ends a reply that has shown nothing but reasoning (ADR 0050, amendment
+	// 2026-12-24). It is apogee's limit alone: no budget is sent to any server. The zero value
+	// never cuts.
+	CutTokens int
 }
 
 // ThinkingStyle names a model's inline reasoning-channel format. "" is treated as ThinkingNone.

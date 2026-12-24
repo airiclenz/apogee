@@ -222,6 +222,7 @@ func TestEmbeddedDefaultConfigDocumentsModelProfiles(t *testing.T) {
 		"tool-call-example",  // and the example call shown under custom-regex
 		"style: delimited",   // the thinking axis, with a value it actually takes
 		"effort: medium",     // the effort axis, likewise
+		"cut-tokens: 8000",   // the reasoning limit, likewise
 		"minimax-m3",         // a shipped pattern: the built-in table is documented, not hidden
 		"is retired",         // and the global key it replaced is named as retired…
 		"refused at startup", // …loudly, so a stale config's reader knows what happened

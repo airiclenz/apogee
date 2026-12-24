@@ -98,6 +98,19 @@ func TestShippedMinimaxIsPreOpened(t *testing.T) {
 	}
 }
 
+// TestShippedEntriesCarryNoReasoningLimit pins that a limit is only ever the user's word: no
+// built-in entry may start ending a model's replies, and spellsThinkingCut reads a user's 0 as
+// "unwritten" on the strength of there being no shipped limit below it.
+func TestShippedEntriesCarryNoReasoningLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, entry := range Shipped() {
+		if got := entry.Profile.Thinking.CutTokens; got != 0 {
+			t.Errorf("shipped entry %q carries cut-tokens %d, want none", entry.Pattern, got)
+		}
+	}
+}
+
 // consoleFamily is the roster ADR 0059 §3 ratified for qwen3.8 — the first tools axis any shipped
 // entry carries, and the reason ADR 0057 decision 6 gained an amendment.
 var consoleFamily = []string{"console_open", "console_send", "console_read", "console_close"}

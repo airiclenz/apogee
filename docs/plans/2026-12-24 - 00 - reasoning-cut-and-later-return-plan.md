@@ -38,7 +38,11 @@
 
 **Regression check (2026-12-24, 2dc24b75c):** 1, 2, 3, 5, 7, 8, 10: guard folded; 4: recast, yields to ADR 0085 decision 4; 9, 11: decision folded; header, Event call: reworded by decision. Round 2 (regression-4): 4: guard folded by decision (listening stub for the attempt test and the provider pins); 5, 6, 9: decision folded (which tests need a listening stub); 2, 3: recast, the TUI note moves from 3 to 2; 7: Goal and guard reworded by decision. Review against the bench data (2026-12-24): 10, 11: the limit's unit against the server's tokens stated.
 
-## 1. Read a reasoning limit per model from the profile
+## 1. Read a reasoning limit per model from the profile — ✅ DONE (2026-12-24)
+
+NOTES (2026-12-24): consequential edit — internal/profiles/doc.go: made necessary by the third thinking half in Resolve (the package doc said the axis resolves as two sub-axes)
+NOTES (2026-12-24): internal/config/defaults_test.go is outside the item's Files list: TestEmbeddedDefaultConfigDocumentsModelProfiles (a Read first anchor) now also pins the template's `cut-tokens: 8000` example
+NOTES (2026-12-24): the config template already describes the cut itself ("ends the reply and asks again with reasoning off"), which nothing does until item 5 lands
 
 **What:**
 **Goal:** a `model-profiles:` entry's `thinking: cut-tokens: N` loads, is validated, and arrives as `ModelProfile.Thinking.CutTokens`, resolved on its own beside `style:` and `effort:`; absent and 0 both arrive as 0.

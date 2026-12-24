@@ -1551,8 +1551,9 @@ ui:
 # keeps that built-in's thinking style instead of silently wiping it. Turning a built-in axis OFF is
 # therefore a matter of SPELLING its off value — `tool-call-format: native`, a thinking `style: none`,
 # an empty `tools:` — rather than leaving the key out. The thinking axis goes one step further and
-# resolves its style and its effort INDEPENDENTLY, so an entry spelling only `effort:` keeps whatever
-# channel style the built-in table carries for that model. The axes and their values:
+# resolves its style, its effort and its cut-tokens INDEPENDENTLY, so an entry spelling only
+# `effort:` keeps whatever channel style the built-in table carries for that model. The axes and
+# their values:
 #
 #   tool-call-format   native (the default) — calls arrive structured, out of band
 #                      markdown-fenced      — calls are parsed back out of a fenced block in the reply
@@ -1585,6 +1586,11 @@ ui:
 #                      which only says how the reasoning ARRIVES. A value outside that
 #                      vocabulary is a startup error, and a server that rejects a level it does
 #                      not offer fails the turn naming this key.
+#     cut-tokens       how many tokens of reasoning, by apogee's own estimate, a reply may spend
+#                      while it shows nothing else: past that apogee ends the reply and asks again
+#                      with reasoning off. Absent or 0 (the default) never cuts. The number stays
+#                      in apogee and is never sent to the server. A negative or fractional value is
+#                      a startup error.
 #   tools:             THIS model's tool roster — the same disabled: / enabled: pair the global
 #                      tools: block above takes, written as a CHANGE to the menu rather than as a
 #                      replacement for it, so a tool added by a later release reaches this model too.
@@ -1621,6 +1627,7 @@ ui:
 #       end: "</mm:think>"
 #       pre-opened: true            # the template opens the channel; only the closer is emitted
 #       effort: medium              # leave it out entirely for the model's own default
+#       cut-tokens: 8000            # end a reply that only reasons past this; leave it out for never
 #   my-fenced-model:
 #     tool-call-format: markdown-fenced
 #     thinking:

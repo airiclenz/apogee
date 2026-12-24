@@ -3552,6 +3552,10 @@ type thinkingConfig struct {
 	// byte, so the reply carries only the closer (minimax-m3's shape). It only means something
 	// under the delimited style, and validateThinkingAxes refuses it beside any other.
 	PreOpened bool `yaml:"pre-opened"`
+	// CutTokens is `cut-tokens:` — the reasoning limit past which apogee ends a reply that only
+	// reasons (ADR 0050, amendment 2026-12-24). Absent and 0 both mean no limit, so the file's
+	// presence carries no fact of its own; validateThinkingAxes refuses a negative one.
+	CutTokens WholeCount `yaml:"cut-tokens"`
 }
 
 // toModelProfile maps the on-disk model-profile schema onto the domain.ModelProfile value the
@@ -3570,6 +3574,7 @@ func (p modelProfileConfig) toModelProfile() domain.ModelProfile {
 			End:       p.Thinking.End,
 			PreOpened: p.Thinking.PreOpened,
 			Effort:    domain.ThinkingEffort(p.Thinking.Effort),
+			CutTokens: int(p.Thinking.CutTokens),
 		},
 		Tools: p.Tools.toolRosterDelta(),
 	}
@@ -3670,8 +3675,9 @@ func validateToolCallPattern(pattern, toolCallPattern, toolCallExample string) e
 
 // validateThinkingAxes checks one profile's thinking half: the style against the three strippers the
 // parse seam builds, the delimited style against the token pair it strips with, the pre-opened flag
-// against the one style that reads it, and the effort against the vocabulary the wire mappings know
-// (ADR 0050, widened by ADR 0060).
+// against the one style that reads it, the effort against the vocabulary the wire mappings know
+// (ADR 0050, widened by ADR 0060), and the reasoning limit against its floor of 0 (a fraction never
+// gets this far: WholeCount refuses it in the decoder).
 func validateThinkingAxes(pattern string, t thinkingConfig) error {
 	if !isKnownThinkingStyle(t.Style) {
 		return fmt.Errorf("apogee: invalid model-profiles.%s.thinking.style %q: want none, "+
@@ -3688,6 +3694,11 @@ func validateThinkingAxes(pattern string, t thinkingConfig) error {
 		return fmt.Errorf("apogee: invalid model-profiles.%s.thinking.effort %q: want off, low, "+
 			"medium, high, minimal, xhigh, max, or none, or leave the key out for the model's own "+
 			"default", pattern, string(effort))
+	}
+	if t.CutTokens < 0 {
+		return fmt.Errorf("apogee: invalid model-profiles.%s.thinking.cut-tokens %d: want a token "+
+			"count of 0 or more — 0, like leaving the key out, never cuts a reply",
+			pattern, t.CutTokens)
 	}
 	return nil
 }

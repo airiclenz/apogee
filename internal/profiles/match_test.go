@@ -203,7 +203,7 @@ func TestResolve(t *testing.T) {
 			wantSource: SourceUser, wantPattern: "profiled",
 		},
 		{
-			// The thinking axis resolves as TWO sub-axes (ADR 0058) — this is the ratifying case.
+			// The thinking axis resolves as sub-axes (ADR 0058) — this is the ratifying case.
 			// An `effort:`-only entry is the taught idiom, and under a whole-axis rule it wiped the
 			// table's harmony parsing: the user spells only how MUCH to think, so the shipped tier
 			// keeps its word on how the reasoning arrives, and it still gets the notice.
@@ -304,6 +304,50 @@ func TestResolve(t *testing.T) {
 			wantProfile: domain.ModelProfile{
 				Thinking: domain.ThinkingProfile{Style: domain.ThinkingNone, Effort: domain.EffortLow},
 			},
+		},
+		{
+			// The reasoning limit is a third half of its own (ADR 0050, amendment 2026-12-24): an
+			// entry that writes only it leaves the whole channel half to the table.
+			name: "a cut-only user entry keeps the shipped style, tokens and pre-opened flag", model: "minimax-m3-Q4_K_M",
+			user: []Entry{{
+				Pattern: "minimax-m3",
+				Profile: domain.ModelProfile{Thinking: domain.ThinkingProfile{CutTokens: 8000}},
+			}},
+			shipped: Shipped(), wantSource: SourceShipped, wantPattern: "minimax-m3",
+			wantProfile: domain.ModelProfile{Thinking: domain.ThinkingProfile{
+				Style: domain.ThinkingDelimited, Start: "<mm:think>", End: "</mm:think>", PreOpened: true,
+				CutTokens: 8000,
+			}},
+		},
+		{
+			name: "a cut-only user entry keeps the effort of the layer below", model: "dialled-7b",
+			user: []Entry{{
+				Pattern: "dialled",
+				Profile: domain.ModelProfile{Thinking: domain.ThinkingProfile{CutTokens: 8000}},
+			}},
+			shipped: []Entry{{
+				Pattern: "dialled",
+				Profile: domain.ModelProfile{Thinking: domain.ThinkingProfile{Effort: domain.EffortHigh}},
+			}},
+			wantSource: SourceShipped, wantPattern: "dialled",
+			wantProfile: domain.ModelProfile{
+				Thinking: domain.ThinkingProfile{Effort: domain.EffortHigh, CutTokens: 8000},
+			},
+		},
+		{
+			name: "the longest user pattern supplies the cut", model: "Qwen3.8-27B-Instruct",
+			user: []Entry{
+				{
+					Pattern: "qwen",
+					Profile: domain.ModelProfile{Thinking: domain.ThinkingProfile{CutTokens: 8000}},
+				},
+				{
+					Pattern: "qwen3.8-27b",
+					Profile: domain.ModelProfile{Thinking: domain.ThinkingProfile{CutTokens: 16000}},
+				},
+			},
+			wantSource: SourceUser, wantPattern: "qwen3.8-27b",
+			wantProfile: domain.ModelProfile{Thinking: domain.ThinkingProfile{CutTokens: 16000}},
 		},
 	}
 
