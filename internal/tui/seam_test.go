@@ -129,6 +129,7 @@ type fakeEngine struct {
 	effortOverride    domain.ThinkingEffort   // the live session override ThinkingEffort reports as its first layer
 	effortProfile     domain.ThinkingEffort   // the bound profile's own effort — scripted, never moved from the TUI
 	isReasoningPaused bool                    // the engine holds reasoning off after a stall — scripted
+	isPausedUntilEnd  bool                    // that pause outlasts file changes — scripted
 
 	clearCalls   int  // records ClearContext calls (the /clear command)
 	abortCalls   int  // records AbortExchange calls (the /clear close of an interrupted Exchange)
@@ -711,6 +712,13 @@ func (f *fakeEngine) ReasoningPaused() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.isReasoningPaused
+}
+
+// ReasoningPausedUntilExchangeEnd answers what the test scripted: a pause no file change ends.
+func (f *fakeEngine) ReasoningPausedUntilExchangeEnd() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.isReasoningPaused && f.isPausedUntilEnd
 }
 
 // effortsSet reports the levels SetEffortOverride was called with, in order — empty when the UI

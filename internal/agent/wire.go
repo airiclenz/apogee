@@ -183,6 +183,14 @@ func (a *Agent) ReasoningPaused() bool {
 	return a.offMeansOff()
 }
 
+// ReasoningPausedUntilExchangeEnd reports whether reasoning is off (ReasoningPaused) and a
+// file-changing call will not bring it back, because `reasoning-off-until-exchange-end` is on. A
+// Driver that says when the user's effort applies again asks this. Safe to call from another
+// goroutine, as ReasoningPaused is.
+func (a *Agent) ReasoningPausedUntilExchangeEnd() bool {
+	return a.ReasoningPaused() && a.reasoningOffUntilExchangeEnd()
+}
+
 // toProviderEffort maps the domain effort onto the provider's own vocabulary at this translation
 // boundary — the provider package holds no domain import (ADR 0010) — exactly as toProviderSampling
 // maps the sampling knobs. The two vocabularies are the same eight names spelled twice, one per

@@ -1203,6 +1203,11 @@ type Engine interface {
 	// is on) or the Exchange's end, so the footer and the /effort note read it fresh rather than
 	// remember it. Goroutine-safe like ThinkingEffort.
 	ReasoningPaused() bool
+	// ReasoningPausedUntilExchangeEnd reports whether reasoning is paused and only the Exchange's end
+	// brings it back, not the next file-changing tool call: `reasoning-off-until-exchange-end` is on.
+	// The /effort note reads it to say when the picked level applies. Goroutine-safe like
+	// ReasoningPaused.
+	ReasoningPausedUntilExchangeEnd() bool
 	// Wake opens an Exchange on the finish notes of the background workflows that ended while the
 	// agent was idle (ADR 0089 D3): the notes are queued as the Exchange's opening message, which
 	// the Driver then Steps exactly as it Steps a Submitted one. It reports whether it opened one;

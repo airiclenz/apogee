@@ -607,6 +607,9 @@ func TestReasoningStall_UntilExchangeEndOutlastsWrites(t *testing.T) {
 
 	runExchange(t, a, stallAsk)
 	assertEfforts(t, up, "high", "off", "off", "off")
+	if a.ReasoningPausedUntilExchangeEnd() {
+		t.Error("ReasoningPausedUntilExchangeEnd() = true after the Exchange ended, want false")
+	}
 
 	runExchange(t, a, "and now?")
 	assertEfforts(t, up, "high", "off", "off", "off", "high", "high", "off", "off")
@@ -685,7 +688,14 @@ func TestReasoningStall_UntilExchangeEndLiveSwitch(t *testing.T) {
 	if !a.ReasoningPaused() {
 		t.Fatal("ReasoningPaused() = false after the first write, want true")
 	}
+	if !a.ReasoningPausedUntilExchangeEnd() {
+		t.Error("ReasoningPausedUntilExchangeEnd() = false with the key on, want true")
+	}
 	mustSetReactions(t, a, domain.Generation{ReasoningOffAfterStall: true})
+	if !a.ReasoningPaused() || a.ReasoningPausedUntilExchangeEnd() {
+		t.Errorf("with the key off: paused %v, until the Exchange's end %v; want true and false",
+			a.ReasoningPaused(), a.ReasoningPausedUntilExchangeEnd())
+	}
 	if _, err := a.Run(context.Background()); err != nil {
 		t.Fatalf("Run: %v", err)
 	}

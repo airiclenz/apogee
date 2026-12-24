@@ -628,6 +628,11 @@ func (r recEngine) ReasoningPaused() bool {
 	return r.inner.ReasoningPaused()
 }
 
+func (r recEngine) ReasoningPausedUntilExchangeEnd() bool {
+	r.log.add(r.seam + ".ReasoningPausedUntilExchangeEnd")
+	return r.inner.ReasoningPausedUntilExchangeEnd()
+}
+
 func (r recEngine) Wake(ctx context.Context) (bool, error) {
 	r.log.add(r.seam + ".Wake")
 	return r.inner.Wake(ctx)

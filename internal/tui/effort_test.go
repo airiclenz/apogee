@@ -183,19 +183,39 @@ func TestFooterShowsOffWhileReasoningIsPaused(t *testing.T) {
 	}
 }
 
-// A level picked while the engine holds reasoning off is kept, and the note says it applies later
-// rather than claiming the next request carries it.
+// A level picked while the engine holds reasoning off is kept, and the note says when it applies
+// rather than claiming the next request carries it. It names the file change only where one brings
+// reasoning back, which `reasoning-off-until-exchange-end` stops.
 func TestEffortNoteSaysReasoningIsPaused(t *testing.T) {
 	t.Parallel()
 
-	eng := &fakeEngine{effortProfile: domain.EffortLow, isReasoningPaused: true}
-	m := step(t, openEffortPicker(t, eng, dialledEffort()), keyEnter())
-
-	if got := eng.effortsSet(); len(got) != 1 {
-		t.Errorf("SetEffortOverride calls = %v, want the picked level", got)
+	const reason = "after a reply that was all or nearly all reasoning, apogee asks for reasoning off until then"
+	tests := []struct {
+		name             string
+		isPausedUntilEnd bool
+		wantSuffix       string
+	}{
+		{name: "until the next file change",
+			wantSuffix: ") — applies after the next file change or the end of this exchange: " + reason},
+		{name: "until the exchange ends", isPausedUntilEnd: true,
+			wantSuffix: ") — applies after the end of this exchange: " + reason},
 	}
-	if got := lastNote(m); !strings.HasPrefix(got, "thinking effort: ") || !strings.HasSuffix(got, effortPausedSuffix) {
-		t.Errorf("note = %q, want the resolution ending in %q", got, effortPausedSuffix)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			eng := &fakeEngine{
+				effortProfile: domain.EffortLow, isReasoningPaused: true, isPausedUntilEnd: tt.isPausedUntilEnd,
+			}
+			m := step(t, openEffortPicker(t, eng, dialledEffort()), keyEnter())
+
+			if got := eng.effortsSet(); len(got) != 1 {
+				t.Errorf("SetEffortOverride calls = %v, want the picked level", got)
+			}
+			if got := lastNote(m); !strings.HasPrefix(got, "thinking effort: ") || !strings.HasSuffix(got, tt.wantSuffix) {
+				t.Errorf("note = %q, want the resolution ending in %q", got, tt.wantSuffix)
+			}
+		})
 	}
 }
 

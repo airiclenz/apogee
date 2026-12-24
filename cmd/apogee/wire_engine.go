@@ -920,6 +920,13 @@ func (e *lateEngine) ReasoningPaused() bool {
 	return agent != nil && agent.ReasoningPaused()
 }
 
+// ReasoningPausedUntilExchangeEnd reports whether that pause outlasts the Agent's file changes
+// (`reasoning-off-until-exchange-end`). Unbound nothing is paused.
+func (e *lateEngine) ReasoningPausedUntilExchangeEnd() bool {
+	agent := e.bound()
+	return agent != nil && agent.ReasoningPausedUntilExchangeEnd()
+}
+
 // Wake opens an Exchange on the held finish notes of ended background workflows. Unbound there is
 // no Agent to have launched one, so nothing is held and nothing wakes.
 func (e *lateEngine) Wake(ctx context.Context) (bool, error) {

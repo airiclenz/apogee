@@ -106,7 +106,8 @@ func TestE2EReasoningStallShowsOffUntilTheWrite(t *testing.T) {
 
 // TestE2EReasoningCutStaysOffUntilTheExchangeEnds cuts the first reply with the return key on. The
 // narration in front of the second write is what dates the middle footer claim: a frame that shows
-// it was painted after the request that followed the first write.
+// it was painted after the request that followed the first write. An /effort made then has to name the
+// exchange's end alone; its "auto" row leaves the effort as it was.
 func TestE2EReasoningCutStaysOffUntilTheExchangeEnds(t *testing.T) {
 	t.Parallel()
 
@@ -138,6 +139,11 @@ func TestE2EReasoningCutStaysOffUntilTheExchangeEnds(t *testing.T) {
 	if !footerEffort(t, drv, "off")() {
 		t.Errorf("the footer after the write = %q, want the effort still off", footerRow(t, drv.Frame()))
 	}
+	typeSubmit(drv, "/effort")
+	drv.WaitText("thinking effort — how hard the model thinks")
+	drv.Type("auto")
+	drv.Press(tuitest.Enter)
+	drv.WaitText("applies after the end of this exchange")
 
 	stub.Release(stallAfterGate)
 	drv.WaitText(stallReply)
