@@ -604,6 +604,18 @@ func TestEncodeJSONGolden(t *testing.T) {
 			wantData: `{"tool_call_id":"call-7","phase":"captured","paths":[],"bound_bytes":67108864,"took_ms":3240}`,
 		},
 		{
+			name: "reasoning_cut",
+			event: domain.ReasoningCutEvent{
+				EventBase: domain.EventBase{Turn: 4, Depth: 1, CallID: "call-3", RunID: "run-f"},
+				Tokens:    8012,
+				Chars:     32048,
+				Limit:     8000,
+			},
+			wantKind: "reasoning_cut",
+			wantBase: domain.EventBase{Turn: 4, Depth: 1, CallID: "call-3", RunID: "run-f"},
+			wantData: `{"tokens":8012,"chars":32048,"limit":8000}`,
+		},
+		{
 			name: "question with choices",
 			event: domain.QuestionEvent{
 				EventBase: domain.EventBase{Turn: 4},
@@ -1302,6 +1314,7 @@ func TestEncodeMapsEveryEventVariant(t *testing.T) {
 		"UpstreamLoadingEvent":   domain.UpstreamLoadingEvent{},
 		"QuestionEvent":          domain.QuestionEvent{},
 		"SnapshotEvent":          domain.SnapshotEvent{},
+		"ReasoningCutEvent":      domain.ReasoningCutEvent{},
 	}
 	declared := declaredEventVariants(t)
 	known := make(map[string]bool, len(Kinds()))
@@ -1395,16 +1408,16 @@ func TestEncodeSkipsAnUnknownEvent(t *testing.T) {
 	}
 }
 
-// TestKindsAreThirtyTwo pins the vocabulary itself — the thirty serialized variants, the
+// TestKindsAreThirtyThree pins the vocabulary itself — the thirty-one serialized variants, the
 // opt-in seam_closed among them, plus the two frames — so a kind added to the encoder without a
 // manual entry, or an entry without a kind, is a failing test rather than a documentation drift.
-func TestKindsAreThirtyTwo(t *testing.T) {
+func TestKindsAreThirtyThree(t *testing.T) {
 	t.Parallel()
 
 	kinds := Kinds()
 
-	if len(kinds) != 32 {
-		t.Fatalf("len(Kinds()) = %d, want 32: %v", len(kinds), kinds)
+	if len(kinds) != 33 {
+		t.Fatalf("len(Kinds()) = %d, want 33: %v", len(kinds), kinds)
 	}
 	seen := make(map[string]bool, len(kinds))
 	for _, kind := range kinds {

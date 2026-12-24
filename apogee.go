@@ -517,6 +517,7 @@ type (
 	MCPServerEvent         = domain.MCPServerEvent
 	QuestionEvent          = domain.QuestionEvent
 	SnapshotEvent          = domain.SnapshotEvent
+	ReasoningCutEvent      = domain.ReasoningCutEvent
 )
 
 // TaskItem is one row of a TaskListEvent's list.

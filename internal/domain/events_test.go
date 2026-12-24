@@ -314,3 +314,17 @@ func TestMalformedChunksEventNoticeNamesTheCount(t *testing.T) {
 		}
 	}
 }
+
+// TestReasoningCutEventNoticeNamesTheEstimate pins the one sentence every Driver shows for a reply
+// ended at the model's reasoning limit: the estimate it was cut at, not the limit or the bytes.
+func TestReasoningCutEventNoticeNamesTheEstimate(t *testing.T) {
+	t.Parallel()
+
+	const want = "reasoning cut off after about 8012 tokens with nothing shown — asking again with reasoning off"
+
+	got := ReasoningCutEvent{Tokens: 8012, Chars: 32048, Limit: 8000}.Notice()
+
+	if got != want {
+		t.Errorf("Notice() = %q, want %q", got, want)
+	}
+}

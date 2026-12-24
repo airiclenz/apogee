@@ -3991,6 +3991,57 @@ func TestMalformedChunksNoteIsOneHostLineAtItsOwnRun(t *testing.T) {
 	})
 }
 
+// TestReasoningCutNoteOutlivesTheStreamReset pins what a reply ended at the model's reasoning limit
+// leaves on screen: one host note worded by the event itself, at the run that emitted it, still
+// standing after the StreamResetEvent that follows the cut, while the thinking of the cut reply is
+// gone from the board.
+func TestReasoningCutNoteOutlivesTheStreamReset(t *testing.T) {
+	t.Parallel()
+
+	const want = "reasoning cut off after about 8012 tokens with nothing shown — asking again with reasoning off"
+
+	t.Run("the note stands and the cut thinking is dropped", func(t *testing.T) {
+		t.Parallel()
+		m := newTestModel(t)
+		before := len(m.transcript.entries)
+
+		m = m.foldEvent(domain.ReasoningEvent{Text: "going round in circles"})
+		m = m.foldEvent(domain.ReasoningCutEvent{Tokens: 8012, Chars: 32048, Limit: 8000})
+		m = m.foldEvent(domain.StreamResetEvent{})
+
+		added := m.transcript.entries[before:]
+		if len(added) != 1 {
+			t.Fatalf("the cut added %d entries, want the note alone", len(added))
+		}
+		if got := added[0]; got.kind != entryNote || got.text != want {
+			t.Errorf("cut fold = %v/%q, want an entryNote reading %q", got.kind, got.text, want)
+		}
+		if got := liveThinking(m.thinking); got != "" || len(m.thinking.done) != 0 {
+			t.Errorf("thinking = %q live and %d committed, want the cut reply's thinking gone", got, len(m.thinking.done))
+		}
+	})
+
+	t.Run("a child's cut lands inside the delegate's run", func(t *testing.T) {
+		t.Parallel()
+		tr := &transcript{}
+		subAgentCall(tr, "s1", "survey the tests", 0)
+		subAgentStarted(tr, "s1", 1)
+		child := domain.EventBase{Depth: 1, CallID: "s1"}
+
+		tr.apply(domain.ReasoningCutEvent{EventBase: child, Tokens: 8012, Chars: 32048, Limit: 8000})
+		tr.apply(domain.StreamResetEvent{EventBase: child})
+
+		if len(tr.entries) != 2 {
+			t.Fatalf("transcript holds %d entries, want the head and the note", len(tr.entries))
+		}
+		got := tr.entries[1]
+		if got.kind != entryNote || got.text != want || got.depth != 1 || got.spawnCallID != "s1" {
+			t.Errorf("cut entry = %v/%q at depth %d/spawn %q, want an entryNote inside s1's run at depth 1",
+				got.kind, got.text, got.depth, got.spawnCallID)
+		}
+	})
+}
+
 // TestSnapshotNoteIsOneHostLineAtItsOwnRun pins what each undo snapshot report looks like in the
 // scrollback: one dim host note — never an error entry, the call went on — worded by the event
 // itself, with the capturing note alone naming how to stop the run, a skipped workspace file name

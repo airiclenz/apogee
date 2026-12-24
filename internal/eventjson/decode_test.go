@@ -190,6 +190,8 @@ func roundTripEvents() []domain.Event {
 			EventBase: topLevelBase, ToolCallID: "call-8", Phase: domain.SnapshotSkipped, Bound: 64 << 20,
 			Paths: []string{"data/big.bin", "logs/huge.log"},
 		},
+		domain.ReasoningCutEvent{EventBase: topLevelBase, Tokens: 8012, Chars: 32048, Limit: 8000},
+		domain.ReasoningCutEvent{EventBase: delegatedBase, Tokens: 16003, Chars: 64012, Limit: 16000},
 	}
 }
 

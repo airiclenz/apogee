@@ -214,6 +214,9 @@ var eventDecoders = map[string]eventDecoder{
 	}),
 	kindQuestion: decodeWith(questionEventFrom),
 	kindSnapshot: decodeWith(snapshotEventFrom),
+	kindReasoningCut: decodeWith(func(base domain.EventBase, d reasoningCutData) (domain.Event, error) {
+		return domain.ReasoningCutEvent{EventBase: base, Tokens: d.Tokens, Chars: d.Chars, Limit: d.Limit}, nil
+	}),
 }
 
 // questionEventFrom rebuilds a domain.QuestionEvent. An empty choices array comes back nil — the

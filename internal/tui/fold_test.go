@@ -340,6 +340,15 @@ func foldCases() []foldCase {
 			wantEntries: 1,
 		},
 		{
+			name: "ReasoningCutEvent appends the cut note and moves nothing else",
+			// The engine ended a reply that only reasoned past the model's limit: one host note in the
+			// scrollback, at the run that emitted it (transcript.addReasoningCut, pinned in
+			// transcript_test.go), worded by the event itself. The thinking board and the phrase move
+			// on the StreamResetEvent that follows it, not here. No gauge and no progress save.
+			event:       domain.ReasoningCutEvent{Tokens: 8012, Chars: 32048, Limit: 8000},
+			wantEntries: 1,
+		},
+		{
 			name: "UsageEvent at depth 0 moves the gauge and appends no entry",
 			// The top-level reading is the status line's: it lights the gauge and nothing in the
 			// scrollback. A sub-agent's reading (Depth > 0) appends no entry either — it lands ON

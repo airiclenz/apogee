@@ -632,6 +632,28 @@ func (e MalformedChunksEvent) Notice() string {
 	return fmt.Sprintf("the reply dropped %d malformed stream %s — text may be missing", e.Count, noun)
 }
 
+// ReasoningCutEvent reports that the engine ended a reply which had streamed reasoning past the
+// model's limit while it showed nothing else, and asks again with reasoning off (ADR 0050,
+// amendment 2026-12-24). It is a NOTE, never a fault. The StreamResetEvent that discards the cut
+// reply follows it, so a Driver's note must outlive that reset.
+//
+// Tokens is apogee's own estimate of the reasoning streamed so far, never a server's count; Chars
+// is the same reasoning in bytes; Limit is the limit in tokens the estimate reached. The cut
+// request reports no usage, so no UsageEvent accounts for it. Notice renders the one sentence
+// every Driver shows.
+type ReasoningCutEvent struct {
+	EventBase
+	Tokens int
+	Chars  int
+	Limit  int
+}
+
+// Notice is the human-facing sentence for one cut: roughly how much was reasoned, and what the
+// engine does next.
+func (e ReasoningCutEvent) Notice() string {
+	return fmt.Sprintf("reasoning cut off after about %d tokens with nothing shown — asking again with reasoning off", e.Tokens)
+}
+
 // UsageEvent reports the token accounting an Upstream reply carried — the prompt
 // (context) tokens, the generated completion tokens, and their total — once a Turn's
 // stream reaches its terminal Done. A server that omits usage emits no UsageEvent, so an

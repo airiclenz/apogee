@@ -67,7 +67,10 @@ NOTES (2026-12-24): the config template already describes the cut itself ("ends 
 
 **Commit:** `feat(config): read a reasoning limit per model from its profile`
 
-## 2. Add the reasoning-cut event to the engine's stream and the JSON lines
+## 2. Add the reasoning-cut event to the engine's stream and the JSON lines — ✅ DONE (2026-12-24)
+
+NOTES (2026-12-24): layout.md is listed but unchanged: it holds no list of the transcript's host notes, so the item's condition for editing it is not met
+NOTES (2026-12-24): the manual row and ADR amendment describe the cut in the present tense, but nothing emits the event until item 5 lands
 
 **What:** Recast at the regression check (2026-12-24).
 **Goal:** `domain.ReasoningCutEvent` exists with a `Notice()`, is re-exported by the facade, encodes to and decodes from a `reasoning_cut` line without loss, folds to one note with its own `Notice()` in the TUI transcript (a watching window included), and the protocol page and ADR 0075 name the kind.

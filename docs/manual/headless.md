@@ -342,7 +342,7 @@ rather than flattened beside it:
 
 | Member | What it carries |
 |---|---|
-| `event` | the line kind: one of the thirty-two names below |
+| `event` | the line kind: one of the thirty-three names below |
 | `v` | the contract version — `2` today, on **every** line |
 | `seq` | 1-based, counting every line the run wrote, the two frames included |
 | `time` | RFC3339Nano, stamped as the line is written |
@@ -360,9 +360,9 @@ sub-agent from another, and the parent's `tool_call` and `tool_result` for a del
 same id as `data.spawn_run_id` (`""` on any other call), which is how a delegated run is paired with
 the call that spawned it.
 
-### The thirty-two line kinds
+### The thirty-three line kinds
 
-Thirty of them are events, and the two frames are not. All but `mcp_server` come from the
+Thirty-one of them are events, and the two frames are not. All but `mcp_server` come from the
 engine; that one comes from the interactive session's MCP wiring, so `--format json` never carries
 it. Nor does it carry `question`, though the engine writes it: a question is put to a human, and a
 headless run has nobody to ask. The names are snake_case on
@@ -401,6 +401,7 @@ moment, and the case difference is the signal.
 | `upstream_loading` | a model call found its server still loading its model — the HTTP 503 `Loading model` reply llama-server sends while it loads — and is waiting the load out rather than failing (see [configuration](configuration.md#moving-to-another-server-when-one-fails--fallback)): `data.server` names the `servers:` entry, `""` when none names it, and `data.model` the model the call asked for. One line per model call, written as its wait starts, at every depth and for a compaction summary's call as well as a Turn's. A Turn's call on an entry that names a `fallback:` list never waits, so it writes none; a compaction summary's call waits there too, and writes one |
 | `question` | a question was put to the human and is waiting on the answer — the model's `ask_user` call, a recipe's prompt for a required input its launch text left unbound, or a workflow's `ask` stage: `data.question` is its text, `data.choices` the answers offered beside the free-text box (always an array, `[]` for a free-text question) and `data.multi_select` whether several may be picked. Written before the answer, the way an `approval` line's requested phase is; the answer is the asking call's own result. A background workflow's question carries the Turn that launched the workflow. Only a run that can ask — an interactive session's [Event journal](#the-event-journal--what-a-watcher-reads), or an embedder that configures an Asker — writes this kind; the question text is untrusted text |
 | `snapshot` | the undo snapshot a file-changing call waits on before it runs (see [`/undo`](commands.md#undoing-the-agents-file-writes--undo-and-redo)): `data.tool_call_id` names the pending call and `data.phase` says what happened. `capturing` means the capture is still running after a short grace — a delay before anything is said, never a time limit — so a capture that finishes quickly writes no line; `captured` follows it once that capture finished and succeeded, with `data.took_ms` how long it ran (`0` on every other phase); a cancelled or failed capture writes no `captured`. `skipped` means the capture left out files larger than `data.bound_bytes` (64 MiB), which undo cannot restore: `data.paths` names the ones newly left out this session, each named once, and is `[]` on every other phase. Observation only: nothing in it reaches the model. The paths are workspace file names — untrusted text |
+| `reasoning_cut` | a reply had only reasoned, with no visible text, when its reasoning reached the model's limit, so apogee ended it and asks again with reasoning off: `data.tokens` is apogee's own estimate of the reasoning streamed so far (not the server's count), `data.chars` the same reasoning in bytes, and `data.limit` the limit in tokens it reached. The `stream_reset` that discards the cut reply follows it. The cut request writes no `usage` line, so its tokens are in no total, and its `upstream_attempt` line reads `data.outcome` `cancelled` |
 | `run_started` | the opening frame — not an event |
 | `run_finished` | the closing frame — not an event |
 

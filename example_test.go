@@ -66,6 +66,7 @@ var (
 	_ apogee.PruneEvent
 	_ apogee.RefClippedEvent
 	_ apogee.MalformedChunksEvent
+	_ apogee.ReasoningCutEvent
 	_ apogee.UpstreamSwitchedEvent
 	_ apogee.UpstreamSeat
 	_ apogee.UsageEvent

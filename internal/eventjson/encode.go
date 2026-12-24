@@ -7,11 +7,11 @@ import (
 	"github.com/airiclenz/apogee/internal/domain"
 )
 
-// The thirty-two line kinds of ADR 0075 §4 — thirty Event variants, workflow_phase (ADR 0087),
+// The thirty-three line kinds of ADR 0075 §4 — thirty-one Event variants, workflow_phase (ADR 0087),
 // malformed_chunks, sub_agent_group (ADR 0103 decision 13), context_estimate, upstream_switched
 // (adr-0075-amend-1102), task_list, context_cost (adr-0075-amend-1108), mcp_server
-// (adr-0075-amend-1109), upstream_loading (adr-0075-amend-1110), question (adr-0075-amend-1124) and
-// snapshot (adr-0075-amend-1214) the newest, plus the two frames that bracket a run and are not Events. They are snake_case on
+// (adr-0075-amend-1109), upstream_loading (adr-0075-amend-1110), question (adr-0075-amend-1124),
+// snapshot (adr-0075-amend-1214) and reasoning_cut (adr-0075-amend-1224) the newest, plus the two frames that bracket a run and are not Events. They are snake_case on
 // purpose: a notice Moment's kebab-case name for a neighbouring moment is a DIFFERENT moment, and
 // the case difference is the signal.
 // seam_closed is the one kind the Writer holds back unless asked for (Options.Seams): the mapping
@@ -47,6 +47,7 @@ const (
 	kindUpstreamLoading   = "upstream_loading"
 	kindQuestion          = "question"
 	kindSnapshot          = "snapshot"
+	kindReasoningCut      = "reasoning_cut"
 	kindRunStarted        = "run_started"
 	kindRunFinished       = "run_finished"
 )
@@ -99,6 +100,7 @@ func Kinds() []string {
 		kindUpstreamLoading,
 		kindQuestion,
 		kindSnapshot,
+		kindReasoningCut,
 		kindRunStarted,
 		kindRunFinished,
 	}
@@ -271,6 +273,8 @@ func encode(ev domain.Event, currency string) (kind string, base domain.EventBas
 			BoundBytes: e.Bound,
 			TookMs:     e.Took.Milliseconds(),
 		}, true
+	case domain.ReasoningCutEvent:
+		return kindReasoningCut, e.EventBase, reasoningCutData{Tokens: e.Tokens, Chars: e.Chars, Limit: e.Limit}, true
 	case domain.MCPServerEvent:
 		return kindMCPServer, e.EventBase, mcpServerData{
 			Server:    e.Server,
@@ -1201,4 +1205,13 @@ func rawOrNull(raw json.RawMessage) json.RawMessage {
 		return nil
 	}
 	return raw
+}
+
+// reasoningCutData is the reasoning_cut line: a reply the engine ended because it had only reasoned
+// past the model's limit. tokens is apogee's estimate of the reasoning streamed so far, chars the
+// same reasoning in bytes, and limit the limit in tokens the estimate reached.
+type reasoningCutData struct {
+	Tokens int `json:"tokens"`
+	Chars  int `json:"chars"`
+	Limit  int `json:"limit"`
 }

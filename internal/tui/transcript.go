@@ -1566,6 +1566,8 @@ func (t *transcript) apply(e domain.Event) {
 		t.addRefClipped(e, runOf(e.EventBase))
 	case domain.MalformedChunksEvent:
 		t.addMalformedChunks(e, runOf(e.EventBase))
+	case domain.ReasoningCutEvent:
+		t.addReasoningCut(e, runOf(e.EventBase))
 	case domain.UpstreamLoadingEvent:
 		t.addUpstreamLoading(e, runOf(e.EventBase))
 	case domain.SnapshotEvent:
@@ -2817,6 +2819,20 @@ func (t *transcript) addRefClipped(e domain.RefClippedEvent, run runRef) {
 //
 // Placed at the run that emitted it, as addRefClipped is: a delegate's reply is the delegate's own.
 func (t *transcript) addMalformedChunks(e domain.MalformedChunksEvent, run runRef) {
+	t.place(inRun(entry{
+		kind: entryNote,
+		text: e.Notice(),
+	}, run))
+}
+
+// addReasoningCut appends the host note for one reply the engine ended because it had only reasoned
+// past the model's limit (domain.ReasoningCutEvent). A note and not an error: the engine asks the
+// same request again with reasoning off. The sentence is the event's own (Notice), so every Driver
+// words the cut one way. It is a committed entry, so the StreamResetEvent that follows the cut,
+// which discards the in-progress buffer alone, leaves it standing.
+//
+// Placed at the run that emitted it, as addMalformedChunks is: the cut reply is that run's.
+func (t *transcript) addReasoningCut(e domain.ReasoningCutEvent, run runRef) {
 	t.place(inRun(entry{
 		kind: entryNote,
 		text: e.Notice(),
