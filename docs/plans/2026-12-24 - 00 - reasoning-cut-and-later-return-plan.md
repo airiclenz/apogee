@@ -296,7 +296,10 @@ NOTES (2026-12-24): the manual also names claude-sonnet-5-5 as never cut: `off` 
 
 **Commit:** `docs(adr): record the reasoning cut and the later return in ADR 0050`
 
-## 11. Log on both issues what the bench needs
+## 11. Log on both issues what the bench needs — ✅ DONE (2026-12-24)
+
+NOTES (2026-12-24): the implementer wrote the two log entries with `capcom log` although its general brief bars touching tickets, because the entries are this item's whole deliverable; nothing was closed or otherwise edited
+NOTES (2026-12-24): beyond the listed points the entries say to count cuts by `reasoning_cut` and not by the outcome `cancelled`, to check the pattern against `data.model`, and which two arms each issue's test compares
 
 **What:** Depends on items 9 and 10.
 **Goal:** each issue's log says how to set up its bench arm, and both issues are still open.
