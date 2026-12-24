@@ -124,7 +124,8 @@ type turnLifecycle struct {
 
 	// reasoningStalled is the stall latch of `reasoning-off-after-stall`: set when a reply of the
 	// open Exchange was reasoning only (isReasoningStall) or was cut off at the output cap having shown
-	// little else (isCappedMostlyReasoning), cleared by this Agent's next intact
+	// little else (isCappedMostlyReasoning), or was ended past its model's reasoning limit
+	// (spendReasoningCut), cleared by this Agent's next intact
 	// file-mutating call (at the commit in step), by a server that refuses the off rung
 	// (refusedReasoningOff) and by the Exchange's end (closeExchange). While it is set, requests ask
 	// for reasoning off where the key, Bypass and the server allow it (Agent.ReasoningPaused); the
@@ -133,6 +134,12 @@ type turnLifecycle struct {
 	// Driver reads it from its own goroutine while a Turn runs. Never serialized: a session restored
 	// mid-Exchange starts at the user's effort.
 	reasoningStalled atomic.Bool
+
+	// offRefused records that a server refused the off rung in the open Exchange
+	// (refusedReasoningOff). While it is set no reply is cut for reasoning past its model's limit
+	// (Agent.reasoningCutLimit), because the re-send would only be refused again. The Exchange's end
+	// clears it (closeExchange), so the next one tries once more. Never serialized.
+	offRefused bool
 
 	// recipeOpening marks an open Exchange whose opening user message carries a recipe launch's
 	// result lines (carryRecipeResult, set by launchRecipe once the workflow ran). It is what lets
@@ -228,6 +235,13 @@ type turnRun struct {
 	// spend that varies, so it faults naming the cap it hit again. Its own budget for the same reason restreamsSpent is: a blip, a cap and a Reaction's Outcome{Retry}
 	// are different remedies, and none may spend another's.
 	capRetrySpent bool
+
+	// reasoningCutSpent is the one-reasoning-cut-per-Turn latch: it flips once the engine has ended a
+	// reply of this Turn for reasoning past its model's limit and re-sent the request with reasoning
+	// off (spendReasoningCut; ADR 0050, amendment 2026-12-24). A model that ignores off is not cut
+	// again: its reply runs to its own end or to the output cap. Its own budget like the ones above,
+	// so a cut spends neither the cap retry nor an empty-reply retry.
+	reasoningCutSpent bool
 
 	// replySpend is the completion tokens the server reported for the Turn's latest reply, 0 when it
 	// sent no usage. It is what the visible text of a reply cut off at the output cap is weighed
@@ -401,6 +415,7 @@ func (l *turnLifecycle) closeExchange(ctx context.Context) {
 	l.inExchange = false
 	l.recipeOpening = false
 	l.reasoningStalled.Store(false)
+	l.offRefused = false
 	l.conv.ClearDeferred()
 	l.heldAdvice = nil // advice about this Exchange's response never rides into another's request
 	// And the one thing an Exchange's END means outside this type: the undo journal's closing
@@ -738,6 +753,7 @@ func (l *turnLifecycle) restore(s turnSnapshot) {
 	l.pendingInput = s.pendingInput
 	l.heldAdvice = nil // it was about the conversation the snapshot replaces
 	l.reasoningStalled.Store(false)
+	l.offRefused = false
 	l.resetFoldLatches()
 	l.rearmFill()
 }

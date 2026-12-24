@@ -646,17 +646,29 @@ func (a *Agent) holdOffRestream(ctx context.Context, n int) bool {
 // reply of reasoning only or a capped one that showed little else (isCappedMostlyReasoning), asks for
 // reasoning off (ReasoningPaused). The re-sent reply then takes the ordinary
 // path — a second cut-off faults through reviewedOutcome, naming the cap it hit again.
+//
+// Under that same key the engine may also end a reply itself: one that reasons past its model's
+// limit and has shown no visible text (reasoningCutLimit, ADR 0050, amendment 2026-12-24). The
+// stream stops there, a ReasoningCutEvent and a StreamResetEvent go out, and the same request is
+// sent again asking for reasoning off, before any post-response Moment. It has its own budget, one
+// per Turn (t.reasoningCutSpent, spendReasoningCut), so it spends neither the cap retry nor an
+// Outcome{Retry}, and the re-sent reply still has both. A cancel that lands with the cut wins.
 func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Response, turnOutcome, string) {
 	// The Turn's identity and its request, aliased for readability — everything below reads them
 	// unchanged, and the only writes back to t are the re-stream counter, the cap-retry latch, the
-	// recovery-retry count, the last reply's reported spend and the recovered-resend latch
-	// (consultFallback).
+	// reasoning-cut latch, the recovery-retry count, the last reply's reported spend and the
+	// recovered-resend latch (consultFallback).
 	turn, req := t.turn, t.req
 	for attempt := 0; ; {
 		isPaused := a.ReasoningPaused() // read before the send: what this attempt asks for
-		reply := a.streamResponse(ctx, turn, req)
+		watch := a.watchReasoning(t, isPaused)
+		reply := a.streamResponse(ctx, turn, req, watch)
 		if ctx.Err() != nil {
 			return nil, turnCancelled, "" // a cancel masquerades as a stream error; ctx wins
+		}
+		if reply.cut {
+			a.spendReasoningCut(t, watch)
+			continue
 		}
 		if reply.failed {
 			if reply.overflow {
@@ -679,7 +691,9 @@ func (a *Agent) respondAndReview(ctx context.Context, t *turnRun) (*domain.Respo
 				// The server will not take the off rung — a model whose reasoning is mandatory, say —
 				// so this request goes out once more at the user's effort, as it would have without
 				// the key. Dropping the latch first is what bounds this: only a further stall sets it.
+				// The refusal is remembered, so no later reply of the Exchange is cut to ask again.
 				a.turns.reasoningStalled.Store(false)
+				a.turns.offRefused = true
 				a.cfg.Events.Emit(domain.StreamResetEvent{EventBase: a.base(turn)})
 				continue
 			}
@@ -1486,31 +1500,46 @@ func firstMalformedCall(calls []domain.ToolCall) *domain.ToolCall {
 // as before. A terminal Delta (Done, error, overflow) flushes the bytes a throttled pass left
 // unscanned, so the live stream still ends where it would have unthrottled; the committed message
 // never depends on any of this — collectCompletion strips the full text once, after the drain.
-func (a *Agent) streamResponse(ctx context.Context, turn int, req *domain.Request) completion {
+//
+// watch carries the reply's reasoning limit. The observer keeps it current and ends the reply
+// (completion.cut) once a cut is due while reasoning is still running: on a DeltaThinking, or in a
+// strip pass that leaves the inline channel open. A pre-opened span no server splits is never
+// weighed before its closer, because none of it is emitted before then.
+func (a *Agent) streamResponse(ctx context.Context, turn int, req *domain.Request, watch *reasoningWatch) completion {
 	// The last reading described the request before this one (contextReading).
 	a.reading.forget()
 
 	var content strings.Builder // the observer's own accumulation: the visible/reasoning split is prefix-stable over it
 	emitted := 0                // bytes of stripped visible content already sent as TokenEvents this stream
-	reasoned := 0               // bytes of stripped inline reasoning already sent as ReasoningEvents this stream
 	scanned := 0                // length of the accumulation the last strip pass read
 	splitSeen := false          // the server split reasoning into its own field this stream: a pre-opened hold is released
-	strip := func() {
+	strip := func() (isMidChannel bool) {
 		acc := content.String()
 		scanned = len(acc)
-		emitted = a.emitVisibleDelta(turn, acc, emitted, splitSeen)
-		reasoned = a.emitReasoningDelta(turn, acc, reasoned)
+		isMidChannel = a.stripper.IsMidChannel(acc, splitSeen)
+		visible, reasoning := a.stripper.Strip(acc)
+		if !isMidChannel {
+			emitted = a.emitVisibleDelta(turn, visible, emitted)
+		}
+		watch.visible = visible
+		watch.inline = a.emitReasoningDelta(turn, reasoning, watch.inline)
+		return isMidChannel
 	}
 	observe := func(delta provider.Delta) (stop bool) {
 		switch delta.Kind {
 		case provider.DeltaContent:
 			content.WriteString(delta.Content)
 			if streamStripDue(content.Len(), scanned) {
-				strip()
+				return strip() && watch.isCutDue()
 			}
 		case provider.DeltaThinking:
 			splitSeen = true
 			a.cfg.Events.Emit(domain.ReasoningEvent{EventBase: a.base(turn), Text: delta.Thinking})
+			watch.split += len(delta.Thinking)
+			if watch.isCutDue() && scanned < content.Len() {
+				strip() // the bytes a throttled pass left unread may hold visible text
+			}
+			return watch.isCutDue()
 		case provider.DeltaError, provider.DeltaContextOverflow:
 			if scanned < content.Len() {
 				strip()
@@ -1620,27 +1649,21 @@ func (a *Agent) emitLoadingWait(turn int, delta provider.Delta) {
 	})
 }
 
-// emitVisibleDelta emits the newly-revealed VISIBLE tail of the accumulated content as a
-// TokenEvent and returns the running count of visible bytes emitted so far this stream. While acc
-// ends inside an unclosed inline reasoning span (stripper.IsMidChannel) it emits nothing — holding
-// the channel's opening markup and in-flight reasoning off the live stream — and once the span
-// closes it strips the reasoning channel and emits only the visible bytes past the count already
-// sent. The no-op stripper of a native / no-inline-thinking profile never reports mid-channel and
-// returns acc untouched, so this emits each content delta verbatim (the provider filters empty
-// content chunks, so len(visible) always advances past emitted) — byte-identical to today.
-// splitSeen is streamResponse's record that the server already split reasoning out this stream;
-// only a pre-opened delimited stripper reads it, to stop holding for a span the server consumed.
+// emitVisibleDelta emits the newly-revealed tail of visible — the accumulated content as the
+// stripper left it — as a TokenEvent and returns the running count of visible bytes emitted so far
+// this stream. streamResponse does not call it while the accumulation ends inside an unclosed inline
+// reasoning span (stripper.IsMidChannel), which holds the channel's opening markup and in-flight
+// reasoning off the live stream; once the span closes, only the visible bytes past the count already
+// sent go out. The no-op stripper of a native / no-inline-thinking profile never reports mid-channel
+// and returns the content untouched, so this emits each content delta verbatim (the provider filters
+// empty content chunks, so len(visible) always advances past emitted) — byte-identical to today.
 //
 // A channel start token split across two deltas (e.g. "<thi" then "nk>") briefly reveals the
 // partial prefix live, because IsMidChannel only turns true once the whole token has accumulated;
 // this mirrors the oracle's isThinking and is accepted parity — assembleResponse's post-stream
 // strip still removes it from the committed message and final MessageEvent, so no suffix buffering
 // is added here (item 3's recorded chunk-boundary edge).
-func (a *Agent) emitVisibleDelta(turn int, acc string, emitted int, splitSeen bool) int {
-	if a.stripper.IsMidChannel(acc, splitSeen) {
-		return emitted
-	}
-	visible, _ := a.stripper.Strip(acc)
+func (a *Agent) emitVisibleDelta(turn int, visible string, emitted int) int {
 	if len(visible) <= emitted {
 		return emitted
 	}
@@ -1649,9 +1672,9 @@ func (a *Agent) emitVisibleDelta(turn int, acc string, emitted int, splitSeen bo
 }
 
 // emitReasoningDelta is emitVisibleDelta's mirror for the other half of the split: it emits the
-// newly-revealed tail of the accumulated INLINE reasoning as a ReasoningEvent and returns the
-// running count of reasoning bytes emitted so far this stream. Unlike the visible path it runs
-// WHILE stripper.IsMidChannel(acc) is true — that is the whole point: the visible stream is
+// newly-revealed tail of reasoning — the accumulated INLINE reasoning — as a ReasoningEvent and
+// returns the running count of reasoning bytes emitted so far this stream. Unlike the visible path it
+// runs WHILE stripper.IsMidChannel is true — that is the whole point: the visible stream is
 // deliberately silent for the length of a reasoning span, and this is the only signal that the
 // model is working rather than stalled. The no-op stripper of a native / no-inline-thinking
 // profile always strips to empty reasoning, so this never emits there (that profile's reasoning
@@ -1665,8 +1688,7 @@ func (a *Agent) emitVisibleDelta(turn int, acc string, emitted int, splitSeen bo
 // is what keeps the slice in bounds: a shrunk or reordered accumulation emits nothing until it
 // passes the high-water mark again. Never slice without it. The bytes are reasoning either way,
 // so no visible content can leak here; Text is a liveness signal, not a transcript.
-func (a *Agent) emitReasoningDelta(turn int, acc string, reasoned int) int {
-	_, reasoning := a.stripper.Strip(acc)
+func (a *Agent) emitReasoningDelta(turn int, reasoning string, reasoned int) int {
 	if len(reasoning) <= reasoned {
 		return reasoned
 	}

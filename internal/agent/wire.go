@@ -166,8 +166,8 @@ func (a *Agent) requestEffort() domain.ThinkingEffort {
 }
 
 // ReasoningPaused reports whether this Agent's requests ask for reasoning off because a reply of the
-// open Exchange was reasoning only, or cut off at the output cap having shown little else: the stall
-// latch is set (turnLifecycle.reasoningStalled),
+// open Exchange was reasoning only, cut off at the output cap having shown little else, or ended past
+// its model's reasoning limit: the stall latch is set (turnLifecycle.reasoningStalled),
 // `reasoning-off-after-stall` is on and Bypass off, and the bound server reads the off rung as no
 // reasoning (offMeansOff). The user's effort stands untouched beside it (ThinkingEffort), so a
 // Driver showing the effort in force asks both.

@@ -146,7 +146,13 @@ NOTES (2026-12-24): the manual sentence describes the cut in the present tense, 
 
 **Commit:** `refactor(agent): let the stream consumer end a reply early`
 
-## 5. Cut a reply that only reasons once it passes the model's limit
+## 5. Cut a reply that only reasons once it passes the model's limit — ✅ DONE (2026-12-24)
+
+NOTES (2026-12-24): consequential edit — internal/agent/doc.go: made necessary by the new file reasoningcut.go (TestDocMapNamesEveryFile)
+NOTES (2026-12-24): consequential edit — internal/agent/wire.go: made necessary by the cut setting the stall latch (ReasoningPaused's comment lists what sets it)
+NOTES (2026-12-24): to reuse the strip pass's split, emitVisibleDelta and emitReasoningDelta now take the already-stripped text instead of stripping the accumulation themselves; streamResponse holds the mid-channel check, and a pass strips once instead of up to twice
+NOTES (2026-12-24): one strip beyond the throttle: a DeltaThinking on which a cut is due first strips content a throttled pass left unread, since it may hold visible text; only an armed reply past its limit reaches it
+NOTES (2026-12-24): the provider yields tool calls only just before Done, so a reply that reasons past the limit after an unfinished tool call would be cut and the call lost; the item's rule judges visible text only and is implemented as written
 
 **What:** Depends on items 1, 2 and 4.
 **Goal:** with a limit set and `reasoning-off-after-stall` on, a reply that streams reasoning past the limit and has shown no visible text is ended, one `ReasoningCutEvent` then one `StreamResetEvent` go out, and the same request is sent again asking for reasoning off, spending no other retry.
