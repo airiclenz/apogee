@@ -27,6 +27,7 @@ type completion struct {
 	failed     bool                   // a terminal DeltaError / DeltaContextOverflow arrived
 	overflow   bool                   // that terminal fault was DeltaContextOverflow: the PROMPT did not fit, so folding the history can make the same request succeed
 	retryable  bool                   // that terminal fault was TRANSIENT (429 / 5xx / provider_unavailable in-band, or a mid-stream EOF / net timeout): re-sending the same request can succeed
+	cut        bool                   // observe ended the reply early: content and thinking are what arrived up to there, and no terminal was folded — failed is false, finish, usage and toolCalls are empty
 	errMsg     string                 // the terminal fault message when failed
 	fault      provider.UpstreamFault // that terminal fault's class (Delta.Fault); the zero class on an overflow and on every reply that did not fail
 	generation uint64                 // the sharedUpstream generation the request was sent at: the holder's generation beside the Responder it streamed over
@@ -65,14 +66,28 @@ type completion struct {
 // Each DeltaThinkingBlock (the anthropic wire's signed reasoning blocks) is kept opaque, in wire
 // order, beside the model req named: a block replays only to the model that produced it, so the
 // completion records which one that was.
-func (a *Agent) collectCompletion(ctx context.Context, req provider.Request, observe func(provider.Delta)) completion {
+//
+// observe ends the reply early by returning true, on a content or reasoning Delta: that Delta is
+// still folded, then the request — never the caller's ctx — is cancelled, and the completion comes
+// back cut rather than failed. The range is drained to its end instead of being left, because the
+// provider yields the attempt's measurement only to a consumer still ranging (ADR 0085 decision 4);
+// so of what arrives after the stop, a DeltaAttempt still reaches observe, and every other Delta —
+// the cancel's own DeltaError, or a DeltaDone already buffered — is neither observed nor folded.
+func (a *Agent) collectCompletion(ctx context.Context, req provider.Request, observe func(provider.Delta) (stop bool)) completion {
+	streamCtx, endStream := context.WithCancel(ctx)
+	defer endStream()
+
 	up, generation := a.seating.upstream.current()
 	out := completion{requested: req.Model, generation: generation}
 	var content, thinking strings.Builder
-	for delta := range up.Stream(ctx, req) {
-		if observe != nil {
-			observe(delta)
+	for delta := range up.Stream(streamCtx, req) {
+		if out.cut {
+			if delta.Kind == provider.DeltaAttempt {
+				observe(delta)
+			}
+			continue
 		}
+		stop := observe != nil && observe(delta)
 		switch delta.Kind {
 		case provider.DeltaContent:
 			content.WriteString(delta.Content)
@@ -102,6 +117,10 @@ func (a *Agent) collectCompletion(ctx context.Context, req provider.Request, obs
 			out.errMsg = delta.Err
 			out.retryable = delta.Retryable
 			out.fault = delta.Fault
+		}
+		if stop {
+			out.cut = true
+			endStream()
 		}
 	}
 	// The parse seam's profile split (D5/D6): the inline thinking a delimited profile emits is

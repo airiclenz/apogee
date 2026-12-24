@@ -10,9 +10,11 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/airiclenz/apogee/internal/stubllm"
 	"github.com/airiclenz/apogee/internal/testtime"
 )
 
@@ -1272,6 +1274,81 @@ func TestStream_CtxCancelEndsTheBody(t *testing.T) {
 	case <-observed:
 	case <-time.After(wait):
 		t.Fatal("the handler never saw its request context end — the body was not closed")
+	}
+}
+
+// releaseProbe is a RoundTripper that keeps what one streamed request holds: its context, and
+// whether its response body was closed.
+type releaseProbe struct {
+	requestCtx context.Context
+	bodyClosed atomic.Bool
+}
+
+func (p *releaseProbe) RoundTrip(r *http.Request) (*http.Response, error) {
+	p.requestCtx = r.Context()
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil {
+		resp.Body = &closeProbe{ReadCloser: resp.Body, closed: &p.bodyClosed}
+	}
+	return resp, err
+}
+
+// closeProbe is a response body that records its Close.
+type closeProbe struct {
+	io.ReadCloser
+	closed *atomic.Bool
+}
+
+func (b *closeProbe) Close() error {
+	b.closed.Store(true)
+	return b.ReadCloser.Close()
+}
+
+// TestStream_ConsumerStopReleasesTheRequest pins what a consumer that ends a reply early relies on,
+// on both wires: it cancels the context it streamed over and ranges on to the end, and by then the
+// body is closed and the request's context ended, on the server too. The stub would reason on for
+// minutes, so its Close, which waits for its open request, returns only because the stop reached it.
+func TestStream_ConsumerStopReleasesTheRequest(t *testing.T) {
+	t.Parallel()
+	for name, wire := range map[string]Wire{"openai": WireOpenAI, "anthropic": WireAnthropic} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			wait := testtime.Budget(10 * time.Second)
+			stub := stubllm.New(t, stubllm.Script{Turns: []stubllm.Turn{{
+				Reasoning:  strings.Repeat("r", 20_000),
+				Text:       "answer",
+				ChunkRunes: 1,
+				TokenDelay: testtime.Fixed(20 * time.Millisecond),
+			}}})
+			probe := &releaseProbe{}
+			client := NewClient(stub.URL, "m", WithWire(wire), WithHTTPClient(&http.Client{Transport: probe}))
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+
+			streamed := streamAsync(ctx, client)
+			if first := <-streamed; first.Kind != DeltaThinking {
+				t.Fatalf("first delta = %+v, want reasoning", first)
+			}
+			stop()
+			drainWithin(t, streamed, wait)
+
+			if !probe.bodyClosed.Load() {
+				t.Error("the response body is still open after the stream ended")
+			}
+			if probe.requestCtx.Err() == nil {
+				t.Error("the request's context is still live after the stream ended")
+			}
+			released := make(chan struct{})
+			go func() {
+				defer close(released)
+				stub.Close()
+			}()
+			select {
+			case <-released:
+			case <-time.After(wait):
+				t.Fatal("the server's request never ended: the stop did not reach it")
+			}
+		})
 	}
 }
 

@@ -299,6 +299,34 @@ func TestAnthropicCodecNoEffortShapePerModel(t *testing.T) {
 	}
 }
 
+// TestAnthropicCanDisableThinking pins the predicate over every row of the no-effort shape table and
+// over ids no row matches: only a model whose no-effort request says `disabled` can stop reasoning.
+func TestAnthropicCanDisableThinking(t *testing.T) {
+	t.Parallel()
+
+	want := map[string]bool{
+		"claude-opus-5-5":          false,
+		"claude-fable-5":           false,
+		"claude-fable-5-1":         false,
+		"claude-mythos-5":          false,
+		"claude-mythos-5-1":        false,
+		"claude-sonnet-5-5":        false,
+		"Claude-Opus-5-5-20261001": false,
+		"claude-opus-4-8":          true,
+		"minimax-m3":               true,
+	}
+	for _, row := range anthropicNoEffortShapes {
+		if _, listed := want[row.prefix]; !listed {
+			t.Errorf("table row %q has no expectation here", row.prefix)
+		}
+	}
+	for model, can := range want {
+		if got := AnthropicCanDisableThinking(model); got != can {
+			t.Errorf("AnthropicCanDisableThinking(%q) = %v, want %v", model, got, can)
+		}
+	}
+}
+
 // TestAnthropicCodecEncodeEmptiesNonObjectArguments pins that a tool call whose arguments are
 // not a JSON object still encodes: its tool_use input is the empty object, and its paired
 // tool_result goes unchanged — one odd history entry never fails the request.

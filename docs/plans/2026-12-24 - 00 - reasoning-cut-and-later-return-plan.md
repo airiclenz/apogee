@@ -123,7 +123,7 @@ NOTES (2026-12-24): the manual sentence describes the cut in the present tense, 
 
 **Commit:** `feat(headless): show a note when a reply's reasoning is cut off`
 
-## 4. Let a reader end a reply's stream early, and name the models that can stop thinking
+## 4. Let a reader end a reply's stream early, and name the models that can stop thinking — ✅ DONE (2026-12-24)
 
 **What:** Recast at the regression check (2026-12-24).
 **Goal:** the engine's one stream consumer can end a request before its terminal delta without cancelling the Turn's context, and says so in its result; the provider answers whether an anthropic model accepts `thinking: disabled`.

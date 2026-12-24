@@ -1501,7 +1501,7 @@ func (a *Agent) streamResponse(ctx context.Context, turn int, req *domain.Reques
 		emitted = a.emitVisibleDelta(turn, acc, emitted, splitSeen)
 		reasoned = a.emitReasoningDelta(turn, acc, reasoned)
 	}
-	observe := func(delta provider.Delta) {
+	observe := func(delta provider.Delta) (stop bool) {
 		switch delta.Kind {
 		case provider.DeltaContent:
 			content.WriteString(delta.Content)
@@ -1554,6 +1554,7 @@ func (a *Agent) streamResponse(ctx context.Context, turn int, req *domain.Reques
 		case provider.DeltaLoadingWait:
 			a.emitLoadingWait(turn, delta)
 		}
+		return false
 	}
 	return a.collectCompletion(ctx, a.toProviderRequest(req), observe)
 }

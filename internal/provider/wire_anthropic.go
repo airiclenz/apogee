@@ -121,6 +121,14 @@ func anthropicNoEffortShapeFor(model string) anthropicNoEffortShape {
 	return anthropicModelRowFor(model).shape
 }
 
+// AnthropicCanDisableThinking reports whether model accepts `thinking: {"type":"disabled"}` on the
+// anthropic wire, so a request with reasoning off really stops it reasoning. It is false for the
+// models anthropicNoEffortShapes gives another no-effort shape, and true for every other id, one
+// the table does not know included.
+func AnthropicCanDisableThinking(model string) bool {
+	return anthropicNoEffortShapeFor(model) == anthropicNoEffortDisabled
+}
+
 // anthropicPreservesThinking reports whether model is in the preserved-thinking set
 // (anthropicModelRowFor), the models whose replayed thinking the prefix digest guards.
 func anthropicPreservesThinking(model string) bool {

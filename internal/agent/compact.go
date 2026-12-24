@@ -666,9 +666,10 @@ func (c compactCompleter) Complete(ctx context.Context, msgs []domain.Message) (
 	// still loading its model (DeltaLoadingWait) is passed on too, as an UpstreamLoadingEvent: a fold
 	// that sits out a load is as quiet on screen as a Turn that does, and owed the same notice.
 	turn := c.a.turns.index
-	observeAttempt := func(delta provider.Delta) {
+	observeAttempt := func(delta provider.Delta) (stop bool) {
 		c.a.emitAttempt(turn, delta)
 		c.a.emitLoadingWait(turn, delta)
+		return false
 	}
 	var summary completion
 	for restreamed := 0; ; {
