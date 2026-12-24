@@ -101,7 +101,9 @@ NOTES (2026-12-24): the manual row and ADR amendment describe the cut in the pre
 
 **Commit:** `feat(events): add the reasoning-cut event`
 
-## 3. Show a cut in the session record and the headless narration
+## 3. Show a cut in the session record and the headless narration — ✅ DONE (2026-12-24)
+
+NOTES (2026-12-24): the manual sentence describes the cut in the present tense, but nothing emits the event until item 5 lands
 
 **What:** Recast at the regression check (2026-12-24). Depends on item 2.
 **Goal:** a `ReasoningCutEvent` folds to one note with the event's own `Notice()` in a Driver's saved transcript, and on `apogee headless` stderr under `--format text`.

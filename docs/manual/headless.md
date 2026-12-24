@@ -142,6 +142,9 @@ A delegation's own calls are not narrated — its `sub-agent` lines stand in for
 pruning pass mid-run prints `pruned N tool results (~T tokens)` in the same stream, at every
 depth, and a model reply that ended successfully but skipped stream chunks it could not decode
 prints `the reply dropped N malformed stream chunks — text may be missing`, at every depth too.
+A reply apogee ended because it only reasoned past its model's limit prints
+`reasoning cut off after about N tokens with nothing shown — asking again with reasoning off`,
+again at every depth.
 An `@file` or attached skill that entered the conversation clipped to its bound prints
 `<ref> clipped to N tokens — read_file ranges for the rest` (or, when its share of the
 context window bound it, `<ref> clipped to N tokens (its share of the context window) —
@@ -325,9 +328,10 @@ these budgets: the TUI, `apogee daemon` and the runs `/schedule` raises are neve
 and is exactly the output described above, byte for byte. `--format json` replaces that stdout with
 the **Event lines** — the engine's own event stream rendered one JSON object per line, JSONL, no
 answer and no prose among them. stderr keeps every notice, warning and summary it prints under
-`text`, with one exception: the prune, malformed-chunk and reference-clip notices and the live
-narration go quiet, because the `prune`, `malformed_chunks`, `ref_clipped`, `tool_call`,
-`tool_result` and `sub_agent_phase` lines on stdout already carry the same facts. The
+`text`, with one exception: the prune, malformed-chunk, reasoning-cut and reference-clip notices
+and the live narration go quiet, because the `prune`, `malformed_chunks`, `reasoning_cut`,
+`ref_clipped`, `tool_call`, `tool_result` and `sub_agent_phase` lines on stdout already carry the
+same facts. The
 contract is
 [ADR 0075](../../.capcom/knowledge/decisions/adr-0075.md).
 

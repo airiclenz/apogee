@@ -3548,10 +3548,10 @@ func TestHeadlessFormatJSONSuppressesThePruneNotice(t *testing.T) {
 	}
 }
 
-// What the prune notice's silence under json says of the whole narration: a tool call, its result
-// and a sub-agent phase are each their own line on stdout there, so none of the stderr arrow or
-// sub-agent lines prints — the same fact told once (ADR 0075 decision 6). The stream is the
-// positive control: the three Events must have reached the encoder for their absence on stderr to
+// What the prune notice's silence under json says of the whole narration: a tool call, its result,
+// a sub-agent phase, a clipped reference and a reasoning cut are each their own line on stdout
+// there, so none of their stderr lines prints — the same fact told once (ADR 0075 decision 6). The
+// stream is the positive control: the Events must have reached the encoder for their absence on stderr to
 // mean suppression rather than a sink that never saw them.
 func TestHeadlessFormatJSONSuppressesTheNarration(t *testing.T) {
 	stub := &stubRunner{res: run.Result{SessionID: "s-1", FinalText: "the answer", Turns: 1},
@@ -3565,6 +3565,7 @@ func TestHeadlessFormatJSONSuppressesTheNarration(t *testing.T) {
 				Phase:     domain.SubAgentStarted,
 			})
 			sink.Emit(domain.RefClippedEvent{Ref: "@big.txt", Tokens: 32000, Absolute: true})
+			sink.Emit(domain.ReasoningCutEvent{Tokens: 8012, Chars: 32048, Limit: 8000})
 		}}
 
 	out, errOut, err := headlessRun(t, stub, "--format", "json", "a prompt")
@@ -3577,14 +3578,15 @@ func TestHeadlessFormatJSONSuppressesTheNarration(t *testing.T) {
 		kind, _ := line["event"].(string)
 		kinds = append(kinds, kind)
 	}
-	for _, want := range []string{"tool_call", "tool_result", "sub_agent_phase", "ref_clipped"} {
+	for _, want := range []string{"tool_call", "tool_result", "sub_agent_phase", "ref_clipped", "reasoning_cut"} {
 		if !slices.Contains(kinds, want) {
 			t.Fatalf("the stream carries no %s line, so stderr's silence proves nothing:\n%s", want, out)
 		}
 	}
 	for _, line := range strings.Split(errOut, "\n") {
 		if strings.HasPrefix(line, "→ ") || strings.HasPrefix(line, "← ") ||
-			strings.HasPrefix(line, "sub-agent ") || strings.Contains(line, "clipped to") {
+			strings.HasPrefix(line, "sub-agent ") || strings.Contains(line, "clipped to") ||
+			strings.HasPrefix(line, "reasoning cut off") {
 			t.Errorf("the narration was printed as well as streamed: %q\n%s", line, errOut)
 		}
 	}
@@ -4273,6 +4275,38 @@ func TestHeadlessPrintsTheMalformedChunksNotice(t *testing.T) {
 		t.Errorf("stderr carries no malformed-chunk notice reading %q:\n%s", want, errOut)
 	}
 	if strings.Contains(out, "malformed") {
+		t.Errorf("the notice reached stdout, where a pipeline reads the answer: %q", out)
+	}
+}
+
+// TestHeadlessPrintsTheReasoningCutNotice pins the `--format text` line for a reply the engine
+// ended at the model's reasoning limit: the event's own Notice sentence on STDERR, worded as the TUI
+// and the session record word it, for a delegate's reply as for the run's own, and never on stdout,
+// where a pipeline reads the answer.
+func TestHeadlessPrintsTheReasoningCutNotice(t *testing.T) {
+	child := domain.EventBase{Depth: 1, CallID: "s1"}
+	stub := &stubRunner{emit: func(sink domain.EventSink) {
+		sink.Emit(domain.ReasoningCutEvent{Tokens: 8012, Chars: 32048, Limit: 8000})
+		sink.Emit(domain.StreamResetEvent{})
+		sink.Emit(domain.ReasoningCutEvent{EventBase: child, Tokens: 16004, Chars: 64016, Limit: 16000})
+		sink.Emit(domain.StreamResetEvent{EventBase: child})
+	}}
+
+	out, errOut, err := headlessRun(t, stub, "explain this repo")
+	if err != nil {
+		t.Fatalf("headless: %v", err)
+	}
+
+	lines := strings.Split(errOut, "\n")
+	for _, want := range []string{
+		"reasoning cut off after about 8012 tokens with nothing shown — asking again with reasoning off",
+		"reasoning cut off after about 16004 tokens with nothing shown — asking again with reasoning off",
+	} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("stderr carries no reasoning-cut notice reading %q:\n%s", want, errOut)
+		}
+	}
+	if strings.Contains(out, "reasoning") {
 		t.Errorf("the notice reached stdout, where a pipeline reads the answer: %q", out)
 	}
 }

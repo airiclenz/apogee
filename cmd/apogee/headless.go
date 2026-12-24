@@ -182,7 +182,7 @@ func watchSecondInterrupt(sigs <-chan os.Signal, done <-chan struct{}, errOut io
 
 // narrationSink is the headless Driver's own EventSink: the live view of an unattended run under
 // `--format text`. It prints one stderr line per [domain.PruneEvent], per
-// [domain.MalformedChunksEvent], per [domain.RefClippedEvent], per
+// [domain.MalformedChunksEvent], per [domain.ReasoningCutEvent], per [domain.RefClippedEvent], per
 // [domain.UpstreamSwitchedEvent], per [domain.UpstreamLoadingEvent] and per [domain.SnapshotEvent],
 // one per tool call and tool result at Depth 0, and one per sub-agent lifecycle boundary — and
 // forwards every Event, its own
@@ -213,6 +213,9 @@ func watchSecondInterrupt(sigs <-chan os.Signal, done <-chan struct{}, errOut io
 // child's pruning pass shrinks a window the human never sees otherwise. Nor has the malformed-chunk
 // line (the event's own Notice sentence): a child's reply that lost text feeds the answer the
 // parent hands back, so the human is owed the line whichever run's stream dropped the chunks.
+// The reasoning-cut line (ADR 0050, amendment 2026-12-24) is the event's own Notice sentence with
+// no depth gate either: a cut reply shows no text at all, so without the line the time it took
+// would go unexplained, whichever run's reply was cut.
 // The reference-clip line is the event's own Notice sentence too, escape-stripped to one line
 // because its Ref is the reference as the user wrote it: a reference that entered the
 // conversation clipped is read only in part, and an unattended run owes the human that fact.
@@ -281,6 +284,8 @@ func (s *narrationSink) narrate(e domain.Event) {
 	case domain.PruneEvent:
 		_, _ = fmt.Fprintln(s.out, ev.Notice())
 	case domain.MalformedChunksEvent:
+		_, _ = fmt.Fprintln(s.out, ev.Notice())
+	case domain.ReasoningCutEvent:
 		_, _ = fmt.Fprintln(s.out, ev.Notice())
 	case domain.RefClippedEvent:
 		_, _ = fmt.Fprintln(s.out, sanitize.StripEscapesToLine(ev.Notice()))

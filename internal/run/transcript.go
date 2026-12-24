@@ -110,6 +110,12 @@ func (f *transcriptFold) fold(e domain.Event) {
 		// reader of the record is told it may be missing text. Worded by the event itself
 		// (MalformedChunksEvent.Notice), as the clip above is.
 		f.appendText(session.EntryKindNote, ev.Notice(), ev.EventBase)
+	case domain.ReasoningCutEvent:
+		// A note too: the engine ended a reply that had only reasoned past the model's limit and asks
+		// again with reasoning off (ADR 0050, amendment 2026-12-24). The cut reply commits no message,
+		// so this line is the record's only trace of it. The StreamResetEvent that follows folds to
+		// nothing here, so the note stands.
+		f.appendText(session.EntryKindNote, ev.Notice(), ev.EventBase)
 	case domain.UpstreamSwitchedEvent:
 		// A note too: the run went on, on another server (ADR 0105), and the reader of the record is
 		// told where and why — the event's own sentence, every Driver's wording. Escape-stripped to

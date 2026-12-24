@@ -77,6 +77,35 @@ func TestTranscriptFoldRecordsAMalformedChunkNote(t *testing.T) {
 	}
 }
 
+// TestTranscriptFoldRecordsAReasoningCutNote pins the entry a reply ended at the model's reasoning
+// limit leaves in a record: a NOTE, never an error — the engine asks again with reasoning off —
+// worded by the event itself (ReasoningCutEvent.Notice), attributed to the run whose reply was cut,
+// and still standing after the StreamResetEvent that follows the cut.
+func TestTranscriptFoldRecordsAReasoningCutNote(t *testing.T) {
+	t.Parallel()
+
+	f := newTranscriptFold("")
+	child := domain.EventBase{Depth: 1, CallID: "s1", RunID: "r1"}
+
+	f.fold(domain.ReasoningEvent{EventBase: child, Text: "going round in circles"})
+	f.fold(domain.ReasoningCutEvent{EventBase: child, Tokens: 8012, Chars: 32048, Limit: 8000})
+	f.fold(domain.StreamResetEvent{EventBase: child})
+
+	entries := f.entries
+	if len(entries) != 1 {
+		t.Fatalf("the fold wrote %d entries, want the cut note alone: %+v", len(entries), entries)
+	}
+	got := entries[0]
+	const want = "reasoning cut off after about 8012 tokens with nothing shown — asking again with reasoning off"
+	if got.Kind != session.EntryKindNote || got.Text != want {
+		t.Errorf("cut entry = %s/%q, want %s reading %q", got.Kind, got.Text, session.EntryKindNote, want)
+	}
+	if got.Depth != 1 || got.SpawnCallID != "s1" || got.RunID != "r1" {
+		t.Errorf("cut entry at depth %d/spawn %q/run %q, want the child's own 1/s1/r1",
+			got.Depth, got.SpawnCallID, got.RunID)
+	}
+}
+
 // TestTranscriptFoldRecordsAnUpstreamLoadingNote pins the entry a model call waiting out a server
 // still loading its model leaves in a record: a NOTE — the run went on once the model loaded —
 // worded by the event itself (UpstreamLoadingEvent.Notice), so the TUI, the headless stderr and the
