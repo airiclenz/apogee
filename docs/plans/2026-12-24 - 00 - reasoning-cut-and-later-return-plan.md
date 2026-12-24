@@ -242,7 +242,10 @@ NOTES (2026-12-24): the /effort note's text (effortPausedSuffix, internal/tui/ef
 
 **Commit:** `feat(config): add the key reasoning-off-until-exchange-end`
 
-## 9. Drive both keys through a headless run and the TUI
+## 9. Drive both keys through a headless run and the TUI — ✅ DONE (2026-12-24)
+
+NOTES (2026-12-24): under `--bypass` the overlong first reply streams without a TokenDelay, since nothing cuts it and the paced reply would take about 16 s; the two cut rows and the event-line test keep the delay
+NOTES (2026-12-24): TestE2EReasoningStallShowsOffUntilTheWrite keeps its claims, but its discovery, effort and footer code moved into helpers the new tests share
 
 **What:** Test-only. Depends on items 3, 5 and 8.
 Through the composed binary, each config read from a real file, against `internal/stubllm` with a `/props` that yields the `kwargs` dialect:
