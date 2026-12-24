@@ -266,7 +266,12 @@ Through the composed binary, each config read from a real file, against `interna
 
 **Commit:** `test(headless): drive the reasoning cut and the later return end to end`
 
-## 10. Record the decisions in ADR 0050 and document both keys
+## 10. Record the decisions in ADR 0050 and document both keys — ✅ DONE (2026-12-24)
+
+NOTES (2026-12-24): docs/manual/headless.md is listed but unchanged: it holds no list or count of the ship-off keys, and items 2 and 3 already documented the event line and the note
+NOTES (2026-12-24): layout.md is listed but unchanged: its footer sentence on `reasoning-off-after-stall` is still true
+NOTES (2026-12-24): model-profile.md, ADR 0058's Status line and the amendment say "part" where the plan says "half", since there are now three
+NOTES (2026-12-24): the manual also names claude-sonnet-5-5 as never cut: `off` sends it `thinking: between_tools`, so AnthropicCanDisableThinking is false for it
 
 **What:** Depends on items 5, 7 and 8.
 **Goal:** ADR 0050 carries the owner's decisions of 2026-12-24, and the manual says what each key does, where it is set, when it does nothing and what it costs.

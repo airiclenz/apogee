@@ -34,12 +34,17 @@ while: under `reasoning-off-after-stall` (off by default, taken away by Bypass) 
 only — a **stall**, which also covers a reply cut off at the output cap that showed little but
 reasoning and no complete tool call — makes the Agent's requests ask for `off` until its next
 file-changing tool call or the Exchange's end, without touching either layer (`adr-0050-amend-1220`,
-`adr-0050-amend-1221`). The deliberate contrast is the
+`adr-0050-amend-1221`). With `reasoning-off-until-exchange-end` on as well (also off by default),
+a file-changing call no longer ends it, only the Exchange's end does. A server that refuses `off` ends
+it under either key. Under the same `reasoning-off-after-stall`, a profile's
+`thinking: cut-tokens` starts a stall early: a reply that reasons up to that many tokens, by apogee's own
+estimate, and has shown no text is **cut**, and the same request is sent again asking for `off`, at most
+once per Turn (`adr-0050-amend-1224`). The deliberate contrast is the
 Thinking channel: the channel says what the reasoning stream *is* and how
 apogee parses it; effort says how much of it to ask for. See
 ADR 0050 and
 ADR 0060.
 _Avoid_: "reasoning effort" as the term (that is a wire kwarg's spelling, not the concept),
 "thinking budget" (llama.cpp's `--reasoning-budget` is a launch flag — launcher territory, not
-this per-request dial), "/thinking" for the command (that verb opens the
-Thinking pane; `/effort` is this dial's).
+this per-request dial; `cut-tokens` is no budget either, since no server is told of it),
+"/thinking" for the command (that verb opens the Thinking pane; `/effort` is this dial's).

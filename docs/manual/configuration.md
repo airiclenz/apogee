@@ -265,7 +265,8 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   ends it with no text and no tool call. apogee asks again, and by default at the same
   [thinking effort](#how-hard-a-model-thinks--effort), so the model can start the same long plan
   again. With this on, every request after such a reply asks for reasoning **off**, the retries
-  included, until the model next calls a file-changing tool such as `write_file`, or until the
+  included, until the model next calls a file-changing tool such as `write_file` (unless
+  `reasoning-off-until-exchange-end` below is on), or until the
   exchange ends (or the server refuses such a request, see below). Your own effort setting is not changed and then applies again. A later reply of
   reasoning only starts it again.
   - A reply cut off at its [output limit](#the-context-window-and-the-reply-stream) counts too when it
@@ -273,6 +274,9 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
     into the arguments of tool calls the limit cut off, and no tool call in it is complete. That is a
     model that spent the limit thinking and got only as far as an opening line or the start of a
     call. A reply with a complete tool call, or one that showed more, does not count.
+  - By default apogee waits for such a reply to end by itself or at its output limit. A
+    [`cut-tokens:`](#ending-a-reply-that-only-reasons--cut-tokens) limit on the model's profile ends it
+    earlier.
   - The call counts even if it is refused or fails, but not if it was cut off before it was complete.
     Files written through `terminal`, or by a sub-agent, do not count, so there reasoning stays off
     until the exchange ends. A sub-agent has its own state.
@@ -296,6 +300,13 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   does nothing. With both on, reasoning that was switched off stays off until the exchange ends: a
   call to a file-changing tool no longer brings your own effort setting back. If the server refuses a
   request with reasoning off, your own effort setting still applies again right away.
+  - It is for a model that starts the same long plan again as soon as reasoning is back. The cost is
+    that the rest of the exchange is written without reasoning, and what that does to the quality of
+    the work has not been measured.
+  - It works on the same servers and models as `reasoning-off-after-stall`, and
+    [`cut-tokens:`](#ending-a-reply-that-only-reasons--cut-tokens) works with it on or off. Your next
+    message starts at your own effort setting again. A sub-agent has its own state: its exchange ends
+    with its task.
 
 Separately from all of this, every write tool appends its own in-process syntax verdict to the
 success result it hands the model: always on, not configurable, and neither a Floor guard nor a
@@ -2087,7 +2098,9 @@ cap it was retried at. (With
 [`reasoning-off-after-stall`](#the-ship-off-keys) on, that retry asks for reasoning off; nothing else
 in it changes. The same holds for the re-send of an opening line described below, and for the retry
 of a tool call the ceiling cut off, when that reply reasoned and put at most one eighth of what it
-spent into what it showed.) Because the retry relies on that variation, a server whose sampling you
+spent into what it showed. A reply apogee ends itself at the model's
+[`cut-tokens:`](#ending-a-reply-that-only-reasons--cut-tokens) limit does not use up this one re-send: if
+the reply after the cut runs into the ceiling, it is still re-sent once.) Because the retry relies on that variation, a server whose sampling you
 have pinned through `request-extra:` (a fixed seed with greedy decoding, say) reasons the same
 way twice and gains nothing from it: give such a server a larger `max-output-tokens:` instead.
 A reply cut off with nothing visible and no reasoning is never retried. The same re-send covers
@@ -2275,6 +2288,80 @@ long the engine may say nothing before the status line adds a warning-tinted `qu
 qualifier to its running phrase: `thinking · quiet · 12:00s`. It reports a fact, not a
 verdict — nothing has arrived in that long — and any engine event clears it.
 
+### Ending a reply that only reasons — `cut-tokens:`
+
+A reasoning model can spend a whole reply on reasoning and show nothing, up to its
+[output limit](#the-context-window-and-the-reply-stream). On a slow local server that can take many
+minutes. `cut-tokens:` in a profile's `thinking:` block sets a limit, in tokens, for that model. When a
+reply has reasoned that much and shown no text, apogee ends it and sends the same request again with
+reasoning off. It needs [`reasoning-off-after-stall`](#the-ship-off-keys) on; without it the limit does
+nothing:
+
+```yaml
+# ~/.apogee/config.yaml
+reasoning-off-after-stall: true
+model-profiles:
+  qwen4-35b-a3b:
+    thinking:
+      cut-tokens: 8000
+  qwen3.8-27b:
+    thinking:
+      cut-tokens: 16000
+```
+
+Left out, or `0`, nothing is ever cut, and no built-in profile sets a limit. A negative number, a fraction
+or a number written with a decimal point is a startup error. The number stays in apogee and is never sent
+to the server.
+
+**Pick the number per model.** The two above come from recorded runs of one task on one local server
+(Splash), counted there in the server's tokens. In those recordings 8,000 would have caught all 44
+reasoning-only replies of Qwen4-35B-A3B and wrongly ended 5 of 1,585 replies that went on to do work.
+Qwen3.8-27B often reasons long before it acts: 8,000 would have wrongly ended 36 of its 531 working
+replies, 16,000 only 11. A wrongly ended reply loses its reasoning, and the model goes on without it.
+
+**The limit counts in apogee's own estimate, not in the server's tokens.** The estimate divides the
+reasoning's length by a number of characters per token that apogee learns from the prompts it sends (4
+until the server first reports its usage). Where a model's reasoning has more characters per token than its
+prompts, the cut comes before that many of the server's tokens. On the runs above the learned number was
+near 3.4, while the reasoning had 3.94 characters per token on Qwen4-35B-A3B and 3.74 on Qwen3.8-27B. So
+`8000` cuts at about 6,900 of the server's tokens on the first, and `16000` at about 14,500 on the second.
+The `tokens` and `chars` on each [`reasoning_cut` line](headless.md) show the ratio at that cut.
+
+**What happens at a cut:**
+
+- A note says so: `reasoning cut off after about N tokens with nothing shown — asking again with reasoning
+  off`. From there reasoning stays off just as after any reply of reasoning only, and comes back by the
+  same rules ([the ship-off keys](#the-ship-off-keys)).
+- apogee cuts at most once per turn (one request to the model and the tool calls it asks for). A cut uses
+  up neither the re-send after the output limit nor an empty-reply retry.
+- A reply that has shown text is not cut.
+- A sub-agent on another server uses the limit of its own model's profile.
+
+**Where it does nothing:**
+
+- under `--bypass`, or with `reasoning-off-after-stall` off;
+- while the request already asks for reasoning off, because of an earlier such reply or your own effort
+  setting (`off` or `none`);
+- on a server where asking for `off` is not known to stop reasoning, the same ones on which
+  `reasoning-off-after-stall` changes nothing; and, once a server has refused a request with reasoning
+  off, for the rest of that exchange;
+- on the Claude models [without an off switch](#extra-fields-in-every-request--request-extra), and on
+  `claude-sonnet-5-5`, which can still think between tool calls;
+- on a server that does not stream the reasoning, since apogee then has nothing to count;
+- on a model whose chat template opens the thinking channel before the first byte (`pre-opened:` under
+  [Model profiles](#model-profiles--model-profiles)), unless the server splits the reasoning into a field
+  of its own;
+- when the limit is at or above the reply's output limit, which then ends the reply first.
+
+Effort keys you pin in [`request-extra:`](#extra-fields-in-every-request--request-extra) still win over
+what apogee sends, so with those the reply after a cut may reason again. So may a model that reasons even
+when asked not to. That reply is not cut a second time.
+
+**What it costs.** The server never reports the usage of a reply that was cut, so the tokens of the cut
+reply are missing from apogee's usage totals; the event lines record the attempt as `cancelled`. Whether a
+hosted provider stops generating, and billing, when apogee ends the request is up to that provider
+(OpenRouter documents it for some of them).
+
 ## The cursor and the external editor
 
 The prompt's caret is the **real terminal cursor**, and it never blinks. Set
@@ -2318,9 +2405,9 @@ entry is read **axis by axis**, not as a whole: an axis you spell is the last wo
 you leave out falls through to the built-in table and then to the default — native tool calls,
 nothing stripped — and an entry of yours that leaves an axis to the built-in table still earns the
 notice, since part of the shape in force is one you did not write. The `thinking:` block goes one
-step further and resolves its `style:` and its
-`effort:` independently, so an entry spelling only `effort:` keeps whatever channel style the
-built-in carries. Turning a built-in axis off is therefore a matter of *spelling* its off value —
+step further and resolves its `style:`, its
+`effort:` and its `cut-tokens:` independently, so an entry spelling only `effort:` keeps whatever
+channel style the built-in carries. Turning a built-in axis off is therefore a matter of *spelling* its off value —
 `tool-call-format: native`, a thinking `style: none` — rather than leaving the key out. Every axis
 below is a startup error when it is malformed, naming the entry and the key: each of them otherwise
 fails invisibly, as a model that has quietly stopped calling tools or stopped hiding its reasoning.
@@ -2369,7 +2456,9 @@ and if that keeps happening the Turn ends with
 `upstream returned an empty reply (finish: stop) — empty-response recovery retried 3 times` — so
 run the server with its Harmony or tool-call parsing on.
 `style:` is orthogonal to the `effort:` key beside it, described above:
-`style:` only says how reasoning *arrives*, `effort:` says how much of it to ask for.
+`style:` only says how reasoning *arrives*, `effort:` says how much of it to ask for. The block's
+[`cut-tokens:`](#ending-a-reply-that-only-reasons--cut-tokens) says when apogee ends a reply that only
+reasons.
 
 **`thinking:`'s `pre-opened:`** is a bool beside `start:` and `end:`, false unless you set it, for
 a model whose chat template opens the thinking channel *before the model's first byte*: the reply

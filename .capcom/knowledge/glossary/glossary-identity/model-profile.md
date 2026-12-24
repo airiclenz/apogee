@@ -25,10 +25,11 @@ case-insensitive substring on the model name (longest pattern wins within a laye
 entry beats any shipped one) and resolved **axis-wise**: each axis takes the nearest layer that
 spells it, an absent axis defers downward, an explicitly spelled zero overrides
 (ADR 0057,
-amending ADR 0044's whole-replacement rule). The thinking axis itself resolves in **two halves**
-— the channel **style**, carrying its delimiter tokens, and the **effort** dial — each on its own
-through the same three layers, so an entry that dials only `effort:` keeps the layer's channel
-style (ADR 0058).
+amending ADR 0044's whole-replacement rule). The thinking axis itself resolves in **three parts**
+— the channel **style**, carrying its delimiter tokens, the **effort** dial, and **`cut-tokens`**,
+the limit at which a reply that only reasons is ended — each on its own through the same three
+layers, so an entry that dials only `effort:` keeps the layer's channel style (ADR 0058, widened
+from two by `adr-0050-amend-1224`).
 The shipped table carries a roster only where an ADR ratified that one — first the Console family
 for Qwen3.8
 (ADR 0059, amending
