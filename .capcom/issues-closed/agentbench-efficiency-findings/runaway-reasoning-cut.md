@@ -1,10 +1,12 @@
 ---
 title: A reasoning-only reply runs to the output cap, 10 to 28 minutes on a local server, before apogee reacts
-status: open
+status: done
 type: task
 priority: 1
 plan: 2026-12-24 - 00 - reasoning-cut-and-later-return-plan.md
 created: 2026-12-20T13:31:27Z
+closed: 2026-12-26T14:25:38Z
+reason: "Built as the profile setting 'thinking: cut-tokens' (adr-0050-amend-1224), off by default; scripted tests pass. Bench on Qwen4-35B-A3B (apogee-sim run 20261225-050742): no large effect seen, 5.5 against 9.9 minutes per run in reasoning-only replies (p = 0.187). Owner's decision 2026-12-26: keep it as an option, off by default. Not done: the 180-minute runs on Qwen3.8-27B, dropped by the owner, so the manual's example of 16000 for that model has no bench run behind it."
 ---
 
 While a reply streams, apogee waits until it ends by itself or reaches the output cap, even when it is all reasoning. Only then can `reasoning-off-after-stall` (issue `reasoning-stall-recovery`) act. Wanted: apogee counts the reasoning of the running reply, ends the request once that passes a limit with nothing shown, and goes on as after a stall, with reasoning off.

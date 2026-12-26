@@ -1,9 +1,11 @@
 ---
 title: Nothing is tried once the retries after empty replies run out
-status: open
+status: done
 type: task
 priority: 2
 created: 2026-12-19T13:30:33Z
+closed: 2026-12-26T14:25:38Z
+reason: "Resolved by reasoning-stall-recovery. The effort comparison's main run was dropped by the owner; in the replay low effort stalled as often as high (5 of 10 each). The remedy the owner chose, reasoning off after a stall, is built as the key reasoning-off-after-stall; scripted tests pass. Bench: 0.750 against stock's 0.074 on Qwen4-35B-A3B (p = 0.0002, apogee-sim run 20261220-210443); open on Qwen3.8-27B (0.139 against 0.046, p = 0.128, run 20261221-214649). The key is off by default, so a stock run still ends once its retries run out; the decision on the default stays with reasoning-stall-recovery."
 ---
 
 When a model answers with reasoning only (no text, no tool call), apogee retries up to three times. If every retry comes back empty too, the run ends with nothing written, and nothing else is tried.
