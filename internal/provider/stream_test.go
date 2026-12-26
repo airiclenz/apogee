@@ -1936,14 +1936,19 @@ func refusedServer() (*httptest.Server, func()) {
 	return srv, func() {}
 }
 
-// faultClassStream drives one request through a Client over the server serve starts and returns
-// its terminal delta, failing the test when the stream does not end in a DeltaError.
-func faultClassStream(t *testing.T, serve func() (*httptest.Server, func()), wire Wire) Delta {
+// faultClassStream drives one request through a Client over the server serve starts, cutting it
+// after idleWindow of silence, and returns its terminal delta, failing the test when the stream
+// does not end in a DeltaError.
+func faultClassStream(
+	t *testing.T,
+	serve func() (*httptest.Server, func()),
+	wire Wire,
+	idleWindow time.Duration,
+) Delta {
 	t.Helper()
 	srv, stop := serve()
 	defer stop()
 
-	const idleWindow = 50 * time.Millisecond
 	client := NewClient(
 		srv.URL,
 		"m",
@@ -1989,10 +1994,16 @@ func TestStream_FaultClass(t *testing.T) {
 		return func() (*httptest.Server, func()) { return statusServer(code) }
 	}
 
+	// Only a server that falls silent is meant to meet the idle cut. Every other case ends on
+	// what its server sends, so its window is a backstop a slow box must not reach first.
+	idleCut := testtime.Fixed(50 * time.Millisecond)
+	idleBackstop := testtime.Budget(30 * time.Second)
+
 	tests := []struct {
 		name          string
 		wire          Wire
 		serve         func() (*httptest.Server, func())
+		idleWindow    time.Duration // idleBackstop when zero
 		want          UpstreamFault
 		wantEligible  bool
 		wantRetryable bool
@@ -2046,6 +2057,7 @@ func TestStream_FaultClass(t *testing.T) {
 		{
 			name:          "a silent body is the idle cut",
 			serve:         hold(openaiText),
+			idleWindow:    idleCut,
 			want:          UpstreamFault{Class: FaultTimeout},
 			wantEligible:  true,
 			wantRetryable: true,
@@ -2053,6 +2065,7 @@ func TestStream_FaultClass(t *testing.T) {
 		{
 			name:          "a stall before the headers is the idle cut",
 			serve:         hold(""),
+			idleWindow:    idleCut,
 			want:          UpstreamFault{Class: FaultTimeout},
 			wantEligible:  true,
 			wantRetryable: true,
@@ -2097,6 +2110,7 @@ func TestStream_FaultClass(t *testing.T) {
 			name:          "a silent anthropic body is the idle cut",
 			wire:          WireAnthropic,
 			serve:         hold(anthropicText),
+			idleWindow:    idleCut,
 			want:          UpstreamFault{Class: FaultTimeout},
 			wantEligible:  true,
 			wantRetryable: true,
@@ -2135,7 +2149,11 @@ func TestStream_FaultClass(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			fault := faultClassStream(t, tc.serve, tc.wire)
+			idleWindow := tc.idleWindow
+			if idleWindow == 0 {
+				idleWindow = idleBackstop
+			}
+			fault := faultClassStream(t, tc.serve, tc.wire, idleWindow)
 
 			if fault.Fault != tc.want {
 				t.Errorf("Fault = %+v, want %+v (Err %q)", fault.Fault, tc.want, fault.Err)
