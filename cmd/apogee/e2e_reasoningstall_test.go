@@ -1,7 +1,7 @@
 package main
 
-// `reasoning-off-after-stall`, and with it the reasoning cut and
-// `reasoning-off-until-exchange-end`, driven through the composed binary: the key and the profile's effort
+// `reasoning-off-after-stall`, and with it the reasoning cut, driven through the composed binary: the
+// key and the profile's effort
 // come from a real config file, the dial from a real discovery probe, the effort from the requests
 // the stub logged and the footer from the painted frame. The engine's own rules — both endings, both
 // retries, every way a stall ends — are pinned in internal/agent/reasoningstall_test.go, and the
@@ -104,16 +104,11 @@ func TestE2EReasoningStallShowsOffUntilTheWrite(t *testing.T) {
 	}
 }
 
-// TestE2EReasoningCutStaysOffUntilTheExchangeEnds cuts the first reply with the return key on. The
-// narration in front of the second write is what dates the middle footer claim: a frame that shows
-// it was painted after the request that followed the first write. An /effort made then has to name the
-// exchange's end alone; its "auto" row leaves the effort as it was.
-func TestE2EReasoningCutStaysOffUntilTheExchangeEnds(t *testing.T) {
+// TestE2EReasoningCutShowsOffUntilTheWrite cuts the first reply: the note says so, and the footer
+// follows the effort as it does after a stall that ran to its end.
+func TestE2EReasoningCutShowsOffUntilTheWrite(t *testing.T) {
 	t.Parallel()
 
-	const narration = "The parser file is there, now its test."
-	secondWrite := writeFileTurn("call_2", "parser_test.go", "package parser\n")
-	secondWrite.Text = narration
 	stub := stubllm.New(t, stubllm.Script{
 		Model:     stallModelID,
 		Discovery: stallDiscovery(),
@@ -121,12 +116,11 @@ func TestE2EReasoningCutStaysOffUntilTheExchangeEnds(t *testing.T) {
 			{When: &stubllm.Match{LastMessage: footerModelTitleRequest}, Repeat: true, Text: "Parser"},
 			overlongReasoning(reasoningCutPace, stubllm.Turn{Text: "never shown"}),
 			{Await: stallRetryGate, ToolCalls: writeFileTurn("call_1", "parser.go", "package parser\n").ToolCalls},
-			secondWrite,
 			{Await: stallAfterGate, Text: stallReply},
 		},
 	})
 	drv := tuitest.NewDriver(t, liveStateSize)
-	sess := launchTUIConfigured(t, drv, stub, stallConfig+"      cut-tokens: 50\n"+returnLaterConfig)
+	sess := launchTUIConfigured(t, drv, stub, stallConfig+"      cut-tokens: 50\n")
 	waitIdle(drv)
 	drv.WaitFor(footerEffort(t, drv, "high"))
 
@@ -135,25 +129,16 @@ func TestE2EReasoningCutStaysOffUntilTheExchangeEnds(t *testing.T) {
 	drv.WaitFor(footerEffort(t, drv, "off"))
 
 	stub.Release(stallRetryGate)
-	drv.WaitText(narration)
-	if !footerEffort(t, drv, "off")() {
-		t.Errorf("the footer after the write = %q, want the effort still off", footerRow(t, drv.Frame()))
-	}
-	typeSubmit(drv, "/effort")
-	drv.WaitText("thinking effort — how hard the model thinks")
-	drv.Type("auto")
-	drv.Press(tuitest.Enter)
-	drv.WaitText("applies after the end of this exchange")
+	drv.WaitFor(footerEffort(t, drv, "high"))
 
 	stub.Release(stallAfterGate)
 	drv.WaitText(stallReply)
 	waitIdle(drv)
-	drv.WaitFor(footerEffort(t, drv, "high"))
 	if err := sess.Quit(); err != nil {
 		t.Fatalf("the run returned %v; want a clean quit", err)
 	}
 
-	want := []map[string]any{effortHigh, effortOff, effortOff, effortOff}
+	want := []map[string]any{effortHigh, effortOff, effortHigh}
 	if got := requestEfforts(stub); !reflect.DeepEqual(got, want) {
 		t.Errorf("request efforts = %v, want %v", got, want)
 	}

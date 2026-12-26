@@ -228,10 +228,9 @@ git-tools-need-repo: false    # leave the git tools off the menu outside a git r
 empty-retry-ladder: false     # the 2nd and 3rd empty-reply retries ask for the next step
 first-write-nudge: false      # until the first file write, ask for a small first file
 reasoning-off-after-stall: false  # after a reply of (nearly) all reasoning, switch reasoning off for a while
-reasoning-off-until-exchange-end: false  # needs the key above: keep reasoning off until the exchange ends
 ```
 
-Six more switches change what the model is sent, and so, for the
+Five more switches change what the model is sent, and so, for the
 [context-fill notice](#context-fill-notice)'s reason, each ships **off** until a bench run shows a
 model does better with it on. None of them is a Floor guard, and `--bypass` turns each one off. Each
 is file-only (no flag, no environment variable) and has its own `/settings` row.
@@ -265,8 +264,7 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   ends it with no text and no tool call. apogee asks again, and by default at the same
   [thinking effort](#how-hard-a-model-thinks--effort), so the model can start the same long plan
   again. With this on, every request after such a reply asks for reasoning **off**, the retries
-  included, until the model next calls a file-changing tool such as `write_file` (unless
-  `reasoning-off-until-exchange-end` below is on), or until the
+  included, until the model next calls a file-changing tool such as `write_file`, or until the
   exchange ends (or the server refuses such a request, see below). Your own effort setting is not changed and then applies again. A later reply of
   reasoning only starts it again.
   - A reply cut off at its [output limit](#the-context-window-and-the-reply-stream) counts too when it
@@ -296,17 +294,6 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   - On a `wire: anthropic` server the model may keep answering without thinking after the change
     back, until your next message. If you use Anthropic's prompt cache through `request-extra:`, each
     change also makes the server re-read the conversation once.
-- **`reasoning-off-until-exchange-end`** — needs `reasoning-off-after-stall` on; without it, this
-  does nothing. With both on, reasoning that was switched off stays off until the exchange ends: a
-  call to a file-changing tool no longer brings your own effort setting back. If the server refuses a
-  request with reasoning off, your own effort setting still applies again right away.
-  - It is for a model that starts the same long plan again as soon as reasoning is back. The cost is
-    that the rest of the exchange is written without reasoning, and what that does to the quality of
-    the work has not been measured.
-  - It works on the same servers and models as `reasoning-off-after-stall`, and
-    [`cut-tokens:`](#ending-a-reply-that-only-reasons--cut-tokens) works with it on or off. Your next
-    message starts at your own effort setting again. A sub-agent has its own state: its exchange ends
-    with its task.
 
 Separately from all of this, every write tool appends its own in-process syntax verdict to the
 success result it hands the model: always on, not configurable, and neither a Floor guard nor a

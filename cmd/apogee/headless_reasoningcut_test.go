@@ -13,9 +13,8 @@ import (
 	"github.com/airiclenz/apogee/internal/testtime"
 )
 
-const (
-	// reasoningCutConfig pins the model's effort and gives it a limit its first reply runs far past.
-	reasoningCutConfig = `auto-title: false
+// reasoningCutConfig pins the model's effort and gives it a limit its first reply runs far past.
+const reasoningCutConfig = `auto-title: false
 reasoning-off-after-stall: true
 model-profiles:
   stall-model:
@@ -23,8 +22,6 @@ model-profiles:
       effort: high
       cut-tokens: 50
 `
-	returnLaterConfig = "reasoning-off-until-exchange-end: true\n"
-)
 
 // reasoningCutPace streams an overlong reply over many seconds, so a cut lands while the server is
 // still writing and the attempt reads as cancelled rather than complete.
@@ -142,33 +139,28 @@ func TestHeadlessReasoningCutAsEventLines(t *testing.T) {
 	}
 }
 
-// How long reasoning stays off after a cut: until the first write, or with the return key on past
-// every write of the Exchange. Bypass takes both keys away, so its first reply plays to its end.
+// Reasoning stays off after a cut until the first write. Bypass takes the key away, so its first
+// reply plays to its end.
 func TestHeadlessReasoningCutReturn(t *testing.T) {
 	tests := []struct {
 		name     string
-		config   string
 		pace     time.Duration
 		args     []string
 		wantCuts int
 		want     []map[string]any
 	}{
 		{
-			name: "back after the first write", config: reasoningCutConfig, pace: reasoningCutPace,
+			name: "back after the first write", pace: reasoningCutPace,
 			wantCuts: 1, want: []map[string]any{effortHigh, effortOff, effortHigh, effortHigh},
 		},
 		{
-			name: "off until the exchange ends", config: reasoningCutConfig + returnLaterConfig, pace: reasoningCutPace,
-			wantCuts: 1, want: []map[string]any{effortHigh, effortOff, effortOff, effortOff},
-		},
-		{
-			name: "bypass", config: reasoningCutConfig + returnLaterConfig, args: []string{"--bypass"},
+			name: "bypass", args: []string{"--bypass"},
 			wantCuts: 0, want: []map[string]any{effortHigh, effortHigh, effortHigh, effortHigh},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			r := headlessReasoningRun(t, tc.config, []stubllm.Turn{
+			r := headlessReasoningRun(t, reasoningCutConfig, []stubllm.Turn{
 				overlongReasoning(tc.pace, writeFileTurn("call_0", "zero.txt", "zero")),
 				writeFileTurn("call_1", "first.txt", "one"),
 				writeFileTurn("call_2", "second.txt", "two"),

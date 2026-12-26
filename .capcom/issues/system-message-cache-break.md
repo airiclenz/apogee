@@ -92,3 +92,4 @@ changes none of the code named here.
 ## Log
 
 - 2026-12-12 Airic Lenz: Plan 2026-12-12 - 00 - bench-efficiency-plan moved the task list and InjectContext's tool-tail fold to the tail of the conversation behind the ship-off key stable-system-message (off; Bypass forces it off), keeping the system message byte-identical within a session with it on. Stays open until the bench arm efficiency-keys-bench-arm measures that key against Bypass on the benchmark; this issue depends on it.
+- 2026-12-26 Airic Lenz: 2026-12-26 owner: stable-system-message stays off by default for now; a bench run planned for tonight checks it.
