@@ -12,6 +12,8 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+## [0.42.0] — 2026-12-26
+
 - **New model-profile setting `thinking: cut-tokens`.** A `model-profiles:` entry can carry `thinking: cut-tokens: N`, the number of reasoning tokens (by apogee's own estimate) a reply of that model may spend while it shows nothing else. Absent and `0` both mean no limit, and no built-in profile sets one. It resolves on its own, so an entry with only `cut-tokens:` keeps the built-in's thinking style and effort. A negative, fractional or decimal-point value is a startup error.
 - **New Event line `reasoning_cut`.** `apogee headless --format json` and the Event journal can carry a line for a reply apogee ended because it only reasoned past its model's limit: `data.tokens` (apogee's own estimate), `data.chars` and `data.limit`. The `stream_reset` that discards the reply follows it. The TUI shows the same fact as one note. Embedders get `apogee.ReasoningCutEvent`. Added within `v:2`.
 - **A reasoning cut leaves a note in unattended runs too.** When apogee ends a reply that only reasoned past its model's limit, `apogee headless` prints `reasoning cut off after about N tokens with nothing shown — asking again with reasoning off` on stderr, for a sub-agent's reply as well, and the saved session record of a headless or scheduled run keeps the same note. Under `--format json` the stderr line is silent, because the `reasoning_cut` line carries the fact.
