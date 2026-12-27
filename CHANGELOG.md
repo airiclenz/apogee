@@ -12,6 +12,8 @@ or Moment is a **minor** bump, not a breaking change.
 
 ## [Unreleased]
 
+- **`stable-system-message` no longer repeats the task list while the model can still see it.** With the key on, apogee used to put the task list at the end of every request. That note was not part of the conversation, so each request differed from the one before from that point on, and a server with a prompt cache read that part again. Now the list stays in the result of the `task_list` call that wrote it and no longer breaks the cached part; a retry's correction and pruning still do. Once that result has gone from the conversation (pruned, compacted or rolled back), or is long enough for `tool-result-cap` to shorten, the list goes on the end of every request again, as before. The context-cost report has a `task list` row only while the list is sent that way. The key is still off by default, and nothing changes with it off or under `--bypass`.
+
 ## [0.42.0] — 2026-12-26
 
 - **New model-profile setting `thinking: cut-tokens`.** A `model-profiles:` entry can carry `thinking: cut-tokens: N`, the number of reasoning tokens (by apogee's own estimate) a reply of that model may spend while it shows nothing else. Absent and `0` both mean no limit, and no built-in profile sets one. It resolves on its own, so an entry with only `cut-tokens:` keeps the built-in's thinking style and effort. A negative, fractional or decimal-point value is a startup error.

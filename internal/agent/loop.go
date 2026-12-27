@@ -920,9 +920,9 @@ func (a *Agent) yieldsLoadingWait() bool {
 // unmutated request (item 10).
 //
 // The correction is placed by correctRetry, which keeps it out of the system message after a
-// textless superseded reply, and under `stable-system-message`. The task list then follows the retry
-// exchange under `stable-system-message`
-// (carryTaskListOnRetry), so a retry that appended a superseded reply still carries the list after it.
+// textless superseded reply, and under `stable-system-message`. A task list the request carries on its
+// tail then follows the retry exchange (carryTaskListOnRetry), so a retry that appended a superseded
+// reply still carries it last.
 func (a *Agent) applyRetry(turn int, req *domain.Request, resp *domain.Response, inject string) {
 	a.cfg.Events.Emit(domain.StreamResetEvent{EventBase: a.base(turn)})
 	if inject == "" {
@@ -958,7 +958,8 @@ func (a *Agent) correctRetry(req *domain.Request, resp *domain.Response, inject 
 // after a superseded assistant message — so that one request-scoped message holds the correction and
 // the list, after the superseded reply, and the system message stays as it was (Request.MoveNoteToRetryTail). A retry that appended no such message
 // (a superseded reply with no text, on a tool-result tail) leaves the list where stampRequestTail put it, and
-// a request that carries no tail list — the key off, or Bypass on — is left alone.
+// a request that carries no tail list — the key off, Bypass on, or a tool result still showing the list
+// (taskListShown) — is left alone.
 func (a *Agent) carryTaskListOnRetry(req *domain.Request) {
 	if list, ok := a.taskListNote(); ok {
 		req.MoveNoteToRetryTail(taskListNoteTopic, list)
@@ -1814,7 +1815,8 @@ func requestMessages(standing string, conv []domain.Message) []domain.Message {
 // `stable-system-message` a correction on a tool-result tail is fenced ahead of the wrap-up
 // directive, so the directive still ends the tail.
 //
-// The task list (taskListNote) is stamped FIRST, under `stable-system-message` only, so the ledger
+// The task list (taskListNote) is stamped FIRST, under `stable-system-message` only and only while no
+// tool result in the conversation shows it (taskListShown), so the ledger
 // and the wrap-up directive follow it and the directive still ends the tail. It takes the list's
 // own render through Request.ReplaceNoteOnTail, recorded at MomentPreRequest so the tool-loop
 // breaker's result key stops at it: on a tool-result tail an engine note inside that result, on a
@@ -1884,7 +1886,8 @@ func (a *Agent) latchFirstWrite() {
 // standing system, the conversation, a stand-in for the pending result, and the tail notes stamped
 // over the deferred corrections as they stand. It is built from buildRequest's own two halves
 // (requestMessages, stampRequestTail), so it carries exactly what that request will: the task list
-// under `stable-system-message`, the ledger note, the wrap-up directive and every pending injection.
+// where it rides the tail (taskListNote), the ledger note, the wrap-up directive and every pending
+// injection. The one overcount is a task_list result: the list it shows still weighs as the note too.
 //
 // The stand-in is an empty tool message: it weighs nothing itself (domain.PromptChars counts
 // content), but it is the tail the committed result will be, so NoteOnTail and InjectContext take
@@ -2537,7 +2540,8 @@ func workingLimit(config domain.ContextConfig) int {
 // (the ride-along rule), and both parts measure zero — MEASURED zero, which floors at its 2%
 // share, never the unmeasured fallback. The task list the request's tail carries under
 // `stable-system-message` (the onTail render) is measured with the system-prompt part, so the room
-// it takes is reserved wherever it rides.
+// it takes is reserved; while a tool result shows the list there is no such render, and the list
+// takes its room from History like any other result.
 func (a *Agent) standingMeasured(rows []standingRender) apogeectx.Measured {
 	system, files := 0, 0
 	for _, row := range rows {

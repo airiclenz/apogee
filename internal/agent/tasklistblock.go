@@ -20,15 +20,27 @@ package agent
 // more than the re-encode of the standing tail, and a run that never calls the tool pays nothing
 // because the block stays "".
 //
-// THE TAIL, under `stable-system-message` (ADR 0072 and ADR 0023 amendments of 2026-12-12). With the
-// live accessor on (the key, and Bypass off) the block renders "" and the same render rides the
-// conversation's tail instead (taskListNote, stamped by stampRequestTail in loop.go): an engine note
-// on a tool-result tail, a request-scoped note on a user or assistant tail. The system message then
-// never changes when the list does, and the list is no longer a ride-along part: a session with no
-// prompt and no context files carries it too. Its bytes stay counted — standingRenders adds them as
-// a tail row, so ContextCost reports them and the Budget reserves them.
+// THE TAIL, under `stable-system-message` (ADR 0072 amendments of 2026-12-12 and 2026-12-27, ADR 0023
+// amendment of 2026-12-12). With the live accessor on (the key, and Bypass off) the block renders ""
+// and the list reaches the model outside the system message, which then never changes when the list
+// does. While the conversation still shows the current list — the result of the task_list call that
+// wrote it — that result is the model's copy and the request adds nothing (taskListShown). Once it is
+// gone (pruned, folded away, rolled back) the same render rides the conversation's tail (taskListNote,
+// stamped by stampRequestTail in loop.go): an engine note on a tool-result tail, a request-scoped note
+// on a user or assistant tail. The note is no part of the conversation, so each request that carries it
+// differs from the next one from the note onward and a server reads that part again; that is why it
+// goes out only when nothing else shows the list. The list is no ride-along part either way: a session
+// with no prompt and no context files carries it too. Its bytes are counted where they ride: as
+// conversation history while the result shows it, else as the tail row standingRenders adds, which
+// ContextCost reports and the Budget reserves.
 
-import "github.com/airiclenz/apogee/internal/tasklist"
+import (
+	"strings"
+
+	"github.com/airiclenz/apogee/internal/domain"
+	"github.com/airiclenz/apogee/internal/floor"
+	"github.com/airiclenz/apogee/internal/tasklist"
+)
 
 // TaskListFence is the literal opening of the task list block's header line — the string a
 // workspace context file would have to spell to pass its own prose off as the engine's checklist,
@@ -63,12 +75,41 @@ const taskListNoteTopic = "task list"
 
 // taskListNote returns the task list as the request's tail carries it under `stable-system-message`
 // — the list's own render, the bytes taskListBlock would otherwise put in the system message — and
-// true, when the live accessor is on (the key, and Bypass off) and the list holds a task; otherwise
-// false, and the list rides the system message (taskListBlock) or nowhere.
+// true, when the live accessor is on (the key, and Bypass off), the list holds a task and the
+// conversation does not already show it (taskListShown); otherwise false.
+//
+// Its answer is the one the sending (stampRequestTail, carryTaskListOnRetry) and the accounting
+// (standingRenders) share, so the list is never counted twice or left out. The one overlap is a
+// task_list result being committed: its room is measured before the conversation holds it, so that
+// measure counts the list both as the note and as the result.
 func (a *Agent) taskListNote() (string, bool) {
 	if !a.stableSystem() {
 		return "", false
 	}
 	list := a.tasks.Render()
-	return list, list != ""
+	if list == "" || a.taskListShown(list) {
+		return "", false
+	}
+	return list, true
+}
+
+// taskListShown reports whether the conversation still shows the model list, the current list's
+// render: the newest tool result that opens as a rendered list is that render, whole. A refused
+// task_list call, a prune stub and every other result do not open with the fence and are passed over.
+// Anything else in the way of a true reading answers false, which sends the note: a result that shows
+// another list (the one that wrote this list is gone), one a Reaction, redaction or the clamp changed,
+// and one over the size the tool-result cap trims at (floor.ToolResultOverCap).
+//
+// The Budget is read over no standing rows (budgetOf), because the standing render asks this very
+// question; the cap reads only the window, the reply reserve and the chars→token ratio, which the
+// rows do not move.
+func (a *Agent) taskListShown(list string) bool {
+	for i := a.conv.Len() - 1; i >= 0; i-- {
+		m := a.conv.At(i)
+		if m.Role != domain.RoleTool || !strings.HasPrefix(m.Content, TaskListFence) {
+			continue
+		}
+		return m.ContentWithoutAdvice() == list && !floor.ToolResultOverCap(a.budgetOf(nil), m.Content)
+	}
+	return false
 }

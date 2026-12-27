@@ -50,7 +50,8 @@ type taskListArgs struct {
 
 // TaskList lets the model hold its own checklist as engine state, re-rendered into the standing
 // system content so a run that has been compacted still reads what is left (ADR 0072) — or, under
-// `stable-system-message`, onto the tail of every request instead.
+// `stable-system-message`, left in this tool's result and put on the request's tail once the
+// conversation no longer shows it.
 //
 // It is stateless in the ADR 0008 sense that matters here: the tool instance holds nothing. The
 // list lives on the engine and arrives on the call context (tasklist.FromContext), the same way
@@ -81,7 +82,9 @@ func NewTaskList() *TaskList {
 func (t *TaskList) ReadOnly() bool { return true }
 
 // Execute replaces the held list with the call's tasks and returns the list as the model will
-// read it in its standing block (or, under `stable-system-message`, on the request's tail).
+// read it in its standing block. Under `stable-system-message` this result is itself the model's copy
+// for as long as the conversation holds it, so it must stay the list's render and nothing else
+// (internal/agent, taskListShown).
 //
 // A session that carries no list is an error RESULT rather than a Go error — the call was
 // well-formed and simply cannot be served here, which is the one thing a model can act on. A

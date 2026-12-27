@@ -19,8 +19,9 @@ package agent
 // configured rows BEFORE any ride-along row renders, which is what keeps the documented "delete it
 // to send no system prompt" configuration byte-identical on the wire, and with it the Bypass floor.
 // Under `stable-system-message` the task list is not a ride-along part (ADR 0023 amendment of
-// 2026-12-12): its row renders "" and the list rides the request's tail whether or not anything
-// seeds (tasklistblock.go), so a session with no prompt and no context files carries it there.
+// 2026-12-12): its row renders "" and the list stays in its tool result or rides the request's tail
+// whether or not anything seeds (tasklistblock.go), so a session with no prompt and no context files
+// carries it there.
 //
 // POSITION (F-19, orientation.go). Every engine-owned block precedes the workspace blocks: those are
 // repo-controlled text, so nothing a repo ships can be read as preceding — and thereby overriding —
@@ -104,8 +105,8 @@ type standingRender struct {
 // renders into the seeded message and ContextCost (contextcost.go) counts them piece by piece,
 // so the two cannot disagree on which blocks a request carries.
 //
-// Under `stable-system-message` a non-empty task list is appended after the table's rows as the one
-// onTail render (taskListNote) — seeded or not, since the tail list rides along with nothing — so
+// Under `stable-system-message` a non-empty task list no tool result shows is appended after the
+// table's rows as the one onTail render (taskListNote) — seeded or not, since the tail list rides along with nothing — so
 // the list's bytes are counted where the request now carries them.
 func (a *Agent) standingRenders() []standingRender {
 	if a.onStandingRender != nil {

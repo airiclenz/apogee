@@ -342,7 +342,8 @@ type Agent struct {
 
 	// tasks is the model's own checklist — the complete list of what this run is doing, written
 	// only through the task_list tool and re-rendered into the standing content on every request
-	// (ADR 0072), or onto every request's tail under `stable-system-message`. Unlike the journal
+	// (ADR 0072), or, under `stable-system-message`, onto the request's tail once no tool result in
+	// the conversation shows it (taskListNote). Unlike the journal
 	// and the registry above it IS session state (ADR 0022 §8): a list of sentences the model
 	// wrote costs nothing to carry across a process, and carrying
 	// it is the whole point — a resumed session that lost the checklist would have to rebuild it

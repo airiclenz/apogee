@@ -36,8 +36,9 @@ const (
 // non-native profile toProviderRequest folds the rendered instruction block into the system
 // channel and suppresses the array, so `tool instructions` REPLACES `tool menu`. A piece that
 // renders nothing has no row. Under `stable-system-message` the task list leaves the system message
-// for the request's tail, and its `task list` row follows the standing rows — counted whether or not
-// anything seeds, as the tail carries it either way (standingRenders' onTail render).
+// and has a row only while the request's tail carries it (standingRenders' onTail render): the row then
+// follows the standing rows, whether or not anything seeds. While a tool result still shows the list
+// it is conversation history, which this report does not count, and there is no row.
 //
 // Like ContextFilesReport this is an idle-only read: it renders the prompt (Mode, date, scratch
 // dir), composes the mode-filtered menu and reads the token accounting, so a Driver calls it with

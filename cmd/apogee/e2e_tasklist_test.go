@@ -3,7 +3,7 @@ package main
 // The task list end to end (ADR 0072): the model writes its checklist down with task_list, and the
 // list is re-rendered into the standing system content of every request that follows — including the
 // requests of a session that was quit and resumed with `--continue` — or, under
-// `stable-system-message`, onto every request's tail instead.
+// `stable-system-message`, left in the call's own tool result while the conversation holds it.
 //
 // Every seam below this is pinned one layer down — the list and its render in internal/tasklist, the
 // tool in internal/tools, the block's composition in internal/agent, the card in internal/tui. None
@@ -56,10 +56,10 @@ const (
 	taskListCardFolded = "✦ Tasks (1/3) ▶"
 	// taskListFoldedConfig is the config line that starts every task-list card folded.
 	taskListFoldedConfig = "ui:\n  task-list-open: false\n"
-	// taskListStableConfig turns `stable-system-message` on, moving the list to the request's tail.
+	// taskListStableConfig turns `stable-system-message` on, taking the list out of the system message.
 	taskListStableConfig = "stable-system-message: true\n"
 	// taskListTailFence is the header of the engine note the list rides the tail in under
-	// `stable-system-message` (topic `task list`).
+	// `stable-system-message` once no tool result shows it (topic `task list`).
 	taskListTailFence = domain.EngineNoteFencePrefix + "task list]"
 )
 
@@ -74,11 +74,11 @@ func TestE2ETaskListReachesTheWireAndSurvivesAResume(t *testing.T) {
 	assertCarriesTheTaskList(t, resumed, "the resumed session's request")
 }
 
-// TestE2ETaskListRidesTheTailUnderStableSystem is the `stable-system-message` twin: the same session
-// and resume, with the key on. No request carries the list in its system content; the request after
-// the call carries it as an engine note on the tail, and the resumed session's request carries it in
-// a non-system message ahead of the prompt.
-func TestE2ETaskListRidesTheTailUnderStableSystem(t *testing.T) {
+// TestE2ETaskListStaysInItsResultUnderStableSystem is the `stable-system-message` twin: the same
+// session and resume, with the key on. No request carries the list in its system content. Both the
+// request after the call and the resumed session's request show it in the call's own tool result, and
+// neither repeats it in an engine note.
+func TestE2ETaskListStaysInItsResultUnderStableSystem(t *testing.T) {
 	t.Parallel()
 
 	written, resumed := taskListSessionRequests(t, taskListStandingPrompt+taskListStableConfig)
@@ -86,20 +86,16 @@ func TestE2ETaskListRidesTheTailUnderStableSystem(t *testing.T) {
 		if system := seatSystemText(req); strings.Contains(system, apogee.TaskListFence) {
 			t.Errorf("request %d carries the task list in its system content with the key on:\n%s", req.N, system)
 		}
-	}
-	if tail := written.Messages[len(written.Messages)-1]; !strings.Contains(tail.Content, taskListTailFence) {
-		t.Errorf("the request following the task_list result (request %d) carries no %q note on its tail:\n%s",
-			written.N, taskListTailFence, tail.Content)
-	}
-
-	prompt := len(resumed.Messages) - 1
-	at := slices.IndexFunc(resumed.Messages[:prompt], func(m stubllm.Message) bool {
-		return m.Role != "system" && strings.Contains(m.Content, taskListTailFence) &&
-			strings.Contains(m.Content, apogee.TaskListFence) && strings.Contains(m.Content, taskListDoneRow)
-	})
-	if at < 0 {
-		t.Errorf("the resumed session's request (request %d) carries no task list note ahead of the prompt: %+v",
-			resumed.N, resumed.Messages)
+		if !slices.ContainsFunc(req.Messages, func(m stubllm.Message) bool {
+			return m.ToolCallID != "" && strings.HasPrefix(m.Content, apogee.TaskListFence) && strings.Contains(m.Content, taskListDoneRow)
+		}) {
+			t.Errorf("request %d shows the list in no tool result: %+v", req.N, req.Messages)
+		}
+		for i, m := range req.Messages {
+			if strings.Contains(m.Content, taskListTailFence) {
+				t.Errorf("request %d repeats the list in a note on message %d:\n%s", req.N, i, m.Content)
+			}
+		}
 	}
 }
 

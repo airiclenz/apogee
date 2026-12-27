@@ -746,9 +746,10 @@ context-fill-notice: false
 # Five more switches that change what the model is sent, and so — context-fill-notice's reason —
 # start off until a bench run shows a model does better with them; Bypass turns each one off.
 #
-# Keep the system message the same, byte for byte, for the whole session. The task list and the
-# context apogee folds into it move to the end of the conversation instead, so a server that
-# caches the start of a request can keep reusing it.
+# Keep the system message the same, byte for byte, for the whole session, so a server that caches
+# the start of a request can keep reusing it. The context apogee folds into it moves to the end of
+# the conversation instead. The model reads its task list in the result of its last task_list call;
+# once that result is gone, the list is sent at the end of each request.
 stable-system-message: false
 
 # Leave the git tools off the menu when the workspace is not a git repository, so the model is not

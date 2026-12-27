@@ -9,6 +9,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -167,11 +169,11 @@ const taskListTaskArgs = `{"tasks":[{"text":"read the failing test","done":true}
 
 // With `stable-system-message` on, a session that writes its list, makes a second tool call, gets an
 // empty reply and has a deferred correction queued sends one system text byte for byte on every
-// request: the list rides the newest tool result as an engine note — on the read_file result, not
-// only the task_list result that renders the list itself — ahead of the correction notes. Key off,
-// or Bypass switched on after construction, the list is in the system message and no request
-// carries the note.
-func TestStableSystem_TaskListRidesTheTailAndTheSystemTextHolds(t *testing.T) {
+// request. The list reaches the model in the task_list result, which every later request carries, so
+// no request carries the note and the newest tool result holds the corrections alone. Key off, or
+// Bypass switched on after construction, the list is in the system message and no request carries the
+// note.
+func TestStableSystem_TaskListStaysInItsResultAndTheSystemTextHolds(t *testing.T) {
 	const deferText = "remember the workspace root"
 	for _, st := range stableStates {
 		t.Run(st.name, func(t *testing.T) {
@@ -194,16 +196,16 @@ func TestStableSystem_TaskListRidesTheTailAndTheSystemTextHolds(t *testing.T) {
 				t.Fatalf("provider was called %d times, want 4 (task_list, read_file, empty draft, retry)", len(reqs))
 			}
 			fence := domain.EngineNoteFencePrefix + taskListNoteTopic + "]"
+			for i, req := range reqs {
+				for _, m := range req.Messages {
+					if strings.Contains(m.Content, fence) {
+						t.Errorf("request %d carries the tail note: %q", i, m.Content)
+					}
+				}
+			}
 			if !st.wantStable {
 				if system := wireSystemText(reqs[2].Messages); !strings.Contains(system, a.tasks.Render()) {
 					t.Errorf("request 2's system text = %q, want the list in it", system)
-				}
-				for i, req := range reqs {
-					for _, m := range req.Messages {
-						if strings.Contains(m.Content, fence) {
-							t.Errorf("request %d carries the tail note with the key off: %q", i, m.Content)
-						}
-					}
 				}
 				return
 			}
@@ -216,18 +218,69 @@ func TestStableSystem_TaskListRidesTheTailAndTheSystemTextHolds(t *testing.T) {
 			if strings.Contains(system, TaskListFence) {
 				t.Errorf("the system text carries the list: %q", system)
 			}
-			note := taskListTailNote(a)
 			correction := domain.RenderEngineNote(domain.CorrectionNoteTopic, deferText)
 			for i, want := range map[int]string{
-				2: "contents" + note + correction,
-				3: "contents" + note + correction + domain.RenderEngineNote(domain.CorrectionNoteTopic, wave1Nudge),
+				2: "contents" + correction,
+				3: "contents" + correction + domain.RenderEngineNote(domain.CorrectionNoteTopic, wave1Nudge),
 			} {
-				tail := reqs[i].Messages[len(reqs[i].Messages)-1]
-				if tail.ToolCallID != "c1" || tail.Content != want {
-					t.Errorf("request %d tail = %+v, want the read_file result carrying the list, then the corrections %q", i, tail, want)
+				msgs := reqs[i].Messages
+				if tail := msgs[len(msgs)-1]; tail.ToolCallID != "c1" || tail.Content != want {
+					t.Errorf("request %d tail = %+v, want the read_file result carrying the corrections alone %q", i, tail, want)
+				}
+				if result := msgs[len(msgs)-3]; result.ToolCallID != "tl1" || result.Content != a.tasks.Render() {
+					t.Errorf("request %d carries %+v, want the task_list result showing the list", i, result)
 				}
 			}
 		})
+	}
+}
+
+// With `stable-system-message` on and no task_list result in the conversation — what a fold leaves —
+// every request carries the list on its newest tool result as an engine note, ahead of the correction
+// notes, and the system text still holds byte for byte.
+func TestStableSystem_TaskListRidesTheTailOnceItsResultIsGone(t *testing.T) {
+	const deferText = "remember the workspace root"
+	cfg := configWithTools(&recordingSink{}, tools.NewTaskList(), fakeTool{name: "read_file", readOnly: true, result: "contents"})
+	cfg.SystemPrompt = "You are a test agent."
+	cfg.StableSystemMessage = true
+	cfg.Reactions = []domain.Reaction{deferOnToolCall("defer-probe", deferText)}
+	responder := scriptedResponder(t,
+		toolCallTurn("c0", "read_file", `{"path":"b.go"}`),
+		toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
+		emptyScript(),
+		contentTurn("done"),
+	)
+	a, err := newAgent(cfg, responder)
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	writeTaskList(t, a, taskListItems)
+
+	runExchange(t, a, "read b.go, then a.go")
+
+	reqs := responder.requests()
+	if len(reqs) != 4 {
+		t.Fatalf("provider was called %d times, want 4 (two reads, empty draft, retry)", len(reqs))
+	}
+	system := wireSystemText(reqs[0].Messages)
+	for i, req := range reqs {
+		if got := wireSystemText(req.Messages); got != system || strings.Contains(got, TaskListFence) {
+			t.Errorf("request %d system text = %q, want the first request's %q, free of the list", i, got, system)
+		}
+	}
+	note := taskListTailNote(a)
+	correction := domain.RenderEngineNote(domain.CorrectionNoteTopic, deferText)
+	for i, want := range []string{
+		1: "contents" + note + correction,
+		2: "contents" + note + correction,
+		3: "contents" + note + correction + domain.RenderEngineNote(domain.CorrectionNoteTopic, wave1Nudge),
+	} {
+		if i == 0 {
+			continue // the opening request ends on the ask, not on a tool result
+		}
+		if tail := reqs[i].Messages[len(reqs[i].Messages)-1]; tail.Content != want {
+			t.Errorf("request %d tail = %+v, want the read_file result carrying the list, then the corrections %q", i, tail, want)
+		}
 	}
 }
 
@@ -283,21 +336,39 @@ func retryOnDraft(inject string) domain.Reaction {
 	}
 }
 
-// A retry after a task_list call under `stable-system-message` appends the superseded reply and its
-// correction (an assistant tail), and the list follows it: one request-scoped user message after the
-// superseded reply holds the correction and the list, the tool result no longer carries it, the
-// system text is byte-identical, and the retried reply's View() reads the history the first reply
+// A retry under `stable-system-message` appends the superseded reply and its correction (an assistant
+// tail). A list no result shows follows it: one request-scoped user message after the superseded
+// reply holds the correction and the list, and the tool result no longer carries it. A list its
+// task_list result still shows stays there, and that message holds the correction alone. Either way
+// the system text is byte-identical and the retried reply's View() reads the history the first reply
 // read.
 func TestStableSystem_TaskListFollowsARetryExchange(t *testing.T) {
+	t.Run("no result shows the list", func(t *testing.T) {
+		assertRetryExchangeCarriesTheList(t, false)
+	})
+	t.Run("its result shows the list", func(t *testing.T) {
+		assertRetryExchangeCarriesTheList(t, true)
+	})
+}
+
+// assertRetryExchangeCarriesTheList drives a tool call, a draft and its retry, and fails t unless the
+// list rides where it should: with shown the tool call is the task_list call that writes the list,
+// without it a read, over a list written beforehand.
+func assertRetryExchangeCarriesTheList(t *testing.T, shown bool) {
+	t.Helper()
 	const fix = "answer with the change, not a draft"
 	sink := &recordingSink{}
 	var views []domain.ConversationView
-	cfg := configWithTools(sink, tools.NewTaskList())
+	cfg := configWithTools(sink, tools.NewTaskList(), fakeTool{name: "read_file", readOnly: true, result: "contents"})
 	cfg.SystemPrompt = "You are a test agent."
 	cfg.StableSystemMessage = true
 	cfg.Reactions = []domain.Reaction{viewCaptureHook{views: &views}.reaction(), retryOnDraft(fix)}
+	firstCall := toolCallTurn("c1", "read_file", `{"path":"a.go"}`)
+	if shown {
+		firstCall = toolCallTurn("tl1", tools.TaskListToolName, taskListTaskArgs)
+	}
 	responder := scriptedResponder(t,
-		toolCallTurn("tl1", tools.TaskListToolName, taskListTaskArgs),
+		firstCall,
 		contentTurn("draft"),
 		contentTurn("done"),
 	)
@@ -306,11 +377,15 @@ func TestStableSystem_TaskListFollowsARetryExchange(t *testing.T) {
 		t.Fatalf("newAgent: %v", err)
 	}
 
+	if !shown {
+		writeTaskList(t, a, taskListItems)
+	}
+
 	runExchange(t, a, "plan the parser work")
 
 	reqs := responder.requests()
 	if len(reqs) != 3 {
-		t.Fatalf("provider was called %d times, want 3 (task_list, draft, retry)", len(reqs))
+		t.Fatalf("provider was called %d times, want 3 (tool call, draft, retry)", len(reqs))
 	}
 	system := wireSystemText(reqs[0].Messages)
 	for i, req := range reqs {
@@ -323,8 +398,12 @@ func TestStableSystem_TaskListFollowsARetryExchange(t *testing.T) {
 	if superseded := retried[n-2]; superseded.Role != "assistant" || superseded.Content != "draft" {
 		t.Errorf("message %d = %+v, want the superseded draft", n-2, superseded)
 	}
-	if want := fix + taskListTailNote(a); retried[n-1].Role != "user" || retried[n-1].Content != want {
-		t.Errorf("retried tail = %+v, want one user message holding the correction and the list %q", retried[n-1], want)
+	want := fix + taskListTailNote(a)
+	if shown {
+		want = fix
+	}
+	if retried[n-1].Role != "user" || retried[n-1].Content != want {
+		t.Errorf("retried tail = %+v, want one user message %q", retried[n-1], want)
 	}
 	fence := domain.EngineNoteFencePrefix + taskListNoteTopic + "]"
 	for i, m := range retried[:n-1] {
@@ -334,7 +413,7 @@ func TestStableSystem_TaskListFollowsARetryExchange(t *testing.T) {
 	}
 
 	if len(views) != 3 {
-		t.Fatalf("captured %d views, want 3 (task_list, draft, retry)", len(views))
+		t.Fatalf("captured %d views, want 3 (tool call, draft, retry)", len(views))
 	}
 	assertSameHistory(t, views[1], views[2])
 }
@@ -415,4 +494,208 @@ func TestStableSystem_TaskListRidesAPromptlessSession(t *testing.T) {
 	if len(msgs) != 2 || msgs[0].Role != "user" || msgs[0].Content != taskListTailNote(a) || msgs[1].Content != "carry on" {
 		t.Errorf("messages = %+v, want the list's note-only user message, then the ask", msgs)
 	}
+}
+
+// With `stable-system-message` on, every request of a session that writes its list, works on, updates
+// the list and works on again opens with the whole of the request before it, message for message, so a
+// server that caches the start of a prompt reads only what was added. With the key off, or Bypass on,
+// a task_list call changes the system message, so the request after it does not.
+func TestStableSystem_EachRequestExtendsTheOneBefore(t *testing.T) {
+	for _, st := range stableStates {
+		t.Run(st.name, func(t *testing.T) {
+			cfg := configWithTools(&recordingSink{}, tools.NewTaskList(), fakeTool{name: "read_file", readOnly: true, result: "contents"})
+			cfg.SystemPrompt = "You are a test agent."
+			responder := scriptedResponder(t,
+				toolCallTurn("tl1", tools.TaskListToolName, taskListTaskArgs),
+				toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
+				toolCallTurn("c2", "read_file", `{"path":"b.go"}`),
+				toolCallTurn("tl2", tools.TaskListToolName, `{"tasks":[{"text":"read the failing test","done":true},{"text":"fix the parser","done":true}]}`),
+				toolCallTurn("c3", "read_file", `{"path":"c.go"}`),
+				contentTurn("done"),
+			)
+			a := newStableAgent(t, cfg, responder, st)
+
+			runExchange(t, a, "plan, then read the files")
+
+			reqs := responder.requests()
+			if len(reqs) != 6 {
+				t.Fatalf("provider was called %d times, want 6", len(reqs))
+			}
+			var broken []int
+			for i := 1; i < len(reqs); i++ {
+				before, now := reqs[i-1].Messages, reqs[i].Messages
+				if len(now) < len(before) || !reflect.DeepEqual(now[:len(before)], before) {
+					broken = append(broken, i)
+				}
+			}
+			var want []int
+			if !st.wantStable {
+				want = []int{1, 4} // the request after each task_list call
+			}
+			if !slices.Equal(broken, want) {
+				t.Errorf("requests %v do not open with the whole request before them, want %v", broken, want)
+			}
+		})
+	}
+}
+
+// taskListSession is an Agent under `stable-system-message` whose conversation holds a task_list call
+// writing items and the result showing them, followed by one read of a file — the shape the next
+// request is built over.
+func taskListSession(t *testing.T, cfg domain.Config, items []tasklist.Item) *Agent {
+	t.Helper()
+	cfg.SystemPrompt = "You are a test agent."
+	cfg.StableSystemMessage = true
+	a, err := newAgent(cfg, echoResponder(t, "done"))
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	writeTaskList(t, a, items)
+	a.conv.Append(domain.Message{Role: domain.RoleUser, Content: "carry on"})
+	appendToolTurn(a, "tl1", tools.TaskListToolName, a.tasks.Render())
+	appendToolTurn(a, "c1", "read_file", "contents")
+	return a
+}
+
+// appendToolTurn commits one tool-calling assistant message and the result answering it.
+func appendToolTurn(a *Agent, id, tool, result string) {
+	a.conv.Append(domain.Message{Role: domain.RoleAssistant, ToolCalls: []domain.ToolCall{{ID: id, Tool: tool, Arguments: json.RawMessage(`{}`)}}})
+	a.conv.Append(domain.Message{Role: domain.RoleTool, ToolCallID: id, Content: result})
+}
+
+// Under `stable-system-message` the request carries the list's note exactly when the conversation does
+// not show the current list whole, and the accounting follows the note: the standing measure and the
+// Context cost report hold a `task list` row on the same requests, and only those.
+func TestStableSystem_TaskListNoteGoesOutOnlyWhenNoResultShowsTheList(t *testing.T) {
+	const listAt = 2 // the task_list result's index in taskListSession's conversation
+	longItems := func(text string) []tasklist.Item {
+		items := make([]tasklist.Item, tasklist.MaxItems)
+		for i := range items {
+			items[i] = tasklist.Item{Text: strings.TrimSpace(text)}
+		}
+		return items
+	}
+	cases := []struct {
+		name     string
+		items    []tasklist.Item
+		window   int
+		change   func(t *testing.T, a *Agent)
+		wantNote bool
+	}{
+		{name: "its result shows the list", change: func(*testing.T, *Agent) {}},
+		{name: "a refused later call leaves the list and its result", change: func(_ *testing.T, a *Agent) {
+			appendToolTurn(a, "tl2", tools.TaskListToolName, "the task list holds at most 40 tasks; that call carried 41")
+		}},
+		{name: "a committed notice follows the list in its result", change: func(_ *testing.T, a *Agent) {
+			a.conv.NoteMessage(listAt, "context fill", "50% used")
+		}},
+		{name: "a newer result shows the current list", change: func(t *testing.T, a *Agent) {
+			writeTaskList(t, a, []tasklist.Item{{Text: "ship it"}})
+			appendToolTurn(a, "tl2", tools.TaskListToolName, a.tasks.Render())
+		}},
+		{name: "a full list on a window with room for it", items: longItems(strings.Repeat("x", 90)), window: 32768, change: func(*testing.T, *Agent) {}},
+		{name: "the result was pruned", wantNote: true, change: func(_ *testing.T, a *Agent) {
+			a.conv.SetMessageContent(listAt, "[pruned: 3 lines from task_list — re-run the call if you need it]")
+		}},
+		{name: "the call was folded away", wantNote: true, change: func(_ *testing.T, a *Agent) {
+			a.conv.DropRange(1, 3)
+		}},
+		{name: "the newest result shows another list", wantNote: true, change: func(t *testing.T, a *Agent) {
+			appendToolTurn(a, "tl2", tools.TaskListToolName, "[pruned: 2 lines from task_list — re-run the call if you need it]")
+			writeTaskList(t, a, []tasklist.Item{{Text: "ship it"}})
+		}},
+		{name: "the shown list only opens like the current one", wantNote: true, change: func(t *testing.T, a *Agent) {
+			writeTaskList(t, a, []tasklist.Item{{Text: "read the failing test", Done: true}, {Text: "fix the"}})
+		}},
+		{name: "the current list only opens like the shown one", wantNote: true, change: func(t *testing.T, a *Agent) {
+			writeTaskList(t, a, []tasklist.Item{{Text: "read the failing test", Done: true}, {Text: "fix the parser now"}})
+		}},
+		{name: "an older result shows the current list, a newer one another", wantNote: true, change: func(t *testing.T, a *Agent) {
+			writeTaskList(t, a, []tasklist.Item{{Text: "ship it"}})
+			appendToolTurn(a, "tl2", tools.TaskListToolName, a.tasks.Render())
+			writeTaskList(t, a, taskListItems)
+		}},
+		{name: "the tool-result cap would trim the result", items: longItems(strings.Repeat("row\n", 50)), window: 4096, wantNote: true, change: func(*testing.T, *Agent) {}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := configWithTools(&recordingSink{}, tools.NewTaskList(), fakeTool{name: "read_file", readOnly: true, result: "contents"})
+			cfg.Context.MaxContextTokens = tc.window
+			items := tc.items
+			if items == nil {
+				items = taskListItems
+			}
+			a := taskListSession(t, cfg, items)
+			tc.change(t, a)
+
+			_, counted := rowBytes(a.ContextCost(), taskListNoteTopic)
+			req, _ := a.buildRequest(1)
+
+			carried := 0
+			for _, m := range req.State().Messages {
+				carried += strings.Count(m.Content, taskListTailNote(a))
+			}
+			want := 0
+			if tc.wantNote {
+				want = 1
+			}
+			if carried != want {
+				t.Errorf("the request carries the list note %d times, want %d", carried, want)
+			}
+			if counted != tc.wantNote {
+				t.Errorf("the Context cost report counts a %q row: %v, want %v", taskListNoteTopic, counted, tc.wantNote)
+			}
+		})
+	}
+}
+
+// A real prune of the task_list result puts the list back in front of the model: the request built
+// after it carries the note, on the newest tool result.
+func TestStableSystem_TaskListReturnsAfterAPrune(t *testing.T) {
+	cfg := pruneConfig(&recordingSink{})
+	cfg.SystemPrompt = "You are a test agent."
+	cfg.StableSystemMessage = true
+	a, err := newAgent(cfg, echoResponder(t, "done"))
+	if err != nil {
+		t.Fatalf("newAgent: %v", err)
+	}
+	writeTaskList(t, a, taskListItems)
+	a.conv.Append(domain.Message{Role: domain.RoleUser, Content: "carry on"})
+	appendToolTurn(a, "tl1", tools.TaskListToolName, a.tasks.Render())
+	for _, id := range []string{"c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"} {
+		appendToolTurn(a, id, "read_file", strings.Repeat("line\n", 400))
+	}
+	if req, _ := a.buildRequest(1); requestText(req, taskListTailNote(a)) {
+		t.Fatal("the request carries the list note before the prune")
+	}
+
+	a.autoPrune(1)
+
+	if got := a.conv.At(2).Content; !strings.HasPrefix(got, "[pruned:") {
+		t.Fatalf("the task_list result = %q, want a prune stub", got)
+	}
+	req, _ := a.buildRequest(1)
+	msgs := req.State().Messages
+	if tail := msgs[len(msgs)-1]; !strings.HasSuffix(tail.Content, taskListTailNote(a)) {
+		t.Errorf("tail after the prune = %q, want it to end in the list note", tail.Content)
+	}
+}
+
+// A real fold drops the task_list result, and the request after it carries the list again.
+func TestStableSystem_TaskListReturnsAfterAFold(t *testing.T) {
+	cfg := configWithTools(&recordingSink{}, tools.NewTaskList(), fakeTool{name: "read_file", readOnly: true, result: "contents"})
+	a := taskListSession(t, cfg, taskListItems)
+	a.conv.Append(domain.Message{Role: domain.RoleAssistant, Content: "one task is left"})
+
+	if _, err := a.Compact(context.Background()); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	if req, _ := a.buildRequest(1); !requestText(req, taskListTailNote(a)) {
+		t.Errorf("the request after the fold carries no list note: %+v", req.State().Messages)
+	}
+}
+
+// requestText reports whether some message of req holds text.
+func requestText(req *domain.Request, text string) bool {
+	return slices.ContainsFunc(req.State().Messages, func(m domain.Message) bool { return strings.Contains(m.Content, text) })
 }

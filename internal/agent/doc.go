@@ -195,7 +195,8 @@
 // reply is for — and the forgery fence that keeps a repo file from spelling it.
 // tasklistblock.go is the last engine-owned block on that message: the model's own checklist
 // (internal/tasklist), the one part of the standing content that changes within a session —
-// carried on the request's tail instead under `stable-system-message`.
+// left in its tool result, or carried on the request's tail once that is gone, under
+// `stable-system-message`.
 //
 // And doc.go this map.
 package agent

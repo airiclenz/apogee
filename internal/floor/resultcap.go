@@ -79,6 +79,14 @@ func overCeiling(content string, maxChars int) bool {
 	return maxChars > 0 && len(content) > maxChars
 }
 
+// ToolResultOverCap reports whether a tool result holding content is over the size CapToolResults
+// trims at, given b. It is for a caller outside this package that must not count on a result the cap
+// may show only part of, such as the task list (internal/agent). It errs towards true: it knows
+// neither whether the guard is switched on nor whether trimming would shrink the result.
+func ToolResultOverCap(b domain.Budget, content string) bool {
+	return overCeiling(content, capMaxChars(b))
+}
+
 // mostRecentToolCallTurn is the index of the last assistant message that issued tool calls;
 // everything from it onward is protected from capping so the freshest tool results reach the model
 // whole (apogee-sim findMostRecentAssistantTurn `compress.go:466` @pin). With no tool-call Turn in

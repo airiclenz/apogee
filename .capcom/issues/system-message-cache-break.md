@@ -73,9 +73,17 @@ Measured on Splash with Muse Glimmer 1.5 (apogee v0.42.0, 24 runs per arm on eig
 
 The counts are measured. That the moving note causes them is inferred from the counts and the code; request bodies were not recorded.
 
-**Possible fix, untested:** do not send the list again while the conversation still holds the newest `task_list` result, which
-already shows it. Send it on the tail only once that result has left the conversation, for example after folding. The model then
-sees the list less often and farther from the end, so this needs a bench run on tasks where the task list is used.
+**Built on 2026-12-27, not benched yet** (`adr-0072-amend-1227`): the list is no longer sent again while the conversation still
+holds the newest `task_list` result, which already shows it. It goes on the tail only once that result has left the conversation,
+for example after pruning or folding. A test reproduces the mechanism: before the change, from the second request after a `task_list` call on,
+every request differed from the one before at the moved note, and now each one extends it. That this explains the 177 measured
+re-reads is still inferred. The model now sees the list less often and farther from the end, so this needs a bench
+run on tasks where the task list is used.
+
+**What remains:** pruning takes the oldest results first and does not spare the list. On a long run or a small context window the
+list result is stubbed in the first prune, and the small re-reads then come back on every request until the next `task_list` call.
+Sparing the held list from pruning would remove them. It would cost no extra tokens, since the list is sent either way, but the
+model would then not get its reminder at the end of a long conversation. Not decided.
 
 ## How this was found
 
@@ -115,3 +123,4 @@ changes none of the code named here.
 - 2026-12-12 Airic Lenz: Plan 2026-12-12 - 00 - bench-efficiency-plan moved the task list and InjectContext's tool-tail fold to the tail of the conversation behind the ship-off key stable-system-message (off; Bypass forces it off), keeping the system message byte-identical within a session with it on. Stays open until the bench arm efficiency-keys-bench-arm measures that key against Bypass on the benchmark; this issue depends on it.
 - 2026-12-26 Airic Lenz: 2026-12-26 owner: stable-system-message stays off by default for now; a bench run planned for tonight checks it.
 - 2026-12-27 Airic Lenz: 2026-12-27 bench result from apogee-sim (Notes run-20261226-175735 and run-20261227-030421 there), stock against stable-system-message on local Muse Glimmer 1.5. One long task, 8 runs per arm: waiting for first tokens 11.5 to 4.7 minutes per run, p = 0.0104, score 0.968 to 0.977. Eight ordinary tasks, 3 runs each per arm: 9.5 to 5.9 minutes, but p = 0.0625 against a registered bar of 0.05, so the key missed its rule for becoming the default; scores 0.996 to 1.000, no run below 0.9, no stall. It saved 3.1 to 13.8 minutes per run on the five tasks where stock used the task list; on the three short ones, where stock never did, it waited 0.2 to 1.4 minutes longer. Owner's decision: the key stays off by default for now. Not shown: anything for Qwen4-35B-A3B locally; two small hosted runs leaned worse with it, cause unknown. The key is global: it cannot be set for one model or server. NEXT: the fix in 'With the key on: a smaller cost remains', then a bench of the improved key.
+- 2026-12-27 Airic Lenz: 2026-12-27: with stable-system-message on, the task list is no longer sent again while its task_list result still shows it (adr-0072-amend-1227). make check green; independently verified, including 300 simulated sessions in which every request showed the current list. NEXT: bench the improved key on tasks that use the task list. Open choice: whether pruning should spare the held list (see 'What remains').

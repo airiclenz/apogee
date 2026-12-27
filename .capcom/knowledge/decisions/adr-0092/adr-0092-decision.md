@@ -56,6 +56,9 @@ churn, not removed:
   > (and Bypass off) the task list leaves the system message for the request's tail — an engine note
   > on the newest tool result, or a request-scoped user message — so a `task_list` call no longer
   > changes `system`; it still changes the tail message that carries it (`adr-0072-amend-1212`).
+  >
+  > **Amended 2026-12-27.** While a tool result still shows the current list no note is sent, so the
+  > list is then no churn source at all (`adr-0072-amend-1227`).
 - the orientation block, and the tool menu a mode change filters;
 - the tail notes (`Request.NoteOnTail`);
 - pruning and tool-result capping (`floor.CapToolResults` is one example);
