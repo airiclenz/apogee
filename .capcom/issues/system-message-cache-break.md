@@ -73,12 +73,12 @@ Measured on Splash with Muse Glimmer 1.5 (apogee v0.42.0, 24 runs per arm on eig
 
 The counts are measured. That the moving note causes them is inferred from the counts and the code; request bodies were not recorded.
 
-**Built on 2026-12-27, not benched yet** (`adr-0072-amend-1227`): the list is no longer sent again while the conversation still
+**Built on 2026-12-27, benched on 2026-12-28** (`adr-0072-amend-1227`): the list is no longer sent again while the conversation still
 holds the newest `task_list` result, which already shows it. It goes on the tail only once that result has left the conversation,
 for example after pruning or folding. A test reproduces the mechanism: before the change, from the second request after a `task_list` call on,
-every request differed from the one before at the moved note, and now each one extends it. That this explains the 177 measured
-re-reads is still inferred. The model now sees the list less often and farther from the end, so this needs a bench
-run on tasks where the task list is used.
+every request differed from the one before at the moved note, and now each one extends it. The bench on six
+tasks that use the task list (18 runs per arm, apogee-sim Note `run-20261227-205217`) had no such re-read left, and no loss in score, although
+the model now sees the list less often and farther from the end.
 
 **What remains:** pruning takes the oldest results first and does not spare the list. On a long run or a small context window the
 list result is stubbed in the first prune, and the small re-reads then come back on every request until the next `task_list` call.
@@ -124,3 +124,4 @@ changes none of the code named here.
 - 2026-12-26 Airic Lenz: 2026-12-26 owner: stable-system-message stays off by default for now; a bench run planned for tonight checks it.
 - 2026-12-27 Airic Lenz: 2026-12-27 bench result from apogee-sim (Notes run-20261226-175735 and run-20261227-030421 there), stock against stable-system-message on local Muse Glimmer 1.5. One long task, 8 runs per arm: waiting for first tokens 11.5 to 4.7 minutes per run, p = 0.0104, score 0.968 to 0.977. Eight ordinary tasks, 3 runs each per arm: 9.5 to 5.9 minutes, but p = 0.0625 against a registered bar of 0.05, so the key missed its rule for becoming the default; scores 0.996 to 1.000, no run below 0.9, no stall. It saved 3.1 to 13.8 minutes per run on the five tasks where stock used the task list; on the three short ones, where stock never did, it waited 0.2 to 1.4 minutes longer. Owner's decision: the key stays off by default for now. Not shown: anything for Qwen4-35B-A3B locally; two small hosted runs leaned worse with it, cause unknown. The key is global: it cannot be set for one model or server. NEXT: the fix in 'With the key on: a smaller cost remains', then a bench of the improved key.
 - 2026-12-27 Airic Lenz: 2026-12-27: with stable-system-message on, the task list is no longer sent again while its task_list result still shows it (adr-0072-amend-1227). make check green; independently verified, including 300 simulated sessions in which every request showed the current list. NEXT: bench the improved key on tasks that use the task list. Open choice: whether pruning should spare the held list (see 'What remains').
+- 2026-12-28 Airic Lenz: 2026-12-28 bench result from apogee-sim (Note run-20261227-205217 there): the improved key (c263b28b4) PASSED its registered rule on local Muse Glimmer 1.5, six tasks that use the task list, 3 runs each per arm, against stock. Waiting for first tokens 13.2 to 4.8 minutes per run (p = 0.0000004), mean score 0.994 to 0.996, no run below 0.9 in either arm, no stall or timeout. Whole re-reads after a task_list call: 49 of 50 in stock, 0 of 40 with the key. Small re-reads: 0 (177 in 24 runs before the change). The whole saving is in those requests, so a run without the task list gains nothing. Not shown: anything for Qwen4-35B-A3B or hosted models, rare harm, and long sessions in which pruning removes the list (largest prompt with the key 53,702 tokens). The key stays off by default. NEXT, proposed and not decided: a shorter check on Qwen4-35B-A3B before the default changes.
