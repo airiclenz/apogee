@@ -29,7 +29,7 @@ its detail — as does `⏎` on it in navigation mode, the keyboard's way into t
 ✦ The scout maps the tests while                     ┃│      internal/parse/parser.go     +12 −4
   I split the tokenizer into its                     ┃│    ↳ internal/parse/lexer_test.go +30 −0
   own file.                                          ┃│
-                                                     ┃│  ○ Usage (62%) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+                                                     ┃│  ○ Usage ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
                                                      ┃│    20k/32k 62%
                                                       │    ███████████████████████▏
                                                       │    prompt 4k · completion 300
@@ -248,7 +248,8 @@ faint tone and is never bold. The summary, in parentheses, appears wherever the 
   run counts as the running or queued run it is, so a section folded to its header shows no wait.
 - `Tasks (2/5)`, `Changed files (4)` (the file count), `Usage (62%)`, `MCP (1 failed)` (the servers not connected,
   by state in the order dialling, failed, disconnected — `2 dialling · 1 failed` — and no summary
-  while every one is connected).
+  while every one is connected). `Usage` alone states its summary only while its rows are not
+  showing (`▶`, folded or squeezed): open, its first row states the same percentage.
 
 ## Overflow
 

@@ -1652,6 +1652,8 @@ fold indicator at the right edge, as a tool block's header does: `▼` open, `�
 | `mcp` | an MCP server is dialling, failed or disconnected | the server's name, then its state and its tool count at the right edge (`docs` … `connected · 12 tools`); the count is left off while no connection serves, and kept while a failed reconnect's previous connection still does |
 
 A header's title is bold in the tone a tool block's label wears, its summary muted beside it. The
+`usage` header shows its percentage only while the section is closed (`▶`), since its first row
+shows it otherwise. The
 `sub-agents` header counts the running runs bare and names the others only while there are some —
 `○ Sub-agents (2)`, `(2 · 1 queued)`, `(1 queued)`, then `(3 done)` once none is active (a failed
 run is counted there; its row carries the `✗`) — and carries no count before the first run.

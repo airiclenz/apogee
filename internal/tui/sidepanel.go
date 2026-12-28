@@ -218,15 +218,16 @@ func (m Model) panelContentWidth() int {
 // rows, painted. subAgents and files are the source rows a sub-agents or changed-files body was
 // painted from, one per body row, which its stops read ([Model.panelStops]).
 type panelSection struct {
-	kind      domain.SidePanelSection
-	title     string
-	summary   string
-	isPinned  bool
-	isFolded  bool // listed in `ui.side-panel.folded`: drawn as its header row alone, whatever room is left
-	isOpened  bool // in the session's opened tier ([Model.panelOpened]): takes rows after pinned sections, before auto ones
-	body      []string
-	subAgents []sidepanel.SubAgentRow
-	files     []sidepanel.FileRow
+	kind               domain.SidePanelSection
+	title              string
+	summary            string
+	isSummaryForClosed bool // the open body states what summary says, so the header drops it while open
+	isPinned           bool
+	isFolded           bool // listed in `ui.side-panel.folded`: drawn as its header row alone, whatever room is left
+	isOpened           bool // in the session's opened tier ([Model.panelOpened]): takes rows after pinned sections, before auto ones
+	body               []string
+	subAgents          []sidepanel.SubAgentRow
+	files              []sidepanel.FileRow
 }
 
 // foldSidePanel folds e into the side panel's state, copy-on-write: an Event the panel reads goes
@@ -705,7 +706,7 @@ func (m Model) panelSectionIn(geometry panelGeometry, section domain.SidePanelSe
 		view := m.panel.Usage(scope).WithFill(m.panelFill())
 		key := panelUsageKey{paint: m.panelPaintKeyIn(geometry), view: view, currency: m.currency()}
 		section := m.panelMemo.usageSection(key, func() panelSection {
-			return panelSection{title: "Usage", summary: view.Summary, body: m.panelUsageRows(geometry, view)}
+			return panelSection{title: "Usage", summary: view.Summary, isSummaryForClosed: true, body: m.panelUsageRows(geometry, view)}
 		})
 		return section, view.IsLive
 	case domain.SidePanelMCP:
@@ -855,10 +856,11 @@ func (m Model) panelBodyLeadIn(geometry panelGeometry, marker, glyph string) str
 // transcript's header row (umbrellaHeader):
 // the same leader arithmetic ([leaderRowIn]) in the same `tool-leader` dots, and the indicator in
 // the same field ([indicatorRow], [toolRowCells]), so a panel header folds like a tool block. It is
-// laid out across geometry's content width.
+// laid out across geometry's content width. An open usage section's header leaves its summary out,
+// since the first body row states the same percentage ([Model.panelFillRow]).
 func (m Model) panelHeaderRow(geometry panelGeometry, section panelSection, isOpen bool) string {
 	text := section.title
-	if section.summary != "" {
+	if section.summary != "" && !(isOpen && section.isSummaryForClosed) {
 		text += " (" + section.summary + ")"
 	}
 	pin := m.th.glyphs.panelOpen

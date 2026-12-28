@@ -738,7 +738,7 @@ func TestSidePanelPaintsEachSection(t *testing.T) {
 				return []domain.Event{panelUsageReading(panelUsed), standingCost(200, 100)}
 			},
 			want: []string{
-				"○ Usage (62%)",
+				"○ Usage",
 				"  20k/32k 62%",
 				"  ████████████████████", // 62.5% of the 30 cells a 140-column window leaves the bar
 				"  sys 200 · tools 100 · hist 20k",
@@ -762,7 +762,7 @@ func TestSidePanelPaintsEachSection(t *testing.T) {
 
 // TestSidePanelUsageHeaderClampsOverfullFill pins one clamp across every surface that spells a fill
 // as a percentage: a top-level fill and a sub-agent's fill past their windows read 100% in the
-// panel's Usage header, in its usage fill row, in the sub-agent row, in /usage's fill cell and in
+// panel's folded Usage header, in its usage fill row, in the sub-agent row, in /usage's fill cell and in
 // the status-line gauge — never the unclamped figure past a hundred (bug
 // panel-usage-unclamped-percent).
 func TestSidePanelUsageHeaderClampsOverfullFill(t *testing.T) {
@@ -776,15 +776,17 @@ func TestSidePanelUsageHeaderClampsOverfullFill(t *testing.T) {
 		panelUsageReading(over),
 	)
 
+	folded := m
+	folded.opts.UI.SidePanelFolded = "[usage]"
 	header := ""
-	for _, row := range panelText(t, m) {
+	for _, row := range panelText(t, folded) {
 		if strings.Contains(row, "Usage") {
 			header = row
 			break
 		}
 	}
 	if !strings.Contains(header, "Usage (100%)") {
-		t.Errorf("usage header = %q, want it to read Usage (100%%)", header)
+		t.Errorf("folded usage header = %q, want it to read Usage (100%%)", header)
 	}
 	over137 := format.Tokens(over) + "/" + format.Tokens(testOpts.ContextWindow)
 	if row := panelRowOf(t, m, over137); !strings.HasSuffix(row, " "+over137+" 100%") {
@@ -805,6 +807,29 @@ func TestSidePanelUsageHeaderClampsOverfullFill(t *testing.T) {
 	}
 }
 
+// TestSidePanelUsageHeaderStatesThePercentOnlyWhileClosed pins the usage header's summary to the
+// rows under it: gone while the figures row states the percentage, back once the human folds the
+// section or the overflow squeezes it, and gone again when it opens.
+func TestSidePanelUsageHeaderStatesThePercentOnlyWhileClosed(t *testing.T) {
+	t.Parallel()
+	m := panelModel(t, domain.DefaultSidePanelSections, 30, panelUsageReading(panelUsed))
+	assertHeader := func(state string, column []string, want string) {
+		t.Helper()
+		if len(column) < 2 || column[1] != want {
+			t.Errorf("%s: the column paints\n%s\nwant the header %q", state, strings.Join(column, "\n"), want)
+		}
+	}
+
+	assertHeader("open", panelText(t, m), "○ Usage")
+	assertHeader("squeezed", columnText(m, 3), "○ Usage (62%)")
+
+	m = clickCell(t, m, panelBodyX(m), panelRowY(t, m, "Usage"))
+	assertHeader("folded", panelText(t, m), "○ Usage (62%)")
+
+	m = clickCell(t, m, panelBodyX(m), panelRowY(t, m, "Usage"))
+	assertHeader("opened again", panelText(t, m), "○ Usage")
+}
+
 // TestSidePanelUsageRowsSpeakUsageWords pins the usage rows' words and zero rule to /usage's
 // (layout.md, "The /usage popup"): `prompt` and `completion`, never `in` and `out`, and a zero
 // count left out of its row rather than printed as `0` — a row whose every count is zero is no
@@ -817,7 +842,7 @@ func TestSidePanelUsageRowsSpeakUsageWords(t *testing.T) {
 	m := panelModel(t, domain.DefaultSidePanelSections, 30, reading, standingCost(0, 100))
 
 	want := belowPanelTopRow(
-		"○ Usage (62%)",
+		"○ Usage",
 		"  20k/32k 62%",
 		"  ████████████████████",
 		"  tools 100 · hist 20k",
@@ -1095,7 +1120,7 @@ func TestSidePanelUsageBarCountsInTheOverflow(t *testing.T) {
 	m := panelModel(t, domain.DefaultSidePanelSections, 30, panelUsageReading(panelUsed), standingCost(200, 100))
 	whole := []string{
 		"",
-		"○ Usage (62%)",
+		"○ Usage",
 		"  20k/32k 62%",
 		"  ████████████████████",
 		"  sys 200 · tools 100 · hist 20k",
@@ -2210,7 +2235,7 @@ func TestSidePanelRunViewFollowsTheViewedRun(t *testing.T) {
 
 	got := panelText(t, m)
 	figures := format.Tokens(6000) + "/" + format.Tokens(8192)
-	for _, want := range []string{"▸ scout the parser", "child.go", "Changed files (1)", "Usage (73%)", figures} {
+	for _, want := range []string{"▸ scout the parser", "child.go", "Changed files (1)", figures + " 73%"} {
 		if !slices.ContainsFunc(got, func(row string) bool { return strings.Contains(row, want) }) {
 			t.Errorf("r1's view paints no %q:\n%s", want, strings.Join(got, "\n"))
 		}
