@@ -49,8 +49,10 @@ tool-leader: "#353535"        # the ⋯ leader carrying a tool row's eye from it
 footer-accent: "#c8c8f0"      # the footer's model name — its one accent among the muted facts: a pale lavender pitched between `muted-bright` and `user-text`, a step out of the row without a meaning's hue (no `mode-*` rung, no `error`)
 
 # --- misc --------------------------------------------------------------------------
-gauge: "#c396ff"     # context-fill gauge bar — periwinkle
-selection: "#3a5fcd" # mouse drag-selection highlight background — blue
+gauge: "#c396ff"        # the status line's context-fill bar, and the history share of the side panel's — periwinkle
+gauge-system: "#ffb454" # the system prompt's share of the side panel's context bar — amber
+gauge-tools: "#2ec4b6"  # the tool definitions' share of the side panel's context bar — turquoise
+selection: "#3a5fcd"    # mouse drag-selection highlight background — blue
 
 # --- spinner -----------------------------------------------------------------------
 # The four stops the status-line spinner blends between.

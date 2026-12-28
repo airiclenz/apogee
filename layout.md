@@ -104,7 +104,7 @@ the glyph the pointer is on.
 ## What "colour" means everywhere below
 
 **Every colour in this document is a role, and the hex beside it is one scheme's answer.** Colours
-come from the active **colour scheme**: one YAML file of 30 semantic roles, selected by
+come from the active **colour scheme**: one YAML file of 32 semantic roles, selected by
 `ui.color-scheme`, shipped as `dark` and `light` and overridable per user from
 `~/.apogee/schemes/` ([ADR 0040](.capcom/knowledge/decisions/adr-0040.md),
 the glossary's **Color scheme**, `capcom know show color-scheme`). Every hex quoted below is the built-in **`dark`** scheme's value — what

@@ -47,8 +47,10 @@ tool-leader: "#656d76"        # the ⋯ leader carrying a tool row's eye from it
 footer-accent: "#2d3a5a"      # the footer's model name — its one accent among the muted facts: a deep slate pitched between `muted-bright` and `user-text` (on a light terminal "brighter" is darker), a step out of the row without a meaning's hue (no `mode-*` rung, no `error`)
 
 # --- misc --------------------------------------------------------------------------
-gauge: "#8250df"     # context-fill gauge bar — purple
-selection: "#b3d1ff" # mouse drag-selection highlight background — pale blue
+gauge: "#8250df"        # the status line's context-fill bar, and the history share of the side panel's — purple
+gauge-system: "#a84300" # the system prompt's share of the side panel's context bar — burnt orange
+gauge-tools: "#0f766e"  # the tool definitions' share of the side panel's context bar — dark teal
+selection: "#b3d1ff"    # mouse drag-selection highlight background — pale blue
 
 # --- spinner -----------------------------------------------------------------------
 # The four stops the status-line spinner blends between.

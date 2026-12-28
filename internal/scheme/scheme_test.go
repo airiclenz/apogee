@@ -39,6 +39,8 @@ var roleTable = []struct {
 	{"tool-leader", func(s Scheme) string { return s.ToolLeader }},
 	{"footer-accent", func(s Scheme) string { return s.FooterAccent }},
 	{"gauge", func(s Scheme) string { return s.Gauge }},
+	{"gauge-system", func(s Scheme) string { return s.GaugeSystem }},
+	{"gauge-tools", func(s Scheme) string { return s.GaugeTools }},
 	{"selection", func(s Scheme) string { return s.Selection }},
 	{"spinner-1", func(s Scheme) string { return s.Spinner1 }},
 	{"spinner-2", func(s Scheme) string { return s.Spinner2 }},
@@ -66,7 +68,7 @@ func TestRoleTableCoversEveryRole(t *testing.T) {
 	// The vocabulary's size is stated in prose in three places that nothing else holds to the
 	// struct, so pin it here: roleKeys is built off Scheme's yaml tags by reflection, which makes
 	// this the one assertion a silent struct/prose drift has to pass.
-	const wantRoleCount = 30
+	const wantRoleCount = 32
 	if len(roleKeys) != wantRoleCount {
 		t.Errorf("Scheme declares %d roles, the prose says %d — update README.md:188, layout.md:86 "+
 			"and newTheme's comment (internal/tui/theme.go:277), then this count",
@@ -168,6 +170,31 @@ func TestParseOmittedFooterAccentInheritsDark(t *testing.T) {
 	}
 	if want := Default().FooterAccent; want == "" || got.FooterAccent != want {
 		t.Errorf("footer-accent = %q, want the built-in dark value %q", got.FooterAccent, want)
+	}
+}
+
+// TestParseOmittedGaugeSharesInheritDark: a custom scheme written before `gauge-system` and
+// `gauge-tools` existed states every other role and neither of them, and still loads clean — both
+// shares take the built-in dark value silently (ADR 0040 decision 3).
+func TestParseOmittedGaugeSharesInheritDark(t *testing.T) {
+	t.Parallel()
+	values := make(map[string]string, len(roleTable))
+	for i, role := range roleTable {
+		if role.key != "gauge-system" && role.key != "gauge-tools" {
+			values[role.key] = fmt.Sprintf("#0000%02x", i+1)
+		}
+	}
+
+	got, warnings := Parse("older.yaml", yamlFor(t, values))
+
+	if len(warnings) != 0 {
+		t.Fatalf("a scheme without the gauge shares warned: %v — an omitted role inherits silently", warnings)
+	}
+	if want := Default().GaugeSystem; want == "" || got.GaugeSystem != want {
+		t.Errorf("gauge-system = %q, want the built-in dark value %q", got.GaugeSystem, want)
+	}
+	if want := Default().GaugeTools; want == "" || got.GaugeTools != want {
+		t.Errorf("gauge-tools = %q, want the built-in dark value %q", got.GaugeTools, want)
 	}
 }
 

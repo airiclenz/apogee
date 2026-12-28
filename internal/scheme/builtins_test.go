@@ -248,3 +248,29 @@ func TestBuiltinSchemesKeepFooterAccentDistinct(t *testing.T) {
 		})
 	}
 }
+
+// TestBuiltinSchemesKeepGaugeSharesDistinct: the side panel's context bar tells what fills the
+// window by colour alone — system, tools, history (`gauge`) — over a track painted in `chrome`, so
+// any two of the four sharing a value would merge two shares, or a share into the empty rest.
+func TestBuiltinSchemesKeepGaugeSharesDistinct(t *testing.T) {
+	t.Parallel()
+	for _, name := range builtinNames() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got := builtinScheme(t, name)
+			tones := []struct{ key, value string }{
+				{"gauge", got.Gauge},
+				{"gauge-system", got.GaugeSystem},
+				{"gauge-tools", got.GaugeTools},
+				{"chrome", got.Chrome},
+			}
+			for i, a := range tones {
+				for _, b := range tones[i+1:] {
+					if strings.EqualFold(a.value, b.value) {
+						t.Errorf("%s and %s are both %q — the context bar's shares and its track must stay tellable apart", a.key, b.key, a.value)
+					}
+				}
+			}
+		})
+	}
+}

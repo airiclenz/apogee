@@ -54,6 +54,7 @@ func TestNewThemeTakesItsColoursFromTheScheme(t *testing.T) {
 		Spinner1: "#141414", Spinner2: "#151515", Spinner3: "#161616", Spinner4: "#171717",
 		ToolLeader: "#1a1a1a", ToolMarkerBright: "#1b1b1b", Warning: "#1c1c1c",
 		DiffAddBg: "#1d1d1d", DiffDelBg: "#1e1e1e",
+		GaugeSystem: "#1f1f1f", GaugeTools: "#202020",
 	}
 	th := newTheme(s)
 
@@ -96,6 +97,9 @@ func TestNewThemeTakesItsColoursFromTheScheme(t *testing.T) {
 		{"subRail fg", th.subRail.GetForeground(), s.ToolHeader},
 		{"mdCode fg", th.mdCode.GetForeground(), s.Code},
 		{"gaugeFill fg", th.gaugeFill.GetForeground(), s.Gauge},
+		// The side panel's other two shares, which stand beside the gauge's own tone in one bar.
+		{"gaugeSystem fg", th.gaugeSystem.GetForeground(), s.GaugeSystem},
+		{"gaugeTools fg", th.gaugeTools.GetForeground(), s.GaugeTools},
 		{"hairline fg", th.hairline.GetForeground(), s.Divider},
 		// The marker role's own two steps — the collapsed slot and the open one. Crossing them
 		// would leave an opened block's outcome sitting at the tone of the closed ones around it.

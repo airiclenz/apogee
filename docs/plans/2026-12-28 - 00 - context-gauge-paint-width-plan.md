@@ -37,7 +37,7 @@
 - 2: guard folded (overflow row, status bar cells pinned by a test, width comparison, comment grep).
 - 4: guard folded (Acceptance checks the Status line and the reading order separately).
 
-## 1. Add the `gauge-system` and `gauge-tools` scheme roles
+## 1. Add the `gauge-system` and `gauge-tools` scheme roles — ✅ DONE (2026-12-28)
 
 **What:**
 **Goal:** A colour scheme has the roles `gauge-system` and `gauge-tools`; both built-in schemes state them with the header's values, a scheme file that omits them inherits `dark`'s, and the theme carries an ink style for each.

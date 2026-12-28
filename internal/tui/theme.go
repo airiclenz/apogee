@@ -435,8 +435,12 @@ type themeStyles struct {
 	// Context-fill gauge (statusLine). The bar is a solid two-tone strip in the
 	// llama-launcher style: gaugeFill paints the filled portion (full blocks + an eighth-block
 	// partial cell), gaugeTrack the dark-gray groove behind the empty remainder.
-	gaugeFill  lipgloss.Style // the gauge's filled portion (periwinkle)
-	gaugeTrack lipgloss.Style // the gauge's empty track (dark-gray background)
+	gaugeFill lipgloss.Style // the gauge's filled portion (periwinkle)
+	// gaugeSystem and gaugeTools are the ink of the side panel's other two shares: foreground only,
+	// because the panel stands on the terminal's own background.
+	gaugeSystem lipgloss.Style // the panel bar's system share
+	gaugeTools  lipgloss.Style // the panel bar's tools share
+	gaugeTrack  lipgloss.Style // the gauge's empty track (dark-gray background)
 }
 
 // The two texts a spanPainter renders through lipgloss when it is built. spanProbe is the one its
@@ -557,7 +561,7 @@ func (th theme) footerToneStyle(tone footerTone) lipgloss.Style {
 	}
 }
 
-// newTheme builds the styles from a colour scheme — the 30 semantic roles of ADR 0040, resolved
+// newTheme builds the styles from a colour scheme — the 32 semantic roles of ADR 0040, resolved
 // before it is called (the renderer never reads a scheme file itself). It is the ONE seam between a
 // scheme and the look: calling it again with another scheme rebuilds every style, which is what a
 // live scheme switch does (settingsApplyLocal).
@@ -596,6 +600,8 @@ func newTheme(s scheme.Scheme) theme {
 		toolLeaderFg   = lipgloss.Color(s.ToolLeader)
 		footerAccentFg = lipgloss.Color(s.FooterAccent)
 		gauge          = lipgloss.Color(s.Gauge)
+		gaugeSystemFg  = lipgloss.Color(s.GaugeSystem)
+		gaugeToolsFg   = lipgloss.Color(s.GaugeTools)
 		selectionFill  = lipgloss.Color(s.Selection)
 	)
 
@@ -743,6 +749,8 @@ func newTheme(s scheme.Scheme) theme {
 			panelWaiting:  lipgloss.NewStyle().Foreground(warningFg),
 			panelDragRule: lipgloss.NewStyle().Bold(true).Foreground(code),
 			gaugeFill:     lipgloss.NewStyle().Foreground(gauge).Background(surface),
+			gaugeSystem:   lipgloss.NewStyle().Foreground(gaugeSystemFg),
+			gaugeTools:    lipgloss.NewStyle().Foreground(gaugeToolsFg),
 			gaugeTrack:    lipgloss.NewStyle().Background(chrome),
 		},
 	}

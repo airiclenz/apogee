@@ -94,7 +94,13 @@ type Scheme struct {
 	// between `muted-bright` and `user-text` in brightness, a quiet tint rather than a signal.
 	FooterAccent string `yaml:"footer-accent"` // the footer's model name
 
-	Gauge     string `yaml:"gauge"`     // context-fill gauge bar
+	Gauge string `yaml:"gauge"` // the status line's context-fill bar + the history share of the side panel's
+	// GaugeSystem and GaugeTools are the other two shares of the side panel's context bar, which
+	// colours its filled part by what fills the window; history is Gauge's. A scheme keeps the
+	// three apart from one another and from `chrome`, the track they are painted over.
+	GaugeSystem string `yaml:"gauge-system"` // the side panel's context bar: the system prompt's share
+	GaugeTools  string `yaml:"gauge-tools"`  // the side panel's context bar: the tool definitions' share
+
 	Selection string `yaml:"selection"` // mouse drag-selection highlight background
 
 	Spinner1 string `yaml:"spinner-1"` // status-line spinner blend stop 1
