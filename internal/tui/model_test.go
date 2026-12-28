@@ -469,6 +469,67 @@ func TestStatusLineGaugePaintsItsGroove(t *testing.T) {
 	}
 }
 
+// TestDivideGaugeCells pins how a bar's filled cells fall to the counts that fill it: by largest
+// remainder of the counts' own sum, at least one cell for every count above zero while there are
+// cells enough, and always every cell given out.
+func TestDivideGaugeCells(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		cells  int
+		counts []int
+		want   []int
+	}{
+		{"in proportion", 10, []int{200, 300, 500}, []int{2, 3, 5}},
+		{"left-over cells go to the largest remainders", 19, []int{4096, 6144, 10240}, []int{4, 6, 9}},
+		{"a tie goes to the earlier count", 10, []int{100, 100, 100}, []int{4, 3, 3}},
+		{"a tiny count keeps one cell of the largest share", 10, []int{1, 1, 9998}, []int{1, 1, 8}},
+		{"as many cells as counts", 3, []int{1, 98, 1}, []int{1, 1, 1}},
+		{"fewer cells than counts", 2, []int{6, 4, 90}, []int{1, 0, 1}},
+		{"fewer cells than counts, one far ahead", 2, []int{0, 1, 9999}, []int{0, 1, 1}},
+		{"one cell", 1, []int{30, 40, 30}, []int{0, 1, 0}},
+		{"one count only", 7, []int{0, 500, 0}, []int{0, 7, 0}},
+		{"every count zero", 7, []int{0, 0, 0}, []int{0, 0, 7}},
+		{"standing above the fill leaves no history", 5, []int{3000, 9000, 0}, []int{1, 4, 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := divideGaugeCells(tc.cells, tc.counts)
+
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("divideGaugeCells(%d, %v) = %v, want %v", tc.cells, tc.counts, got, tc.want)
+			}
+			sum := 0
+			for _, share := range got {
+				sum += share
+			}
+			if sum != tc.cells {
+				t.Errorf("the shares %v add up to %d, want %d", got, sum, tc.cells)
+			}
+		})
+	}
+}
+
+// TestStatusLineGaugeStaysOneColour pins the status line's gauge apart from the side panel's: with a
+// system / tools / history split on hand, every filled cell still wears the gauge ink.
+func TestStatusLineGaugeStaysOneColour(t *testing.T) {
+	t.Parallel()
+	m := panelModel(t, domain.DefaultSidePanelSections, 30, panelUsageReading(panelUsed), standingCost(4096, 6144))
+
+	line := paintedFrame(t, m).Lines[statusRow(m)]
+
+	start := slices.IndexFunc(line, func(c uv.Cell) bool { return c.Content == "█" })
+	if start < 0 {
+		t.Fatalf("the status line (%q) paints no gauge", line.String())
+	}
+	for i, c := range line[start : start+7] { // 62.5% of ten cells: six full, one partial
+		if c.Content == " " || !sameColor(c.Style.Fg, m.th.gaugeFill.GetForeground()) {
+			t.Errorf("gauge cell %d is %q in ink %v, want a filled cell in the gauge colour", i, c.Content, c.Style.Fg)
+		}
+	}
+}
+
 // ----------------------------------------------------------------------------
 // Token reconciliation: the streamed tokens and the final MessageEvent agree
 // ----------------------------------------------------------------------------

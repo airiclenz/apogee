@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -844,7 +845,8 @@ func panelUsageBar(t *testing.T, m Model, figures string) []uv.Cell {
 // TestSidePanelUsageBarPaintsItsTrack pins the usage section's bar row on a painted frame, in the
 // dark and the light scheme: it runs the row's full text room, its full cells in the gauge's ink on
 // the terminal's own background, the partial cell in that ink on `chrome`, and every empty cell a
-// blank `chrome` track, so the bar's length reads whatever the fill.
+// blank `chrome` track, so the bar's length reads whatever the fill. No cost report stands behind the
+// reading, so the fill has no split and is all the gauge's colour.
 func TestSidePanelUsageBarPaintsItsTrack(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -890,6 +892,134 @@ func TestSidePanelUsageBarPaintsItsTrack(t *testing.T) {
 			}
 		})
 	}
+}
+
+// assertUsageTypes fails t unless the usage section under figures draws its bar's filled cells as
+// system, tools and history cells from the left, each in its own colour — full cells on the
+// terminal's background, a partial end cell on `chrome` — and paints the split row's words in the
+// same colours and its counts in none of them.
+func assertUsageTypes(t *testing.T, m Model, figures string, system, tools, history int) {
+	t.Helper()
+	inks := map[string]color.Color{
+		"sys": m.th.gaugeSystem.GetForeground(), "tools": m.th.gaugeTools.GetForeground(), "hist": m.th.gaugeFill.GetForeground(),
+	}
+	want := slices.Concat(slices.Repeat([]string{"sys"}, system), slices.Repeat([]string{"tools"}, tools), slices.Repeat([]string{"hist"}, history))
+	bar := panelUsageBar(t, m, figures)
+	filled := slices.IndexFunc(bar, func(c uv.Cell) bool { return c.Content == " " })
+	if filled != len(want) {
+		t.Fatalf("the bar has %d filled cells, want %d", filled, len(want))
+	}
+	for i, c := range bar[:filled] {
+		if !sameColor(c.Style.Fg, inks[want[i]]) {
+			t.Errorf("bar cell %d (%q): ink %v, want the %s colour %v", i, c.Content, c.Style.Fg, want[i], inks[want[i]])
+		}
+		var paper color.Color
+		if c.Content != "█" {
+			paper = m.th.chrome
+		}
+		if !sameColor(c.Style.Bg, paper) {
+			t.Errorf("bar cell %d (%q): background %v, want %v", i, c.Content, c.Style.Bg, paper)
+		}
+	}
+
+	line := paintedFrame(t, m).Lines[panelRowY(t, m, figures)+2][m.slotWidth()+m.panelLeftChrome() : m.width]
+	word := ""
+	for i, c := range line {
+		if c.Content == " " {
+			word = ""
+			continue
+		}
+		if word == "" {
+			for _, next := range line[i:] {
+				if next.Content == " " {
+					break
+				}
+				word += next.Content
+			}
+		}
+		if ink, isLabel := inks[word]; isLabel {
+			if !sameColor(c.Style.Fg, ink) {
+				t.Errorf("the split row's %q: ink %v, want %v", word, c.Style.Fg, ink)
+			}
+			continue
+		}
+		for name, ink := range inks {
+			if sameColor(c.Style.Fg, ink) {
+				t.Errorf("the split row's %q wears the %s colour, want the row's own tone", word, name)
+			}
+		}
+	}
+	for name := range inks {
+		if !strings.Contains(panelText(t, m)[panelRowY(t, m, figures)+2], name+" ") {
+			t.Errorf("the split row names no %q", name)
+		}
+	}
+}
+
+// TestSidePanelUsageBarDividesByType pins the typed bar and its legend on a painted frame, in the
+// dark and the light scheme: system, tools and history from the left in proportion to the split
+// row's figures, the partial end cell in history's colour.
+func TestSidePanelUsageBarDividesByType(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		s    func(*testing.T) scheme.Scheme
+	}{
+		{"dark", func(*testing.T) scheme.Scheme { return scheme.Default() }},
+		{"light", lightScheme},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := panelModel(t, domain.DefaultSidePanelSections, 30, panelUsageReading(panelUsed), standingCost(4096, 6144))
+			m.th = newTheme(tc.s(t))
+
+			assertUsageTypes(t, m, "20k/32k 62%", 4, 6, 9) // 19 filled cells over 4k, 6k and 10k
+		})
+	}
+}
+
+// TestSidePanelUsageBarFollowsASchemeSwitch pins the typed bar and its legend through the panel's
+// memo: a /color-scheme switch repaints both in the new scheme's colours.
+func TestSidePanelUsageBarFollowsASchemeSwitch(t *testing.T) {
+	t.Parallel()
+	m, _ := liveRowsMemoModel(t)
+	before := m.th.gaugeSystem.GetForeground()
+	bar := panelUsageBar(t, m, "20k/32k 62%")
+	filled := slices.IndexFunc(bar, func(c uv.Cell) bool { return c.Content == " " })
+	shares := divideGaugeCells(filled, []int{3000, 5000, panelUsed - 8000})
+	assertUsageTypes(t, m, "20k/32k 62%", shares[0], shares[1], shares[2])
+
+	if _, _, err := m.applyColorScheme("light"); err != nil {
+		t.Fatalf("applyColorScheme: %v", err)
+	}
+
+	if sameColor(m.th.gaugeSystem.GetForeground(), before) {
+		t.Fatal("setup: the switch left the system colour as it was")
+	}
+	assertUsageTypes(t, m, "20k/32k 62%", shares[0], shares[1], shares[2])
+}
+
+// TestSidePanelRunViewUsageBarDividesTheRunsFigures pins the typed bar inside a view: it divides the
+// viewed run's own split, not the top level's.
+func TestSidePanelRunViewUsageBarDividesTheRunsFigures(t *testing.T) {
+	t.Parallel()
+	cost := standingCost(2048, 1024)
+	cost.EventBase = delegationBase("r1")
+	m := panelModel(t, domain.DefaultSidePanelSections, 30,
+		panelUsageReading(panelUsed),
+		standingCost(4096, 6144),
+		panelDelegationCall(t, "r1", "scout"),
+		delegationPhase("r1", domain.SubAgentStarted, time.Minute),
+		runUsage(delegationBase("r1"), 6144, 8192, false),
+		cost,
+	)
+
+	m = openViewOf(t, m, delegationBase("r1"))
+
+	bar := panelUsageBar(t, m, "6k/8k 75%")
+	filled := slices.IndexFunc(bar, func(c uv.Cell) bool { return c.Content == " " })
+	shares := divideGaugeCells(filled, []int{2048, 1024, 3072})
+	assertUsageTypes(t, m, "6k/8k 75%", shares[0], shares[1], shares[2])
 }
 
 // TestSidePanelUsageBarFillsTheTextRoom pins the bar's width rule: at every column width the bar is

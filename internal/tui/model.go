@@ -5775,45 +5775,121 @@ func (c contextUsage) view(th theme) string {
 // fraction shows at least a one-eighth sliver; an over-limit Used clamps to a full bar.
 // (Ported from llama-launcher internal/launcher/memformat.go writeBar.)
 func renderGaugeBar(th theme, used, limit int) string {
-	// The eighth glyph's ink is the fill colour, its paper the track colour.
-	return paintGaugeBar(used, limit, gaugeWidth, th.gaugeFill, th.gaugeFill.Background(th.chrome), th.gaugeTrack)
+	eighths := gaugeEighthsFilled(used, limit, gaugeWidth)
+	return paintGaugeBar(th, eighths, gaugeWidth, gaugeSegment{gaugeCellsFilled(eighths), th.gaugeFill})
 }
 
 // renderPanelGaugeBar paints used/limit as the side panel's context bar, width cells wide: the
-// status line's strip over the same `chrome` track, but its full cells in the gauge colour's ink
-// alone, because the panel keeps the terminal's own background where the status line sits on
-// `surface` (docs/layout/side-panel-layout.md).
-func renderPanelGaugeBar(th theme, used, limit, width int) string {
-	ink := th.gaugeFill.UnsetBackground()
-	return paintGaugeBar(used, limit, width, ink, ink.Background(th.chrome), th.gaugeTrack)
+// status line's strip over the same `chrome` track, but its filled cells divided over shares in
+// their order ([divideGaugeCells]), each in its share's ink. The full cells are ink alone, because
+// the panel keeps the terminal's own background where the status line sits on `surface`
+// (docs/layout/side-panel-layout.md).
+func renderPanelGaugeBar(th theme, used, limit, width int, shares []panelFigure) string {
+	eighths := gaugeEighthsFilled(used, limit, width)
+	counts := make([]int, len(shares))
+	for i, share := range shares {
+		counts[i] = share.count
+	}
+	segments := make([]gaugeSegment, len(shares))
+	for i, cells := range divideGaugeCells(gaugeCellsFilled(eighths), counts) {
+		segments[i] = gaugeSegment{cells, shares[i].ink}
+	}
+	return paintGaugeBar(th, eighths, width, segments...)
 }
 
-// paintGaugeBar lays used/limit out over width cells — full blocks, one eighth-block partial
-// cell, blank track — painting each run in its own style (renderGaugeBar, renderPanelGaugeBar).
-func paintGaugeBar(used, limit, width int, fill, partial, track lipgloss.Style) string {
-	eighths := (used*width*8 + limit/2) / limit // round to the nearest eighth
-	if max := width * 8; eighths > max {
-		eighths = max
+// gaugeEighthsFilled is how many eighths of a cell used/limit fills of a bar width cells wide,
+// rounded to the nearest: at least one for any use, and never more than the bar holds.
+func gaugeEighthsFilled(used, limit, width int) int {
+	eighths := min((used*width*8+limit/2)/limit, width*8)
+	if used > 0 {
+		eighths = max(eighths, 1)
 	}
-	if used > 0 && eighths == 0 {
-		eighths = 1
+	return eighths
+}
+
+// gaugeCellsFilled is the cells eighths of a cell stand on, the partial end cell included.
+func gaugeCellsFilled(eighths int) int {
+	return (eighths + 7) / 8
+}
+
+// divideGaugeCells divides a bar's filled cells over counts in proportion to their own sum, by
+// largest remainder, so the shares always add up to cells. Every count above zero gets at least one
+// cell, taken from the share with the most; with fewer cells than such counts, the largest counts
+// get one each. A tie goes to the earlier count, and with every count zero the last share takes all
+// the cells. counts must not be empty.
+func divideGaugeCells(cells int, counts []int) []int {
+	shares := make([]int, len(counts))
+	total, present := 0, 0
+	for _, count := range counts {
+		total += count
+		if count > 0 {
+			present++
+		}
 	}
-	full := eighths / 8
-	rem := eighths % 8
-	empty := width - full
-	if rem > 0 {
-		empty--
+	if total == 0 {
+		shares[len(shares)-1] = cells
+		return shares
+	}
+	if cells <= present {
+		waiting := slices.Clone(counts)
+		for range cells {
+			largest := indexOfMax(waiting)
+			shares[largest], waiting[largest] = 1, 0
+		}
+		return shares
 	}
 
+	remainders := make([]int, len(counts))
+	left := cells
+	for i, count := range counts {
+		shares[i], remainders[i] = cells*count/total, cells*count%total
+		left -= shares[i]
+	}
+	for range left {
+		largest := indexOfMax(remainders)
+		shares[largest]++
+		remainders[largest] = 0
+	}
+	for i, count := range counts {
+		if count > 0 && shares[i] == 0 {
+			shares[indexOfMax(shares)]--
+			shares[i] = 1
+		}
+	}
+	return shares
+}
+
+// indexOfMax is the index of the first of values' largest. values must not be empty.
+func indexOfMax(values []int) int {
+	return slices.Index(values, slices.Max(values))
+}
+
+// gaugeSegment is one run of a gauge bar's filled cells: how many, and the style of its full ones.
+type gaugeSegment struct {
+	cells int
+	style lipgloss.Style
+}
+
+// paintGaugeBar lays a fill of eighths out over width cells — full blocks, one eighth-block partial
+// cell, blank track — for both gauges (renderGaugeBar, renderPanelGaugeBar). segments divide the
+// filled cells from the left and add up to them ([gaugeCellsFilled]); the partial cell is the last
+// one's: its ink is that segment's colour, its paper the track's.
+func paintGaugeBar(th theme, eighths, width int, segments ...gaugeSegment) string {
+	full, rem := eighths/8, eighths%8
+
 	var b strings.Builder
-	if full > 0 {
-		b.WriteString(fill.Render(strings.Repeat("█", full)))
+	for _, segment := range segments {
+		solid := min(segment.cells, full)
+		full -= solid
+		if solid > 0 {
+			b.WriteString(segment.style.Render(strings.Repeat("█", solid)))
+		}
+		if solid < segment.cells {
+			b.WriteString(segment.style.Background(th.chrome).Render(string(gaugeEighths[rem-1])))
+		}
 	}
-	if rem > 0 {
-		b.WriteString(partial.Render(string(gaugeEighths[rem-1])))
-	}
-	if empty > 0 {
-		b.WriteString(track.Render(strings.Repeat(" ", empty)))
+	if empty := width - gaugeCellsFilled(eighths); empty > 0 {
+		b.WriteString(th.gaugeTrack.Render(strings.Repeat(" ", empty)))
 	}
 	return b.String()
 }

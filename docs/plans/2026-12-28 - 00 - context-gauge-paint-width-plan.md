@@ -93,7 +93,9 @@ The status line's bar cells get a painted-frame test whose name contains `Gauge`
 
 **Commit:** `fix(tui): paint the side panel's context bar at full width over a track`
 
-## 3. Colour the panel's context bar by system, tools and history
+## 3. Colour the panel's context bar by system, tools and history — ✅ DONE (2026-12-28)
+
+NOTES (2026-12-28): the manual's colour-scheme section names no gauge role, so the two new roles are not added there; only the `usage` row changed.
 
 **What:** Depends on items 1 and 2.
 **Goal:** Where the usage section has a split, the filled part of the panel's bar is divided into system (`gauge-system`), tools (`gauge-tools`) and history (`gauge`) from the left, in proportion to the figures the split row states, and the words `sys`, `tools` and `hist` in that row wear the same colours. Without a split, or with every figure zero, the fill is all `gauge`.

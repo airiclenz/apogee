@@ -1129,25 +1129,27 @@ func trimPathLeft(th theme, path string, room int) string {
 // ([Model.panelBodyLead]). The figures read as the status-line gauge's do ([contextUsage.view]),
 // their percentage clamped by the same helper; the bar has the next row to itself
 // ([Model.panelBarRow]), a body row like any other, so the overflow counts it and never drops it to
-// keep the section open. The other rows take /usage's words and leave a zero figure out
+// keep the section open. The split row's words wear the bar's colours ([panelUsageShares]), so it
+// reads as the bar's legend. The other rows take /usage's words and leave a zero figure out
 // (layout.md, "The /usage popup"). They are painted at geometry.
 func (m Model) panelUsageRows(geometry panelGeometry, view sidepanel.UsageView) []string {
 	plain, lead := lipgloss.NewStyle(), m.panelBodyLeadIn(geometry, "", "")
+	shares := panelUsageShares(m.th, view)
 	rows := make([]string, 0, 6)
 	if fill := view.Fill; fill.Window > 0 && fill.Used > 0 {
 		rows = append(rows, m.panelFillRow(geometry, lead, fill))
-		if bar := m.panelBarRow(geometry, lead, fill); bar != "" {
+		if bar := m.panelBarRow(geometry, lead, fill, shares); bar != "" {
 			rows = append(rows, bar)
 		}
 	}
 	if view.HasSplit {
-		if split := panelParts(panelFigure{"sys", view.System}, panelFigure{"tools", view.Tools}, panelFigure{"hist", view.History}); split != "" {
+		if split := panelParts(shares...); split != "" {
 			rows = append(rows, m.panelRow(geometry, lead, split, plain, ""))
 		}
 	}
 	totals := view.Totals
 	if totals.Calls > 0 {
-		if spent := panelParts(panelFigure{"prompt", totals.PromptTokens}, panelFigure{"completion", totals.CompletionTokens}); spent != "" {
+		if spent := panelParts(panelFigure{label: "prompt", count: totals.PromptTokens}, panelFigure{label: "completion", count: totals.CompletionTokens}); spent != "" {
 			rows = append(rows, m.panelRow(geometry, lead, spent, plain, ""))
 		}
 	}
@@ -1175,30 +1177,46 @@ func (m Model) panelFillRow(geometry panelGeometry, lead string, fill sidepanel.
 
 // panelBarRow is the usage section's bar row: the fill drawn across the row's whole text room
 // ([Model.panelTextRoomIn]), so the bar follows the column's width. With fewer than gaugeWidth cells
-// of room there is no bar row (""), and the figures above it stand alone. It is painted at geometry.
-func (m Model) panelBarRow(geometry panelGeometry, lead string, fill sidepanel.Fill) string {
+// of room there is no bar row (""), and the figures above it stand alone. shares divide its filled
+// cells ([renderPanelGaugeBar]). It is painted at geometry.
+func (m Model) panelBarRow(geometry panelGeometry, lead string, fill sidepanel.Fill, shares []panelFigure) string {
 	room := m.panelTextRoomIn(geometry, lead, "")
 	if room < gaugeWidth {
 		return ""
 	}
-	return lead + renderPanelGaugeBar(m.th, fill.Used, fill.Window, room)
+	return lead + renderPanelGaugeBar(m.th, fill.Used, fill.Window, room, shares)
 }
 
-// panelFigure is one labelled count of a usage row (`prompt 4k`).
+// panelFigure is one labelled count of a usage row (`prompt 4k`), its label painted in ink; the
+// zero ink leaves it in the row's own tone.
 type panelFigure struct {
 	label string
 	count int
+	ink   lipgloss.Style
+}
+
+// panelUsageShares is what fills the context window by type — system, tools, history — in the order
+// and the colours the usage section's bar and its split row both draw them in. History comes last,
+// so a view without a split, its counts all zero, fills the bar in the gauge's own colour
+// ([divideGaugeCells]).
+func panelUsageShares(th theme, view sidepanel.UsageView) []panelFigure {
+	return []panelFigure{
+		{label: "sys", count: view.System, ink: th.gaugeSystem},
+		{label: "tools", count: view.Tools, ink: th.gaugeTools},
+		{label: "hist", count: view.History, ink: th.gaugeFill.UnsetBackground()},
+	}
 }
 
 // panelParts spells figures as one usage row's facts parted by sidePanelPartSeparator
-// (`prompt 4k · completion 300`), each count in the gauge's coarse form. A zero count leaves its
-// figure out, as a zero leaves its /usage cell empty: a row states what was spent, and a `0` is a
-// figure the reader has to scan past. Every count zero is no row at all ("").
+// (`prompt 4k · completion 300`), each label in its figure's ink and each count in the gauge's
+// coarse form. A zero count leaves its figure out, as a zero leaves its /usage cell empty: a row
+// states what was spent, and a `0` is a figure the reader has to scan past. Every count zero is no
+// row at all ("").
 func panelParts(figures ...panelFigure) string {
 	parts := make([]string, 0, len(figures))
 	for _, f := range figures {
 		if text := format.Tokens(f.count); text != "" {
-			parts = append(parts, f.label+" "+text)
+			parts = append(parts, f.ink.Render(f.label)+" "+text)
 		}
 	}
 	return strings.Join(parts, sidePanelPartSeparator)
