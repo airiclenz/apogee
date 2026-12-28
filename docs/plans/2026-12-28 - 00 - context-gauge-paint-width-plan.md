@@ -122,7 +122,7 @@ NOTES (2026-12-28): the manual's colour-scheme section names no gauge role, so t
 
 **Commit:** `feat(tui): colour the side panel's context bar by system, tools and history`
 
-## 4. Record the decisions in ADR 0110 and ADR 0040
+## 4. Record the decisions in ADR 0110 and ADR 0040 — ✅ DONE (2026-12-28)
 
 **What:** Depends on items 1 to 3.
 **Regression guard.** Each parent names its amendment in both places: on its `Status:` line and, separately, in the reading order. A parent that names it in only one of them fails Acceptance.
