@@ -3,7 +3,8 @@ title: The side panel's context gauge leaves its empty section unpainted, and st
 status: open
 type: bug
 priority: 2
-labels: [tui, side-panel, needs-grill]
+labels: [tui, side-panel]
+plan: 2026-12-28 - 00 - context-gauge-paint-width-plan.md
 created: 2026-12-16T14:40:44Z
 ---
 
@@ -24,3 +25,7 @@ The empty section is a visible rendering defect. A wider, typed gauge would let 
 - The empty section of the side-panel gauge paints its track background, pinned by a frame test
 - A grill session has settled the wider, typed gauge, and its decisions are recorded in this issue or in a plan
 - The settled gauge renders as `docs/layout/side-panel-layout.md` specifies, and the spec is updated to match
+
+## Log
+
+- 2026-12-28 Airic Lenz: 2026-12-28: the design questions are settled by the owner and recorded in the plan: the bar on a row of its own at the panel's full text width, over a painted track; three types (system, tools, history); two new scheme roles, gauge-system and gauge-tools; side panel only, so the status line's gauge and /usage stay as they are. Not built yet.
