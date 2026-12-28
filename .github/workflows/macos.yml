@@ -31,7 +31,11 @@ permissions:
 jobs:
   test-macos:
     name: macos tests
-    runs-on: macos-latest
+    # Intel, not `macos-latest` (arm64): GitHub's arm64 pool is short of machines, and a job
+    # no runner picks up within 15 minutes fails without running a test
+    # (https://github.com/actions/runner-images/issues/15291). The cost is that no CI runs
+    # these tests on Apple Silicon; go back to `macos-latest` once that issue is resolved.
+    runs-on: macos-15-intel
     steps:
       # Actions are pinned by commit SHA with the release tag in the comment beside it.
       # Bump by resolving the new tag's commit — never by editing the tag comment alone.
