@@ -1371,7 +1371,7 @@ func strippedFactsRow(m Model, text, facts string) string {
 }
 
 // stripPanelRows is a panel section's painted rows as plain text, the blank body indent and lead
-// ([Model.panelBodyLead]) and the trailing padding trimmed.
+// ([Model.panelBodyLeadIn]) and the trailing padding trimmed.
 func stripPanelRows(body []string) []string {
 	rows := make([]string, 0, len(body))
 	for _, row := range body {

@@ -739,11 +739,11 @@ func TestSidePanelPaintsEachSection(t *testing.T) {
 			},
 			want: []string{
 				"○ Usage (62%)",
-				"    20k/32k 62%",
-				"    ██████████████████▊", // 62.5% of the 30 cells a 140-column window leaves the bar
-				"    sys 200 · tools 100 · hist 20k",
-				"    prompt 4k · completion 300",
-				"    cached 25%",
+				"  20k/32k 62%",
+				"  ████████████████████", // 62.5% of the 30 cells a 140-column window leaves the bar
+				"  sys 200 · tools 100 · hist 20k",
+				"  prompt 4k · completion 300",
+				"  cached 25%",
 			},
 		},
 	}
@@ -790,7 +790,7 @@ func TestSidePanelUsageHeaderClampsOverfullFill(t *testing.T) {
 	if row := panelRowOf(t, m, over137); !strings.HasSuffix(row, " "+over137+" 100%") {
 		t.Errorf("usage fill row = %q, want it to read %s 100%%", row, over137)
 	}
-	room := m.panelTextRoom(m.panelBodyLead("", ""), "")
+	room := m.panelTextRoom(panelUsageLead(m.panelGeometry()), "")
 	if bar := panelText(t, m)[panelRowY(t, m, over137)+1]; strings.TrimLeft(bar, " ") != strings.Repeat("█", room) {
 		t.Errorf("usage bar row = %q, want %d full cells", bar, room)
 	}
@@ -818,10 +818,10 @@ func TestSidePanelUsageRowsSpeakUsageWords(t *testing.T) {
 
 	want := belowPanelTopRow(
 		"○ Usage (62%)",
-		"    20k/32k 62%",
-		"    ██████████████████▊",
-		"    tools 100 · hist 20k",
-		"    prompt 4k",
+		"  20k/32k 62%",
+		"  ████████████████████",
+		"  tools 100 · hist 20k",
+		"  prompt 4k",
 	)
 	if got := panelText(t, m); !slices.Equal(got, want) {
 		t.Errorf("the column paints\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -834,7 +834,7 @@ func TestSidePanelUsageRowsSpeakUsageWords(t *testing.T) {
 func panelUsageBar(t *testing.T, m Model, figures string) []uv.Cell {
 	t.Helper()
 	y := panelRowY(t, m, figures) + 1
-	start := m.slotWidth() + m.panelLeftChrome() + m.th.measure.Width(m.panelBodyLead("", ""))
+	start := m.slotWidth() + m.panelLeftChrome() + m.th.measure.Width(panelUsageLead(m.panelGeometry()))
 	bar := paintedFrame(t, m).Lines[y][start:m.width]
 	for len(bar) > 0 && bar[len(bar)-1].Content == " " && bar[len(bar)-1].Style.Bg == nil {
 		bar = bar[:len(bar)-1]
@@ -859,11 +859,12 @@ func TestSidePanelUsageBarPaintsItsTrack(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			m := panelModel(t, domain.DefaultSidePanelSections, 30, panelUsageReading(panelUsed))
+			m = step(t, m, tea.WindowSizeMsg{Width: 138, Height: 30}) // a room the fill ends mid-cell in
 			m.th = newTheme(tc.s(t))
 
 			bar := panelUsageBar(t, m, "20k/32k 62%")
 
-			room := m.panelTextRoom(m.panelBodyLead("", ""), "")
+			room := m.panelTextRoom(panelUsageLead(m.panelGeometry()), "")
 			if len(bar) != room {
 				t.Fatalf("the bar paints %d cells, want the row's text room, %d", len(bar), room)
 			}
@@ -971,6 +972,7 @@ func TestSidePanelUsageBarDividesByType(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			m := panelModel(t, domain.DefaultSidePanelSections, 30, panelUsageReading(panelUsed), standingCost(4096, 6144))
+			m = step(t, m, tea.WindowSizeMsg{Width: 138, Height: 30}) // a room the fill ends mid-cell in
 			m.th = newTheme(tc.s(t))
 
 			assertUsageTypes(t, m, "20k/32k 62%", 4, 6, 9) // 19 filled cells over 4k, 6k and 10k
@@ -1038,7 +1040,7 @@ func TestSidePanelUsageBarFillsTheTextRoom(t *testing.T) {
 
 			bar := panelUsageBar(t, m, "20k/32k 62%")
 
-			room := m.panelTextRoom(m.panelBodyLead("", ""), "")
+			room := m.panelTextRoom(panelUsageLead(m.panelGeometry()), "")
 			if room < gaugeWidth {
 				t.Fatalf("a column %d wide leaves %d cells, under the bar's minimum %d", width, room, gaugeWidth)
 			}
@@ -1057,7 +1059,7 @@ func TestSidePanelUsageBarNeedsTenCells(t *testing.T) {
 	m := panelModel(t, domain.DefaultSidePanelSections, 30)
 	view := sidepanel.UsageView{Fill: sidepanel.Fill{Used: panelUsed, Window: testOpts.ContextWindow}}
 	geometry := m.panelGeometry()
-	lead := m.th.measure.Width(m.panelBodyLeadIn(geometry, "", ""))
+	lead := m.th.measure.Width(panelUsageLead(geometry))
 
 	for room, want := range map[int]int{gaugeWidth: 2, gaugeWidth - 1: 1} {
 		geometry.contentWidth = lead + room
@@ -1094,11 +1096,11 @@ func TestSidePanelUsageBarCountsInTheOverflow(t *testing.T) {
 	whole := []string{
 		"",
 		"○ Usage (62%)",
-		"    20k/32k 62%",
-		"    ██████████████████▊",
-		"    sys 200 · tools 100 · hist 20k",
-		"    prompt 4k · completion 300",
-		"    cached 25%",
+		"  20k/32k 62%",
+		"  ████████████████████",
+		"  sys 200 · tools 100 · hist 20k",
+		"  prompt 4k · completion 300",
+		"  cached 25%",
 	}
 
 	if got := columnText(m, len(whole)); !slices.Equal(got, whole) {
@@ -1888,26 +1890,31 @@ func TestPanelAllocationDropsSpacersBeforeFolding(t *testing.T) {
 
 // TestSidePanelBodyTextColumnsAlign pins the panel-wide lead (docs/layout/side-panel-layout.md,
 // "Rows and spacing"): under every spinner style and both glyph sets, the text of a body row of
-// every section — a sub-agent's name, a task, a changed file, a usage row, an MCP server — starts in
-// one column, the body indent and the lead cell and its blank right of the header's pin.
+// every section — a sub-agent's name, a task, a changed file, an MCP server — starts in one column,
+// the body indent and the lead cell and its blank right of the header's pin. A usage row, which has
+// no glyph, starts at the body indent, where the others' lead cell stands.
 func TestSidePanelBodyTextColumnsAlign(t *testing.T) {
 	t.Parallel()
 
-	texts := []string{"alpha", "read the plan", "write the code", "a.go", "b.go", "sys ", "prompt ", "beta"}
+	texts := []string{"alpha", "read the plan", "write the code", "a.go", "b.go", "beta"}
+	usage := []string{"20k/32k", "sys ", "prompt ", "cached "}
 	for _, glyphs := range []domain.GlyphSet{domain.GlyphsUnicode, domain.GlyphsSafe} {
 		for style := range spinnerSpecs {
 			t.Run(string(glyphs)+"/"+string(style), func(t *testing.T) {
 				t.Parallel()
 				m := alignedPanelModel(t, style, glyphs, 140, 40, everySectionEvents(t)...)
 
-				want := len(bodyIndent) + m.panelLeadWidth() + 1
 				column := panelText(t, m)
-				for _, text := range texts {
-					row := column[panelRowY(t, m, text)]
-					if got := ansi.StringWidth(row[:strings.Index(row, text)]); got != want {
-						t.Errorf("%q starts at column %d, want %d:\n%s", text, got, want, strings.Join(column, "\n"))
+				assertStart := func(texts []string, want int) {
+					for _, text := range texts {
+						row := column[panelRowY(t, m, text)]
+						if got := ansi.StringWidth(row[:strings.Index(row, text)]); got != want {
+							t.Errorf("%q starts at column %d, want %d:\n%s", text, got, want, strings.Join(column, "\n"))
+						}
 					}
 				}
+				assertStart(texts, len(bodyIndent)+m.panelLeadWidth()+1)
+				assertStart(usage, len(bodyIndent))
 			})
 		}
 	}
@@ -5371,17 +5378,22 @@ func TestPanelMemoSubAgentsAndUsageHitWithinAShownSecond(t *testing.T) {
 // after each input it is keyed on, or cleared by, moves: a sub-agent starting, its clock crossing a
 // second, the spinner frame turning beside it, the sub-agent finishing, its linger running out and
 // its run opening in Run view; the fill moving, the reading turning stale under an estimate of the
-// same size, a context-cost report moving the split with the fill unchanged, and the currency; and,
-// for both, a live `ui.spinner` switch to a two-cell spinner while no row runs (the lead width,
-// [Model.panelLeadWidth]) and a colour-scheme switch. Each change repaints its section — its paint
-// differs from the warm one before it, but for the linger, which moves the live rule alone — and the
-// memoised paint and the frame equal a cold one's.
+// same size, a context-cost report moving the split with the fill unchanged, and the currency; a
+// live `ui.spinner` switch to a two-cell spinner while no row runs (the lead width,
+// [Model.panelLeadWidth]); and, for both, a colour-scheme switch. Each change repaints its section —
+// its paint differs from the warm one before it, but for the linger, which moves the live rule
+// alone, and the spinner switch beside the usage rows, which have no lead cell — and the memoised
+// paint and the frame equal a cold one's.
 func TestPanelMemoSubAgentsAndUsageFollowChanges(t *testing.T) {
 	t.Parallel()
 	subAgents, usage := []domain.SidePanelSection{domain.SidePanelSubAgents}, []domain.SidePanelSection{domain.SidePanelUsage}
 	both := []domain.SidePanelSection{domain.SidePanelSubAgents, domain.SidePanelUsage}
 	finish := func(t *testing.T, m Model) Model {
 		return m.foldEvent(delegationPhase("r1", domain.SubAgentFinished, 0))
+	}
+	toSnake := func(_ *testing.T, m Model, _ *time.Time) Model {
+		m.opts.UI.Spinner = SpinnerSnake
+		return m
 	}
 	cases := []struct {
 		name     string
@@ -5425,12 +5437,10 @@ func TestPanelMemoSubAgentsAndUsageFollowChanges(t *testing.T) {
 			m.sessionCurrency = "EUR"
 			return m
 		}, false},
-		{"the spinner style switches while no row runs", both, func(t *testing.T, m Model) Model {
+		{"the spinner style switches while no row runs", subAgents, func(t *testing.T, m Model) Model {
 			return finish(t, m).foldEvent(panelDelegationCall(t, "r2", "beta"))
-		}, func(_ *testing.T, m Model, _ *time.Time) Model {
-			m.opts.UI.Spinner = SpinnerSnake
-			return m
-		}, false},
+		}, toSnake, false},
+		{"the spinner style switches beside the usage rows", usage, nil, toSnake, true},
 		{"the colour scheme switches", both, nil, func(t *testing.T, m Model, _ *time.Time) Model {
 			if _, _, err := m.applyColorScheme("light"); err != nil {
 				t.Fatalf("applyColorScheme: %v", err)

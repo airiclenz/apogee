@@ -109,7 +109,7 @@ type panelChrome struct {
 	// margin is the blank cells right of the content.
 	margin int
 	// indent is the body indent: the cells inside the content a body row starts right of its
-	// header's lead pin cell ([Model.panelBodyLead]). It is content, not chrome left of it, so
+	// header's lead pin cell ([Model.panelBodyLeadIn]). It is content, not chrome left of it, so
 	// [panelChrome.left] leaves it out.
 	indent int
 }
@@ -792,7 +792,7 @@ func paintPanelRows[R any](rows []R, paint func(R) string) []string {
 	return painted
 }
 
-// panelRow lays one body row out: lead (painted, measured as it stands — [Model.panelBodyLead]),
+// panelRow lays one body row out: lead (painted, measured as it stands — [Model.panelBodyLeadIn]),
 // then text — clipped with an ellipsis to the room left
 // ([Model.panelTextRoom]) — painted in style, then right (painted) flush against the column's right
 // edge, one blank cell at least from the text. On a narrow column the lead and the right-hand facts
@@ -825,16 +825,12 @@ func (m Model) panelTextRoomIn(geometry panelGeometry, lead, right string) int {
 	return room
 }
 
-// panelBodyLead is a body row's lead at this frame's geometry ([Model.panelBodyLeadIn]).
-func (m Model) panelBodyLead(marker, glyph string) string {
-	return m.panelBodyLeadIn(m.panelGeometry(), marker, glyph)
-}
-
 // panelBodyLeadIn is a body row's lead at geometry: the body indent ([panelChrome.indent]) — its first cell
 // holding marker (painted, or empty for none) — then glyph (painted, or empty for a blank lead) in
 // a lead cell the panel-wide lead width wide ([Model.panelLeadWidth]), padded on the right, then
-// one blank cell. Every section's body rows are led by it, so their text starts in one column
-// across the column, and a marker in the indent costs no width and moves no column. On a column so
+// one blank cell. Every section's body rows but usage's ([Model.panelUsageRows]) are led by it, so
+// their text starts in one column across the column, and a marker in the indent costs no width and
+// moves no column. On a column so
 // narrow the indent has yielded too few cells for the marker ([Model.panelChrome]) the marker and a
 // blank cell follow the lead instead, so the row still wears it.
 func (m Model) panelBodyLeadIn(geometry panelGeometry, marker, glyph string) string {
@@ -896,7 +892,7 @@ func paintPanelPin(th theme, marker string, _ bool) string {
 
 // panelSubAgentRow is one delegation: its phase glyph — the status line's spinner frame while it
 // runs, in the status line's colour loop — its name, and its phase, elapsed time and context fill.
-// The glyph sits in the panel-wide lead cell ([Model.panelBodyLead]), so every row's name starts in
+// The glyph sits in the panel-wide lead cell ([Model.panelBodyLeadIn]), so every row's name starts in
 // one column whatever the spinner style. A run waiting on an approval,
 // showing or queued, reads `waiting` under the glyph set's waiting mark in the warning tone, in
 // place of its queued or running glyph (ADR 0111 decision 11); the fold only ever sets Waiting on
@@ -973,11 +969,12 @@ func (m Model) paintPanelSubAgent(geometry panelGeometry, row panelSubAgentShown
 	return m.panelRow(geometry, m.panelBodyLeadIn(geometry, marker, glyph), row.name, style, facts)
 }
 
-// panelLeadWidth is the width of every body row's lead cell, in every section: the widest of the
-// active spinner style's frame as the glyph set draws it and the one-cell marks a lead can hold
+// panelLeadWidth is the width of a body row's lead cell, in every section but usage, which has none
+// ([panelUsageLead]): the widest of the active spinner style's frame as the glyph set draws it and
+// the one-cell marks a lead can hold
 // (queued, waiting, done, failed, the current task's ▸, a delegated write's ↳), so a two-cell
 // spinner widens every row's lead rather than shoving its own name one column right of the rest,
-// and every section's text starts in one column.
+// and those sections' text starts in one column.
 func (m Model) panelLeadWidth() int {
 	width := m.spin.width(m.th, m.opts.UI.Spinner)
 	glyphs := m.th.glyphs
@@ -990,7 +987,7 @@ func (m Model) panelLeadWidth() int {
 	return width
 }
 
-// panelMCPRow is one MCP server: its name behind a blank body lead ([Model.panelBodyLead]), then
+// panelMCPRow is one MCP server: its name behind a blank body lead ([Model.panelBodyLeadIn]), then
 // `state · N tools` right-aligned at the column's edge as every section's facts are ([Model.panelRow]),
 // the count left off while no connection serves ([mcpPanelServes]). The state is faint, `failed` in
 // `errorText` as /mcp paints it ([popupRowFailed]). The name is clipped first so the state and count
@@ -1125,15 +1122,16 @@ func trimPathLeft(th theme, path string, room int) string {
 
 // panelUsageRows is the usage section's body: the fill's figures, the bar that draws them, the
 // system / tools / history split, the prompt and completion tokens, the cached share of the prompt
-// and the cost — each row only where the reading has it, behind a blank body lead
-// ([Model.panelBodyLead]). The figures read as the status-line gauge's do ([contextUsage.view]),
+// and the cost — each row only where the reading has it. No usage row has a status glyph, so they
+// are led by the body indent alone ([panelUsageLead]) and start where the other sections' glyphs do.
+// The figures read as the status-line gauge's do ([contextUsage.view]),
 // their percentage clamped by the same helper; the bar has the next row to itself
 // ([Model.panelBarRow]), a body row like any other, so the overflow counts it and never drops it to
 // keep the section open. The split row's words wear the bar's colours ([panelUsageShares]), so it
 // reads as the bar's legend. The other rows take /usage's words and leave a zero figure out
 // (layout.md, "The /usage popup"). They are painted at geometry.
 func (m Model) panelUsageRows(geometry panelGeometry, view sidepanel.UsageView) []string {
-	plain, lead := lipgloss.NewStyle(), m.panelBodyLeadIn(geometry, "", "")
+	plain, lead := lipgloss.NewStyle(), panelUsageLead(geometry)
 	shares := panelUsageShares(m.th, view)
 	rows := make([]string, 0, 6)
 	if fill := view.Fill; fill.Window > 0 && fill.Used > 0 {
@@ -1161,6 +1159,12 @@ func (m Model) panelUsageRows(geometry panelGeometry, view sidepanel.UsageView) 
 		rows = append(rows, m.panelRow(geometry, lead, "cost "+spend, plain, ""))
 	}
 	return rows
+}
+
+// panelUsageLead is a usage row's lead at geometry: the body indent ([panelChrome.indent]), with no
+// lead cell after it.
+func panelUsageLead(geometry panelGeometry) string {
+	return strings.Repeat(" ", geometry.chrome.indent)
 }
 
 // panelFillRow is the usage section's fill row: `<used>/<window> <pct>%` — `~` before an estimate —

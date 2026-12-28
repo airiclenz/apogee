@@ -30,10 +30,10 @@ its detail — as does `⏎` on it in navigation mode, the keyboard's way into t
   I split the tokenizer into its                     ┃│    ↳ internal/parse/lexer_test.go +30 −0
   own file.                                          ┃│
                                                      ┃│  ○ Usage (62%) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-                                                     ┃│      20k/32k 62%
-                                                      │      █████████████████████▉
-                                                      │      prompt 4k · completion 300
-                                                      │      cached 25%
+                                                     ┃│    20k/32k 62%
+                                                      │    ███████████████████████▏
+                                                      │    prompt 4k · completion 300
+                                                      │    cached 25%
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ refactor the parser ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
   ⣾ responding · 0s [total 0s]                                            20k/32k 62% ██████▎
 ╭────────────────────────────────────────────────────────────────────────────────────────────────╮
@@ -167,8 +167,9 @@ header's pin glyph stands on the content's first cell. Every body row of every s
 the widest of the active spinner style's frames and the one-cell marks a lead can hold (`○`, `◷`,
 `✓`, `✗`, `▸`, `↳`): two cells under `snake` and `glitter`, one under `classic` and
 `ui.glyphs: safe` — holding the row's status glyph, `↳`, or nothing, padded on the right, then one
-blank cell, then the row's text. So the text of a sub-agent, a task, a changed file, a usage row and
-an MCP server starts in one column across the column. There are no `┝`/`┕` branches. The indent
+blank cell, then the row's text. So the text of a sub-agent, a task, a changed file and an MCP
+server starts in one column across the column. A usage row never has a glyph, so it has no lead
+cell: its text and its bar start right after the indent, where the other sections' glyphs stand. There are no `┝`/`┕` branches. The indent
 and lead come out of a row's room before its text is clipped or its path trimmed, never out of its
 facts. On a column too narrow for a full sub-agent row the body indent yields ("Where it sits",
 Columns); with no indent cell left, Run view's `▸` stands after the lead instead ("Run view").
