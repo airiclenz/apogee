@@ -59,7 +59,10 @@
 
 **Commit:** `feat(scheme): add the gauge-system and gauge-tools roles`
 
-## 2. Give the panel's context bar its own full-width row and a painted track
+## 2. Give the panel's context bar its own full-width row and a painted track — ✅ DONE (2026-12-28)
+
+NOTES (2026-12-28): `TestSidePanelUsageBarPaintsNoBackground` is replaced by `TestSidePanelUsageBarPaintsItsTrack`; the status line's new painted-frame test is `TestStatusLineGaugePaintsItsGroove` (in model_test.go), run green on the base tree before `paintGaugeBar` changed.
+NOTES (2026-12-28): the `squeezedPanelModel` test comment said the sections need "one row more" than the column has; it now says "more rows" and counts the usage section at 4 rows. Its assertions are unchanged.
 
 **What:** Fixes the defect in issue `context-gauge-paint-width`: the empty part of the panel's bar is unpainted, so the bar has no visible length.
 **Regression guard.** The bar's row counts as a body row in the overflow: the usage section needs one row more than before, or it folds to its header (`○ Usage (62%)`). The bar row is not dropped to save the section; say so in the spec's `usage` row and pin it with a test.

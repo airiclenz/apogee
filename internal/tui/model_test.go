@@ -20,6 +20,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/airiclenz/apogee/internal/domain"
@@ -423,6 +424,48 @@ func TestContextGaugeBarRendering(t *testing.T) {
 	full := ansi.Strip(contextUsage{Used: 40000, Limit: 32768}.view(th))
 	if got := strings.Count(full, "█"); got != gaugeWidth {
 		t.Errorf("full blocks = %d, want %d at/over the limit: %q", got, gaugeWidth, full)
+	}
+}
+
+// TestStatusLineGaugePaintsItsGroove pins the status line's gauge cell by cell on a painted frame,
+// in the dark and the light scheme: full blocks in the gauge ink on `surface`, the partial cell in
+// the same ink on `chrome`, and the empty rest a blank `chrome` track, gaugeWidth cells in all.
+func TestStatusLineGaugePaintsItsGroove(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		s    scheme.Scheme
+	}{{"dark", scheme.Default()}, {"light", lightScheme(t)}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := schemeModel(t, tc.s, tc.s)
+			m.ctxUsed = 20480 // 62.5% of the 32768 window: six full cells and a quarter of the seventh
+			y := statusRow(m)
+
+			buf := paintedFrame(t, m)
+
+			line := buf.Lines[y]
+			start := slices.IndexFunc(line, func(c uv.Cell) bool { return c.Content == "█" })
+			if start < 0 || start+gaugeWidth >= len(line) {
+				t.Fatalf("the status line (%q) paints no whole gauge", line.String())
+			}
+			for i, c := range line[start : start+gaugeWidth] {
+				content, ink, paper := "█", m.th.gaugeFill.GetForeground(), m.th.surface
+				switch {
+				case i == 6:
+					content, paper = string(gaugeEighths[1]), m.th.chrome
+				case i > 6:
+					content, ink, paper = " ", nil, m.th.chrome
+				}
+				if c.Content != content || !sameColor(c.Style.Bg, paper) || (ink != nil && !sameColor(c.Style.Fg, ink)) {
+					t.Errorf("gauge cell %d is %q, ink %v on %v; want %q, ink %v on %v",
+						i, c.Content, c.Style.Fg, c.Style.Bg, content, ink, paper)
+				}
+			}
+			if after := line[start+gaugeWidth]; !sameColor(after.Style.Bg, m.th.surface) {
+				t.Errorf("the cell after the gauge is painted %v, want surface %v", after.Style.Bg, m.th.surface)
+			}
+		})
 	}
 }
 

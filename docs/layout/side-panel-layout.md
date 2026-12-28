@@ -30,7 +30,8 @@ its detail — as does `⏎` on it in navigation mode, the keyboard's way into t
   I split the tokenizer into its                     ┃│    ↳ internal/parse/lexer_test.go +30 −0
   own file.                                          ┃│
                                                      ┃│  ○ Usage (62%) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-                                                     ┃│      20k/32k 62% ██████▎
+                                                     ┃│      20k/32k 62%
+                                                      │      █████████████████████▉
                                                       │      prompt 4k · completion 300
                                                       │      cached 25%
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ refactor the parser ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
@@ -46,7 +47,8 @@ its detail — as does `⏎` on it in navigation mode, the keyboard's way into t
 column's 44 cells are copied as painted; the transcript and the full-width rows below the rule are
 narrowed to fit; on screen the window clears the 137-column gate, and the unset width leaves the
 transcript 105 columns. Left of the separator stand the transcript's scroll-bar track `│` and
-thumb `┃`. The column's top row is blank ("Rows and spacing").)*
+thumb `┃`. The column's top row is blank ("Rows and spacing").
+The usage bar's painted track, blank here, runs on to the content's right edge.)*
 
 - **Rows:** every row above the session-name rule, the same rows the transcript slot spans. The
   session-name rule, status line, prompt box and footer keep the full window width.
@@ -149,7 +151,7 @@ section out gets it appended in `auto`, so a list saved before `mcp` existed sho
 | `sub-agents` | any run is queued or running, and for 30 s after the last one ends | phase glyph, Delegation name, phase word, elapsed, context fill |
 | `tasks` | the list has an unfinished task | status glyph and task text; the first unfinished task marked `▸` |
 | `changed-files` | a row remains: a file written at any depth, not since removed by `delete_file`, and not found gone from disk | `↳` (`»` under `ui.glyphs: safe`) in the lead when a sub-agent wrote it (blank otherwise), path trimmed from the left, `+N −M` from Edit regions where present, right-aligned in the `tool-marker` role |
-| `usage` | context fill ≥ 50% | the fill as the status-line gauge reads it, `used/window N% bar` (`~` before an estimate, the percent clamped at 100), the bar in the gauge colour on no background — a column too narrow for the whole bar keeps the figures alone; `sys · tools · hist` split (history = estimate − standing rows); `prompt · completion` tokens; `cached N%` (the cached share of the prompt); `cost`. The words are `/usage`'s, and as there a zero count is left out rather than printed as `0`, a row with every count zero not drawn |
+| `usage` | context fill ≥ 50% | the fill as the status-line gauge reads it, `used/window N%` (`~` before an estimate, the percent clamped at 100); the bar that draws it, on the next row and as wide as the row's text room: full cells in the `gauge` role on no background, the partial cell in `gauge` on `chrome`, the empty rest a `chrome` track — under 10 cells of room there is no bar row and the figures stand alone, and otherwise the bar is a body row the overflow counts: a column one row short folds the section to its header and never drops the bar to keep it open; `sys · tools · hist` split (history = estimate − standing rows); `prompt · completion` tokens; `cached N%` (the cached share of the prompt); `cost`. The words are `/usage`'s, and as there a zero count is left out rather than printed as `0`, a row with every count zero not drawn |
 | `mcp` | any MCP server is `dialling`, `failed` or `disconnected` | the name, then `state · N tools` right-aligned, one row per server in first-reported order |
 
 The linger (30 s) and the usage threshold (50%) are this spec's numbers to tune; the rules are ADR

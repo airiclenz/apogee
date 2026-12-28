@@ -5733,8 +5733,9 @@ type contextUsage struct {
 	Estimated bool
 }
 
-// gaugeWidth is the bar strip's width in terminal cells. Eighth-block glyphs give eight fill
-// levels per cell, so the bar resolves Used/Limit to 1/(gaugeWidth*8) of the window.
+// gaugeWidth is the status line's bar width in terminal cells, and the fewest cells the side panel
+// draws its own bar in ([Model.panelBarRow]). Eighth-block glyphs give eight fill levels per cell,
+// so the status line's bar resolves Used/Limit to 1/(gaugeWidth*8) of the window.
 const gaugeWidth = 10
 
 // gaugeEighths are the partial-cell glyphs for 1–7 eighths of a filled cell — the sub-cell
@@ -5775,24 +5776,23 @@ func (c contextUsage) view(th theme) string {
 // (Ported from llama-launcher internal/launcher/memformat.go writeBar.)
 func renderGaugeBar(th theme, used, limit int) string {
 	// The eighth glyph's ink is the fill colour, its paper the track colour.
-	return paintGaugeBar(used, limit, th.gaugeFill, th.gaugeFill.Background(th.chrome), th.gaugeTrack)
+	return paintGaugeBar(used, limit, gaugeWidth, th.gaugeFill, th.gaugeFill.Background(th.chrome), th.gaugeTrack)
 }
 
-// renderGaugeInk paints the same strip as renderGaugeBar with no background on any cell — the
-// fill and the partial cell in the gauge colour's ink alone, the empty remainder blank — for a
-// surface that keeps the terminal's own background (the side panel's usage row,
-// docs/layout/side-panel-layout.md). The status line keeps renderGaugeBar: it sits on `surface`,
-// where the groove reads as part of the band.
-func renderGaugeInk(th theme, used, limit int) string {
+// renderPanelGaugeBar paints used/limit as the side panel's context bar, width cells wide: the
+// status line's strip over the same `chrome` track, but its full cells in the gauge colour's ink
+// alone, because the panel keeps the terminal's own background where the status line sits on
+// `surface` (docs/layout/side-panel-layout.md).
+func renderPanelGaugeBar(th theme, used, limit, width int) string {
 	ink := th.gaugeFill.UnsetBackground()
-	return paintGaugeBar(used, limit, ink, ink, lipgloss.NewStyle())
+	return paintGaugeBar(used, limit, width, ink, ink.Background(th.chrome), th.gaugeTrack)
 }
 
-// paintGaugeBar lays used/limit out over gaugeWidth cells — full blocks, one eighth-block partial
-// cell, blank track — painting each run in its own style (renderGaugeBar, renderGaugeInk).
-func paintGaugeBar(used, limit int, fill, partial, track lipgloss.Style) string {
-	eighths := (used*gaugeWidth*8 + limit/2) / limit // round to the nearest eighth
-	if max := gaugeWidth * 8; eighths > max {
+// paintGaugeBar lays used/limit out over width cells — full blocks, one eighth-block partial
+// cell, blank track — painting each run in its own style (renderGaugeBar, renderPanelGaugeBar).
+func paintGaugeBar(used, limit, width int, fill, partial, track lipgloss.Style) string {
+	eighths := (used*width*8 + limit/2) / limit // round to the nearest eighth
+	if max := width * 8; eighths > max {
 		eighths = max
 	}
 	if used > 0 && eighths == 0 {
@@ -5800,7 +5800,7 @@ func paintGaugeBar(used, limit int, fill, partial, track lipgloss.Style) string 
 	}
 	full := eighths / 8
 	rem := eighths % 8
-	empty := gaugeWidth - full
+	empty := width - full
 	if rem > 0 {
 		empty--
 	}

@@ -738,7 +738,8 @@ func TestSidePanelPaintsEachSection(t *testing.T) {
 			},
 			want: []string{
 				"○ Usage (62%)",
-				"    20k/32k 62% ██████▎",
+				"    20k/32k 62%",
+				"    ██████████████████▊", // 62.5% of the 30 cells a 140-column window leaves the bar
 				"    sys 200 · tools 100 · hist 20k",
 				"    prompt 4k · completion 300",
 				"    cached 25%",
@@ -785,8 +786,12 @@ func TestSidePanelUsageHeaderClampsOverfullFill(t *testing.T) {
 		t.Errorf("usage header = %q, want it to read Usage (100%%)", header)
 	}
 	over137 := format.Tokens(over) + "/" + format.Tokens(testOpts.ContextWindow)
-	if row := panelRowOf(t, m, over137); !strings.Contains(row, " "+over137+" 100% █") {
-		t.Errorf("usage fill row = %q, want it to read %s 100%% then a full bar", row, over137)
+	if row := panelRowOf(t, m, over137); !strings.HasSuffix(row, " "+over137+" 100%") {
+		t.Errorf("usage fill row = %q, want it to read %s 100%%", row, over137)
+	}
+	room := m.panelTextRoom(m.panelBodyLead("", ""), "")
+	if bar := panelText(t, m)[panelRowY(t, m, over137)+1]; strings.TrimLeft(bar, " ") != strings.Repeat("█", room) {
+		t.Errorf("usage bar row = %q, want %d full cells", bar, room)
 	}
 	if row := panelRowOf(t, m, "repo-scout"); !strings.Contains(row, " 100%") {
 		t.Errorf("sub-agent row = %q, want its overfull fill clamped to 100%%", row)
@@ -812,7 +817,8 @@ func TestSidePanelUsageRowsSpeakUsageWords(t *testing.T) {
 
 	want := belowPanelTopRow(
 		"○ Usage (62%)",
-		"    20k/32k 62% ██████▎",
+		"    20k/32k 62%",
+		"    ██████████████████▊",
 		"    tools 100 · hist 20k",
 		"    prompt 4k",
 	)
@@ -821,11 +827,25 @@ func TestSidePanelUsageRowsSpeakUsageWords(t *testing.T) {
 	}
 }
 
-// TestSidePanelUsageBarPaintsNoBackground pins the usage fill row's bar to ink alone: in the dark
-// and the light scheme every one of its gaugeWidth cells — the full blocks, the partial cell and
-// the blank track — leaves the terminal's own background, and its filled cells wear the gauge
-// colour. The status line's gauge keeps its groove (TestBottomChromePaintsOneBackground).
-func TestSidePanelUsageBarPaintsNoBackground(t *testing.T) {
+// panelUsageBar is the usage section's bar as m's frame paints it: the cells of the row under the
+// figures, from the row's text column to the column's last painted one, trailing unpainted cells
+// dropped.
+func panelUsageBar(t *testing.T, m Model, figures string) []uv.Cell {
+	t.Helper()
+	y := panelRowY(t, m, figures) + 1
+	start := m.slotWidth() + m.panelLeftChrome() + m.th.measure.Width(m.panelBodyLead("", ""))
+	bar := paintedFrame(t, m).Lines[y][start:m.width]
+	for len(bar) > 0 && bar[len(bar)-1].Content == " " && bar[len(bar)-1].Style.Bg == nil {
+		bar = bar[:len(bar)-1]
+	}
+	return bar
+}
+
+// TestSidePanelUsageBarPaintsItsTrack pins the usage section's bar row on a painted frame, in the
+// dark and the light scheme: it runs the row's full text room, its full cells in the gauge's ink on
+// the terminal's own background, the partial cell in that ink on `chrome`, and every empty cell a
+// blank `chrome` track, so the bar's length reads whatever the fill.
+func TestSidePanelUsageBarPaintsItsTrack(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
@@ -836,64 +856,127 @@ func TestSidePanelUsageBarPaintsNoBackground(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			opts := testOpts
-			opts.ColorScheme = tc.s(t)
-			opts.UI.SidePanelShow = domain.SidePanelShowAuto
-			opts.UI.SidePanelSections = domain.DefaultSidePanelSections
-			m := newModel(context.Background(), &fakeEngine{}, opts, nil)
-			m = step(t, m, tea.WindowSizeMsg{Width: 140, Height: 30})
-			m.panel = sidepanel.New(func() time.Time { return panelNow })
-			m = m.foldEvent(panelUsageReading(panelUsed))
+			m := panelModel(t, domain.DefaultSidePanelSections, 30, panelUsageReading(panelUsed))
+			m.th = newTheme(tc.s(t))
 
-			y := panelRowY(t, m, "20k/32k 62% ")
-			buf := paintedFrame(t, m)
-			start := -1
-			for x := m.slotWidth(); x < m.width; x++ {
-				if c := buf.CellAt(x, y); c != nil && c.Content == "█" {
-					start = x
-					break
-				}
+			bar := panelUsageBar(t, m, "20k/32k 62%")
+
+			room := m.panelTextRoom(m.panelBodyLead("", ""), "")
+			if len(bar) != room {
+				t.Fatalf("the bar paints %d cells, want the row's text room, %d", len(bar), room)
 			}
-			if start < 0 {
-				t.Fatalf("row %d (%q) paints no bar", y, buf.Lines[y].String())
+			full := room * 5 / 8 // panelUsed is five eighths of the window
+			if room%8 == 0 {
+				t.Fatalf("setup: a bar of %d cells has no partial cell at this fill", room)
 			}
-			ink := 0
-			for x := start; x < start+gaugeWidth; x++ {
-				c := buf.CellAt(x, y)
-				if c == nil {
-					t.Fatalf("row %d: no cell at column %d", y, x)
-				}
-				if c.Style.Bg != nil {
-					t.Errorf("bar cell %d (%q): background %v, want the terminal's own", x-start, c.Content, c.Style.Bg)
-				}
-				if c.Content != " " {
-					ink++
-					if !sameColor(c.Style.Fg, m.th.gaugeFill.GetForeground()) {
-						t.Errorf("bar cell %d (%q): ink %v, want the gauge colour", x-start, c.Content, c.Style.Fg)
+			for i, c := range bar {
+				isFull, isTrack := i < full, i > full
+				switch {
+				case isTrack:
+					if c.Content != " " {
+						t.Errorf("bar cell %d is %q, want the blank track", i, c.Content)
 					}
+				case isFull != (c.Content == "█") || c.Content == " ":
+					t.Errorf("bar cell %d is %q, want %d full cells then a partial one", i, c.Content, full)
+				case !sameColor(c.Style.Fg, m.th.gaugeFill.GetForeground()):
+					t.Errorf("bar cell %d (%q): ink %v, want the gauge colour", i, c.Content, c.Style.Fg)
 				}
-			}
-			if ink != 7 { // 62% of a ten-cell bar: six full blocks and the partial cell
-				t.Errorf("the bar inks %d cells, want 7", ink)
+				if isFull && c.Style.Bg != nil {
+					t.Errorf("full bar cell %d: background %v, want the terminal's own", i, c.Style.Bg)
+				}
+				if !isFull && !sameColor(c.Style.Bg, m.th.chrome) {
+					t.Errorf("bar cell %d (%q): background %v, want the chrome track", i, c.Content, c.Style.Bg)
+				}
 			}
 		})
 	}
 }
 
-// TestSidePanelUsageFillRowKeepsFiguresOnANarrowColumn pins the narrow fill row: a column too
-// narrow for the figures and the whole bar keeps the figures — the reading — and paints no bar,
-// never a bar cut short.
+// TestSidePanelUsageBarFillsTheTextRoom pins the bar's width rule: at every column width the bar is
+// exactly the row's text room wide, the narrowest column included.
+func TestSidePanelUsageBarFillsTheTextRoom(t *testing.T) {
+	t.Parallel()
+	for _, width := range []int{domain.MinSidePanelWidth, 30, domain.DefaultSidePanelWidth, 54} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			t.Parallel()
+			m := panelModel(t, domain.DefaultSidePanelSections, 30, panelUsageReading(panelUsed))
+			m.opts.UI.SidePanelWidth = domain.StatedSidePanelWidth(width)
+			m = step(t, m, tea.WindowSizeMsg{Width: 140, Height: 30})
+			if got := m.panelPaintWidth(); got != width {
+				t.Fatalf("setup: the column paints %d wide, want %d", got, width)
+			}
+
+			bar := panelUsageBar(t, m, "20k/32k 62%")
+
+			room := m.panelTextRoom(m.panelBodyLead("", ""), "")
+			if room < gaugeWidth {
+				t.Fatalf("a column %d wide leaves %d cells, under the bar's minimum %d", width, room, gaugeWidth)
+			}
+			if len(bar) != room {
+				t.Errorf("the bar paints %d cells, want the row's text room, %d", len(bar), room)
+			}
+		})
+	}
+}
+
+// TestSidePanelUsageBarNeedsTenCells pins the bar's minimum: with gaugeWidth cells of text room the
+// bar row is there, and with one cell fewer the figures' row stands alone, never over a bar cut
+// short.
+func TestSidePanelUsageBarNeedsTenCells(t *testing.T) {
+	t.Parallel()
+	m := panelModel(t, domain.DefaultSidePanelSections, 30)
+	view := sidepanel.UsageView{Fill: sidepanel.Fill{Used: panelUsed, Window: testOpts.ContextWindow}}
+	geometry := m.panelGeometry()
+	lead := m.th.measure.Width(m.panelBodyLeadIn(geometry, "", ""))
+
+	for room, want := range map[int]int{gaugeWidth: 2, gaugeWidth - 1: 1} {
+		geometry.contentWidth = lead + room
+		if rows := m.panelUsageRows(geometry, view); len(rows) != want {
+			t.Errorf("%d cells of room paint %d rows, want %d: %q", room, len(rows), want, rows)
+		}
+	}
+}
+
+// TestSidePanelUsageFillRowKeepsFiguresOnANarrowColumn pins the fill row at the narrowest column:
+// the figures whole and nothing after them, the bar on the row below.
 func TestSidePanelUsageFillRowKeepsFiguresOnANarrowColumn(t *testing.T) {
 	t.Parallel()
 	m := panelModel(t, domain.DefaultSidePanelSections, 30, panelUsageReading(panelUsed))
 	m.opts.UI.SidePanelWidth = domain.StatedSidePanelWidth(domain.MinSidePanelWidth)
-	if room := m.panelTextRoom(m.panelBodyLead("", ""), ""); room >= len("20k/32k 62% ")+gaugeWidth {
-		t.Fatalf("setup: the narrowest column leaves %d cells, room for the whole bar", room)
+
+	column := panelText(t, m)
+
+	at := panelRowY(t, m, "20k/32k")
+	if strings.TrimLeft(column[at], " ") != "20k/32k 62%" {
+		t.Errorf("usage fill row = %q, want the figures alone", column[at])
+	}
+	if bar := strings.TrimLeft(column[at+1], " "); !strings.HasPrefix(bar, "█") {
+		t.Errorf("the row under the figures = %q, want the bar", column[at+1])
+	}
+}
+
+// TestSidePanelUsageBarCountsInTheOverflow pins the bar row as a body row like any other: a usage
+// section of figures, bar, split, tokens and cached share needs seven rows with its header and the
+// column's blank top row, and one row fewer folds it to its header rather than dropping the bar.
+func TestSidePanelUsageBarCountsInTheOverflow(t *testing.T) {
+	t.Parallel()
+	m := panelModel(t, domain.DefaultSidePanelSections, 30, panelUsageReading(panelUsed), standingCost(200, 100))
+	whole := []string{
+		"",
+		"○ Usage (62%)",
+		"    20k/32k 62%",
+		"    ██████████████████▊",
+		"    sys 200 · tools 100 · hist 20k",
+		"    prompt 4k · completion 300",
+		"    cached 25%",
 	}
 
-	row := panelRowOf(t, m, "20k/32k")
-	if !strings.HasSuffix(row, " 20k/32k 62%") {
-		t.Errorf("usage fill row = %q, want the figures alone", row)
+	if got := columnText(m, len(whole)); !slices.Equal(got, whole) {
+		t.Errorf("a %d-row column paints\n%s\nwant\n%s", len(whole), strings.Join(got, "\n"), strings.Join(whole, "\n"))
+	}
+	folded := []string{"", "○ Usage (62%)", "", "", "", ""}
+	if got := columnText(m, len(folded)); !slices.Equal(got, folded) {
+		t.Errorf("a %d-row column paints\n%s\nwant the header alone", len(folded), strings.Join(got, "\n"))
 	}
 }
 
@@ -1389,8 +1472,8 @@ func TestSidePanelOverflowFoldsToHeaders(t *testing.T) {
 }
 
 // squeezedPanelModel is a height-20 frame (13 column rows) whose sections, pinned changed-files
-// first, need one row more than the column has: changed-files (2 files) is pinned, then
-// sub-agents (2 runs), usage (3 rows) and tasks (3 tasks) are auto in that order, so the overflow
+// first, need more rows than the column has: changed-files (2 files) is pinned, then
+// sub-agents (2 runs), usage (4 rows) and tasks (3 tasks) are auto in that order, so the overflow
 // squeezes tasks, the last auto section, to its header.
 func squeezedPanelModel(t *testing.T) Model {
 	t.Helper()

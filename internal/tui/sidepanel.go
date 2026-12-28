@@ -792,8 +792,8 @@ func paintPanelRows[R any](rows []R, paint func(R) string) []string {
 	return painted
 }
 
-// panelRow lays one body row out: lead (painted, measured as it stands — [Model.panelBodyLead], or
-// that with a bar after it), then text — clipped with an ellipsis to the room left
+// panelRow lays one body row out: lead (painted, measured as it stands — [Model.panelBodyLead]),
+// then text — clipped with an ellipsis to the room left
 // ([Model.panelTextRoom]) — painted in style, then right (painted) flush against the column's right
 // edge, one blank cell at least from the text. On a narrow column the lead and the right-hand facts
 // alone can outrun the room: the pad then floors at nothing and the row runs long, for
@@ -1123,18 +1123,22 @@ func trimPathLeft(th theme, path string, room int) string {
 	}
 }
 
-// panelUsageRows is the usage section's body: the fill with the bar it stands for, the
+// panelUsageRows is the usage section's body: the fill's figures, the bar that draws them, the
 // system / tools / history split, the prompt and completion tokens, the cached share of the prompt
 // and the cost — each row only where the reading has it, behind a blank body lead
-// ([Model.panelBodyLead]). The fill row reads as the status-line gauge does, figures then bar
-// ([contextUsage.view]), its percentage clamped by the same helper, and its bar carries no
-// background ([renderGaugeInk]); the other rows take /usage's words and leave a zero figure out
+// ([Model.panelBodyLead]). The figures read as the status-line gauge's do ([contextUsage.view]),
+// their percentage clamped by the same helper; the bar has the next row to itself
+// ([Model.panelBarRow]), a body row like any other, so the overflow counts it and never drops it to
+// keep the section open. The other rows take /usage's words and leave a zero figure out
 // (layout.md, "The /usage popup"). They are painted at geometry.
 func (m Model) panelUsageRows(geometry panelGeometry, view sidepanel.UsageView) []string {
 	plain, lead := lipgloss.NewStyle(), m.panelBodyLeadIn(geometry, "", "")
-	rows := make([]string, 0, 5)
+	rows := make([]string, 0, 6)
 	if fill := view.Fill; fill.Window > 0 && fill.Used > 0 {
 		rows = append(rows, m.panelFillRow(geometry, lead, fill))
+		if bar := m.panelBarRow(geometry, lead, fill); bar != "" {
+			rows = append(rows, bar)
+		}
 	}
 	if view.HasSplit {
 		if split := panelParts(panelFigure{"sys", view.System}, panelFigure{"tools", view.Tools}, panelFigure{"hist", view.History}); split != "" {
@@ -1157,10 +1161,8 @@ func (m Model) panelUsageRows(geometry panelGeometry, view sidepanel.UsageView) 
 	return rows
 }
 
-// panelFillRow is the usage section's fill row: `<used>/<window> <pct>% <bar>` — `~` before an
-// estimate — the status-line gauge's own reading with its bar in ink alone. A column too narrow for
-// the figures and the bar keeps the figures, the reading, and gives up the bar that draws it. It is
-// painted at geometry.
+// panelFillRow is the usage section's fill row: `<used>/<window> <pct>%` — `~` before an estimate —
+// the status-line gauge's own figures. It is painted at geometry.
 func (m Model) panelFillRow(geometry panelGeometry, lead string, fill sidepanel.Fill) string {
 	approx := ""
 	if fill.IsEstimate {
@@ -1168,10 +1170,18 @@ func (m Model) panelFillRow(geometry panelGeometry, lead string, fill sidepanel.
 	}
 	figures := fmt.Sprintf("%s%s/%s %d%%", approx, format.Tokens(fill.Used), format.Tokens(fill.Window),
 		sidepanel.ClampedPercent(fill.Used, fill.Window))
-	if m.panelTextRoomIn(geometry, lead, "") < m.th.measure.Width(figures)+1+gaugeWidth {
-		return m.panelRow(geometry, lead, figures, m.th.statusFaint, "")
+	return m.panelRow(geometry, lead, figures, m.th.statusFaint, "")
+}
+
+// panelBarRow is the usage section's bar row: the fill drawn across the row's whole text room
+// ([Model.panelTextRoomIn]), so the bar follows the column's width. With fewer than gaugeWidth cells
+// of room there is no bar row (""), and the figures above it stand alone. It is painted at geometry.
+func (m Model) panelBarRow(geometry panelGeometry, lead string, fill sidepanel.Fill) string {
+	room := m.panelTextRoomIn(geometry, lead, "")
+	if room < gaugeWidth {
+		return ""
 	}
-	return lead + m.th.statusFaint.Render(figures) + " " + renderGaugeInk(m.th, fill.Used, fill.Window)
+	return lead + renderPanelGaugeBar(m.th, fill.Used, fill.Window, room)
 }
 
 // panelFigure is one labelled count of a usage row (`prompt 4k`).
