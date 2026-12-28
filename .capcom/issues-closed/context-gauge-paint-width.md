@@ -1,11 +1,13 @@
 ---
 title: The side panel's context gauge leaves its empty section unpainted, and stays narrow whatever the space
-status: open
+status: done
 type: bug
 priority: 2
 labels: [tui, side-panel]
 plan: 2026-12-28 - 00 - context-gauge-paint-width-plan.md
 created: 2026-12-16T14:40:44Z
+closed: 2026-12-28T11:52:51Z
+reason: "Resolved by plan 2026-12-28 - 00 - context-gauge-paint-width-plan.md, archived in 83b3cbeb5: the side panel's context bar has its own full-width row over a painted track, coloured by system, tools and history"
 ---
 
 The context-usage gauge in the side panel (spec: `docs/layout/side-panel-layout.md`) has two problems, one a defect and one a wanted improvement.
