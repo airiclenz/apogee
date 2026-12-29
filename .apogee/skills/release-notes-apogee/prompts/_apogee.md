@@ -9,16 +9,17 @@ say so on your `FLAG` line.
 The file is JSON. Use `baseline.tag` (the last **published** GitHub release,
 e.g. `v0.24.11`), `baseline.published` (its publish time), `baseline.range`
 (`<tag>..HEAD`) and `baseline.commits`. Ignore `gate` and `steps`. `version`
-is the checkout's `VERSION`, which micro-bumps per shipped feature
-(`chore(version): bump version to vX.Y.Z`) — it is never the release's
-number; that is the dispatch's `VERSION:` key, `unreleased` when absent.
+is the checkout's `VERSION`, which only the `release-apogee` skill changes
+(`chore(version): bump version to vX.Y.Z`), so between releases it names the
+last one cut — it is never the new release's number; that is the dispatch's
+`VERSION:` key, `unreleased` when absent.
 
 ## Changelog
 
 - File: `CHANGELOG.md`. Unreleased heading, literally: `## [Unreleased]`.
 - Release heading shape: `## [X.Y.Z] — YYYY-MM-DD` (no `v`, an em dash), e.g.
-  `## [0.24.11] — 2026-10-08`. A micro-bump adds no heading: entries collect
-  under `[Unreleased]` until a release cut rolls them under a new heading.
+  `## [0.24.11] — 2026-10-08`. Entries collect under `[Unreleased]` until a
+  release cut rolls them under a new heading.
 - An entry is a `- **Bold lead.** detail` bullet.
 
 ## Commit conventions
