@@ -20,7 +20,7 @@ file. The earlier text is lost, and nothing in the tool's answer tells the model
 
 ## Evidence
 
-Six `apogee headless` runs on 2026-12-29 (v0.42.2 code, `Qwen4-35B-A3B-Splash`, `--mode auto`). The task was to read five
+Six `apogee headless` runs on 2026-12-29 (unreleased code at `3532a5549`, after v0.42.1, `Qwen4-35B-A3B-Splash`, `--mode auto`). The task was to read five
 files one after another and append a two-sentence summary of each to `NOTES.md`.
 
 - In 2 of the 6 runs `NOTES.md` held only the fifth summary at the end. Every write had replaced the one before.
