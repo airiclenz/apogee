@@ -2160,13 +2160,17 @@ func (a *Agent) omitsGitTools() bool {
 }
 
 // stableSystem reports the live `stable-system-message` accessor under the lock
-// (Generation.StableSystemMessageOn: the key, and Bypass off). Every request reads it as it places
-// its request-scoped corrections (injectCorrection), so a SetReactions that moves the key or Bypass
-// reaches the next request.
+// (Generation.StableSystemMessageOn: the key, and Bypass off), judged for the server this Agent is
+// bound to now. Every request reads it as it places its request-scoped corrections
+// (injectCorrection), so a SetReactions that moves the key or Bypass reaches the next request, and so
+// does a move to another server: under `auto` a switch, a Server fallback and a routed child each
+// follow their own endpoint. That endpoint is the loop's own Config, read outside genMu as the
+// loop's other Config reads are.
 func (a *Agent) stableSystem() bool {
 	a.genMu.RLock()
-	defer a.genMu.RUnlock()
-	return a.gen.StableSystemMessageOn()
+	gen := a.gen
+	a.genMu.RUnlock()
+	return gen.StableSystemMessageOn(provider.IsLocalEndpoint(a.cfg.Endpoint))
 }
 
 // emptyRetryLadder reports the live `empty-retry-ladder` accessor under the lock

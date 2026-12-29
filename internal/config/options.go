@@ -263,10 +263,12 @@ type Options struct {
 
 	// StableSystemMessage, GitToolsNeedRepo, EmptyRetryLadder, FirstWriteNudge and
 	// ReasoningOffAfterStall are the five ship-off keys (`stable-system-message`,
-	// `git-tools-need-repo`, `empty-retry-ladder`, `first-write-nudge`, `reasoning-off-after-stall`): model-facing switches above the Floor, so each is default FALSE until a
-	// bench arm turns it on, loaded from the config file or a settings row (no flag), and handed to
-	// the apogee.Config field of the same name as is. Bypass takes each away at the engine's per-key accessor, not here.
-	StableSystemMessage    bool
+	// `git-tools-need-repo`, `empty-retry-ladder`, `first-write-nudge`, `reasoning-off-after-stall`):
+	// model-facing switches above the Floor, so each is default off until a bench arm turns it on,
+	// loaded from the config file or a settings row (no flag), and handed to the apogee.Config field
+	// of the same name as is. The first has its bench on local servers and defaults to `auto`, which
+	// the engine reads per server. Bypass takes each away at the engine's per-key accessor, not here.
+	StableSystemMessage    domain.StableSystemMode
 	GitToolsNeedRepo       bool
 	EmptyRetryLadder       bool
 	FirstWriteNudge        bool

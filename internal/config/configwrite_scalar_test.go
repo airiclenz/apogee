@@ -1937,3 +1937,30 @@ func TestSaveConfigSettingWritesAndResetsSidePanelWidth(t *testing.T) {
 		t.Errorf("width reads back %+v after reset, want the unset width", opts.UI.SidePanelWidth)
 	}
 }
+
+// `stable-system-message` is written as the bare words the file spells its booleans with, over a line
+// of its own and over the starter file's commented example, and what is written loads as what was
+// asked for.
+func TestSaveConfigSettingWritesStableSystemMessageBare(t *testing.T) {
+	t.Parallel()
+	for _, content := range []string{"mode: auto\nstable-system-message: on\n", string(defaultConfigYAML)} {
+		for _, value := range []string{"true", "false", "auto"} {
+			path := writeTestConfig(t, content)
+			landed, err := SaveConfigSetting(path, "stable-system-message", value)
+			if err != nil || landed != value {
+				t.Fatalf("SaveConfigSetting(%s) = %q, %v; want %q", value, landed, err, value)
+			}
+			written := readTestConfig(t, path)
+			if !strings.Contains(written, "\nstable-system-message: "+value+"\n") {
+				t.Errorf("the file does not carry the bare line for %s:\n%.200s", value, written)
+			}
+			opts, err := LoadFileConfig(path, os.ReadFile, noNotify)
+			if err != nil {
+				t.Fatalf("LoadFileConfig after writing %s: %v", value, err)
+			}
+			if string(opts.StableSystemMessage) != value {
+				t.Errorf("the written file resolves %q; want %q", opts.StableSystemMessage, value)
+			}
+		}
+	}
+}

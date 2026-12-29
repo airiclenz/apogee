@@ -403,7 +403,7 @@ func TestContextCostCountsTheTailTaskListUnderStableSystem(t *testing.T) {
 
 	off := newProfileAgent(t, contextCostConfig(t, &recordingSink{}), echoResponder(t, "ok"))
 	onCfg := contextCostConfig(t, &recordingSink{})
-	onCfg.StableSystemMessage = true
+	onCfg.StableSystemMessage = domain.StableSystemOn
 	on := newProfileAgent(t, onCfg, echoResponder(t, "ok"))
 	writeTaskList(t, off, taskListItems)
 	writeTaskList(t, on, taskListItems)

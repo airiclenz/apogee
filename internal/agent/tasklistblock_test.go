@@ -242,7 +242,7 @@ func TestStableSystem_TaskListRidesTheTailOnceItsResultIsGone(t *testing.T) {
 	const deferText = "remember the workspace root"
 	cfg := configWithTools(&recordingSink{}, tools.NewTaskList(), fakeTool{name: "read_file", readOnly: true, result: "contents"})
 	cfg.SystemPrompt = "You are a test agent."
-	cfg.StableSystemMessage = true
+	cfg.StableSystemMessage = domain.StableSystemOn
 	cfg.Reactions = []domain.Reaction{deferOnToolCall("defer-probe", deferText)}
 	responder := scriptedResponder(t,
 		toolCallTurn("c0", "read_file", `{"path":"b.go"}`),
@@ -291,7 +291,7 @@ func TestStableSystem_TaskListStaysAheadOfTheWrapUpDirective(t *testing.T) {
 	sink := &recordingSink{}
 	cfg := subAgentConfig(sink, domain.ModeAskBefore, fakeTool{name: "read_thing", readOnly: true, result: "package main"})
 	cfg.SystemPrompt = "You are a test agent."
-	cfg.StableSystemMessage = true
+	cfg.StableSystemMessage = domain.StableSystemOn
 	a, err := newAgent(cfg, echoResponder(t, "done"))
 	if err != nil {
 		t.Fatalf("newAgent: %v", err)
@@ -361,7 +361,7 @@ func assertRetryExchangeCarriesTheList(t *testing.T, shown bool) {
 	var views []domain.ConversationView
 	cfg := configWithTools(sink, tools.NewTaskList(), fakeTool{name: "read_file", readOnly: true, result: "contents"})
 	cfg.SystemPrompt = "You are a test agent."
-	cfg.StableSystemMessage = true
+	cfg.StableSystemMessage = domain.StableSystemOn
 	cfg.Reactions = []domain.Reaction{viewCaptureHook{views: &views}.reaction(), retryOnDraft(fix)}
 	firstCall := toolCallTurn("c1", "read_file", `{"path":"a.go"}`)
 	if shown {
@@ -441,7 +441,7 @@ func TestStableSystem_TaskListOnAnAssistantTailSharesTheCorrectionMessage(t *tes
 	const deferText = "remember the workspace root"
 	cfg := baseConfig(&recordingSink{})
 	cfg.SystemPrompt = "You are a test agent."
-	cfg.StableSystemMessage = true
+	cfg.StableSystemMessage = domain.StableSystemOn
 	a, err := newAgent(cfg, echoResponder(t, "done"))
 	if err != nil {
 		t.Fatalf("newAgent: %v", err)
@@ -475,7 +475,7 @@ func TestStableSystem_TaskListRidesAPromptlessSession(t *testing.T) {
 	cfg := baseConfig(&recordingSink{})
 	cfg.WorkspaceDir = orientationWorkspaceDir
 	cfg.ScratchDir = orientationScratchDir
-	cfg.StableSystemMessage = true
+	cfg.StableSystemMessage = domain.StableSystemOn
 	responder := echoResponder(t, "All done.")
 	a := newProfileAgent(t, cfg, responder)
 	writeTaskList(t, a, taskListItems)
@@ -545,7 +545,7 @@ func TestStableSystem_EachRequestExtendsTheOneBefore(t *testing.T) {
 func taskListSession(t *testing.T, cfg domain.Config, items []tasklist.Item) *Agent {
 	t.Helper()
 	cfg.SystemPrompt = "You are a test agent."
-	cfg.StableSystemMessage = true
+	cfg.StableSystemMessage = domain.StableSystemOn
 	a, err := newAgent(cfg, echoResponder(t, "done"))
 	if err != nil {
 		t.Fatalf("newAgent: %v", err)
@@ -654,7 +654,7 @@ func TestStableSystem_TaskListNoteGoesOutOnlyWhenNoResultShowsTheList(t *testing
 func TestStableSystem_TaskListReturnsAfterAPrune(t *testing.T) {
 	cfg := pruneConfig(&recordingSink{})
 	cfg.SystemPrompt = "You are a test agent."
-	cfg.StableSystemMessage = true
+	cfg.StableSystemMessage = domain.StableSystemOn
 	a, err := newAgent(cfg, echoResponder(t, "done"))
 	if err != nil {
 		t.Fatalf("newAgent: %v", err)

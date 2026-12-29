@@ -18,7 +18,9 @@ ahead of the **Context files** — model-authored text behind every host-authore
 `tasklist.Fence` fences a context line that spells its opening, exactly as a forged orientation
 header is fenced. It is the first engine-composed standing part that is **not** a per-session
 constant: every call invalidates the upstream prefix cache from the block onward, a re-encode the
-model chose to spend. `IsReadOnly` on **blast radius** (nothing on disk, no process, no network),
+model chose to spend. Under `stable-system-message` (on by default for a local server, off for a
+hosted one and under **Bypass**) the list is no block at all: it stays in its `task_list` result, or
+rides the request's tail once that result is gone, and the prefix cache holds. `IsReadOnly` on **blast radius** (nothing on disk, no process, no network),
 so it is ungated in every mode and offered in **Plan**; **default-on** for every model with no
 config key of its own (`tools.disabled: [task_list]` is the off switch); a **delegation gets a
 fresh empty list** and inherits, shares and returns nothing. See

@@ -48,7 +48,7 @@ func projectionOptions(t *testing.T) config.Options {
 		ToolLoopBreaker:      true,
 		ContextFillNotice:    true,
 		// The five ship-off keys on, off their default, so a projection that dropped one fails.
-		StableSystemMessage:    true,
+		StableSystemMessage:    domain.StableSystemAuto,
 		GitToolsNeedRepo:       true,
 		EmptyRetryLadder:       true,
 		FirstWriteNudge:        true,

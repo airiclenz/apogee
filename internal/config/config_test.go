@@ -23,9 +23,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func strptr(s string) *string    { return &s }
-func boolptr(b bool) *bool       { return &b }
-func countptr(n int) *WholeCount { w := WholeCount(n); return &w }
+func strptr(s string) *string                              { return &s }
+func boolptr(b bool) *bool                                 { return &b }
+func stableSystemPtr(s stableSystemText) *stableSystemText { return &s }
+func countptr(n int) *WholeCount                           { w := WholeCount(n); return &w }
 
 // wantUIDefault is the resolved `ui:` block a config that configures none must produce: the
 // default spinner style with its colour loop on, the transcript's scroll bar shown, the stall
@@ -444,6 +445,7 @@ func wantDefaults() Options {
 		UndoSnapshots:         true,
 		BuiltInAllowRules:     true,
 		SubAgentsChoice:       SubAgentsChoiceFixed,
+		StableSystemMessage:   domain.StableSystemAuto,
 		UseShippedSkills:      true,
 		UseDefaultPrompt:      true,
 		DelegateMaxSteps:      defaultDelegateMaxSteps,
@@ -737,7 +739,7 @@ func everyKeyFileConfig() fileConfig {
 		ToolLoopBreaker: boolptr(false),
 		ToolResultCap:   boolptr(false), ReadCache: boolptr(false),
 		ContextFillNotice:      boolptr(true),
-		StableSystemMessage:    boolptr(true),
+		StableSystemMessage:    stableSystemPtr("true"),
 		GitToolsNeedRepo:       boolptr(true),
 		EmptyRetryLadder:       boolptr(true),
 		FirstWriteNudge:        boolptr(true),
@@ -2133,7 +2135,7 @@ func TestApplyConfigContextFillNotice(t *testing.T) {
 	}
 }
 
-// The five ship-off keys are context-fill-notice's shape: file-only pointers whose built-in
+// Four of the five ship-off keys are context-fill-notice's shape: file-only pointers whose built-in
 // default is OFF, model-facing behaviour above the Floor that ships off until a bench arm turns it
 // on. The seeded template carries each as an ACTIVE `false` line, so a first run reads it off.
 func TestApplyConfigShipOffKeys(t *testing.T) {
@@ -2142,7 +2144,6 @@ func TestApplyConfigShipOffKeys(t *testing.T) {
 		key  string
 		read func(Options) bool
 	}{
-		{key: "stable-system-message", read: func(o Options) bool { return o.StableSystemMessage }},
 		{key: "git-tools-need-repo", read: func(o Options) bool { return o.GitToolsNeedRepo }},
 		{key: "empty-retry-ladder", read: func(o Options) bool { return o.EmptyRetryLadder }},
 		{key: "first-write-nudge", read: func(o Options) bool { return o.FirstWriteNudge }},
@@ -2174,6 +2175,52 @@ func TestApplyConfigShipOffKeys(t *testing.T) {
 					t.Errorf("%s = %v; want %v", k.key, got, tt.want)
 				}
 			})
+		}
+	}
+}
+
+// `stable-system-message` resolves to `auto` when a file leaves it out, takes `auto` and every
+// boolean spelling a plain bool key takes, as it did while it was one, and refuses the rest at the load.
+func TestApplyConfigStableSystemMessage(t *testing.T) {
+	t.Parallel()
+	resolve := func(t *testing.T, fileYAML string) (Options, error) {
+		t.Helper()
+		home := testConfigHome(t, "")
+		if fileYAML != "" {
+			writeConfigHome(t, home, fileYAML)
+		}
+		opts := Options{ConfigDir: home}
+		err := ApplyConfig(&opts, func(string) bool { return false }, func(string) string { return "" }, os.ReadFile, noNotify)
+		return opts, err
+	}
+	accepted := map[string]domain.StableSystemMode{
+		"":                              domain.StableSystemAuto,
+		string(defaultConfigYAML):       domain.StableSystemAuto,
+		"stable-system-message:\n":      domain.StableSystemAuto,
+		"stable-system-message: null\n": domain.StableSystemAuto,
+	}
+	for value, want := range map[string]domain.StableSystemMode{
+		"auto": domain.StableSystemAuto, "Auto": domain.StableSystemAuto, `"auto"`: domain.StableSystemAuto,
+		"true": domain.StableSystemOn, "True": domain.StableSystemOn, "TRUE": domain.StableSystemOn,
+		"on": domain.StableSystemOn, "On": domain.StableSystemOn, "yes": domain.StableSystemOn, "y": domain.StableSystemOn,
+		"false": domain.StableSystemOff, "False": domain.StableSystemOff, "FALSE": domain.StableSystemOff,
+		"off": domain.StableSystemOff, "OFF": domain.StableSystemOff, "no": domain.StableSystemOff, "n": domain.StableSystemOff,
+	} {
+		accepted["stable-system-message: "+value+"\n"] = want
+	}
+	for file, want := range accepted {
+		opts, err := resolve(t, file)
+		if err != nil {
+			t.Errorf("file %.60q: %v", file, err)
+			continue
+		}
+		if opts.StableSystemMessage != want {
+			t.Errorf("file %.60q resolves %q; want %q", file, opts.StableSystemMessage, want)
+		}
+	}
+	for _, value := range []string{"local", "1", "[true]", "{on: true}"} {
+		if _, err := resolve(t, "stable-system-message: "+value+"\n"); err == nil || !strings.Contains(err.Error(), "stable-system-message") {
+			t.Errorf("value %s: err = %v; want a refusal naming the key", value, err)
 		}
 	}
 }

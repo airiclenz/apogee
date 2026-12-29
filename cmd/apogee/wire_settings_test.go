@@ -627,11 +627,11 @@ var shipOffSettingKeys = []struct {
 }{
 	{
 		key:    "stable-system-message",
-		setOpt: func(o *config.Options, on bool) { o.StableSystemMessage = on },
-		getOpt: func(o config.Options) bool { return o.StableSystemMessage },
-		setGen: func(g *apogee.Generation, on bool) { g.StableSystemMessage = on },
-		getGen: func(g apogee.Generation) bool { return g.StableSystemMessage },
-		getCfg: func(c apogee.Config) bool { return c.StableSystemMessage },
+		setOpt: func(o *config.Options, on bool) { o.StableSystemMessage = stableSystemMode(on) },
+		getOpt: func(o config.Options) bool { return o.StableSystemMessage == domain.StableSystemOn },
+		setGen: func(g *apogee.Generation, on bool) { g.StableSystemMessage = stableSystemMode(on) },
+		getGen: func(g apogee.Generation) bool { return g.StableSystemMessage == domain.StableSystemOn },
+		getCfg: func(c apogee.Config) bool { return c.StableSystemMessage == domain.StableSystemOn },
 	},
 	{
 		key:    "git-tools-need-repo",
@@ -665,6 +665,14 @@ var shipOffSettingKeys = []struct {
 		getGen: func(g apogee.Generation) bool { return g.ReasoningOffAfterStall },
 		getCfg: func(c apogee.Config) bool { return c.ReasoningOffAfterStall },
 	},
+}
+
+// stableSystemMode is the explicit `stable-system-message` mode a switch reads as.
+func stableSystemMode(on bool) domain.StableSystemMode {
+	if on {
+		return domain.StableSystemOn
+	}
+	return domain.StableSystemOff
 }
 
 // Each ship-off key's row is one more writer of the same generation, on the context-fill notice
@@ -731,6 +739,23 @@ func TestShipOffKeyRowAppliesOneGeneration(t *testing.T) {
 					k.key, k.getOpt(got), got.Bypass, got.ReadCache)
 			}
 		})
+	}
+}
+
+// The `stable-system-message` row hands the engine `auto` as `auto`: which server it is on for is the
+// engine's to judge, request by request, so the row must not settle it.
+func TestStableSystemMessageRowAppliesAuto(t *testing.T) {
+	t.Parallel()
+	spy := &applySettingSpy{}
+	applier := fakeApplier(t)
+	applier.engine = spy
+	applier.live = newLiveSettings(config.Options{StableSystemMessage: domain.StableSystemOff}, config.ProjectOffer{})
+
+	if _, err := applySettingFor(applier)("stable-system-message", "auto"); err != nil {
+		t.Fatalf("apply stable-system-message=auto: %v", err)
+	}
+	if len(spy.generations) != 1 || spy.generations[0].StableSystemMessage != domain.StableSystemAuto {
+		t.Errorf("SetReactions = %+v, want one generation carrying auto", spy.generations)
 	}
 }
 

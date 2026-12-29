@@ -69,7 +69,7 @@ func fabricatedSettings() config.Options {
 		ToolResultCap:          true,
 		ReadCache:              false,
 		ContextFillNotice:      true,
-		StableSystemMessage:    true,
+		StableSystemMessage:    domain.StableSystemOn,
 		GitToolsNeedRepo:       true,
 		EmptyRetryLadder:       true,
 		FirstWriteNudge:        true,

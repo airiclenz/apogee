@@ -835,8 +835,9 @@ type Generation struct {
 	ContextFillNotice bool
 	// StableSystemMessage is the `stable-system-message` key: the per-request context that would
 	// otherwise ride the system message moves to the conversation's tail, so the system message
-	// stays byte-identical within a session. Off by default; read through StableSystemMessageOn.
-	StableSystemMessage bool
+	// stays byte-identical within a session. StableSystemAuto turns it on for a local server only,
+	// so it is read through StableSystemMessageOn with the server at hand.
+	StableSystemMessage StableSystemMode
 	// GitToolsNeedRepo is the `git-tools-need-repo` key: the git tools leave the menu when the
 	// session's workspace is not a repository. Off by default; read through GitToolsNeedRepoOn.
 	GitToolsNeedRepo bool
@@ -862,8 +863,11 @@ type Generation struct {
 // dispatcher's Bypass gate would skip, so a reader that consulted the raw field would run the
 // behaviour under Bypass.
 
-// StableSystemMessageOn reports whether the per-request context moves off the system message.
-func (g Generation) StableSystemMessageOn() bool { return g.StableSystemMessage && !g.Bypass }
+// StableSystemMessageOn reports whether the per-request context moves off the system message on a
+// server that is, or is not, a local one.
+func (g Generation) StableSystemMessageOn(isLocalServer bool) bool {
+	return g.StableSystemMessage.On(isLocalServer) && !g.Bypass
+}
 
 // GitToolsNeedRepoOn reports whether the git tools leave the menu outside a repository.
 func (g Generation) GitToolsNeedRepoOn() bool { return g.GitToolsNeedRepo && !g.Bypass }

@@ -31,7 +31,8 @@
 // template order — its landing, spelling, default text and refusal — which UIKeys, AllUIKeys,
 // DefaultUIPrefs, Set, Validate and the one-key ValidateUIKey derive from. sidepanelprefs.go is the side panel's share of that vocabulary
 // — the show modes, the sections and their modes, the ordered section list's parse and
-// canonical spelling, and the width's default, minimum and parser (ADR 0110). session.go is the
+// canonical spelling, and the width's default, minimum and parser (ADR 0110). stablesystem.go is
+// StableSystemMode, the `stable-system-message` key's three states and their parser. session.go is the
 // Session envelope, its SessionVersion and DecodeSession; the opaque State payload inside it
 // belongs to the engine. errors.go is the sentinel errors the root facade re-exports as vars,
 // each carrying the condition that raises it.

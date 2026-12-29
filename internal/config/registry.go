@@ -328,6 +328,8 @@ var (
 	workflowWakeValues = []string{WorkflowWakeOn, WorkflowWakeOff}
 	// sub-agents-context's two words, likewise; the default comes first, as sub-agents-choice's does.
 	subAgentsContextValues = []string{SubAgentsContextOff, SubAgentsContextOn}
+	// stable-system-message's three words, the default first.
+	stableSystemValues = []string{string(domain.StableSystemAuto), string(domain.StableSystemOn), string(domain.StableSystemOff)}
 )
 
 // KeyRegistry is the table: one row per leaf key of fileConfig, plus one row per structured
@@ -765,12 +767,15 @@ var KeyRegistry = bindRows([]Key{
 			func(fc fileConfig) *bool { return fc.ContextFillNotice }),
 	},
 	{
-		Path: "stable-system-message", Kind: KindBool, Default: "false",
-		Editable: true,
+		Path: "stable-system-message", Kind: KindEnum, Default: string(domain.DefaultStableSystemMode),
+		EnumValues: stableSystemValues,
+		Editable:   true,
+		Validate:   validateStableSystemMessage,
 		Desc: "Keep the system message byte-identical within a session, so a server can cache " +
-			"it. Not a Floor guard: off until bench evidence turns it on.",
-		field: boolField(func(o *Options) *bool { return &o.StableSystemMessage },
-			func(fc fileConfig) *bool { return fc.StableSystemMessage }),
+			"it. auto = only on a local server. Not a Floor guard: --bypass turns it off.",
+		field: checkedField(domain.ParseStableSystemMode, domain.StableSystemMode.Text,
+			func(o *Options) *domain.StableSystemMode { return &o.StableSystemMessage },
+			func(fc fileConfig) *string { return (*string)(fc.StableSystemMessage) }),
 	},
 	{
 		Path: "git-tools-need-repo", Kind: KindBool, Default: "false",
@@ -2214,6 +2219,12 @@ func validateCursorShapeName(value string) error {
 // parse answers it with the same `fixed` the row's default declares.
 func validateSubAgentsChoice(value string) error {
 	_, err := ParseSubAgentsChoice(value)
+	return err
+}
+
+// validateStableSystemMessage refuses a value outside `auto`, true and false.
+func validateStableSystemMessage(value string) error {
+	_, err := domain.ParseStableSystemMode(value)
 	return err
 }
 

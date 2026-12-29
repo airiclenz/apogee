@@ -1384,8 +1384,8 @@ func TestGenerationShipOffKeyAccessorsResolveBypass(t *testing.T) {
 	}{
 		{
 			name: "stable-system-message",
-			set:  func(g *Generation) { g.StableSystemMessage = true },
-			read: Generation.StableSystemMessageOn,
+			set:  func(g *Generation) { g.StableSystemMessage = StableSystemOn },
+			read: func(g Generation) bool { return g.StableSystemMessageOn(false) },
 		},
 		{
 			name: "git-tools-need-repo",

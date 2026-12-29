@@ -43,6 +43,8 @@
 //     ModelInfo and EffortSupport it reports, and the discovery and transport errors.
 //   - localdial.go — the shared provider transport whose dialer falls back to mDNS for a
 //     `.local` host the system resolver cannot find.
+//   - localendpoint.go — IsLocalEndpoint: whether an endpoint's address is this machine's or
+//     its own network's, judged without a lookup.
 //   - mergepatch.go — the RFC 7396 JSON Merge Patch a server entry's request-extra is decoded
 //     into once and applied to every encoded body (ADR 0085).
 //   - wire.go — the provider-local seam types: Message, Image, ToolCall, Request, Sampling,

@@ -230,7 +230,8 @@ func projectConfig(
 		// key, default off. Not a Floor guard, so it is carried as is — no negation — beside
 		// Bypass, which switches it off with the rest of the advise class.
 		ContextFillNotice: opts.ContextFillNotice,
-		// The five ship-off keys, carried as is like the notice: each default off, and taken away
+		// The five ship-off keys, carried as is like the notice: each default off (the first `auto`,
+		// which the engine judges by the server's address), and taken away
 		// by Bypass at the engine's per-key Generation accessor rather than here.
 		StableSystemMessage:    opts.StableSystemMessage,
 		GitToolsNeedRepo:       opts.GitToolsNeedRepo,

@@ -16,6 +16,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -58,18 +59,20 @@ const (
 	taskListFoldedConfig = "ui:\n  task-list-open: false\n"
 	// taskListStableConfig turns `stable-system-message` on, taking the list out of the system message.
 	taskListStableConfig = "stable-system-message: true\n"
+	// taskListFoldedInConfig turns it off: these runs' server is on loopback, where the default is on.
+	taskListFoldedInConfig = "stable-system-message: false\n"
 	// taskListTailFence is the header of the engine note the list rides the tail in under
 	// `stable-system-message` once no tool result shows it (topic `task list`).
 	taskListTailFence = domain.EngineNoteFencePrefix + "task list]"
 )
 
 // TestE2ETaskListReachesTheWireAndSurvivesAResume drives one session that writes a three-task list,
-// checks the block on the request that follows the call, quits, resumes the same session with
+// with `stable-system-message` off, checks the block on the request that follows the call, quits, resumes the same session with
 // `--continue`, and checks the block again on the request the resumed session's first prompt makes.
 func TestE2ETaskListReachesTheWireAndSurvivesAResume(t *testing.T) {
 	t.Parallel()
 
-	written, resumed := taskListSessionRequests(t, taskListStandingPrompt)
+	_, written, resumed := taskListSessionRequests(t, taskListStandingPrompt+taskListFoldedInConfig)
 	assertCarriesTheTaskList(t, written, "the request following the task_list result")
 	assertCarriesTheTaskList(t, resumed, "the resumed session's request")
 }
@@ -81,7 +84,30 @@ func TestE2ETaskListReachesTheWireAndSurvivesAResume(t *testing.T) {
 func TestE2ETaskListStaysInItsResultUnderStableSystem(t *testing.T) {
 	t.Parallel()
 
-	written, resumed := taskListSessionRequests(t, taskListStandingPrompt+taskListStableConfig)
+	assertListStaysInItsResult(t, taskListStandingPrompt+taskListStableConfig)
+}
+
+// TestE2ETaskListStaysInItsResultByDefaultOnALocalServer is the same claim over a config that names
+// no `stable-system-message`: the scripted server is on loopback, so the `auto` default is on.
+func TestE2ETaskListStaysInItsResultByDefaultOnALocalServer(t *testing.T) {
+	t.Parallel()
+
+	assertListStaysInItsResult(t, taskListStandingPrompt)
+}
+
+// assertListStaysInItsResult drives the session and its resume under config and fails t unless both
+// requests show the list in the task_list call's own result alone, and the request after the call
+// opens with every message of the one that drew it, byte for byte, the system message included — what
+// a server's prefix cache needs to reuse all of it.
+func assertListStaysInItsResult(t *testing.T, config string) {
+	t.Helper()
+
+	asked, written, resumed := taskListSessionRequests(t, config)
+	if len(written.Messages) <= len(asked.Messages) ||
+		!reflect.DeepEqual(written.Messages[:len(asked.Messages)], asked.Messages) {
+		t.Errorf("the request after the task_list call does not extend the one before it:\nbefore %+v\nafter  %+v",
+			asked.Messages, written.Messages)
+	}
 	for _, req := range []stubllm.Request{written, resumed} {
 		if system := seatSystemText(req); strings.Contains(system, apogee.TaskListFence) {
 			t.Errorf("request %d carries the task list in its system content with the key on:\n%s", req.N, system)
@@ -100,9 +126,9 @@ func TestE2ETaskListStaysInItsResultUnderStableSystem(t *testing.T) {
 }
 
 // taskListSessionRequests drives one session configured with extraConfig that writes a three-task
-// list, quits, resumes it with `--continue` and asks it something, and returns the request that
-// followed the task_list result and the resumed session's request.
-func taskListSessionRequests(t *testing.T, extraConfig string) (written, resumed stubllm.Request) {
+// list, quits, resumes it with `--continue` and asks it something, and returns the request the
+// task_list call answered, the one that followed its result and the resumed session's request.
+func taskListSessionRequests(t *testing.T, extraConfig string) (asked, written, resumed stubllm.Request) {
 	t.Helper()
 
 	stub := stubllm.New(t, loadScript(t, "tasklist"))
@@ -117,6 +143,15 @@ func taskListSessionRequests(t *testing.T, extraConfig string) (written, resumed
 	drv.WaitText(taskListWrapUp)
 	awaitRecorded(t, drv, sess.Home(), taskListWrapUp)
 
+	// The prompt's own request, told from the title call, which quotes the prompt inside its message.
+	for _, req := range stub.Requests() {
+		if len(req.Messages) > 0 && req.Messages[len(req.Messages)-1].Content == taskListPrompt {
+			asked = req
+		}
+	}
+	if asked.N == 0 {
+		t.Fatal("no request ends in the prompt itself")
+	}
 	written = taskListRequestAfterAResult(t, stub.Requests())
 
 	// The resume. The session record is written on the way out, so the run has to END before it can
@@ -139,7 +174,7 @@ func taskListSessionRequests(t *testing.T, extraConfig string) (written, resumed
 	if err := sess.Quit(); err != nil {
 		t.Fatalf("the resumed run returned %v; want a clean quit", err)
 	}
-	return written, resumed
+	return asked, written, resumed
 }
 
 // assertCarriesTheTaskList fails t unless req's system content holds the block's fence and the

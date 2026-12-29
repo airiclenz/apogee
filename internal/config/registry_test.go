@@ -693,8 +693,9 @@ func TestContextFillNoticeRowIsABoolDefaultingOff(t *testing.T) {
 	}
 }
 
-// The five ship-off keys' rows are editable bools that default OFF and say they are not Floor
-// guards, the context-fill notice row's terms; each reads back what this session resolved.
+// Four of the five ship-off keys' rows are editable bools that default OFF and say they are not
+// Floor guards, the context-fill notice row's terms; each reads back what this session resolved. The
+// fifth has a row of its own shape (TestStableSystemMessageRowDefaultsToAuto).
 func TestRegistryShipOffKeyRowsAreBoolsDefaultingOff(t *testing.T) {
 	t.Parallel()
 
@@ -702,7 +703,6 @@ func TestRegistryShipOffKeyRowsAreBoolsDefaultingOff(t *testing.T) {
 		key string
 		on  Options
 	}{
-		{key: "stable-system-message", on: Options{StableSystemMessage: true}},
 		{key: "git-tools-need-repo", on: Options{GitToolsNeedRepo: true}},
 		{key: "empty-retry-ladder", on: Options{EmptyRetryLadder: true}},
 		{key: "first-write-nudge", on: Options{FirstWriteNudge: true}},
@@ -726,6 +726,31 @@ func TestRegistryShipOffKeyRowsAreBoolsDefaultingOff(t *testing.T) {
 		}
 		if got := row.Read(Options{}); got != "false" {
 			t.Errorf("%s: read of an unconfigured session = %q, want \"false\"", r.key, got)
+		}
+	}
+}
+
+// `stable-system-message` is the ship-off key whose bench is in, for local servers: an editable enum
+// that defaults to `auto`. A session that resolved nothing (the engine's zero value) reads as the off
+// it runs, never as the declared default.
+func TestStableSystemMessageRowDefaultsToAuto(t *testing.T) {
+	t.Parallel()
+
+	row := mustKey("stable-system-message")
+	if row.Kind != KindEnum || row.Default != "auto" || !row.Editable {
+		t.Errorf("kind %q default %q editable %v, want an editable enum defaulting to \"auto\"", row.Kind, row.Default, row.Editable)
+	}
+	if want := []string{"auto", "true", "false"}; !slices.Equal(row.EnumValues, want) {
+		t.Errorf("values = %v, want %v", row.EnumValues, want)
+	}
+	if !strings.Contains(row.Desc, "Not a Floor guard") {
+		t.Errorf("desc = %q, want it to say the key is not a Floor guard", row.Desc)
+	}
+	for mode, want := range map[domain.StableSystemMode]string{
+		"": "false", domain.StableSystemAuto: "auto", domain.StableSystemOn: "true", domain.StableSystemOff: "false",
+	} {
+		if got := row.Read(Options{StableSystemMessage: mode}); got != want {
+			t.Errorf("read of mode %q = %q, want %q", mode, got, want)
 		}
 	}
 }

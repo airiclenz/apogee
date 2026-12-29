@@ -327,6 +327,12 @@ func renderSettingValue(k Key, value string) (string, string, error) {
 		if !slices.Contains(k.EnumValues, v) {
 			return "", "", fmt.Errorf("%s is one of %s, not %q", k.Path, strings.Join(k.EnumValues, ", "), value)
 		}
+		// A vocabulary that holds the two booleans (`stable-system-message`) writes them bare, as the
+		// file spells every other boolean: quoted, a build that reads the key as a bool would refuse
+		// the whole file.
+		if v == strconv.FormatBool(true) || v == strconv.FormatBool(false) {
+			return v, v, nil
+		}
 		text, err := renderScalar(v)
 		return text, v, err
 	case KindString, KindServer, KindScheme:

@@ -196,7 +196,7 @@
 // tasklistblock.go is the last engine-owned block on that message: the model's own checklist
 // (internal/tasklist), the one part of the standing content that changes within a session —
 // left in its tool result, or carried on the request's tail once that is gone, under
-// `stable-system-message`.
+// `stable-system-message` (stableSystem, which `auto` answers per server from the endpoint).
 //
 // And doc.go this map.
 package agent

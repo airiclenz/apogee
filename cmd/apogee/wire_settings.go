@@ -853,10 +853,10 @@ func (s *liveSettings) setContextFillNotice(on bool) apogee.Generation {
 // setReasoningOffAfterStall move one ship-off key on the overlay and hand back the WHOLE Generation the engine seam must be re-seeded with —
 // setContextFillNotice's shape, for its reason: each key is one field of the generation the single
 // seam takes, spelled positively on both sides.
-func (s *liveSettings) setStableSystemMessage(on bool) apogee.Generation {
+func (s *liveSettings) setStableSystemMessage(mode domain.StableSystemMode) apogee.Generation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.now.StableSystemMessage = on
+	s.now.StableSystemMessage = mode
 	return generationOf(s.now)
 }
 
@@ -1409,7 +1409,8 @@ var settingsTable = slices.Concat([]settingsEntry{
 		apply: applyContextFillNotice,
 	},
 	// The five ship-off keys: the notice row's shape, each one field of the generation the single
-	// seam takes, positive on both sides, off until a bench arm turns it on.
+	// seam takes, positive on both sides, off until a bench arm turns it on. The first is the one
+	// that has: it takes `auto` besides, and the engine resolves that per server.
 	{
 		key:   "stable-system-message",
 		apply: applyStableSystemMessage,

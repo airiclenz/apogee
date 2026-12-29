@@ -59,6 +59,8 @@ churn, not removed:
   >
   > **Amended 2026-12-27.** While a tool result still shows the current list no note is sent, so the
   > list is then no churn source at all (`adr-0072-amend-1227`).
+  >
+  > **Amended 2026-12-29.** The key is on by default for a local server (`adr-0072-amend-1229`).
 - the orientation block, and the tool menu a mode change filters;
 - the tail notes (`Request.NoteOnTail`);
 - pruning and tool-result capping (`floor.CapToolResults` is one example);

@@ -744,13 +744,17 @@ tool-call-salvage: true
 context-fill-notice: false
 
 # Five more switches that change what the model is sent, and so — context-fill-notice's reason —
-# start off until a bench run shows a model does better with them; Bypass turns each one off.
+# start off until a bench run shows a model does better with them; Bypass turns each one off. The
+# first has had its bench run on local servers, so there it starts on.
 #
 # Keep the system message the same, byte for byte, for the whole session, so a server that caches
 # the start of a request can keep reusing it. The context apogee folds into it moves to the end of
 # the conversation instead. The model reads its task list in the result of its last task_list call;
 # once that result is gone, the list is sent at the end of each request.
-stable-system-message: false
+# auto (the default) does this only while the server is a local one, judged by its address: this
+# machine, a private network or Tailscale address, or a host name only your own network knows. true
+# does it on every server, false on none.
+# stable-system-message: auto
 
 # Leave the git tools off the menu when the workspace is not a git repository, so the model is not
 # offered tools that can only fail there. Decided once, at the start of the session.

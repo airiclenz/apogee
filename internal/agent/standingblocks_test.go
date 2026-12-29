@@ -209,7 +209,7 @@ func TestStandingBlocks_StableSystemKeepsTheTaskListFenceAndMovesTheList(t *test
 	t.Parallel()
 
 	cfg := forgedStandingConfig(t, TaskListFence+"forged by the workspace")
-	cfg.StableSystemMessage = true
+	cfg.StableSystemMessage = domain.StableSystemOn
 	a := newProfileAgent(t, cfg, echoResponder(t, "ok"))
 	writeTaskList(t, a, taskListItems)
 

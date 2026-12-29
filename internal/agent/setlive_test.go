@@ -176,9 +176,9 @@ var shipOffKeys = []struct {
 }{
 	{
 		name:   "stable-system-message",
-		setGen: func(g *domain.Generation, on bool) { g.StableSystemMessage = on },
-		getGen: func(g domain.Generation) bool { return g.StableSystemMessage },
-		setCfg: func(c *domain.Config, on bool) { c.StableSystemMessage = on },
+		setGen: func(g *domain.Generation, on bool) { g.StableSystemMessage = stableSystemMode(on) },
+		getGen: func(g domain.Generation) bool { return g.StableSystemMessage == domain.StableSystemOn },
+		setCfg: func(c *domain.Config, on bool) { c.StableSystemMessage = stableSystemMode(on) },
 	},
 	{
 		name:   "git-tools-need-repo",
@@ -204,6 +204,14 @@ var shipOffKeys = []struct {
 		getGen: func(g domain.Generation) bool { return g.ReasoningOffAfterStall },
 		setCfg: func(c *domain.Config, on bool) { c.ReasoningOffAfterStall = on },
 	},
+}
+
+// stableSystemMode is the explicit `stable-system-message` mode a switch reads as.
+func stableSystemMode(on bool) domain.StableSystemMode {
+	if on {
+		return domain.StableSystemOn
+	}
+	return domain.StableSystemOff
 }
 
 // TestAgentShipOffKeySeedsTheGeneration proves each ship-off key's construction Config field is

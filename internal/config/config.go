@@ -975,6 +975,28 @@ func tokenCountRefusal(node *yaml.Node) error {
 		written, node.Line)
 }
 
+// stableSystemText is `stable-system-message:` as the decoder is allowed to read it: `auto`, or a
+// boolean in any spelling a plain bool key takes. The key was a plain bool until it learned `auto`,
+// so a file saying `on` or `True` has to keep loading; both normalise here to the canonical text the
+// row's enum knows.
+type stableSystemText string
+
+// UnmarshalYAML reads `auto` in any casing and leaves every other scalar to yaml.v3's own bool
+// decode, whose vocabulary it therefore cannot drift from. An absent key or an explicit `null` never
+// reaches here, so the field stays nil and the default answers.
+func (s *stableSystemText) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode && strings.EqualFold(strings.TrimSpace(node.Value), string(domain.StableSystemAuto)) {
+		*s = stableSystemText(domain.StableSystemAuto)
+		return nil
+	}
+	var on bool
+	if err := node.Decode(&on); err != nil {
+		return fmt.Errorf("stable-system-message: %q (line %d) is not auto, true or false", node.Value, node.Line)
+	}
+	*s = stableSystemText(strconv.FormatBool(on))
+	return nil
+}
+
 // WholeCount is a count-valued key as the decoder is allowed to read it: a whole number, or a load
 // error. It is TokenCount's guard carried to the other count keys (`delegate-max-steps`,
 // `re-stream-budget`, `sessions.max-count`, …), for TokenCount's reason: yaml.v3 decodes
@@ -1176,15 +1198,16 @@ type fileConfig struct {
 	// advise class.
 	ContextFillNotice *bool `yaml:"context-fill-notice"`
 	// StableSystemMessage, GitToolsNeedRepo, EmptyRetryLadder, FirstWriteNudge and
-	// ReasoningOffAfterStall gate the five ship-off keys: model-facing behaviour above the Floor, so — context-fill-notice's shape
-	// — absent ⇒ OFF, and only an explicit `true` switches one on. File-only (no flag/env),
+	// ReasoningOffAfterStall gate the five ship-off keys: model-facing behaviour above the Floor, so
+	// — context-fill-notice's shape — absent ⇒ OFF, and only an explicit `true` switches one on. The
+	// first is the exception: absent ⇒ `auto`, on for a local server only. File-only (no flag/env),
 	// pointers for auto-compact's reason, and taken away by Bypass at the engine's per-key
 	// accessor.
-	StableSystemMessage    *bool `yaml:"stable-system-message"`
-	GitToolsNeedRepo       *bool `yaml:"git-tools-need-repo"`
-	EmptyRetryLadder       *bool `yaml:"empty-retry-ladder"`
-	FirstWriteNudge        *bool `yaml:"first-write-nudge"`
-	ReasoningOffAfterStall *bool `yaml:"reasoning-off-after-stall"`
+	StableSystemMessage    *stableSystemText `yaml:"stable-system-message"`
+	GitToolsNeedRepo       *bool             `yaml:"git-tools-need-repo"`
+	EmptyRetryLadder       *bool             `yaml:"empty-retry-ladder"`
+	FirstWriteNudge        *bool             `yaml:"first-write-nudge"`
+	ReasoningOffAfterStall *bool             `yaml:"reasoning-off-after-stall"`
 	// DelegateMaxSteps bounds a CHILD agent's one Exchange, in Turns: the engine ends the
 	// delegation when it reaches this many Turns and hands the parent what the child has.
 	// File-only (no flag/env), like auto-compact above it, and a POINTER for auto-compact's

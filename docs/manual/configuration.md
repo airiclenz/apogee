@@ -223,7 +223,7 @@ reopened session is not told it was at 90 percent an hour ago.
 
 ```yaml
 # ~/.apogee/config.yaml
-stable-system-message: false  # keep the system message byte-identical for the whole session
+stable-system-message: auto   # keep the system message byte-identical (auto: on a local server)
 git-tools-need-repo: false    # leave the git tools off the menu outside a git repository
 empty-retry-ladder: false     # the 2nd and 3rd empty-reply retries ask for the next step
 first-write-nudge: false      # until the first file write, ask for a small first file
@@ -232,7 +232,8 @@ reasoning-off-after-stall: false  # after a reply of (nearly) all reasoning, swi
 
 Five more switches change what the model is sent, and so, for the
 [context-fill notice](#context-fill-notice)'s reason, each ships **off** until a bench run shows a
-model does better with it on. None of them is a Floor guard, and `--bypass` turns each one off. Each
+model does better with it on. `stable-system-message` has had that run on local servers, so there it
+is **on** by default. None of them is a Floor guard, and `--bypass` turns each one off. Each
 is file-only (no flag, no environment variable) and has its own `/settings` row.
 
 - **`stable-system-message`** — with this on, the context apogee would otherwise fold into the
@@ -242,6 +243,21 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   task list in the result of its last `task_list` call; once that result has left the conversation,
   or when it is long enough for `tool-result-cap` to shorten, apogee sends the list at the end of each request, even when no system message goes out at all
   ([the task list](#the-task-list)).
+
+  The key takes `auto`, `true` or `false`. `auto`, the default, turns it on only while the server in
+  use is a **local** one, because the bench runs that showed a gain were on local servers. `true`
+  turns it on for every server and `false` for none; either one wins over the address. apogee judges
+  "local" by the address in the server's `endpoint:`, without looking the name up:
+  - this machine (`localhost`, `127.0.0.1`), a private or link-local address (`192.168.…`, `10.…`,
+    `172.16.…` to `172.31.…`), or a Tailscale address (`100.64.0.0/10`);
+  - a host name without a dot (`http://gpu-box:8080`), or one ending in `.local`, `.lan`,
+    `.home.arpa`, `.internal`, `.localhost` or `.ts.net`.
+
+  The answer follows the server: it changes with `/server` and with a fallback, and a sub-agent on
+  another server gets that server's answer. A proxy on your own machine that forwards to a hosted
+  model counts as local, so set `false` if you don't want it there. A config file first written by
+  v0.40.0 to v0.42.1 contains the line `stable-system-message: false`, which counts as your own
+  setting: delete the line or set `auto` to get the new default.
 - **`git-tools-need-repo`** — with this on, the git tools are left off the menu when the workspace
   is not a git repository, so the model is not offered tools that can only fail there. apogee checks
   once, when the session starts.
@@ -3595,8 +3611,8 @@ re-rendered as a third block of apogee's own — after the orientation and deleg
 still ahead of any workspace context files — so the checklist is in front of the model on
 every request, however long the run gets. A model that never calls the tool sends nothing
 extra, and here too the block is engine-written, not part of your prompt. With
-[`stable-system-message`](#the-ship-off-keys) on, the list is not a block of the system
-message: the model reads it in its last `task_list` result, and apogee sends it at the end of
+[`stable-system-message`](#the-ship-off-keys) on, as it is by default on a local server, the
+list is not a block of the system message: the model reads it in its last `task_list` result, and apogee sends it at the end of
 each request once that result is gone.
 
 ```yaml
@@ -4370,7 +4386,8 @@ summarises older turns and drops the messages behind them, so the eight-step pla
 its third reply comes back as a sentence. The **task list** is the answer — a checklist the *model*
 keeps for itself, which apogee holds for the session and re-renders into that first system message
 on every request, where nothing the reducers do can reach it. With
-[`stable-system-message`](#the-ship-off-keys) on, the list stays out of the system message. The
+[`stable-system-message`](#the-ship-off-keys) on, as it is by default on a local server, the list
+stays out of the system message. The
 result of the last `task_list` call shows it, and apogee adds nothing while the conversation still
 holds that result. Once pruning or compaction has removed it, or when the list is so long for a
 small context window that `tool-result-cap` could shorten the result, apogee sends the list at the end of
@@ -4400,8 +4417,8 @@ model is deciding what it will do.
 
 The tool ships **on** for every model and has no setting of its own; it is turned off like any
 other tool, with `tools.disabled: [task_list]` globally or on one model's `model-profiles:` roster.
-The one cost worth knowing about: because the block changes whenever the list changes, a
-`task_list` call invalidates your server's prefix cache from that point in the prompt onward. That
+The one cost worth knowing about applies with `stable-system-message` off, the default on a hosted
+server: because the block changes whenever the list changes, a `task_list` call invalidates your server's prefix cache from that point in the prompt onward. That
 is a re-encode the model chose to spend, and a run that never touches the list never pays it. With
 `stable-system-message` on, a `task_list` call only adds its own result to the conversation, so the
 server can keep reusing everything before it. After pruning or compaction has removed that result,

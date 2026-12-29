@@ -1051,6 +1051,18 @@ type Reaction = domain.Reaction
 // silently drops the lane it was not about.
 type Generation = domain.Generation
 
+// StableSystemMode is the `stable-system-message` key as Config and Generation carry it: whether
+// the per-request context moves off the system message, so it stays byte-identical within a session.
+// The zero value is off; StableSystemAuto is on while the bound server's address is a local one.
+type StableSystemMode = domain.StableSystemMode
+
+// The StableSystemMode values.
+const (
+	StableSystemAuto = domain.StableSystemAuto
+	StableSystemOn   = domain.StableSystemOn
+	StableSystemOff  = domain.StableSystemOff
+)
+
 // ObserveRunner is the observe Runner's door — the four methods of a ReactionRunner the Agent
 // drives (Config.ObserveRunner): Replace when a Generation's observe list moves, the enqueue-only
 // SessionStarted at every top-level Session boundary, SessionStartedFor, its narrowing to the

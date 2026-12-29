@@ -177,11 +177,12 @@ type Config struct {
 
 	// StableSystemMessage, GitToolsNeedRepo, EmptyRetryLadder, FirstWriteNudge and
 	// ReasoningOffAfterStall are the construction seeds of the live Generation's members of the same
-	// names: five model-facing
-	// switches that ship OFF until a bench arm turns them on, each taken away by Bypass through its
-	// Generation accessor (Generation.StableSystemMessageOn and its siblings). A child inherits the
+	// names: five model-facing switches that are off at their zero value and ship OFF until a bench
+	// arm turns them on, each taken away by Bypass through its Generation accessor
+	// (Generation.StableSystemMessageOn and its siblings). StableSystemMessage has passed its bench on
+	// local servers, so apogee's own config resolves it to StableSystemAuto. A child inherits the
 	// parent's LIVE values at spawn, as it does ContextFillNotice.
-	StableSystemMessage    bool
+	StableSystemMessage    StableSystemMode
 	GitToolsNeedRepo       bool
 	EmptyRetryLadder       bool
 	FirstWriteNudge        bool

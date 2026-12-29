@@ -410,7 +410,7 @@ func TestRetryView_StableSystemEmptySupersededToolContinuationKeepsToolResult(t 
 	var views []domain.ConversationView
 	const body = "package a\nfunc F() {}"
 	cfg := emptyRecoveryWithCapture(t, sink, &views, fakeTool{name: "read_file", readOnly: true, result: body})
-	cfg.StableSystemMessage = true
+	cfg.StableSystemMessage = domain.StableSystemOn
 	responder := scriptedResponder(t,
 		toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
 		emptyScript(),
@@ -466,7 +466,7 @@ var stableStates = []stableState{
 // SetReactions after construction when st asks.
 func newStableAgent(t *testing.T, cfg domain.Config, responder *scriptedUpstream, st stableState) *Agent {
 	t.Helper()
-	cfg.StableSystemMessage = st.key
+	cfg.StableSystemMessage = stableSystemMode(st.key)
 	a, err := newAgent(cfg, responder)
 	if err != nil {
 		t.Fatalf("newAgent: %v", err)
@@ -575,7 +575,7 @@ func TestStableSystem_DeferredCorrectionStaysAheadOfTheWrapUpDirective(t *testin
 	sink := &recordingSink{}
 	cfg := subAgentConfig(sink, domain.ModeAskBefore, fakeTool{name: "read_thing", readOnly: true, result: "package main"})
 	cfg.SystemPrompt = "You are a test agent."
-	cfg.StableSystemMessage = true
+	cfg.StableSystemMessage = domain.StableSystemOn
 	a, err := newAgent(cfg, echoResponder(t, "done"))
 	if err != nil {
 		t.Fatalf("newAgent: %v", err)
