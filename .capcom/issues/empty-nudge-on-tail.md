@@ -1,0 +1,55 @@
+---
+title: "With stable-system-message on, runs give up after an empty reply: the retry nudge sits at the end of the tool result"
+status: open
+type: bug
+priority: 1
+created: 2026-12-30T12:10:47Z
+---
+
+With `stable-system-message` on, a run on Qwen4-35B-A3B often gives up after an empty reply (a reply of reasoning only: no text, no tool call), where the same run with the key off recovers. The key is on by default for local servers since `8d6d23a40`, which is not in a release yet.
+
+## Evidence
+
+apogee-sim measured the key hosted, on `qwen/qwen4-35b-a3b` at `darkbloom/int4`, task `workflow-dsl-engine`, 45 minutes, apogee `94d414fba`, against stock with the key off (Note `run-20261229-122253` there). It failed the rule registered for it:
+
+| | Key on | Key off |
+|---|---|---|
+| Runs | 66 | 60 |
+| Mean score | 0.320 | 0.684 |
+| Ended on empty replies | 40 | 6 |
+| Changed no file | 37 | 8 |
+
+The difference is -0.364 (permutation test over runs, p = 0.00001; one-sided 95% lower bound -0.471, the bar was -0.20). An independent check derived the figures again and rescored the runs that changed files.
+
+## Likely cause
+
+After an empty reply the empty-response recovery sends the request again with a nudge. `injectCorrection` (`internal/agent/loop.go`) places it:
+
+- **Key off:** the nudge goes into the system message (`Request.InjectContext`).
+- **Key on:** it goes to the end of the last tool result, as an engine note (`Request.InjectContextOnTail`).
+
+On the first such retry of each run, before any `task_list` call, the reply was empty again in **46 of 60 runs with the key and 15 of 47 without** (Fisher p = 0.000005). The task list is not the cause: 38 of the 40 runs that ended on empty replies with the key never called `task_list`.
+
+This was found after the run and is not proven: no build has changed the nudge alone.
+
+The key's gain does not need this placement. After a `task_list` call a median 0.885 of the previous prompt was still cached with the key, 0.087 without. On that first retry the cached share was about the same in both arms (median 0.22 and 0.21).
+
+## Wanted
+
+1. The nudge after an empty reply goes into the system message with the key on too, as it does with the key off. The task list stays where the key puts it. The cost is one re-read of the prompt per such retry, which stock has today.
+2. Decide the same for the other text `injectCorrection` places under the key: other retry corrections and deferred corrections. They were not measured apart.
+3. **The local check, before the next release.** The key passed locally on Qwen4-35B-A3B (`run-20261228-203511` in apogee-sim), but on five tasks where runs recover from empty replies, not on `workflow-dsl-engine`. On Muse Glimmer 1.5 that task does not provoke them. So the same harm is possible for local users. To test it: `workflow-dsl-engine` on local Qwen4-35B-A3B, stock (key on) against `apogee-stable-system-message-off`. If the fix is built first, measure the fixed build.
+
+Until the check is done, a release would turn on by default a key that did clear harm in the largest run so far on a task that provokes empty replies. The alternative is to ship with the default off.
+
+## Acceptance
+
+- Tests show that with the key on the empty-reply nudge is in the system message of the retried request, that the next ordinary request has the unchanged system message again, and that the task list's placement is as before.
+- What the other corrections do under the key is decided and written down, in an amendment to ADR 0072.
+- The local check has run with a rule registered beforehand, and its result decides the default for local servers before the next release.
+- The key stays off by default for hosted servers unless a hosted run with the fix passes.
+
+## Links
+
+- Notes `adr-0072-amend-1229` (the default) and `adr-0072-amend-1212` (the key); issue `system-message-cache-break` (closed).
+- In apogee-sim: Notes `run-20261229-122253` and `arm-stable-system-message`, issue `stable-message-hosted`.
