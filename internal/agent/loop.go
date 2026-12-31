@@ -919,8 +919,8 @@ func (a *Agent) yieldsLoadingWait() bool {
 // under review, NOT this superseded appendage — the sim ran its retry-cycle detectors against the
 // unmutated request (item 10).
 //
-// The correction is placed by correctRetry, which keeps it out of the system message after a
-// textless superseded reply, and under `stable-system-message`. A task list the request carries on its
+// The correction is placed by correctRetry: into the system message after an empty reply on a
+// tool-result tail, and never there after a reply with tool calls and no text. A task list the request carries on its
 // tail then follows the retry exchange (carryTaskListOnRetry), so a retry that appended a superseded
 // reply still carries it last.
 func (a *Agent) applyRetry(turn int, req *domain.Request, resp *domain.Response, inject string) {
@@ -934,8 +934,16 @@ func (a *Agent) applyRetry(turn int, req *domain.Request, resp *domain.Response,
 }
 
 // correctRetry places a retry's correction once the superseded reply's text, if any, rides req. A
-// reply with text, or with neither text nor a tool call, takes injectCorrection's placement. A reply
-// with tool calls and no text left no assistant message behind, so the correction goes at the
+// reply with text takes injectCorrection's placement.
+//
+// An empty reply — neither text nor a tool call — on a tool-result tail has its correction folded into
+// the system message (Request.InjectContext), under `stable-system-message` too. In the hosted bench
+// where that key put this nudge on the tool result, the first retry came back empty far more often
+// than with the key off (ADR 0072, adr-0072-amend-1230). The change rides the retried request alone:
+// the next request is built afresh with the session's system message. On any other tail an empty
+// reply's correction takes injectCorrection's placement.
+//
+// A reply with tool calls and no text left no assistant message behind, so the correction goes at the
 // request's end as the tail stands (Request.InjectContextOnTail), whatever `stable-system-message`
 // says and under Bypass too: on a tool-result tail it rides that result as an engine note, ahead of
 // the wrap-up directive, so the system message and the prompt-cache prefix stay as they were;
@@ -950,7 +958,14 @@ func (a *Agent) correctRetry(req *domain.Request, resp *domain.Response, inject 
 		req.InjectContextOnTail(inject, wrapUpNoteTopic)
 		return
 	}
-	injectCorrection(req, inject, a.stableSystem())
+	stable := a.stableSystem() && !(resp.Text() == "" && endsInToolResult(req))
+	injectCorrection(req, inject, stable)
+}
+
+// endsInToolResult reports whether req's last message is a tool result.
+func endsInToolResult(req *domain.Request) bool {
+	msgs := req.State().Messages
+	return len(msgs) > 0 && msgs[len(msgs)-1].Role == domain.RoleTool
 }
 
 // carryTaskListOnRetry moves the task list the request carries on its tail under
@@ -966,12 +981,12 @@ func (a *Agent) carryTaskListOnRetry(req *domain.Request) {
 	}
 }
 
-// injectCorrection places one request-scoped correction — a retry's correction (bar one whose
-// superseded reply had tool calls and no text, which correctRetry places on the tail as it stands),
-// a recovery nudge, a deferred correction — role-safely on req. With stable (the live `stable-system-message`
-// accessor: the key, and Bypass off) a tool-result tail takes it as an engine note on that result
+// injectCorrection places one request-scoped correction — a deferred correction, or a retry's
+// correction (bar one whose superseded reply had tool calls and no text, which correctRetry places on
+// the tail as it stands) — role-safely on req. With stable (the live `stable-system-message`
+// accessor: the key, and Bypass off; correctRetry clears it for an empty reply on a tool-result tail) a tool-result tail takes it as an engine note on that result
 // (Request.InjectContextOnTail), fenced ahead of the wrap-up directive, which stays last, so the
-// system message stays byte-identical across the session's requests; without it a tool-result tail
+// system message stays as it was; without it a tool-result tail
 // folds it into the system message (Request.InjectContext). A user or assistant tail places it the
 // same way either way.
 func injectCorrection(req *domain.Request, inject string, stable bool) {

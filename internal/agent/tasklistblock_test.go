@@ -169,8 +169,8 @@ const taskListTaskArgs = `{"tasks":[{"text":"read the failing test","done":true}
 
 // With `stable-system-message` on, a session that writes its list, makes a second tool call, gets an
 // empty reply and has a deferred correction queued sends one system text byte for byte on every
-// request. The list reaches the model in the task_list result, which every later request carries, so
-// no request carries the note and the newest tool result holds the corrections alone. Key off, or
+// request but the empty reply's retry, which adds the nudge to it. The list reaches the model in the task_list result, which every later request carries, so
+// no request carries the note and the newest tool result holds the deferred correction alone. Key off, or
 // Bypass switched on after construction, the list is in the system message and no request carries the
 // note.
 func TestStableSystem_TaskListStaysInItsResultAndTheSystemTextHolds(t *testing.T) {
@@ -211,8 +211,12 @@ func TestStableSystem_TaskListStaysInItsResultAndTheSystemTextHolds(t *testing.T
 			}
 			system := wireSystemText(reqs[0].Messages)
 			for i, req := range reqs {
-				if got := wireSystemText(req.Messages); got != system {
-					t.Errorf("request %d system text = %q, want the first request's %q", i, got, system)
+				want := system
+				if i == 3 {
+					want += "\n\n" + wave1Nudge
+				}
+				if got := wireSystemText(req.Messages); got != want {
+					t.Errorf("request %d system text = %q, want %q", i, got, want)
 				}
 			}
 			if strings.Contains(system, TaskListFence) {
@@ -221,11 +225,11 @@ func TestStableSystem_TaskListStaysInItsResultAndTheSystemTextHolds(t *testing.T
 			correction := domain.RenderEngineNote(domain.CorrectionNoteTopic, deferText)
 			for i, want := range map[int]string{
 				2: "contents" + correction,
-				3: "contents" + correction + domain.RenderEngineNote(domain.CorrectionNoteTopic, wave1Nudge),
+				3: "contents" + correction,
 			} {
 				msgs := reqs[i].Messages
 				if tail := msgs[len(msgs)-1]; tail.ToolCallID != "c1" || tail.Content != want {
-					t.Errorf("request %d tail = %+v, want the read_file result carrying the corrections alone %q", i, tail, want)
+					t.Errorf("request %d tail = %+v, want the read_file result carrying the deferred correction alone %q", i, tail, want)
 				}
 				if result := msgs[len(msgs)-3]; result.ToolCallID != "tl1" || result.Content != a.tasks.Render() {
 					t.Errorf("request %d carries %+v, want the task_list result showing the list", i, result)
@@ -236,8 +240,8 @@ func TestStableSystem_TaskListStaysInItsResultAndTheSystemTextHolds(t *testing.T
 }
 
 // With `stable-system-message` on and no task_list result in the conversation — what a fold leaves —
-// every request carries the list on its newest tool result as an engine note, ahead of the correction
-// notes, and the system text still holds byte for byte.
+// every request carries the list on its newest tool result as an engine note, ahead of the deferred
+// correction, the retry of an empty reply included; that retry alone adds its nudge to the system text.
 func TestStableSystem_TaskListRidesTheTailOnceItsResultIsGone(t *testing.T) {
 	const deferText = "remember the workspace root"
 	cfg := configWithTools(&recordingSink{}, tools.NewTaskList(), fakeTool{name: "read_file", readOnly: true, result: "contents"})
@@ -264,8 +268,12 @@ func TestStableSystem_TaskListRidesTheTailOnceItsResultIsGone(t *testing.T) {
 	}
 	system := wireSystemText(reqs[0].Messages)
 	for i, req := range reqs {
-		if got := wireSystemText(req.Messages); got != system || strings.Contains(got, TaskListFence) {
-			t.Errorf("request %d system text = %q, want the first request's %q, free of the list", i, got, system)
+		want := system
+		if i == 3 {
+			want += "\n\n" + wave1Nudge
+		}
+		if got := wireSystemText(req.Messages); got != want || strings.Contains(got, TaskListFence) {
+			t.Errorf("request %d system text = %q, want %q, free of the list", i, got, want)
 		}
 	}
 	note := taskListTailNote(a)
@@ -273,13 +281,13 @@ func TestStableSystem_TaskListRidesTheTailOnceItsResultIsGone(t *testing.T) {
 	for i, want := range []string{
 		1: "contents" + note + correction,
 		2: "contents" + note + correction,
-		3: "contents" + note + correction + domain.RenderEngineNote(domain.CorrectionNoteTopic, wave1Nudge),
+		3: "contents" + note + correction,
 	} {
 		if i == 0 {
 			continue // the opening request ends on the ask, not on a tool result
 		}
 		if tail := reqs[i].Messages[len(reqs[i].Messages)-1]; tail.Content != want {
-			t.Errorf("request %d tail = %+v, want the read_file result carrying the list, then the corrections %q", i, tail, want)
+			t.Errorf("request %d tail = %+v, want the read_file result carrying the list, then the deferred correction %q", i, tail, want)
 		}
 	}
 }

@@ -750,7 +750,8 @@ context-fill-notice: false
 # Keep the system message the same, byte for byte, for the whole session, so a server that caches
 # the start of a request can keep reusing it. The context apogee folds into it moves to the end of
 # the conversation instead. The model reads its task list in the result of its last task_list call;
-# once that result is gone, the list is sent at the end of each request.
+# once that result is gone, the list is sent at the end of each request. Only the retry after an
+# empty reply still adds its nudge to the system message.
 # auto (the default) does this only while the server is a local one, judged by its address: this
 # machine, a private network or Tailscale address, or a host name only your own network knows. true
 # does it on every server, false on none.

@@ -1,6 +1,6 @@
 ---
 title: "With stable-system-message on, runs give up after an empty reply: the retry nudge sits at the end of the tool result"
-status: open
+status: active
 type: bug
 priority: 1
 created: 2026-12-30T12:10:47Z
@@ -53,3 +53,7 @@ Until the check is done, a release would turn on by default a key that did clear
 
 - Notes `adr-0072-amend-1229` (the default) and `adr-0072-amend-1212` (the key); issue `system-message-cache-break` (closed).
 - In apogee-sim: Notes `run-20261229-122253` and `arm-stable-system-message`, issue `stable-message-hosted`.
+
+## Log
+
+- 2026-12-30 Airic Lenz: Fix built: correctRetry puts an empty reply's nudge in the system message under the key too; deferred corrections stay on the tail (adr-0072-amend-1230). Open: the local workflow-dsl-engine check on the fixed build, which decides the local default before the next release.

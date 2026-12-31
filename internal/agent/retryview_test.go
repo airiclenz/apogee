@@ -402,9 +402,8 @@ func TestRetryView_DoubleEmptyRetryKeepsBoundary(t *testing.T) {
 
 // TestRetryView_StableSystemEmptySupersededToolContinuationKeepsToolResult is the
 // `stable-system-message` twin of TestRetryView_EmptySupersededToolContinuationKeepsToolResult: the
-// recovery nudge rides the newest tool result as a correction note rather than a prepended system
-// message, so no index shifts, the retried request carries no system message at all (none is
-// configured), and the retry pass's View() still ends at that tool result.
+// recovery nudge goes into a system message with the key on too, the tool result stays bare, and the
+// retry pass's View() still ends at that tool result.
 func TestRetryView_StableSystemEmptySupersededToolContinuationKeepsToolResult(t *testing.T) {
 	sink := &recordingSink{}
 	var views []domain.ConversationView
@@ -440,11 +439,14 @@ func TestRetryView_StableSystemEmptySupersededToolContinuationKeepsToolResult(t 
 	for j, m := range retried {
 		gotRoles[j] = m.Role
 	}
-	if want := []string{"user", "assistant", "tool"}; !reflect.DeepEqual(gotRoles, want) {
-		t.Errorf("retried request role sequence = %v, want %v (no system message)", gotRoles, want)
+	if want := []string{"system", "user", "assistant", "tool"}; !reflect.DeepEqual(gotRoles, want) {
+		t.Fatalf("retried request role sequence = %v, want %v", gotRoles, want)
 	}
-	if want := body + domain.RenderEngineNote(domain.CorrectionNoteTopic, wave1Nudge); retried[2].Content != want {
-		t.Errorf("retried tool result = %q, want the nudge as a correction note on it %q", retried[2].Content, want)
+	if retried[0].Content != wave1Nudge {
+		t.Errorf("retried system message = %q, want the nudge %q", retried[0].Content, wave1Nudge)
+	}
+	if retried[3].Content != body {
+		t.Errorf("retried tool result = %q, want it bare %q", retried[3].Content, body)
 	}
 }
 
@@ -508,11 +510,12 @@ func wireSystemText(msgs []stubllm.Message) string {
 	return ""
 }
 
-// With `stable-system-message` on, a deferred correction and an empty-response retry on a
-// tool-result tail ride that result as correction notes, and every request of the session carries
-// the first request's system text byte for byte. Key off — or Bypass switched on after
-// construction — both fold into the system message, as before the key existed.
-func TestStableSystem_DeferredCorrectionAndRetryKeepTheSystemText(t *testing.T) {
+// With `stable-system-message` on, a deferred correction on a tool-result tail rides that result as a
+// correction note, while an empty reply's nudge goes into the system message of the retried request
+// alone: every other request, the one after the retry included, carries the first request's system
+// text byte for byte. Key off — or Bypass switched on after construction — both fold into the system
+// message, as before the key existed.
+func TestStableSystem_EmptyReplyNudgeAloneReachesTheSystemText(t *testing.T) {
 	const deferText = "remember the workspace root"
 	for _, st := range stableStates {
 		t.Run(st.name, func(t *testing.T) {
@@ -523,6 +526,7 @@ func TestStableSystem_DeferredCorrectionAndRetryKeepTheSystemText(t *testing.T) 
 			responder := scriptedResponder(t,
 				toolCallTurn("c1", "read_file", `{"path":"a.go"}`),
 				emptyScript(),
+				toolCallTurn("c2", "read_file", `{"path":"b.go"}`),
 				contentTurn("done"),
 			)
 			a := newStableAgent(t, cfg, responder, st)
@@ -530,8 +534,8 @@ func TestStableSystem_DeferredCorrectionAndRetryKeepTheSystemText(t *testing.T) 
 			runExchange(t, a, "read a.go")
 
 			reqs := responder.requests()
-			if len(reqs) != 3 {
-				t.Fatalf("provider was called %d times, want 3 (tool call, empty draft, retry)", len(reqs))
+			if len(reqs) != 4 {
+				t.Fatalf("provider was called %d times, want 4 (tool call, empty draft, retry, the turn after it)", len(reqs))
 			}
 			system := wireSystemText(reqs[0].Messages)
 			if system == "" {
@@ -551,17 +555,17 @@ func TestStableSystem_DeferredCorrectionAndRetryKeepTheSystemText(t *testing.T) 
 				}
 				return
 			}
-			for i, req := range reqs {
-				if got := wireSystemText(req.Messages); got != system {
-					t.Errorf("request %d system text = %q, want the first request's %q", i, got, system)
+			for i, want := range []string{system, system, system + "\n\n" + wave1Nudge, system} {
+				if got := wireSystemText(reqs[i].Messages); got != want {
+					t.Errorf("request %d system text = %q, want %q", i, got, want)
 				}
 			}
 			note := domain.RenderEngineNote(domain.CorrectionNoteTopic, deferText)
 			if deferredTail.Role != "tool" || deferredTail.Content != "contents"+note {
 				t.Errorf("deferred request's tail = %+v, want the tool result carrying the correction note", deferredTail)
 			}
-			if want := "contents" + note + domain.RenderEngineNote(domain.CorrectionNoteTopic, wave1Nudge); retriedTail.Content != want {
-				t.Errorf("retried tool result = %q, want both correction notes in order %q", retriedTail.Content, want)
+			if want := "contents" + note; retriedTail.Content != want {
+				t.Errorf("retried tool result = %q, want the deferred correction alone on it %q", retriedTail.Content, want)
 			}
 		})
 	}

@@ -244,6 +244,11 @@ is file-only (no flag, no environment variable) and has its own `/settings` row.
   or when it is long enough for `tool-result-cap` to shorten, apogee sends the list at the end of each request, even when no system message goes out at all
   ([the task list](#the-task-list)).
 
+  One request is an exception: when a reply comes back empty (no text and no tool call) after a tool
+  result, the retry carries its nudge in the system message, as it does with the key off, because a
+  model was seen to miss the nudge at the end of a tool result. The request after it has the unchanged
+  system message again.
+
   The key takes `auto`, `true` or `false`. `auto`, the default, turns it on only while the server in
   use is a **local** one, because the bench runs that showed a gain were on local servers. `true`
   turns it on for every server and `false` for none; either one wins over the address. apogee judges
