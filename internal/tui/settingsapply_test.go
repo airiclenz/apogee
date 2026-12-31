@@ -371,13 +371,13 @@ func TestSettingsReReadOfFooterColorsRepaintsInTheCurrentScheme(t *testing.T) {
 // TestGlyphsApplyRepaintsThePaintedBlocks: a `ui.glyphs` edit applied live swaps the theme's set and
 // the blocks already on screen repaint in it — the memoised paints of the outgoing marks are
 // dropped (paintcache.go) and the set is in the frame key, so a transcript painted with `▶` and the
-// `⋯` leader comes back with `►` and `·`, and back again.
+// `╌` leader comes back with `►` and `·`, and back again.
 func TestGlyphsApplyRepaintsThePaintedBlocks(t *testing.T) {
 	t.Parallel()
 
 	m := glyphFrameModel(t, domain.GlyphsUnicode, domain.ModeAskBefore)
-	if frame := plain(m.View()); !strings.Contains(frame, "⋯") || !strings.Contains(frame, "▶") {
-		t.Fatalf("the unicode fixture paints no ⋯ leader or ▶ indicator to repaint:\n%s", frame)
+	if frame := plain(m.View()); !strings.Contains(frame, "╌") || !strings.Contains(frame, "▶") {
+		t.Fatalf("the unicode fixture paints no ╌ leader or ▶ indicator to repaint:\n%s", frame)
 	}
 
 	for _, tc := range []struct {
@@ -385,8 +385,8 @@ func TestGlyphsApplyRepaintsThePaintedBlocks(t *testing.T) {
 		want       glyphSet
 		gone, seen []string
 	}{
-		{string(domain.GlyphsSafe), safeGlyphs, []string{"⋯", "▶", "✦"}, []string{"··", "►", "♦ Read 1 file"}},
-		{string(domain.GlyphsUnicode), defaultGlyphs, []string{"··", "►", "♦"}, []string{"⋯", "▶", "✦ Read 1 file"}},
+		{string(domain.GlyphsSafe), safeGlyphs, []string{"╌", "▶", "✦"}, []string{"··", "►", "♦ Read 1 file"}},
+		{string(domain.GlyphsUnicode), defaultGlyphs, []string{"··", "►", "♦"}, []string{"╌", "▶", "✦ Read 1 file"}},
 	} {
 		applied, _, _, handled, err := m.settingsApplyLocal(domain.UIKeyGlyphs, tc.value)
 		if err != nil || !handled {

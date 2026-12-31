@@ -848,9 +848,9 @@ func (m Model) panelBodyLeadIn(geometry panelGeometry, marker, glyph string) str
 	}
 }
 
-// panelHeaderRow is a section's header: `<pin> <Title> (<summary>) ⋯ ▼`, led by its pin glyph — ●
+// panelHeaderRow is a section's header: `<pin> <Title> (<summary>) ╌ ▼`, led by its pin glyph — ●
 // while the section is pinned, ○ while it is auto — on the column's first content cell
-// ([Model.panelPinX]), its dotted leader running to the fold's state indicator at the column's
+// ([Model.panelPinX]), its dashed leader running to the fold's state indicator at the column's
 // right edge: ▼ while isOpen, the glyph set's ▶ while the section has body rows the column is not
 // showing, whether the human folded it or the overflow squeezed it ([panelLine]). It is the
 // transcript's header row (umbrellaHeader):

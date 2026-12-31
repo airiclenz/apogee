@@ -147,7 +147,7 @@ func quitCleanly(t *testing.T, sess *e2eSession) {
 
 // TestE2EToolsAutoCollapseFoldsASettledUmbrella is the default's own claim: the survey's umbrella —
 // SMALL at the default threshold, so the size rule alone would stand it open — comes to rest folded
-// to `✦ Read 1 file, listed 1 dir, searched 1 pattern ⋯ ▶` once its wrap-up follows it, with no
+// to `✦ Read 1 file, listed 1 dir, searched 1 pattern ╌ ▶` once its wrap-up follows it, with no
 // type row beneath it.
 func TestE2EToolsAutoCollapseFoldsASettledUmbrella(t *testing.T) {
 	t.Parallel()
@@ -223,7 +223,7 @@ func TestE2EToolsAutoCollapseFoldsAResumedUmbrella(t *testing.T) {
 
 // TestE2EToolsAutoCollapseCountsAFailure is the folded header's outcome half: an umbrella holding a
 // read of a path the workspace lacks folds, once settled, to
-// `✦ Read 1 file, listed 1 dir · 1 failed ⋯ ▶` — the collapse hides the failed call's row but never
+// `✦ Read 1 file, listed 1 dir · 1 failed ╌ ▶` — the collapse hides the failed call's row but never
 // its count.
 func TestE2EToolsAutoCollapseCountsAFailure(t *testing.T) {
 	t.Parallel()
@@ -350,8 +350,8 @@ const (
 )
 
 // TestE2EToolsAutoCollapseFoldsALoneCall is the lone call's fold: a single read, settled by its
-// wrap-up, is a group of one that folds to its Group summary — `✦ Read 1 file ⋯ ▶` — and a click
-// opens it under `✦ Read 1 file ⋯ ▼` onto its own block, which stays open.
+// wrap-up, is a group of one that folds to its Group summary — `✦ Read 1 file ╌ ▶` — and a click
+// opens it under `✦ Read 1 file ╌ ▼` onto its own block, which stays open.
 func TestE2EToolsAutoCollapseFoldsALoneCall(t *testing.T) {
 	t.Parallel()
 
@@ -365,7 +365,7 @@ func TestE2EToolsAutoCollapseFoldsALoneCall(t *testing.T) {
 }
 
 // TestE2EToolsAutoCollapseRefoldsALoneCall is the group of one's whole fold cycle: a lone search
-// stands OPEN as `✦ Searched 1 pattern ⋯ ▼` while the NEXT Turn runs — the fixture holds the
+// stands OPEN as `✦ Searched 1 pattern ╌ ▼` while the NEXT Turn runs — the fixture holds the
 // wrap-up on the `zebra` gate, so the group is seen while no reply has come back — and folds to
 // `▶` once the wrap-up lands; a click on that header opens it onto its own block under `▼`, and a
 // second click folds it again: a lone call re-folds exactly as a group of many does.
@@ -418,7 +418,7 @@ func TestE2EToolsAutoCollapseFoldsALoneDelegation(t *testing.T) {
 }
 
 // TestE2EToolsFoldLoneCallWithAutoCollapseOff is the group of one with the collapse switched off:
-// the settled lone read stands as an OPEN group of one — `✦ Read 1 file ⋯ ▼` over its own block —
+// the settled lone read stands as an OPEN group of one — `✦ Read 1 file ╌ ▼` over its own block —
 // and a click on that header folds it to `▶`, its block gone.
 func TestE2EToolsFoldLoneCallWithAutoCollapseOff(t *testing.T) {
 	t.Parallel()
@@ -452,7 +452,7 @@ func clickHeader(t *testing.T, drv *tuitest.Driver, header umbrellaHeaderMatch) 
 }
 
 // TestE2EToolsAutoCollapseFoldsASubAgentGroup is the Sub-agents group's fold: two delegations from
-// one reply, both reported and the wrap-up after them, fold to `✦ Sub-agents (2) ⋯ ▶`, and a click
+// one reply, both reported and the wrap-up after them, fold to `✦ Sub-agents (2) ╌ ▶`, and a click
 // on that header opens it onto its member rows under `▼`, where it stays.
 func TestE2EToolsAutoCollapseFoldsASubAgentGroup(t *testing.T) {
 	t.Parallel()
@@ -467,7 +467,7 @@ func TestE2EToolsAutoCollapseFoldsASubAgentGroup(t *testing.T) {
 }
 
 // TestE2EToolsAutoCollapseFoldsASkillGroup is the Skill group's fold: two skill fetches from one
-// reply, both answered and the wrap-up after them, fold to `✦ Skill (2) ⋯ ▶`, and a click on that
+// reply, both answered and the wrap-up after them, fold to `✦ Skill (2) ╌ ▶`, and a click on that
 // header opens it onto its member rows under `▼`, where it stays.
 func TestE2EToolsAutoCollapseFoldsASkillGroup(t *testing.T) {
 	t.Parallel()
@@ -482,7 +482,7 @@ func TestE2EToolsAutoCollapseFoldsASkillGroup(t *testing.T) {
 }
 
 // TestE2EToolsAutoCollapseFoldsAGroupWhenItsWrapUpArrives is the settle's timing: a Sub-agents group
-// whose two delegations have reported stands OPEN as `✦ Sub-agents (2) ⋯ ▼` while the NEXT Turn —
+// whose two delegations have reported stands OPEN as `✦ Sub-agents (2) ╌ ▼` while the NEXT Turn —
 // the Turn that will write the wrap-up — has started and streamed nothing, since that Turn could
 // still add to the group, and folds to `▶` once the wrap-up's text lands. The fixture holds the
 // wrap-up request on the `wings` gate, so the open header is seen while no reply has come back.
@@ -548,7 +548,7 @@ func autoCollapseBurstWorkspace(t *testing.T) string {
 
 // TestE2EToolsAutoCollapseKeepsAMultiTurnBurstOpen is the burst's claim under the default config:
 // three consecutive Turns that each issue one call — a read, a listing, a read — build ONE umbrella
-// that stands OPEN as `✦ Read 2 files, listed 1 dir ⋯ ▼` over all three type rows while the next
+// that stands OPEN as `✦ Read 2 files, listed 1 dir ╌ ▼` over all three type rows while the next
 // Turn's request is held on the `burst` gate, since a new Turn starting is no reason to fold; and
 // once the wrap-up's reply lands, the umbrella folds to its Group summary under `▶`, its type rows
 // gone.

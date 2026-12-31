@@ -83,11 +83,11 @@ type Scheme struct {
 	// (docs/layout/tool-layout.md): the slot is apogee's reading of what a call came to rather than
 	// a line the tool printed, so it speaks in the marker's voice and not the body's detail gray.
 	ToolMarkerBright string `yaml:"tool-marker-bright"` // the marker role's EXPANDED-block step
-	// ToolLeader is the dotted run carrying the eye from a tool row's target to the outcome slot
+	// ToolLeader is the dashed run carrying the eye from a tool row's target to the outcome slot
 	// right-aligned at the row's edge (docs/layout/tool-layout.md). It ships seeded from `muted` —
 	// the tone the ▶/▼ indicator beside it already wears — so the leader reads as the same chrome
 	// until a scheme damps it further; splitting it off is what makes that possible at all.
-	ToolLeader string `yaml:"tool-leader"` // the ⋯ leader between a tool row's target and its outcome
+	ToolLeader string `yaml:"tool-leader"` // the ╌ leader between a tool row's target and its outcome
 	// FooterAccent is the footer's one accent among its muted facts: the model a session talks to,
 	// the fact a reader looks for first on the upstream row. It reads a step out of the footer's
 	// muted text without taking a meaning's colour — no `mode-*` rung, no `error` — so it sits

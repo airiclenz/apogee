@@ -20,8 +20,8 @@ import (
 //
 // This file turns a tool call+result into a compact, human-facing view: a friendly label for
 // the header line (✦ Read), the target that leads the branch beneath it, and the one-line
-// summary the branch row seats in its right-aligned outcome slot, a dotted leader running
-// between the two (┕ main.go ⋯⋯⋯ 154 lines). It is pure — no lipgloss,
+// summary the branch row seats in its right-aligned outcome slot, a dashed leader running
+// between the two (┕ main.go ╌╌╌ 154 lines). It is pure — no lipgloss,
 // no I/O — so it is trivially table-testable (TestPresentToolCall); render.go owns the styling
 // and the block shape.
 //
@@ -2142,7 +2142,7 @@ const noOutputPhrase = "(no output)"
 // report) into the half its own size dictates, keeping EVERY line it was given. Which half it
 // fills follows the same rule as every other extractor: output that comes to exactly ONE
 // non-empty-led line — a single-line result, or none at all — is that call's whole outcome and
-// fills the branch row's outcome slot ("┕ HEAD ⋯⋯⋯ (no output)" for an empty git_log), which is
+// fills the branch row's outcome slot ("┕ HEAD ╌╌╌ (no output)" for an empty git_log), which is
 // also what keeps such calls grouping; output with more to say is a body and lays out beneath the
 // target instead, because two lines cannot share a row (docs/layout/tool-layout.md, "Single tool
 // collapsed"). The two subprocess tools word the empty case as a body instead (subprocessDetail).

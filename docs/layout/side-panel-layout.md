@@ -16,20 +16,20 @@ its detail — as does `⏎` on it in navigation mode, the keyboard's way into t
 
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ││
-❯ refactor the parser                                ││  ○ Sub-agents (1) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+❯ refactor the parser                                ││  ○ Sub-agents (1) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ││    ⣾ repo-scout      running 01:12s  41%
 ✦ I'll start by mapping the call sites…              ││    ✓ planner         done       38s  27%
                                                      ││
-✦ Read 1 file, edited 1 file +12 −4 ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶ ┃│  ○ Tasks (1/3) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+✦ Read 1 file, edited 1 file +12 −4 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶ ┃│  ○ Tasks (1/3) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
                                                      ┃│    ✓ map call sites
 ✦ Sub-agents (2)                                     ┃│    ▸ split the tokenizer
-  ┝ repo-scout ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ 0 tool calls · 13k/31k ▶ ┃│    ○ port the tests
-  ┕ planner ✓ ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ done ▶ ┃│
-                                                     ┃│  ○ Changed files (2) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+  ┝ repo-scout ╌╌╌╌╌╌╌╌╌╌╌╌ 0 tool calls · 13k/31k ▶ ┃│    ○ port the tests
+  ┕ planner ✓ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ done ▶ ┃│
+                                                     ┃│  ○ Changed files (2) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
 ✦ The scout maps the tests while                     ┃│      internal/parse/parser.go     +12 −4
   I split the tokenizer into its                     ┃│    ↳ internal/parse/lexer_test.go +30 −0
   own file.                                          ┃│
-                                                     ┃│  ○ Usage ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+                                                     ┃│  ○ Usage ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
                                                      ┃│    20k/32k 62%
                                                       │    ███████████████████████▏
                                                       │    prompt 4k · completion 300
@@ -208,7 +208,7 @@ session ended on its own (reason `lost`), reads `disconnected`, with no count. S
 
 **Glyphs.** Every mark the panel paints comes from the theme's glyph set, so `ui.glyphs: safe`
 swaps them as it swaps the transcript's: `●` → `•`, `▸` → `>`, `↳` → `»`, `▶` → `►`, `✓` → `√`,
-`✗` → `x`, `◷` → `?`, the `⋯` leader → `·`, and the running spinner turns ASCII; `○` is the same in
+`✗` → `x`, `◷` → `?`, the `╌` leader → `·`, and the running spinner turns ASCII; `○` is the same in
 both sets. Only the shapes the manual's `ui.glyphs` list names keep their form here: the open
 fold's `▼`, the `│` separator, navigation mode's `▌` cursor and the usage gauge's block cells.
 
@@ -231,8 +231,8 @@ hidden row is left out of the painted rows, the header count, the navigation sto
 targets, and a section whose every row is hidden is not live. A file changed through the
 `terminal` tool is still not shown (ADR 0110 decision 13, as `adr-0110-amend-1111` amends it).
 
-**Header row:** `<pin> <Title> (<summary>) ⋯ ▼`. The pin glyph leads it, on the content's first
-cell — `○` while the section is `auto`, `●` (`•` under `ui.glyphs: safe`) while it is `pinned` — and a dotted leader in the
+**Header row:** `<pin> <Title> (<summary>) ╌ ▼`. The pin glyph leads it, on the content's first
+cell — `○` while the section is `auto`, `●` (`•` under `ui.glyphs: safe`) while it is `pinned` — and a dashed leader in the
 transcript's `tool-leader` role runs from the title to the fold indicator at the content's right
 edge, in the `tool-indicator` role: `▶` (`►` under `ui.glyphs: safe`) while the section has body
 rows the column is not showing — the human folded it, or the overflow squeezed it — and `▼`

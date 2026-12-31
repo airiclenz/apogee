@@ -90,9 +90,9 @@ func TestRenderSubAgentGroupSketchStates(t *testing.T) {
 	}
 	header := groupHeaderLine("Sub-agents", 3)
 	rows := []string{
-		groupMemberLine("  ┝ survey ✓ ⋯ 1 tool call · all clear"),
-		groupMemberLine("  ┝ build ✓ ⋯ 1 tool call · all clear"),
-		groupMemberLine("  ┕ check ✓ ⋯ 1 tool call · all clear"),
+		groupMemberLine("  ┝ survey ✓ ╌ 1 tool call · all clear"),
+		groupMemberLine("  ┝ build ✓ ╌ 1 tool call · all clear"),
+		groupMemberLine("  ┕ check ✓ ╌ 1 tool call · all clear"),
 	}
 
 	t.Run("collapsed to one row per agent", func(t *testing.T) {
@@ -140,8 +140,8 @@ func TestRenderSubAgentGroupSketchStates(t *testing.T) {
 
 		want := strings.Join([]string{
 			groupHeaderLine("Sub-agents", 2),
-			groupMemberLine("  ┝ working ⋯ 1 tool call"),
-			groupMemberLine("  ┕ broken ⋯ 1 tool call · error"),
+			groupMemberLine("  ┝ working ╌ 1 tool call"),
+			groupMemberLine("  ┕ broken ╌ 1 tool call · error"),
 		}, "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("unfinished fan-out mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -173,8 +173,8 @@ func TestRenderSkillGroupSketchStates(t *testing.T) {
 
 		want := strings.Join([]string{
 			groupHeaderLine("Skill", 2),
-			groupMemberLine("  ┝ Coding Standards ⋯"),
-			groupMemberLine("  ┕ Brew Release ⋯"),
+			groupMemberLine("  ┝ Coding Standards ╌"),
+			groupMemberLine("  ┕ Brew Release ╌"),
 		}, "\n")
 		if got := renderPlain(build(standards, release), 80); got != want {
 			t.Errorf("two fetches mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -186,9 +186,9 @@ func TestRenderSkillGroupSketchStates(t *testing.T) {
 
 		want := strings.Join([]string{
 			groupHeaderLine("Skill", 3),
-			groupMemberLine("  ┝ Coding Standards ⋯"),
-			groupMemberLine("  ┝ Brew Release ⋯"),
-			groupMemberLine("  ┕ Grill Me ⋯"),
+			groupMemberLine("  ┝ Coding Standards ╌"),
+			groupMemberLine("  ┝ Brew Release ╌"),
+			groupMemberLine("  ┕ Grill Me ╌"),
 		}, "\n")
 		if got := renderPlain(build(standards, release, grill), 80); got != want {
 			t.Errorf("three fetches mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -209,7 +209,7 @@ func TestRenderSkillGroupSketchStates(t *testing.T) {
 			t.Fatal("setExpanded(0, true) = false; a skill member expands in place")
 		}
 		got := renderPlain(tr, 80)
-		for _, line := range []string{groupHeaderLine("Skill", 2), "│ Use gofmt.", groupMemberLine("  ┕ Brew Release ⋯")} {
+		for _, line := range []string{groupHeaderLine("Skill", 2), "│ Use gofmt.", groupMemberLine("  ┕ Brew Release ╌")} {
 			if !strings.Contains(got, line) {
 				t.Errorf("the open group is missing %q:\n%s", line, got)
 			}
@@ -262,8 +262,8 @@ func TestSubAgentMemberDoneOnItsOwnFinishedPhase(t *testing.T) {
 	}
 	collapsed := strings.Join([]string{
 		groupHeaderLine("Sub-agents", 2),
-		groupMemberLine("  ┝ survey ✓ ⋯ 1 tool call · done"),
-		groupMemberLine("  ┕ build ⋯ 1 tool call"), // still working: no ✓, and no gist of its own
+		groupMemberLine("  ┝ survey ✓ ╌ 1 tool call · done"),
+		groupMemberLine("  ┕ build ╌ 1 tool call"), // still working: no ✓, and no gist of its own
 	}, "\n")
 	for _, tc := range []struct {
 		name  string
@@ -315,10 +315,10 @@ func TestSubAgentGroupRunningRowsWearTheCap(t *testing.T) {
 
 	want := strings.Join([]string{
 		groupHeaderLine("Sub-agents", 4),
-		groupMemberLine("  ┝ survey ✓ ⋯ 1 tool call · done surveying"),
-		groupMemberLine("  ┝ build ⋯ 1 tool call · 80 steps (120 asked)"),
-		groupMemberLine("  ┝ lint ⋯"),
-		groupMemberLine("  ┕ check ⋯ queued"),
+		groupMemberLine("  ┝ survey ✓ ╌ 1 tool call · done surveying"),
+		groupMemberLine("  ┝ build ╌ 1 tool call · 80 steps (120 asked)"),
+		groupMemberLine("  ┝ lint ╌"),
+		groupMemberLine("  ┕ check ╌ queued"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("group mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -349,8 +349,8 @@ func TestSubAgentScheduledUntilItStarts(t *testing.T) {
 	}
 	header := groupHeaderLine("Sub-agents", 3)
 	running := []string{
-		groupMemberLine("  ┝ survey ⋯ 1 tool call"),
-		groupMemberLine("  ┝ build ⋯ 1 tool call"),
+		groupMemberLine("  ┝ survey ╌ 1 tool call"),
+		groupMemberLine("  ┝ build ╌ 1 tool call"),
 	}
 
 	// The one WORD is what the queued state changes, and the indicator is deliberately not part of
@@ -362,7 +362,7 @@ func TestSubAgentScheduledUntilItStarts(t *testing.T) {
 		t.Parallel()
 
 		want := strings.Join(append(append([]string{header}, running...),
-			groupMemberLine("  ┕ check ⋯ queued")), "\n")
+			groupMemberLine("  ┕ check ╌ queued")), "\n")
 		if got := renderPlain(build(t), 80); got != want {
 			t.Errorf("queued member mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 		}
@@ -388,7 +388,7 @@ func TestSubAgentScheduledUntilItStarts(t *testing.T) {
 		tr := build(t)
 		subAgentStarted(tr, "s3", 1)
 		want := strings.Join(append(append([]string{header}, running...),
-			groupMemberLine("  ┕ check ⋯")), "\n") // running with nothing done yet: the live reading
+			groupMemberLine("  ┕ check ╌")), "\n") // running with nothing done yet: the live reading
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("started member mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 		}
@@ -401,7 +401,7 @@ func TestSubAgentScheduledUntilItStarts(t *testing.T) {
 		subAgentStarted(tr, "s3", 1)
 		readCall(tr, "rs3", "c.go", 1, 5, 1)
 		want := strings.Join(append(append([]string{header}, running...),
-			groupMemberLine("  ┕ check ⋯ 1 tool call")), "\n")
+			groupMemberLine("  ┕ check ╌ 1 tool call")), "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("started member with work mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 		}
@@ -427,7 +427,7 @@ func TestSubAgentScheduledUntilItStarts(t *testing.T) {
 		tr.apply(domain.ToolResultEvent{Result: domain.ToolResult{
 			CallID: "s3", Content: "sub-agent depth limit reached", IsError: true}})
 		want := strings.Join(append(append([]string{header}, running...),
-			groupMemberLine("  ┕ check ⋯ error")), "\n")
+			groupMemberLine("  ┕ check ╌ error")), "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("refused member mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 		}
@@ -523,7 +523,7 @@ func TestLoneSubAgentRunWearsTheGroupMembersRow(t *testing.T) {
 		}
 		want := strings.Join([]string{
 			groupHeaderLine("Sub-agents", 1),
-			groupMemberLine("  ┕ survey ✓ ⋯ 1 tool call · all clear"),
+			groupMemberLine("  ┕ survey ✓ ╌ 1 tool call · all clear"),
 			"",
 			"✦ back to parent",
 		}, "\n")
@@ -546,7 +546,7 @@ func TestLoneSubAgentRunWearsTheGroupMembersRow(t *testing.T) {
 			{
 				name:  "still working",
 				build: func(tr *transcript) { loneDelegation(tr, "s1", "working", "a.go", "") },
-				row:   "  ┕ working ⋯ 1 tool call",
+				row:   "  ┕ working ╌ 1 tool call",
 			},
 			{
 				name: "reported a failure",
@@ -555,7 +555,7 @@ func TestLoneSubAgentRunWearsTheGroupMembersRow(t *testing.T) {
 					tr.apply(domain.ToolResultEvent{Result: domain.ToolResult{
 						CallID: "s1", Content: "it fell over", IsError: true}})
 				},
-				row: "  ┕ broken ⋯ 1 tool call · error",
+				row: "  ┕ broken ╌ 1 tool call · error",
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -600,8 +600,8 @@ func TestFramedSubAgentRowKeepsItsTopLevelDetails(t *testing.T) {
 	}
 	header := groupHeaderLine("Sub-agents", 2)
 	const (
-		working = "survey ⋯ 1 tool call · 12k/32k"    // count and fill, and no action phrase
-		done    = "build ✓ ⋯ 1 tool call · all clear" // the same line, closed by the report's gist
+		working = "survey ╌ 1 tool call · 12k/32k"    // count and fill, and no action phrase
+		done    = "build ✓ ╌ 1 tool call · all clear" // the same line, closed by the report's gist
 	)
 
 	collapsed := strings.Join([]string{
@@ -662,8 +662,8 @@ func TestSpanlessSubAgentHeadsGroupWithEachOther(t *testing.T) {
 		// to its end and both rows went out with no target at all, showing which delegation was
 		// refused nowhere on screen.
 		groupHeaderLine("Sub-agents", 2),
-		groupMemberLine("  ┝ first ⋯ error"),
-		groupMemberLine("  ┕ second ⋯ error"),
+		groupMemberLine("  ┝ first ╌ error"),
+		groupMemberLine("  ┕ second ╌ error"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("refused delegations mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -988,7 +988,7 @@ func TestUnframedSubAgentShowsThePromptWhenExpanded(t *testing.T) {
 			groupHeaderLine("Sub-agents", 1),
 			// The promoted refusal leaves the slot for the body so the prompt can stand above it,
 			// and the presenter's typed phrase takes its place (toolView.demoted).
-			leaderEdgeRow("  ┕ survey the tests ✓ ⋯ done", glyphExpanded),
+			leaderEdgeRow("  ┕ survey the tests ✓ ╌ done", glyphExpanded),
 			"  │ " + prompt[0],
 			"  │ " + prompt[1],
 			"  │ " + prompt[2],
@@ -1011,7 +1011,7 @@ func TestUnframedSubAgentShowsThePromptWhenExpanded(t *testing.T) {
 		// The row wears the ▶ that says the prompt above is behind it: the block hides the
 		// delegation's whole task, which no reading of its own lines can see (subAgentHidesPrompt).
 		want := groupHeaderLine("Sub-agents", 1) + "\n" +
-			leaderEdgeRow("  ┕ survey the tests ✓ ⋯ "+refusedResult, defaultGlyphs.collapsed)
+			leaderEdgeRow("  ┕ survey the tests ✓ ╌ "+refusedResult, defaultGlyphs.collapsed)
 		if got := renderPlain(tr, width); got != want {
 			t.Errorf("collapsed lone refusal mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
 		}
@@ -1027,10 +1027,10 @@ func TestUnframedSubAgentShowsThePromptWhenExpanded(t *testing.T) {
 			t.Fatalf("setExpanded(0, true) = false; want the first member open")
 		}
 
-		sibling := leaderEdgeRow("  ┕ build it ✓ ⋯ "+refusedResult, defaultGlyphs.collapsed)
+		sibling := leaderEdgeRow("  ┕ build it ✓ ╌ "+refusedResult, defaultGlyphs.collapsed)
 		want := strings.Join([]string{
 			groupHeaderLine("Sub-agents", 2),
-			leaderEdgeRow("  ┝ survey the tests ✓ ⋯ done", glyphExpanded),
+			leaderEdgeRow("  ┝ survey the tests ✓ ╌ done", glyphExpanded),
 			"  │ " + prompt[0],
 			"  │ " + prompt[1],
 			"  │ " + prompt[2],
@@ -1062,7 +1062,7 @@ func TestUnframedSubAgentShowsThePromptWhenExpanded(t *testing.T) {
 			t.Fatalf("setExpanded(1, true) = false; want the shut sibling open")
 		}
 		opened := strings.Join([]string{
-			leaderEdgeRow("  ┕ build it ✓ ⋯ done", glyphExpanded),
+			leaderEdgeRow("  ┕ build it ✓ ╌ done", glyphExpanded),
 			"  │ " + unframedSubAgentPromptLead + "build it",
 			"  │",
 			"  │ " + refusedResult,
@@ -1212,8 +1212,8 @@ func TestNeverRanDelegationRowIsExpandableAtEveryWidth(t *testing.T) {
 
 		want := strings.Join([]string{
 			groupHeaderLine("Sub-agents", 2),
-			leaderEdgeRow("  ┝ "+target+" ✓ ⋯ "+refusal, defaultGlyphs.collapsed),
-			leaderEdgeRow("  ┕ build it ✓ ⋯ "+refusal, defaultGlyphs.collapsed),
+			leaderEdgeRow("  ┝ "+target+" ✓ ╌ "+refusal, defaultGlyphs.collapsed),
+			leaderEdgeRow("  ┕ build it ✓ ╌ "+refusal, defaultGlyphs.collapsed),
 		}, "\n")
 		if got := renderPlain(tr, 110); got != want {
 			t.Errorf("folded grouped refusals mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -1388,8 +1388,8 @@ func TestRunningGroupedDelegationOpensItsChild(t *testing.T) {
 
 		want := strings.Join([]string{
 			groupHeaderLine("Sub-agents", 2),
-			groupMemberLine("  ┝ survey the tests ⋯"),
-			groupMemberLine("  ┕ build it ⋯"),
+			groupMemberLine("  ┝ survey the tests ╌"),
+			groupMemberLine("  ┕ build it ╌"),
 		}, "\n")
 		if got := renderPlain(tr, width); got != want {
 			t.Errorf("running fan-out mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -1512,7 +1512,7 @@ func TestUnframedSubAgentNeverFoldsIntoASuperGroup(t *testing.T) {
 	// Its own group-of-one header, its member row, and the prompt beneath them.
 	want := strings.Join([]string{
 		groupHeaderLine("Sub-agents", 1),
-		leaderEdgeRow("  ┕ survey the tests ✓ ⋯ done", glyphExpanded),
+		leaderEdgeRow("  ┕ survey the tests ✓ ╌ done", glyphExpanded),
 		"  │ " + unframedSubAgentPromptLead + "survey the tests",
 		"  │ and report back",
 		"  │ with detail",
@@ -2414,8 +2414,8 @@ func TestGeneratedDelegationNameReachesEverySurface(t *testing.T) {
 
 		want := strings.Join([]string{
 			groupHeaderLine("Sub-agents", 2),
-			groupMemberLine("  ┝ " + name + " ⋯ 1 tool call"),
-			groupMemberLine("  ┕ build the docs ⋯ 1 tool call"),
+			groupMemberLine("  ┝ " + name + " ╌ 1 tool call"),
+			groupMemberLine("  ┕ build the docs ╌ 1 tool call"),
 		}, "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("renamed group mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -2687,8 +2687,8 @@ func TestSubAgentSkippedRowReadsItsResult(t *testing.T) {
 	}
 	collapsed := strings.Join([]string{
 		groupHeaderLine("Sub-agents", 2),
-		groupMemberLine("  ┝ survey ✓ ⋯ 1 tool call · all clear"),
-		groupMemberLine("  ┕ check ⋯ not started · your message"),
+		groupMemberLine("  ┝ survey ✓ ╌ 1 tool call · all clear"),
+		groupMemberLine("  ┕ check ╌ not started · your message"),
 	}, "\n")
 
 	for _, tc := range []struct {
@@ -2723,8 +2723,8 @@ func TestSubAgentSkippedRowReadsItsResult(t *testing.T) {
 		}
 		want := strings.Join([]string{
 			groupHeaderLine("Sub-agents", 2),
-			groupMemberLine("  ┝ survey ✓ ⋯ 1 tool call · all clear"),
-			leaderEdgeRow("  ┕ check ⋯ not started · your message", glyphExpanded),
+			groupMemberLine("  ┝ survey ✓ ╌ 1 tool call · all clear"),
+			leaderEdgeRow("  ┕ check ╌ not started · your message", glyphExpanded),
 			"  │ " + unframedSubAgentPromptLead + "check",
 			"  │",
 			"  │ sub-agent not started: the user sent a message while this group was",
@@ -2956,7 +2956,7 @@ func loneGroupsModel(t *testing.T) Model {
 func paintsGroupHeader(m Model, label, glyph string) bool {
 	return slices.ContainsFunc(m.lines, func(line string) bool {
 		row := strings.TrimRight(strip(line), " ")
-		return strings.HasPrefix(row, "✦ "+label+" ⋯") && strings.HasSuffix(row, glyph)
+		return strings.HasPrefix(row, "✦ "+label+" ╌") && strings.HasSuffix(row, glyph)
 	})
 }
 
@@ -2978,8 +2978,8 @@ func TestLoneDelegationAndSkillFetchFoldAsGroupsOfOne(t *testing.T) {
 		label  string
 		member string
 	}{
-		{name: "delegation", head: 1, label: "Sub-agents (1)", member: "  ┕ survey ✓ ⋯"},
-		{name: "skill fetch", head: 4, label: "Skill (1)", member: "  ┕ Coding Standards ⋯"},
+		{name: "delegation", head: 1, label: "Sub-agents (1)", member: "  ┕ survey ✓ ╌"},
+		{name: "skill fetch", head: 4, label: "Skill (1)", member: "  ┕ Coding Standards ╌"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

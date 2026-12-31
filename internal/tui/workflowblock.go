@@ -568,7 +568,7 @@ func renderWorkflowStages(th theme, v workflowView, width int, state blockState)
 }
 
 // stageRow paints the i'th stage row in the leader row a delegation's wears: the branch marker, the
-// stage's name — with ✓ once it is done with every item ok — the dotted leader, and its state in the
+// stage's name — with ✓ once it is done with every item ok — the dashed leader, and its state in the
 // outcome slot (workflowStage.slot), failed in red. A row that never ran — pending, or skipped — is
 // painted dim whole and opens nothing; a row one of whose item runs has started wears ▶ at the
 // block's edge.

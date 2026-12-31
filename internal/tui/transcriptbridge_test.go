@@ -454,8 +454,8 @@ func TestTranscriptCodecReDerivesSubAgentSolo(t *testing.T) {
 	// and its own wording, which is exactly what a replay has to reproduce.
 	want := strings.Join([]string{
 		groupHeaderLine("Sub-agents", 2),
-		"  ┝ survey the tests ✓ ⋯ refused",
-		"  ┕ survey the docs ✓ ⋯ refused",
+		"  ┝ survey the tests ✓ ╌ refused",
+		"  ┕ survey the docs ✓ ╌ refused",
 	}, "\n")
 	if out := renderPlain(&transcript{entries: got}, 80); out != want {
 		t.Errorf("replayed delegations mismatch:\n--- got ---\n%s\n--- want ---\n%s", out, want)
@@ -568,10 +568,10 @@ func TestTranscriptCodecReDerivesAnsweredQuestionSolo(t *testing.T) {
 
 		want := strings.Join([]string{
 			"✦ Ask User",
-			groupMemberLine("  ┕ Ship it? ⋯ Yes · +3 more lines"),
+			groupMemberLine("  ┕ Ship it? ╌ Yes · +3 more lines"),
 			"",
 			"✦ Ask User",
-			groupMemberLine("  ┕ Tag it? ⋯ No · +3 more lines"),
+			groupMemberLine("  ┕ Tag it? ╌ No · +3 more lines"),
 		}, "\n")
 		if out := renderPlain(&transcript{entries: got}, 80); out != want {
 			t.Errorf("replayed questions mismatch:\n--- got ---\n%s\n--- want ---\n%s", out, want)
@@ -606,9 +606,9 @@ func TestTranscriptCodecReDerivesAnsweredQuestionSolo(t *testing.T) {
 		}
 		want := strings.Join([]string{
 			umbrellaHeaderRow("Ask User ×2", glyphExpanded),
-			leaderEdgeRow("  ┕ Ask User (2) ⋯", glyphExpanded),
-			"  │ ┝ Ship it? ⋯",
-			"  │ ┕ Tag it? ⋯",
+			leaderEdgeRow("  ┕ Ask User (2) ╌", glyphExpanded),
+			"  │ ┝ Ship it? ╌",
+			"  │ ┕ Tag it? ╌",
 		}, "\n")
 		if out := renderPlain(replayed, 80); out != want {
 			t.Errorf("replayed pending questions mismatch:\n--- got ---\n%s\n--- want ---\n%s", out, want)
@@ -657,9 +657,9 @@ func TestTranscriptCodecReDerivesAnsweredQuestionSolo(t *testing.T) {
 		}
 		want := strings.Join([]string{
 			umbrellaHeaderRow("Ask User ×2 · 2 failed", glyphExpanded),
-			leaderEdgeRow("  ┕ Ask User (2) ⋯ 2 errors", glyphExpanded),
-			"  │ ┝ Ship it? ⋯ " + errWord + " " + defaultGlyphs.collapsed,
-			"  │ ┕ Tag it? ⋯ " + errWord + " " + defaultGlyphs.collapsed,
+			leaderEdgeRow("  ┕ Ask User (2) ╌ 2 errors", glyphExpanded),
+			"  │ ┝ Ship it? ╌ " + errWord + " " + defaultGlyphs.collapsed,
+			"  │ ┕ Tag it? ╌ " + errWord + " " + defaultGlyphs.collapsed,
 		}, "\n")
 		if out := renderPlain(replayed, 80); out != want {
 			t.Errorf("replayed failed questions mismatch:\n--- got ---\n%s\n--- want ---\n%s", out, want)
@@ -2082,7 +2082,7 @@ func TestTranscriptCodecRoundTripsARoutedSubAgentsModel(t *testing.T) {
 			t.Fatalf("decodeTranscript: %v", err)
 		}
 		replayed := &transcript{entries: got}
-		want := groupMemberLine("  ┕ survey the tests ✓ ⋯ 1 tool call · 12k/32k · tests read · qwen3-4b")
+		want := groupMemberLine("  ┕ survey the tests ✓ ╌ 1 tool call · 12k/32k · tests read · qwen3-4b")
 		if branch := strings.Split(renderPlain(replayed, 80), "\n")[1]; branch != want {
 			t.Errorf("resumed summary line = %q; want %q", branch, want)
 		}

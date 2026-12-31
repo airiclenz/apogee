@@ -468,7 +468,7 @@ quickly, not to carry it. In the side-by-side reading a line wider than its pane
 rows rather than being clipped, so nothing is hidden off the right edge, and a continuation row
 carries no number and no marker, which is how you tell it from a line of its own. The stacked
 reading clips instead: a row is cut at 160 characters with a `…`, its number and marker kept. The full layout — the alignment of the two
-sides, the `⋯` rule between regions that do not touch, the per-file headers a multi-file diff paints
+sides, the `╌` rule between regions that do not touch, the per-file headers a multi-file diff paints
 — is specified in [`docs/layout/split-diff-layout.md`](../layout/split-diff-layout.md).
 
 **How much a read returns.** A `read_file` call that names no end — no `end_line` and no

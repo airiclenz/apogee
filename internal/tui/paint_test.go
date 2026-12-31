@@ -890,7 +890,7 @@ func TestPaintedTabBearingStartupCardKeepsItsBorder(t *testing.T) {
 // The five before this one all ended with a tab still standing when something painted it. This one
 // does not: renderToolBranch hands the branch line to hangingWrap, and wrapText settles the tabs
 // (expandTabs) before the style ever sees the text. What drifts is the ARITHMETIC done in front of
-// that. leaderRow measures the target to size the dotted leader between it and the right-aligned
+// that. leaderRow measures the target to size the dashed leader between it and the right-aligned
 // outcome slot — with th.measure.Width over the raw target, which reads a tab as nothing — and only
 // then is the line wrapped, where the tab becomes four cells no leader made room for. So a
 // tab-bearing row runs four columns per tab wider than the row it shares a block with, which on a

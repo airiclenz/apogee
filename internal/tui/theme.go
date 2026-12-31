@@ -103,7 +103,7 @@ const (
 // so they never follow the display set.
 type glyphSet struct {
 	assistant string // the assistant and tool-header star. A tool block still holding an open call BLINKS it — half a second showing, half a second a bare cell that holds the column (layout.md, "The live star"; blockState.star); also the footer's segment separator
-	leaderDot string // one cell of the dotted leader a tool row runs from its target to its outcome slot (toolleader.go, leaderRowIn), painted in the `tool-leader` role. Deliberately one glyph per cell, so the run's length IS its cell count
+	leaderDot string // one cell of the dashed leader a tool row runs from its target to its outcome slot (toolleader.go, leaderRowIn), painted in the `tool-leader` role. Deliberately one glyph per cell, so the run's length IS its cell count
 	user      string // leads the user prompt, and the selected row of a menu-style popup
 	waiting   string // a side-panel sub-agent row whose run waits on an approval, showing or queued (ADR 0111 decision 11), in place of its phase glyph and in the `warning` role (panelWaiting)
 	done      string // a FINISHED delegation's mark, after its name on the row and before the leaders, in the scheme's `success` green (theme.successMark, design call 6). A failed run wears no glyph at all: its red outcome slot is the whole of the failure marking (summaryStyle)
@@ -161,7 +161,7 @@ type glyphSet struct {
 // specs draw.
 var defaultGlyphs = glyphSet{
 	assistant:      "✦",
-	leaderDot:      "⋯", // U+22EF MIDLINE HORIZONTAL ELLIPSIS
+	leaderDot:      "╌", // U+254C BOX DRAWINGS LIGHT DOUBLE DASH HORIZONTAL
 	user:           "❯",
 	waiting:        "◷", // U+25F7 WHITE CIRCLE WITH UPPER RIGHT QUADRANT
 	done:           "✓", // U+2713 CHECK MARK
@@ -359,7 +359,7 @@ type themeStyles struct {
 	// is not on this ramp at all: it takes the marker role, which has a step of its own for the open
 	// state (toolMarkerBright, summaryStyle).
 	toolDetailBright lipgloss.Style
-	toolLeader       lipgloss.Style // the ⋯ run carrying a tool row's eye from its target to the outcome slot at the row's edge (its own `tool-leader` role, seeded from `muted`): chrome like the ▶ it runs up to, so the dots never read as content — and its own role so a scheme can damp them without moving the indicator with them
+	toolLeader       lipgloss.Style // the ╌ run carrying a tool row's eye from its target to the outcome slot at the row's edge (its own `tool-leader` role, seeded from `muted`): chrome like the ▶ it runs up to, so the dots never read as content — and its own role so a scheme can damp them without moving the indicator with them
 	toolMarker       lipgloss.Style // the synthesized "+N more lines" remainder marker beneath a hidden body, and the outcome slot at a tool row's right edge (summaryStyle — with two verdicts overriding it: a failure's red, and the `success` green of a finished delegation's `done`): its own `tool-marker` role (a warm orange under `dark`, a cooler blue under `light`), no background and no bold weight, so a marker is never mistakable for a body line that happens to open with "+" — the prompt block's see-more keeps the heavier promptToggle treatment
 	// toolMarkerBright is toolMarker's open step, the same one-ramp pair toolDetail /
 	// toolDetailBright models one level down (the scheme's `tool-marker-bright` role): the outcome

@@ -72,7 +72,7 @@ func splitDiffFits(regions []domain.EditRegion, width int) bool {
 // splitDiffRows composes recorded Edit regions into the styled rows of a split diff, laid out for
 // width columns: per region the leading context in both panes, the removed lines left and the
 // inserted lines right starting on the same row with the shorter side padding, then the trailing
-// context in both panes — and one damped ⋯ rule between two regions that do NOT meet in the file's
+// context in both panes — and one damped ╌ rule between two regions that do NOT meet in the file's
 // numbering (regionsMeet, the elision question stackedRows asks in the same words).
 //
 // Rows are composed at PAINT time and against the width authority (th.measure, ADR 0030): the wrap
@@ -117,7 +117,7 @@ type splitCell struct {
 func (c splitCell) filled() bool { return c.marker != "" }
 
 // splitRow is one logical row of the split reading: what the before pane shows, what the after
-// pane shows, and whether the row is the ⋯ rule that stands between two regions instead of either.
+// pane shows, and whether the row is the ╌ rule that stands between two regions instead of either.
 type splitRow struct {
 	left  splitCell
 	right splitCell
@@ -133,7 +133,7 @@ type splitRow struct {
 // numbering it from its own counter, which is how the two numberings drift apart across a region
 // while the rows stay level.
 //
-// The ⋯ rule is laid between two regions that do not meet, and only there: a tool records
+// The ╌ rule is laid between two regions that do not meet, and only there: a tool records
 // neighbouring changes as separate regions whose context tiles the lines between them without
 // overlap (domain.EditRegion), so regions that meet paint end to end and the result is exactly
 // what one merged region would have painted. This is the rule stackedRows draws by the same

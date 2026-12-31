@@ -11,10 +11,10 @@ import (
 // beneath it). Two shapes, and they are the whole grammar:
 //
 //   - a call WITH a target — the branch is the leader row every single block and every group
-//     member takes (leaderRow): the branch marker, the target, a dotted leader, then the call's
-//     Summary in an outcome slot flush against the row's right edge ("┕ main.go ⋯⋯⋯ 154 lines",
-//     "┕ main.go ⋯⋯⋯ +2 −2"), the body it is hiding counted in that same slot while it is
-//     collapsed ("┕ go test ./... ⋯⋯⋯ exit 0 · +3 more lines"). There is no target column to pad
+//     member takes (leaderRow): the branch marker, the target, a dashed leader, then the call's
+//     Summary in an outcome slot flush against the row's right edge ("┕ main.go ╌╌╌ 154 lines",
+//     "┕ main.go ╌╌╌ +2 −2"), the body it is hiding counted in that same slot while it is
+//     collapsed ("┕ go test ./... ╌╌╌ exit 0 · +3 more lines"). There is no target column to pad
 //     to — the leader absorbs whatever the targets differ by, which is what puts a block of one
 //     and a block of ten's outcomes in the same place. A call still in flight has no summary yet and lets the dots run to the
 //     row's edge; the block repaints whole once the result folds in. Its Details, if any, are

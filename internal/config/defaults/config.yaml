@@ -1143,7 +1143,7 @@ update-check: true
 # `glyphs` picks the symbols the screen is drawn with. `unicode` — the default — is the look
 # described everywhere else in this file. `safe` is for a terminal whose font lacks some of those
 # symbols (VS Code's terminal with GPU acceleration off is one): it swaps the transcript and footer
-# marks for ones nearly every font carries (`♦` for `✦`, `›` for `❯`, `·` for the `⋯` leader, `►`
+# marks for ones nearly every font carries (`♦` for `✦`, `›` for `❯`, `·` for the `╌` leader, `►`
 # for `▶`, `√` for `✓`) and turns every spinner style into a one-column `| / - \` turn. The
 # task-list cards keep their `[✔]` either way. Switch live from /settings.
 #

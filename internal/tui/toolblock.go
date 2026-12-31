@@ -23,7 +23,7 @@ import (
 // leaves the soft-wrap and sticky-offset arithmetic untouched.
 //
 // Every branch row takes the one shape the canon spec draws (docs/layout/tool-layout.md): the
-// target on the left, the outcome slot flush against the row's right edge, and a dotted leader
+// target on the left, the outcome slot flush against the row's right edge, and a dashed leader
 // flexing between the two (leaderRow). The outcomes therefore line up down the block's edge without
 // a target column to pad to — the leader absorbs whatever the targets differ by, which is what lets
 // this block and an umbrella's member rows put their outcomes in the same place.
@@ -405,7 +405,7 @@ func superRunViews(ins []paintInput, g superGroup) []toolRunView {
 // what makes the member wear an indicator and what makes its rows a click target (renderSuperGroup).
 //
 // Collapsed, it is one screen row whatever the call is carrying — leaderRow's shape, the same one
-// the ungrouped branch line takes: the branch marker, the call's target, the dotted leader, and the
+// the ungrouped branch line takes: the branch marker, the call's target, the dashed leader, and the
 // outcome flush against the room's right edge; a ▶ then right-aligns at the block's edge when the
 // member hides anything.
 //

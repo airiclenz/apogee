@@ -1,6 +1,6 @@
 ❯ Echo the long string please                              │
 ✦ Terminal                                                 │
-  ┕ echo … ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯   ┃
+  ┕ echo … ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌   ┃
 
 ╭─────────────────── Approve terminal? ────────────────────╮
 │ Reason: subprocess execution                             │

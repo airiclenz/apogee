@@ -4139,8 +4139,8 @@ func TestLargeUmbrellasShareOneFold(t *testing.T) {
 		openCall(&m, "t2", "go test ./...") // still waiting for its result: the umbrella is live
 		m.refreshViewport()
 		const head = 1
-		if got := umbrellaHeaders(t, m); len(got) != 1 || !strings.HasSuffix(got[0], "Read 2 files, running 2 commands ⋯ "+defaultGlyphs.collapsed) {
-			t.Fatalf("setup: headers = %q, want one folded live header ending in %q", got, "Read 2 files, running 2 commands ⋯ "+defaultGlyphs.collapsed)
+		if got := umbrellaHeaders(t, m); len(got) != 1 || !strings.HasSuffix(got[0], "Read 2 files, running 2 commands ╌ "+defaultGlyphs.collapsed) {
+			t.Fatalf("setup: headers = %q, want one folded live header ending in %q", got, "Read 2 files, running 2 commands ╌ "+defaultGlyphs.collapsed)
 		}
 		if !m.transcript.umbrellaIsLarge(head) {
 			t.Fatal("setup: the live umbrella is not large; its size alone decides")
@@ -4148,7 +4148,7 @@ func TestLargeUmbrellasShareOneFold(t *testing.T) {
 
 		m = clickCell(t, m, 4, screenRow(t, m, umbrellaHeaderLineOf(t, m, head)))
 
-		if got := umbrellaHeaders(t, m); len(got) != 1 || !strings.HasSuffix(got[0], "Read 2 files, running 2 commands ⋯ "+glyphExpanded) {
+		if got := umbrellaHeaders(t, m); len(got) != 1 || !strings.HasSuffix(got[0], "Read 2 files, running 2 commands ╌ "+glyphExpanded) {
 			t.Errorf("after the click the header is %q, want it open, ending in %q", got, glyphExpanded)
 		}
 		typeRowLine(t, m, head) // the type rows are listed again

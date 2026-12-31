@@ -29,7 +29,7 @@ func TestRenderOneLineOutputRidesTheBranch(t *testing.T) {
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Ran 1 command", glyphExpanded),
 		"✦ Terminal",
-		"  ┕ git rev-parse HEAD ⋯ abc1234",
+		"  ┕ git rev-parse HEAD ╌ abc1234",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("one-line Run mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -51,7 +51,7 @@ func TestRenderGroupsOneLineOutputCalls(t *testing.T) {
 	// Two differing one-line outputs neither sum nor agree, so the type row's aggregate is blank.
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Ran 2 commands", glyphExpanded),
-		groupMemberLine("  ┕ Terminal (2) ⋯"),
+		groupMemberLine("  ┕ Terminal (2) ╌"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("collapsed one-line Run group mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -62,9 +62,9 @@ func TestRenderGroupsOneLineOutputCalls(t *testing.T) {
 	}
 	want = strings.Join([]string{
 		umbrellaHeaderRow("Ran 2 commands", glyphExpanded),
-		leaderEdgeRow("  ┕ Terminal (2) ⋯", glyphExpanded),
-		"  │ ┝ git rev-parse HEAD ⋯ abc1234",
-		"  │ ┕ pwd ⋯ /workspace/repos/apogee",
+		leaderEdgeRow("  ┕ Terminal (2) ╌", glyphExpanded),
+		"  │ ┝ git rev-parse HEAD ╌ abc1234",
+		"  │ ┕ pwd ╌ /workspace/repos/apogee",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("one-line Run group mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -82,7 +82,7 @@ func TestRenderInFlightStandalone(t *testing.T) {
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Reading 1 file", glyphExpanded),
 		"✦ Read",
-		"  ┕ main.go ⋯",
+		"  ┕ main.go ╌",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("in-flight block mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -427,12 +427,12 @@ func TestUnregisteredCallLabelsItsArguments(t *testing.T) {
 			wantCollapsed: []string{
 				umbrellaHeaderRow("mcp_search ×1", glyphExpanded),
 				"✦ mcp_search",
-				groupMemberLine("  ┕ collapse ⋯ +6 more lines"),
+				groupMemberLine("  ┕ collapse ╌ +6 more lines"),
 			},
 			wantExpanded: []string{
 				umbrellaHeaderRow("mcp_search ×1", glyphExpanded),
 				"✦ mcp_search",
-				leaderEdgeRow("  ┕ collapse ⋯", glyphExpanded),
+				leaderEdgeRow("  ┕ collapse ╌", glyphExpanded),
 				"    query:",
 				"      collapse",
 				"    server:",
@@ -447,12 +447,12 @@ func TestUnregisteredCallLabelsItsArguments(t *testing.T) {
 			wantCollapsed: []string{
 				umbrellaHeaderRow("mcp_search ×1", glyphExpanded),
 				"✦ mcp_search",
-				groupMemberLine("  ┕ cd /ws ⋯ +4 more lines"),
+				groupMemberLine("  ┕ cd /ws ╌ +4 more lines"),
 			},
 			wantExpanded: []string{
 				umbrellaHeaderRow("mcp_search ×1", glyphExpanded),
 				"✦ mcp_search",
-				leaderEdgeRow("  ┕ cd /ws ⋯", glyphExpanded),
+				leaderEdgeRow("  ┕ cd /ws ╌", glyphExpanded),
 				"    script:",
 				"      cd /ws",
 				"      git status",
@@ -523,10 +523,10 @@ func TestUnregisteredCallsGroupAndCount(t *testing.T) {
 	}
 
 	header := umbrellaHeaderRow("Read 1 file, mcp_search ×1, mcp_list ×1, searched 1 pattern", glyphExpanded)
-	readRow := groupMemberLine("  ┝ Read ⋯ 5 lines")
-	searchRow := groupMemberLine("  ┝ mcp_search ⋯")
-	listRow := groupMemberLine("  ┝ mcp_list ⋯")
-	grepRow := groupMemberLine("  ┕ Grep ⋯ a.go:3: // TODO")
+	readRow := groupMemberLine("  ┝ Read ╌ 5 lines")
+	searchRow := groupMemberLine("  ┝ mcp_search ╌")
+	listRow := groupMemberLine("  ┝ mcp_list ╌")
+	grepRow := groupMemberLine("  ┕ Grep ╌ a.go:3: // TODO")
 
 	t.Run("collapsed: one umbrella counting all four", func(t *testing.T) {
 		t.Parallel()
@@ -554,8 +554,8 @@ func TestUnregisteredCallsGroupAndCount(t *testing.T) {
 		want := strings.Join([]string{
 			header,
 			readRow,
-			leaderEdgeRow("  ┝ mcp_search ⋯", glyphExpanded),
-			leaderEdgeRow("  │ ┕ x ⋯", glyphExpanded),
+			leaderEdgeRow("  ┝ mcp_search ╌", glyphExpanded),
+			leaderEdgeRow("  │ ┕ x ╌", glyphExpanded),
 			"  │ │ cursor:",
 			"  │ │",
 			"  │ │ query:",
@@ -583,8 +583,8 @@ func TestUnregisteredCallsGroupAndCount(t *testing.T) {
 			header,
 			readRow,
 			searchRow,
-			leaderEdgeRow("  ┝ mcp_list ⋯", glyphExpanded),
-			leaderEdgeRow("  │ ┕ mcp_list ⋯", glyphExpanded),
+			leaderEdgeRow("  ┝ mcp_list ╌", glyphExpanded),
+			leaderEdgeRow("  │ ┕ mcp_list ╌", glyphExpanded),
 			"  │ │ a",
 			"  │ │ b",
 			memberEdgeRow(t, "  │ │", promptSeeLess, width),
@@ -622,9 +622,9 @@ func TestRenderGroupBreakers(t *testing.T) {
 			},
 			want: []string{
 				umbrellaHeaderRow("Read 2 files, ran 1 command", glyphExpanded),
-				groupMemberLine("  ┝ Read ⋯ 5 lines"),
-				groupMemberLine("  ┝ Terminal ⋯ exit 0"),
-				groupMemberLine("  ┕ Read ⋯ 9 lines"),
+				groupMemberLine("  ┝ Read ╌ 5 lines"),
+				groupMemberLine("  ┝ Terminal ╌ exit 0"),
+				groupMemberLine("  ┕ Read ╌ 9 lines"),
 			},
 		},
 		{
@@ -637,13 +637,13 @@ func TestRenderGroupBreakers(t *testing.T) {
 			want: []string{
 				umbrellaHeaderRow("Read 1 file", glyphExpanded),
 				"✦ Read",
-				"  ┕ a.go ⋯ 5 lines",
+				"  ┕ a.go ╌ 5 lines",
 				"",
 				"· approval allow: read_file",
 				"",
 				umbrellaHeaderRow("Read 1 file", glyphExpanded),
 				"✦ Read",
-				"  ┕ b.go ⋯ 9 lines",
+				"  ┕ b.go ╌ 9 lines",
 			},
 		},
 		{
@@ -655,11 +655,11 @@ func TestRenderGroupBreakers(t *testing.T) {
 			want: []string{
 				umbrellaHeaderRow("Read 1 file", glyphExpanded),
 				"✦ Read",
-				"  ┕ a.go ⋯ 5 lines",
+				"  ┕ a.go ╌ 5 lines",
 				"", // the descent's own spacer joins at depth 0: the rail starts at the block
 				"│ " + umbrellaHeaderRow("Read 1 file", glyphExpanded),
 				"│ ✦ Read",
-				"│   ┕ b.go ⋯ 9 lines",
+				"│   ┕ b.go ╌ 9 lines",
 			},
 		},
 		{
@@ -674,7 +674,7 @@ func TestRenderGroupBreakers(t *testing.T) {
 			want: []string{
 				umbrellaHeaderRow("Read 1 file", glyphExpanded),
 				"✦ Read",
-				"  ┕ a.go ⋯ 5 lines",
+				"  ┕ a.go ╌ 5 lines",
 				"",
 				"✦ Read",
 				"  ┕ 1 line",
@@ -713,9 +713,9 @@ func TestRenderGroupBreakers(t *testing.T) {
 		}
 		want := strings.Join([]string{
 			umbrellaHeaderRow("Ran 2 commands", glyphExpanded),
-			leaderEdgeRow("  ┕ Terminal (2) ⋯", glyphExpanded),
-			"  │ ┝ go build ⋯ done",
-			groupMemberLine("  │ ┕ go test ⋯ exit 0"),
+			leaderEdgeRow("  ┕ Terminal (2) ╌", glyphExpanded),
+			"  │ ┝ go build ╌ done",
+			groupMemberLine("  │ ┕ go test ╌ exit 0"),
 		}, "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("joined group mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -745,7 +745,7 @@ func TestRenderSkillFetchCard(t *testing.T) {
 
 	want := strings.Join([]string{
 		groupHeaderLine("Skill", 1),
-		groupMemberLine("  ┕ Coding Standards ⋯"),
+		groupMemberLine("  ┕ Coding Standards ╌"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("skill card mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -770,7 +770,7 @@ func TestRenderSkillFetchMissKeepsTheQuery(t *testing.T) {
 
 	want := strings.Join([]string{
 		groupHeaderLine("Skill", 1),
-		groupMemberLine("  ┕ how do I fly a kite ⋯"),
+		groupMemberLine("  ┕ how do I fly a kite ╌"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("missed skill card mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -813,12 +813,12 @@ func TestSkillGroupBreaksAtANarration(t *testing.T) {
 
 	want := strings.Join([]string{
 		groupHeaderLine("Skill", 1),
-		groupMemberLine("  ┕ Coding Standards ⋯"),
+		groupMemberLine("  ┕ Coding Standards ╌"),
 		"",
 		"✦ now the release",
 		"",
 		groupHeaderLine("Skill", 1),
-		groupMemberLine("  ┕ Brew Release ⋯"),
+		groupMemberLine("  ┕ Brew Release ╌"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("the narration did not break the group:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -842,14 +842,14 @@ func TestSkillGroupSitsBetweenTwoToolUmbrellas(t *testing.T) {
 
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Read 2 files", glyphExpanded),
-		groupMemberLine("  ┕ Read (2) ⋯ 10 lines"),
+		groupMemberLine("  ┕ Read (2) ╌ 10 lines"),
 		"",
 		groupHeaderLine("Skill", 2),
-		groupMemberLine("  ┝ Coding Standards ⋯"),
-		groupMemberLine("  ┕ Brew Release ⋯"),
+		groupMemberLine("  ┝ Coding Standards ╌"),
+		groupMemberLine("  ┕ Brew Release ╌"),
 		"",
 		umbrellaHeaderRow("Read 2 files", glyphExpanded),
-		groupMemberLine("  ┕ Read (2) ⋯ 10 lines"),
+		groupMemberLine("  ┕ Read (2) ╌ 10 lines"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("mixed traffic mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)

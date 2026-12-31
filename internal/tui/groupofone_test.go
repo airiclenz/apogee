@@ -154,7 +154,7 @@ func TestGroupOfOneLiveHeaderSaysTheLiveVerb(t *testing.T) {
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Reading 1 file", glyphExpanded),
 		"✦ Read",
-		"  ┕ a.go ⋯",
+		"  ┕ a.go ╌",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("live group of one:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -182,7 +182,7 @@ func TestGroupOfOneGrowsIntoTypeRows(t *testing.T) {
 
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Read 2 files", glyphExpanded),
-		groupMemberLine("  ┕ Read (2) ⋯ 14 lines"),
+		groupMemberLine("  ┕ Read (2) ╌ 14 lines"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("grown group:\n--- got ---\n%s\n--- want ---\n%s", got, want)

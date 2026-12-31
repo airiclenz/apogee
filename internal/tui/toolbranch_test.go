@@ -29,9 +29,9 @@ func TestRenderGroupWithInFlightMember(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Reading 2 files", glyphExpanded),
-		leaderEdgeRow("  ┕ Read (2) ⋯", glyphExpanded),
-		"  │ ┝ README.md ⋯ 154 lines",
-		"  │ ┕ TODO.md ⋯",
+		leaderEdgeRow("  ┕ Read (2) ╌", glyphExpanded),
+		"  │ ┝ README.md ╌ 154 lines",
+		"  │ ┕ TODO.md ╌",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("in-flight member mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -42,9 +42,9 @@ func TestRenderGroupWithInFlightMember(t *testing.T) {
 		Summary: domain.ReadSpan{Start: 1, End: 408, Total: 408}}})
 	want = strings.Join([]string{
 		umbrellaHeaderRow("Read 2 files", glyphExpanded),
-		leaderEdgeRow("  ┕ Read (2) ⋯ 562 lines", glyphExpanded),
-		"  │ ┝ README.md ⋯ 154 lines",
-		"  │ ┕ TODO.md ⋯ 408 lines",
+		leaderEdgeRow("  ┕ Read (2) ╌ 562 lines", glyphExpanded),
+		"  │ ┝ README.md ╌ 154 lines",
+		"  │ ┕ TODO.md ╌ 408 lines",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("re-rendered group mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -67,7 +67,7 @@ func TestRenderSingleCallSharesTheGroupShape(t *testing.T) {
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Read 1 file", glyphExpanded),
 		"✦ Read",
-		"  ┕ main.go ⋯ 154 lines",
+		"  ┕ main.go ╌ 154 lines",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("single-call block mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -80,9 +80,9 @@ func TestRenderSingleCallSharesTheGroupShape(t *testing.T) {
 	}
 	want = strings.Join([]string{
 		umbrellaHeaderRow("Read 2 files", glyphExpanded),
-		leaderEdgeRow("  ┕ Read (2) ⋯ 163 lines", glyphExpanded),
-		"  │ ┝ main.go ⋯ 154 lines",
-		"  │ ┕ a-much-longer-name.go ⋯ 9 lines",
+		leaderEdgeRow("  ┕ Read (2) ╌ 163 lines", glyphExpanded),
+		"  │ ┝ main.go ╌ 154 lines",
+		"  │ ┕ a-much-longer-name.go ╌ 9 lines",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("grown block mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -108,7 +108,7 @@ func TestRenderMultiDetailStandalone(t *testing.T) {
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Ran 1 command", glyphExpanded),
 		"✦ Terminal", // a hidden body is something to reveal, and the branch row's ▶ says so
-		groupMemberLine("  ┕ go test ./... ⋯ exit 0 · +3 more lines"),
+		groupMemberLine("  ┕ go test ./... ╌ exit 0 · +3 more lines"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("multi-detail block mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -135,7 +135,7 @@ func TestRenderDiffDetailStandalone(t *testing.T) {
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Diff Preview ×1", glyphExpanded),
 		"✦ Diff Preview",
-		leaderEdgeRow("  ┕ main.go ⋯ +1 −1", glyphExpanded),
+		leaderEdgeRow("  ┕ main.go ╌ +1 −1", glyphExpanded),
 		"    1 - a removed line",
 		"    1 + an added line",
 		seeLessFooterLine(t, 80),
@@ -198,7 +198,7 @@ func TestRenderDiffMatchesLayoutSketch(t *testing.T) {
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Diff Preview ×1", glyphExpanded),
 		"✦ Diff Preview",
-		leaderEdgeRow("  ┕ main.go ⋯ +2 −2", glyphExpanded),
+		leaderEdgeRow("  ┕ main.go ╌ +2 −2", glyphExpanded),
 		"    1 - a code line that has been removed",
 		"    2 - a second removed line",
 		"    1 + a new code line",
@@ -231,7 +231,7 @@ func TestRenderDiffStatSurvivesTheBodyCap(t *testing.T) {
 
 	lines := strings.Split(renderPlain(tr, 80), "\n")
 	hidden := strconv.Itoa(longDiff)
-	if got, want := lines[2], groupMemberLine("  ┕ main.go ⋯ +"+hidden+" −0 · +"+hidden+" more lines"); got != want {
+	if got, want := lines[2], groupMemberLine("  ┕ main.go ╌ +"+hidden+" −0 · +"+hidden+" more lines"); got != want {
 		t.Errorf("capped diff branch = %q, want %q (the stat spans the whole diff)", got, want)
 	}
 	if len(lines) != 3 {
@@ -711,7 +711,7 @@ func TestAnsweredAskUserBlockPaintsTheRecord(t *testing.T) {
 
 	collapsed := strings.Join([]string{
 		"✦ Ask User",
-		groupMemberLine("  ┕ Which mode? ⋯ Ask before · +4 more lines"),
+		groupMemberLine("  ┕ Which mode? ╌ Ask before · +4 more lines"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != collapsed {
 		t.Errorf("collapsed record mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, collapsed)
@@ -722,7 +722,7 @@ func TestAnsweredAskUserBlockPaintsTheRecord(t *testing.T) {
 	}
 	expanded := strings.Join([]string{
 		"✦ Ask User",
-		leaderEdgeRow("  ┕ Which mode? ⋯ Ask before", glyphExpanded),
+		leaderEdgeRow("  ┕ Which mode? ╌ Ask before", glyphExpanded),
 		"    Which mode?",
 		"    [ ] Plan",
 		"    [✔] Ask before",
@@ -761,7 +761,7 @@ func TestAnsweredAskUserBlockIsAToggleTarget(t *testing.T) {
 		want := []blockMark{
 			{line: 0, kind: targetHeader, entry: 0, text: "✦ Ask User"},
 			{line: 1, kind: targetHeader, entry: 0,
-				text: groupMemberLine("  ┕ Which mode? ⋯ Ask before · +4 more lines")},
+				text: groupMemberLine("  ┕ Which mode? ╌ Ask before · +4 more lines")},
 		}
 		if got := blockMarks(t, tr, 80); !reflect.DeepEqual(got, want) {
 			t.Errorf("collapsed marks mismatch:\n--- got ---\n%+v\n--- want ---\n%+v", got, want)
@@ -772,7 +772,7 @@ func TestAnsweredAskUserBlockIsAToggleTarget(t *testing.T) {
 		}
 		want = []blockMark{
 			{line: 0, kind: targetHeader, entry: 0, text: "✦ Ask User"},
-			{line: 1, kind: targetHeader, entry: 0, text: leaderEdgeRow("  ┕ Which mode? ⋯ Ask before", glyphExpanded)},
+			{line: 1, kind: targetHeader, entry: 0, text: leaderEdgeRow("  ┕ Which mode? ╌ Ask before", glyphExpanded)},
 			{line: 2, kind: targetHeader, entry: 0, text: "    Which mode?"},
 			{line: 3, kind: targetHeader, entry: 0, text: "    [ ] Plan"},
 			{line: 4, kind: targetHeader, entry: 0, text: "    [✔] Ask before"},
@@ -822,10 +822,10 @@ func TestAnsweredAskUserBlocksNeverGroup(t *testing.T) {
 
 		want := strings.Join([]string{
 			"✦ Ask User",
-			groupMemberLine("  ┕ Ship it? ⋯ Yes · +3 more lines"),
+			groupMemberLine("  ┕ Ship it? ╌ Yes · +3 more lines"),
 			"",
 			"✦ Ask User",
-			groupMemberLine("  ┕ Tag it? ⋯ No · +3 more lines"),
+			groupMemberLine("  ┕ Tag it? ╌ No · +3 more lines"),
 		}, "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("answered questions mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -868,9 +868,9 @@ func TestAnsweredAskUserBlocksNeverGroup(t *testing.T) {
 		}
 		want := strings.Join([]string{
 			umbrellaHeaderRow("Ask User ×2", glyphExpanded),
-			leaderEdgeRow("  ┕ Ask User (2) ⋯", glyphExpanded),
-			"  │ ┝ Ship it? ⋯",
-			"  │ ┕ Tag it? ⋯",
+			leaderEdgeRow("  ┕ Ask User (2) ╌", glyphExpanded),
+			"  │ ┝ Ship it? ╌",
+			"  │ ┕ Tag it? ╌",
 		}, "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("pending questions mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)

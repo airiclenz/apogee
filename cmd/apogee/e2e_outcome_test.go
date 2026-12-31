@@ -6,7 +6,7 @@ package main
 // It was manual because the claim is about which CELLS carry the scheme's error tone and where a
 // diff body draws its elision rule: a colour and a layout judgment nobody could make against a
 // View() string. The emulator makes both ordinary assertions — a cell's foreground is the scheme's
-// `error` role or it is not, and a row either is the ⋯ rule or holds text — so what is left of the
+// `error` role or it is not, and a row either is the ╌ rule or holds text — so what is left of the
 // item is nothing at all, and the PTY variant at the bottom makes the colour claim a second time
 // against the SHIPPED BINARY's own SGR rather than against an in-process renderer's.
 //
@@ -283,7 +283,7 @@ func assertNoDoneMark(t *testing.T, f tuitest.Frame, marker string) {
 // the fold, and a claim made against the visible frame alone would report "no rule" for a body whose
 // rule is simply one page further down.
 //
-// A rule is recognised by being nothing BUT rule: a run of ⋯ with no text anywhere on the row. The
+// A rule is recognised by being nothing BUT rule: a run of ╌ with no text anywhere on the row. The
 // leader every tool row runs from its target to its outcome slot is made of the same glyph and is
 // not one — it has the target on its left and the verdict on its right, which is exactly what this
 // predicate refuses.
@@ -295,7 +295,7 @@ func countRuleRows(pages string) int {
 		if trimmed == "" {
 			continue
 		}
-		if strings.Count(trimmed, "⋯") == len([]rune(trimmed)) && len([]rune(trimmed)) >= 8 {
+		if strings.Count(trimmed, "╌") == len([]rune(trimmed)) && len([]rune(trimmed)) >= 8 {
 			n++
 		}
 	}

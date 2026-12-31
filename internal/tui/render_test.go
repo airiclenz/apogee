@@ -56,13 +56,13 @@ func leaderEdgeRow(text, mark string) string {
 // mark at the block's edge (umbrellaHeader). One definition, so a golden that moves because the
 // header's shape moved fails everywhere at once.
 func umbrellaHeaderRow(summary, mark string) string {
-	return leaderEdgeRow("✦ "+summary+" ⋯", mark)
+	return leaderEdgeRow("✦ "+summary+" ╌", mark)
 }
 
 // blinkedUmbrellaHeaderRow is that line at a live umbrella's blinked-out phase: the star's cell
 // blank and its column held (blockState.star), the rest of the row exactly as it was.
 func blinkedUmbrellaHeaderRow(summary, mark string) string {
-	return leaderEdgeRow("  "+summary+" ⋯", mark)
+	return leaderEdgeRow("  "+summary+" ╌", mark)
 }
 
 // memberEdgeRow is the same arithmetic for a mark that is NOT on a leader row and so must be padded
@@ -130,11 +130,11 @@ func TestFiringBlockCollapsesToItsRemainderCount(t *testing.T) {
 			answer: "found 3 stale entries\nremoved them",
 			wantCollapsed: []string{
 				"⟳ Schedule",
-				groupMemberLine("  ┕ nightly tidy ⋯ +5 more lines"),
+				groupMemberLine("  ┕ nightly tidy ╌ +5 more lines"),
 			},
 			wantExpanded: []string{
 				"⟳ Schedule",
-				leaderEdgeRow("  ┕ nightly tidy ⋯", glyphExpanded),
+				leaderEdgeRow("  ┕ nightly tidy ╌", glyphExpanded),
 				"    found 3 stale entries",
 				"    removed them",
 				"    prompt: check the log",
@@ -147,11 +147,11 @@ func TestFiringBlockCollapsesToItsRemainderCount(t *testing.T) {
 			answer: "the log is clean",
 			wantCollapsed: []string{
 				"⟳ Schedule",
-				groupMemberLine("  ┕ nightly tidy ⋯ the log is clean · +3 more lines"),
+				groupMemberLine("  ┕ nightly tidy ╌ the log is clean · +3 more lines"),
 			},
 			wantExpanded: []string{
 				"⟳ Schedule",
-				leaderEdgeRow("  ┕ nightly tidy ⋯ the log is clean", glyphExpanded),
+				leaderEdgeRow("  ┕ nightly tidy ╌ the log is clean", glyphExpanded),
 				"    prompt: check the log",
 				"    2 turns · 4s",
 				`    saved as "nightly tidy — 14:05" — find it in /sessions`,
@@ -346,23 +346,23 @@ func TestTranscriptLayoutGolden(t *testing.T) {
 		"✦ Reading the docs first.",
 		"",
 		umbrellaHeaderRow("Read 3 files, ran 1 command and 3 more +1 −1", glyphExpanded),
-		groupMemberLine("  ┝ Read (3) ⋯ 570 lines"),
-		leaderEdgeRow("  ┝ Terminal ⋯ exit 0", glyphExpanded),
-		leaderEdgeRow("  │ ┕ go test ./... ⋯ exit 0", glyphExpanded),
+		groupMemberLine("  ┝ Read (3) ╌ 570 lines"),
+		leaderEdgeRow("  ┝ Terminal ╌ exit 0", glyphExpanded),
+		leaderEdgeRow("  │ ┕ go test ./... ╌ exit 0", glyphExpanded),
 		"  │ │ ok   apogee/internal/tui     0.412s",
 		"  │ │ ok   apogee/internal/agent   1.203s",
 		"  │ │ PASS",
 		memberEdgeRow(t, "  │ │", promptSeeLess, 80),
-		groupMemberLine("  ┝ Diff Preview ⋯ +2 −2"),
-		groupMemberLine("  ┝ Replace (2) ⋯"),
-		groupMemberLine("  ┝ Write ⋯ 3 lines"),
-		groupMemberLine("  ┕ mcp_search ⋯"),
+		groupMemberLine("  ┝ Diff Preview ╌ +2 −2"),
+		groupMemberLine("  ┝ Replace (2) ╌"),
+		groupMemberLine("  ┝ Write ╌ 3 lines"),
+		groupMemberLine("  ┕ mcp_search ╌"),
 		"",
 		"· approval allow: terminal",
 		"",
 		"│ " + umbrellaHeaderRow("Read 1 file", glyphExpanded),
 		"│ ✦ Read",
-		"│   ┕ main.go ⋯ 154 lines",
+		"│   ┕ main.go ╌ 154 lines",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("transcript layout mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)

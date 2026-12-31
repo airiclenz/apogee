@@ -866,8 +866,8 @@
 // a ✦ header carrying the **label alone, never a target**, then a ┝/┕ branch led by that call's
 // target ([renderToolBranch]). A call's outcome is split in two, and that split — not any line count —
 // is the grammar: the one-line [toolView] Summary fills the branch row's right-aligned outcome
-// slot, a dotted ⋯ leader flexing between it and the target ("┕ main.go ⋯⋯⋯ 154 lines",
-// "┕ main.go ⋯⋯⋯ +2 −2"; an in-flight call has none yet and lets the dots run to the row's edge),
+// slot, a dashed ╌ leader flexing between it and the target ("┕ main.go ╌╌╌ 154 lines",
+// "┕ main.go ╌╌╌ +2 −2"; an in-flight call has none yet and lets the dots run to the row's edge),
 // while the Details body lays out beneath at the branch marker's width
 // ([renderSubDetails]) rather than sprouting branches of its own — a Terminal call's output, a
 // diff's coloured lines under their diffstat. A call with no target at all is the one shape with no
@@ -1352,7 +1352,7 @@
 // banner beside the presented-block painter; toolblock.go the tool block and the super-group
 // walk with the member rows they paint; groupsummary.go the umbrella's Group summary — the verb
 // phrases, diffstat and failed/denied counts its header is worded from ([buildGroupSummary]), as
-// styled segments a painter dresses; toolleader.go the leader row, the dotted leader and the
+// styled segments a painter dresses; toolleader.go the leader row, the dashed leader and the
 // promote-guard that flexes it; blockstate.go the [blockState] a painter is told and the
 // predicates that decide what a collapsed block hides; toolbranch.go the ┝/┕ branch rows and the
 // detail lines beneath them; toolbody.go the ONE painter those bodies are all drawn by — the

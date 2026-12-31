@@ -55,7 +55,7 @@ closer is drawn today.
   group breaks the run exactly as a sub-agent one does. That is one rule stated
   twice, not two: a call that groups with its OWN kind never joins the mixed
   super-group.
-- dotted lines like `⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯` must be painted in a damped color
+- dashed lines like `╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌` must be painted in a damped color
   (the `tool-leader` scheme role, dark + light values)
 - **time order is always kept.** Calls are never reordered to merge calls of
   one tool type that were not adjacent; a super-group gets one row per
@@ -75,9 +75,9 @@ closer is drawn today.
   entry between calls (narration, note, approval, error), and any block that
   groups with its own kind instead — a sub-agent block or group, a skill block
   or group. The umbrella header is ONE leader row,
-  `✦ Read 3 files, ran 4 commands ⋯⋯ ▼`: the star, then the umbrella's
+  `✦ Read 3 files, ran 4 commands ╌╌ ▼`: the star, then the umbrella's
   **Group summary** (below) — what its calls did, in plain words — and a
-  dotted leader of at least one dot from it to the fold's `▶`/`▼` at the
+  dashed leader of at least one dot from it to the fold's `▶`/`▼` at the
   block's right edge, in the type rows' indicator column; open and folded
   differ only in that glyph, so every umbrella — open, folded, running or
   settled — reads the same one line (2026-11-18; until then the header was the
@@ -85,7 +85,7 @@ closer is drawn today.
   moment the first groupable call is placed; the running call is its last
   row, wearing the spinner star. A groupable call standing alone is a **group
   of one**: the umbrella of that one call, headed by its Group summary
-  (`✦ Read 1 file ⋯ ▼`), with the call's own block directly beneath the
+  (`✦ Read 1 file ╌ ▼`), with the call's own block directly beneath the
   header and no type row ("Group of one open" below). It folds, opens and
   re-folds from that header by every rule a larger umbrella does ("Group of
   one folded" below), and when the next call joins it, it is an umbrella of
@@ -101,9 +101,9 @@ closer is drawn today.
   outcome counts keep their own styles:
 
   ```text
-  ✦ Read 3 files, searched 1 pattern, ran 4 commands, edited 2 files +18 −5 ⋯ ▶
-  ✦ Read 3 files, ran 4 commands · 1 failed ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
-  ✦ Reading 2 files, ran 1 command ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+  ✦ Read 3 files, searched 1 pattern, ran 4 commands, edited 2 files +18 −5 ╌ ▶
+  ✦ Read 3 files, ran 4 commands · 1 failed ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
+  ✦ Reading 2 files, ran 1 command ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
   ```
 
   - **Phrases.** Each tool's presenter row names the phrase its calls count
@@ -205,7 +205,7 @@ closer is drawn today.
   can seat it and still show ~15 cells of target (a shorter target: all of it).
   A row that gave up its path or its command to count what it is not showing
   would be a row about nothing — the same floor the promote-guard holds below.
-- The dotted filler flexes next, down to a floor of **1** `⋯`.
+- The dashed filler flexes next, down to a floor of **1** `╌`.
 - Then the **left** `<tool-details>` truncates with `…`.
 - The right slot always prints whole — with one guard: a one-line output is
   **promoted** into it only if the row keeps ≥ ~15 cells of target + 1 dot;
@@ -241,7 +241,7 @@ closer is drawn today.
   EVERY umbrella does (2026-09-18), a group of one included (2026-11-20).
   Every umbrella header wears `▶`/`▼` at
   its leader's edge; a click on it, or `enter` at the block cursor on it, folds
-  the umbrella to its Group summary line, `✦ Read 3 files, ran 4 commands ⋯ ▶`
+  the umbrella to its Group summary line, `✦ Read 3 files, ran 4 commands ╌ ▶`
   — no type row beneath, no `+N more lines`, the summary saying what the fold
   holds — or opens it again onto its type rows under a `▼`, painted exactly as
   before. The fold covers the rows: whatever type rows and members a reader
@@ -362,8 +362,8 @@ closer is drawn today.
   `✦ Sub-agents (1)` or `✦ Skill (1)` over its one member row (2026-11-20,
   [`adr-0035-amend-1120c`](../../.capcom/knowledge/decisions/adr-0035/adr-0035-amend-1120c.md)).
   Its header is ONE leader row in the umbrella header's shape —
-  `✦ Sub-agents (3) ⋯⋯ ▼`, `✦ Skill (2) ⋯⋯ ▼`: the star, the group's label
-  and its count, and a dotted leader to the fold's `▶`/`▼` at the block's
+  `✦ Sub-agents (3) ╌╌ ▼`, `✦ Skill (2) ╌╌ ▼`: the star, the group's label
+  and its count, and a dashed leader to the fold's `▶`/`▼` at the block's
   right edge — and it is ALWAYS a fold: a click on it, or `enter` at the block
   cursor on it, folds the group to that header line, no member row beneath,
   and opens it again with every member as it was, on a flag of the group's
@@ -387,7 +387,7 @@ closer is drawn today.
   [`adr-0035-amend-1120c`](../../.capcom/knowledge/decisions/adr-0035/adr-0035-amend-1120c.md),
   superseding `adr-0035-amend-1120` (b), under which it had the auto-collapse
   fold and no other). Its header is the Group summary that one call earns,
-  `✦ Read 1 file ⋯ ▼`, `✦ Ran 1 command ⋯ ▼`, in the live verb while the call
+  `✦ Read 1 file ╌ ▼`, `✦ Ran 1 command ╌ ▼`, in the live verb while the call
   runs (`✦ Reading 1 file`). Open, the call's own block sits directly beneath
   the header — its `✦` label header, its target row and, opened, its body —
   painted exactly as a call standing alone always painted, with no type row
@@ -444,14 +444,14 @@ below).
 
 ```text
 ✦ <tool-header>
-  ┕ <tool-details> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
+  ┕ <tool-details> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
 ```
 
 where a collapsed call that hides body counts it in that same slot:
 
 ```text
 ✦ Terminal
-  ┕ go test ./... ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ exit 0 · +3 more lines ▶
+  ┕ go test ./... ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ exit 0 · +3 more lines ▶
 ```
 
 ## Group of one open
@@ -465,21 +465,21 @@ live verb (`✦ Running 1 command`). When the next call joins it, it paints as a
 umbrella of two, one type row per run.
 
 ```text
-✦ <group-summary> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+✦ <group-summary> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
 ✦ <tool-header>
-  ┕ <tool-details> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
+  ┕ <tool-details> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
 ```
 
 ```text
-✦ Ran 1 command ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+✦ Ran 1 command ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
 ✦ Terminal
-  ┕ go test ./... ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ exit 0 · +3 more lines ▶
+  ┕ go test ./... ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ exit 0 · +3 more lines ▶
 ```
 
 ## Group of one folded
 
 Folded, a group of one is its header line alone: the Group summary of its one
-call, a dotted leader and the fold's `▶`, with none of the call's block
+call, a dashed leader and the fold's `▶`, with none of the call's block
 beneath it. A click or `enter` on the header folds it there, live or settled,
 auto-collapse on or off; and with `ui.tools-auto-collapse` on (the default) a
 group of one that has **settled** — its call returned, and its run's reply
@@ -490,7 +490,7 @@ that the reader has not **touched** is folded there on its own. A click or
 gesture on the header folds or opens it again.
 
 ```text
-✦ Ran 1 command ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
+✦ Ran 1 command ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
 ```
 
 ## Single tool expanded
@@ -510,10 +510,10 @@ One row per consecutive run, in time order. A row's
 `<tool-top-level-details>` aggregates its run.
 
 ```text
-✦ <group-summary> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-  ┝ <tool-type-header> (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  ┝ <tool-type-header> (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  ┕ <tool-type-header> (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
+✦ <group-summary> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
+  ┝ <tool-type-header> (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  ┝ <tool-type-header> (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  ┕ <tool-type-header> (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
 ```
 
 ## Grouped tools collapsed (one run, super-group)
@@ -523,36 +523,36 @@ over a single type row. It keeps the row count of the retired `✦ Terminal (4)`
 group it replaced — one header, one row — and reads the same everywhere.
 
 ```text
-✦ Ran 4 commands ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-  ┕ Terminal (4) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ exit 0 ▶
+✦ Ran 4 commands ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
+  ┕ Terminal (4) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ exit 0 ▶
 ```
 
 ## Grouped tools expanded 1st step (super-group)
 
 ```text
-✦ <group-summary> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-  ┝ <tool-type-header> (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  ┝ <tool-type-header> (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▼
-  │ ┝ <tool-details> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  │ ┝ <tool-details> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  │ ┕ <tool-details> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  ┕ <tool-type-header> (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
+✦ <group-summary> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
+  ┝ <tool-type-header> (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  ┝ <tool-type-header> (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▼
+  │ ┝ <tool-details> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  │ ┝ <tool-details> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  │ ┕ <tool-details> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  ┕ <tool-type-header> (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
 ```
 
 ## Grouped tools expanded 2nd step (super-group)
 
 ```text
-✦ <group-summary> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-  ┝ <tool-type-header> (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  ┝ <tool-type-header> (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▼
-  │ ┝ <tool-details> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
+✦ <group-summary> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
+  ┝ <tool-type-header> (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  ┝ <tool-type-header> (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▼
+  │ ┝ <tool-details> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
   │ ┝ <tool-details-row-1>                                                    ▼
   │ │ <tool-details-row-2>
   │ │ <...>
   │ │ <tool-details-row-n>
   │ │                                                                 see less…
-  │ ┕ <tool-details> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  ┕ <tool-type-header> (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
+  │ ┕ <tool-details> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  ┕ <tool-type-header> (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
 ```
 
 ## Grouped tools folded (large umbrella)
@@ -566,7 +566,7 @@ above with its `▼` at the leader's edge. With a call in flight the `✦` blink
 does on an open header; the line carries nothing else.
 
 ```text
-✦ <group-summary> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
+✦ <group-summary> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
 ```
 
 ## Grouped tools folded (small umbrella)
@@ -579,7 +579,7 @@ umbrella above and the auto-collapsed one below — are indistinguishable on
 screen; only whose state the fold is differs.
 
 ```text
-✦ Read 1 file, searched 1 pattern ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
+✦ Read 1 file, searched 1 pattern ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
 ```
 
 ## Grouped tools folded (auto-collapsed umbrella)
@@ -598,7 +598,7 @@ umbrella alone, as view state, leaving every other umbrella and the shared
 preference as they were.
 
 ```text
-✦ Read 3 files, ran 4 commands, edited 2 files +18 −5 · 1 failed ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
+✦ Read 3 files, ran 4 commands, edited 2 files +18 −5 · 1 failed ╌╌╌╌╌╌╌╌╌╌╌╌ ▶
 ```
 
 ## Grouped Sub-agents
@@ -613,11 +613,11 @@ preference as they were.
 - the group's header is a FOLD (2026-11-20; "Fold states and interaction" above): its leader row runs to a `▼` while the member rows show and a `▶` once a click or `enter` on it has folded the group to that header line alone — or `ui.tools-auto-collapse` has, the group being settled (every member reported, and a follower came: its run's reply text turned non-blank, something after it, or its run over — not the next Turn's start, so a burst of Turns' delegations grows it open; 2026-11-23, `adr-0035-amend-1123`) and untouched; once text folded it, it stays folded, its count growing, when a re-streamed delegation joins it. The flag is the group's own, session-only and written nowhere; a member still running keeps the folded header's star blinking. A delegation standing alone is a group of one, `✦ Sub-agents (1)` over its one member row, and folds, opens and re-folds this way like any group (2026-11-20, `adr-0035-amend-1120c`); a click on that member row still opens its run view.
 
 ```text
-✦ Sub-agents (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-  ┝ first-sub-agent-collapsed ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
-  ┝ sub-agent-whose-row-opens-its-run-view ⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  ┝ another-collapsed-sub-agent ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
-  ┕ last-grouped-and-collapsed-sub-agent ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
+✦ Sub-agents (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
+  ┝ first-sub-agent-collapsed ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
+  ┝ sub-agent-whose-row-opens-its-run-view ╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  ┝ another-collapsed-sub-agent ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
+  ┕ last-grouped-and-collapsed-sub-agent ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
 ```
 
 Example for how finished sub agents should be displayed. The first sub-agent is done and receives a `✓` after the sub agent name ("done" is also printed in the <tool-top-level-details>, The second sub agent is still running in this example.
@@ -625,23 +625,23 @@ Example for how finished sub agents should be displayed. The first sub-agent is 
 Each member is marked PER MEMBER, the moment that sub-agent finishes — not when the group as a whole is done. A grouped run reports its results in one burst once every member has joined, so the display follows each delegation's own start/finish instead: the first to report wears its `✓` and its `done` while its siblings are still running, and opening its run view shows the report it returned right then. A member that finished with a FAILURE wears no `✓` — its red `<tool-top-level-details>` is the whole of the marking — and neither does one that `ended without a report` or one `stopped by you`, whose verdicts read in the marker tone. Each row is matched to its own child by the delegation's run id, never by its call id, which a model or server may repeat across one fan-out: a sibling that finishes first ticks its own row and no other.
 
 ```text
-✦ Sub-agents (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-  ┝ <tool-type-header> ✓ ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  ┕ <tool-type-header> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
+✦ Sub-agents (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
+  ┝ <tool-type-header> ✓ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  ┕ <tool-type-header> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
 ```
 
 Example for a folded group — by a click on its header, or by auto-collapse once it has settled:
 
 ```text
-✦ Sub-agents (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
+✦ Sub-agents (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
 ```
 
 Example for a fan-out wider than the `parallel-agents` cap: the first sub-agent holds a slot and is working, the second is queued behind it. The queued row states `queued` and nothing else, and it wears no `▶` — clicking it does nothing until it starts.
 
 ```text
-✦ Sub-agents (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-  ┝ <tool-type-header> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ <tool-top-level-details> ▶
-  ┕ <tool-type-header> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ queued
+✦ Sub-agents (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
+  ┝ <tool-type-header> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ <tool-top-level-details> ▶
+  ┕ <tool-type-header> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ queued
 ```
 
 
@@ -654,21 +654,21 @@ Example for a fan-out wider than the `parallel-agents` cap: the first sub-agent 
 - the header folds exactly as a Sub-agent group's does (Grouped Sub-agents, above): `▼` open, `▶` folded to the header line alone, by a click or `enter` on it or — settled (every fetch returned, and a follower came: its run's reply text, something after it, or its run over — never the next Turn's start alone) and untouched — by `ui.tools-auto-collapse`; opening a member's body inline touches the group. A `✦ Skill (1)` group of one folds, opens and re-folds the same way, and auto-collapse folds it once settled like any group.
 
 ```text
-✦ Skill (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-  ┝ <tool-details> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
-  ┝ <tool-details> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+✦ Skill (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
+  ┝ <tool-details> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
+  ┝ <tool-details> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
   │ <tool-details-row-1>
   │ <tool-details-row-2>
   │ <...>
   │                                                                 see less…
 ┊
-  ┕ <tool-details> ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
+  ┕ <tool-details> ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
 ```
 
 Folded — by a click on its header, or by auto-collapse once it has settled:
 
 ```text
-✦ Skill (<group-count>) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▶
+✦ Skill (<group-count>) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▶
 ```
 
 

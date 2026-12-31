@@ -78,7 +78,7 @@ type umbrellaHeaderMatch struct {
 }
 
 // String is the header as an assertion names it.
-func (h umbrellaHeaderMatch) String() string { return h.text + " ⋯ " + h.glyph }
+func (h umbrellaHeaderMatch) String() string { return h.text + " ╌ " + h.glyph }
 
 // find returns the cell of the header's text — where a click on the header lands — and ok only
 // when nothing but the leader's dots and blanks stands between that text and the glyph on its row.
@@ -91,7 +91,7 @@ func (h umbrellaHeaderMatch) find(f tuitest.Frame) (int, int, bool) {
 	}
 	row := f.Row(y)
 	rest := row[strings.Index(row, h.text)+len(h.text):]
-	if !strings.HasPrefix(strings.TrimLeft(rest, " ⋯"), h.glyph) {
+	if !strings.HasPrefix(strings.TrimLeft(rest, " ╌"), h.glyph) {
 		return 0, 0, false
 	}
 	return x, y, true
@@ -140,7 +140,7 @@ func awaitConfigCarries(t *testing.T, drv *tuitest.Driver, home, line string) {
 
 // TestE2EToolsUmbrellaFoldsOverThreshold drives the fold from the FILE: with
 // `ui.tools-fold-over: 2` an umbrella of three type rows stands folded to
-// `✦ Read 1 file, listed 1 dir, searched 1 pattern ⋯ ▶` with no type row beneath it — the default
+// `✦ Read 1 file, listed 1 dir, searched 1 pattern ╌ ▶` with no type row beneath it — the default
 // `ui.tools-open: false` — and a click on that header opens it onto its rows under a ▼. The folded frame is recorded as a golden, since the fold is a
 // paint claim and the header's own spelling is what a reader sees.
 func TestE2EToolsUmbrellaFoldsOverThreshold(t *testing.T) {
@@ -260,7 +260,7 @@ var toolsFoldLiveSize = tuitest.Size{W: e2eSize.W, H: e2eSize.H + 10}
 // shipped fold got wrong: a large umbrella whose Turn has NOT come to rest. toolsfold-live.yaml
 // follows the three reads with a gated `terminal` call, so the approval pane holds the Turn open
 // with the umbrella's fourth type row still live — and under `ui.tools-fold-over: 2` that umbrella
-// stands folded to `Read 1 file, listed 1 dir, searched 1 pattern, running 1 command ⋯ ▶`
+// stands folded to `Read 1 file, listed 1 dir, searched 1 pattern, running 1 command ╌ ▶`
 // with no type row beneath it
 // all the same. A click on the header, pane and all, opens it onto its four rows, the live
 // Terminal row among them; the decision then lets the Turn wrap up. The header is matched without
@@ -307,7 +307,7 @@ func TestE2EToolsUmbrellaFoldsWhileTheTurnRuns(t *testing.T) {
 
 // TestE2EToolsUmbrellaSmallFoldsAlone is the small umbrella's own fold: at the default threshold
 // (auto-collapse off, no other `ui:` key) the three-row umbrella comes to rest OPEN as
-// `✦ Read 1 file, listed 1 dir, searched 1 pattern ⋯ ▼`, a click on that header folds it to `▶`
+// `✦ Read 1 file, listed 1 dir, searched 1 pattern ╌ ▼`, a click on that header folds it to `▶`
 // with no type row
 // beneath it, and the home's config.yaml carries no `tools-open` line afterwards — a small
 // umbrella's fold is a session-only flag, never the shared preference and never a write.

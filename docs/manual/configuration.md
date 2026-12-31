@@ -1374,7 +1374,7 @@ of this manual describes — or `safe`, for a terminal whose font lacks some of 
 draws boxes or blanks in their place (VS Code's integrated terminal with GPU acceleration turned
 off is a common case). `safe` swaps every mark apogee draws for one nearly every font carries, each
 the same width as the one it replaces, so nothing on screen moves: `♦` for the `✦` star, `›` for
-the `❯` prompt, a `·` leader for `⋯`, `►` for the `▶` fold indicator, `√` for `✓`, `»` for the `⧖`
+the `❯` prompt, a `·` leader for `╌`, `►` for the `▶` fold indicator, `√` for `✓`, `»` for the `⧖`
 interjection, `?` for the `◷` of a side-panel sub-agent waiting on an approval, the side panel's `●` pin of a
 pinned section as `•`, its `▸` current task and viewed run as `>` and its `↳` sub-agent write as
 `»` (its `○` is the same in both sets), `≡` for the `▤`
@@ -1384,7 +1384,7 @@ open `ask_user` pane, and the status-line spinner — every style — as a one-c
 instead of braille. These keep their shape: the key hints
 (`⇥ ⇧ ⌃ ⌥ ⌫ ⏎ ␣`); the `Δ ↓ ↑` marks of the footer's git counts; the `[✔]` of the task-list cards
 and of a recorded `ask_user` exchange, which the model reads back and the session record keeps;
-the `⋯⋯⋯⋯⋯⋯⋯⋯` rule between the regions of an edit's stacked diff, which is drawn into the
+the `╌╌╌╌╌╌╌╌` rule between the regions of an edit's stacked diff, which is drawn into the
 edit's saved result; the `▼` of an open block or side-panel section; and the line and block
 drawing — the side panel's `│` separator, the scroll bar, the sub-agent rails and table rules,
 navigation mode's `▌` cursor and the `█` cells of the context gauges. A value other than those two is a startup
@@ -1659,8 +1659,8 @@ it does not re-wrap your conversation underneath. It stays open while the bar is
 a click outside it (which then does what it would have done anyway) or opening one of its rows
 closes it. Clicks inside it work as on the docked panel; it has no separator to drag.
 
-**Its sections**, in the order `ui.side-panel.sections` lists them, each under a `<pin> <Title> (<summary>) ⋯ ▼`
-header led by its pin glyph — `○` for `auto`, `●` for `pinned` — whose dotted leader runs to the
+**Its sections**, in the order `ui.side-panel.sections` lists them, each under a `<pin> <Title> (<summary>) ╌ ▼`
+header led by its pin glyph — `○` for `auto`, `●` for `pinned` — whose dashed leader runs to the
 fold indicator at the right edge, as a tool block's header does: `▼` open, `▶` (`►` under
 `ui.glyphs: safe`) while the section has rows it is not showing, folded by you or for want of room:
 

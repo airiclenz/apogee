@@ -46,7 +46,7 @@ func splitPlain(rows []string) []string {
 
 // The wide reading of the layout doc's own sketch, row for row: two panes under one number gutter,
 // the removed line left and its replacement right on the SAME row, the replacement wrapping onto a
-// continuation row that carries neither number nor marker, one ⋯ rule where the two regions do not
+// continuation row that carries neither number nor marker, one ╌ rule where the two regions do not
 // meet, and each pane numbering its own file across it (before 204 against after 205).
 //
 // EITHER pane squares its filled rows to the pane's width now, which is what carries a band to the
@@ -194,7 +194,7 @@ func TestSplitDiffRowsStayAlignedWhenEitherSideWraps(t *testing.T) {
 		}
 		idx := strings.Index(row, splitPaneDivider)
 		if idx < 0 {
-			continue // the ⋯ rule spans both panes and has no divider of its own
+			continue // the ╌ rule spans both panes and has no divider of its own
 		}
 		if col := th.measure.Width(row[:idx]); col != wantCol {
 			t.Errorf("row %d puts the divider in column %d, want %d: %q", i, col, wantCol, row)
@@ -207,7 +207,7 @@ func TestSplitDiffRowsStayAlignedWhenEitherSideWraps(t *testing.T) {
 	}
 }
 
-// The ⋯ rule is drawn between two regions that do NOT meet in the before file's numbering, and
+// The ╌ rule is drawn between two regions that do NOT meet in the before file's numbering, and
 // nowhere else — the very predicate the stacked reading elides by (regionsMeet), so the two
 // readings of one body claim the same elisions. Regions that meet paint end to end, which is what
 // makes the tiled neighbours read exactly as one merged region would have.

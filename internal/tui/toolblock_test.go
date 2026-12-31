@@ -13,7 +13,7 @@ import (
 
 // A batch of reads folds under the umbrella like any other run of 2+ groupable calls: the header
 // counts the CALLS, one type row counts the run and aggregates it, and the member rows — target
-// left, dotted leader, outcome flush against the row's right edge — lie one level down under the
+// left, dashed leader, outcome flush against the row's right edge — lie one level down under the
 // opened row, the shape docs/layout/tool-layout.md sketches.
 func TestRenderGroupsConsecutiveSameLabelCalls(t *testing.T) {
 	t.Parallel()
@@ -25,7 +25,7 @@ func TestRenderGroupsConsecutiveSameLabelCalls(t *testing.T) {
 
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Read 3 files", glyphExpanded),
-		groupMemberLine("  ┕ Read (3) ⋯ 570 lines"),
+		groupMemberLine("  ┕ Read (3) ╌ 570 lines"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("collapsed same-type run mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -36,10 +36,10 @@ func TestRenderGroupsConsecutiveSameLabelCalls(t *testing.T) {
 	}
 	want = strings.Join([]string{
 		umbrellaHeaderRow("Read 3 files", glyphExpanded),
-		leaderEdgeRow("  ┕ Read (3) ⋯ 570 lines", glyphExpanded),
-		"  │ ┝ README.md ⋯ 154 lines",
-		"  │ ┝ TODO.md ⋯ 408 lines",
-		"  │ ┕ ISSUES.md ⋯ 8 lines",
+		leaderEdgeRow("  ┕ Read (3) ╌ 570 lines", glyphExpanded),
+		"  │ ┝ README.md ╌ 154 lines",
+		"  │ ┝ TODO.md ╌ 408 lines",
+		"  │ ┕ ISSUES.md ╌ 8 lines",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("opened same-type run mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -61,9 +61,9 @@ func TestRenderGroupsInsideSubAgent(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		"│ " + umbrellaHeaderRow("Read 2 files", glyphExpanded),
-		"│ " + leaderEdgeRow("  ┕ Read (2) ⋯ 14 lines", glyphExpanded),
-		"│   │ ┝ a.go ⋯ 5 lines",
-		"│   │ ┕ bb.go ⋯ 9 lines",
+		"│ " + leaderEdgeRow("  ┕ Read (2) ╌ 14 lines", glyphExpanded),
+		"│   │ ┝ a.go ╌ 5 lines",
+		"│   │ ┕ bb.go ╌ 9 lines",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("railed group mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -86,9 +86,9 @@ func TestRenderGroupsDifferentToolsSharingALabel(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Edited 2 files", glyphExpanded),
-		leaderEdgeRow("  ┕ Replace (2) ⋯", glyphExpanded),
-		"  │ ┝ a.go ⋯ replaced text in a.go",
-		"  │ ┕ bb.go ⋯ applied 2 replacements to bb.go",
+		leaderEdgeRow("  ┕ Replace (2) ╌", glyphExpanded),
+		"  │ ┝ a.go ╌ replaced text in a.go",
+		"  │ ┕ bb.go ╌ applied 2 replacements to bb.go",
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("shared-label group mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -158,11 +158,11 @@ func TestRenderSuperGroupSketchStates(t *testing.T) {
 	header := []string{
 		umbrellaHeaderRow("Read 2 files, ran 1 command", glyphExpanded),
 	}
-	readRowShut := groupMemberLine("  ┝ Read (2) ⋯ 14 lines")
+	readRowShut := groupMemberLine("  ┝ Read (2) ╌ 14 lines")
 	readRowOpen := []string{
-		leaderEdgeRow("  ┝ Read (2) ⋯ 14 lines", glyphExpanded),
-		"  │ ┝ a.go ⋯ 5 lines",
-		"  │ ┕ b.go ⋯ 9 lines",
+		leaderEdgeRow("  ┝ Read (2) ╌ 14 lines", glyphExpanded),
+		"  │ ┝ a.go ╌ 5 lines",
+		"  │ ┕ b.go ╌ 9 lines",
 	}
 
 	t.Run("collapsed to its type rows", func(t *testing.T) {
@@ -170,7 +170,7 @@ func TestRenderSuperGroupSketchStates(t *testing.T) {
 
 		want := strings.Join(append(header,
 			readRowShut,
-			groupMemberLine("  ┕ Terminal ⋯ exit 0"),
+			groupMemberLine("  ┕ Terminal ╌ exit 0"),
 		), "\n")
 		if got := renderPlain(build(t), 80); got != want {
 			t.Errorf("collapsed umbrella mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -185,7 +185,7 @@ func TestRenderSuperGroupSketchStates(t *testing.T) {
 			t.Fatalf("setTypeExpanded(%d, true) = false; want the Read run's type row open", readHead)
 		}
 		want := strings.Join(append(append(header, readRowOpen...),
-			groupMemberLine("  ┕ Terminal ⋯ exit 0"),
+			groupMemberLine("  ┕ Terminal ╌ exit 0"),
 		), "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("1st-step umbrella mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -203,8 +203,8 @@ func TestRenderSuperGroupSketchStates(t *testing.T) {
 			t.Fatalf("setExpanded(%d, true) = false; want the Terminal member open", runHead)
 		}
 		want := strings.Join(append(append(header, readRowOpen...),
-			leaderEdgeRow("  ┕ Terminal ⋯ exit 0", glyphExpanded),
-			leaderEdgeRow("  │ ┕ go test ⋯ exit 0", glyphExpanded),
+			leaderEdgeRow("  ┕ Terminal ╌ exit 0", glyphExpanded),
+			leaderEdgeRow("  │ ┕ go test ╌ exit 0", glyphExpanded),
 			"  │ │ ok   a",
 			"  │ │ PASS",
 			memberEdgeRow(t, "  │ │", promptSeeLess, 80),
@@ -223,7 +223,7 @@ func TestRenderSuperGroupSketchStates(t *testing.T) {
 		tr := build(t)
 		want := strings.Join(append(header,
 			readRowShut,
-			groupMemberLine("  ┕ Terminal ⋯ exit 0"),
+			groupMemberLine("  ┕ Terminal ╌ exit 0"),
 		), "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("open small umbrella mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -284,7 +284,7 @@ func TestRenderSuperGroupSketchStates(t *testing.T) {
 			t.Fatal("setToolsOpen(true) = false; want the preference to move off its folded default")
 		}
 		want := strings.Join(append(append([]string{umbrellaHeaderRow("Read 2 files, ran 1 command", glyphExpanded)}, readRowOpen...),
-			groupMemberLine("  ┕ Terminal ⋯ exit 0"),
+			groupMemberLine("  ┕ Terminal ╌ exit 0"),
 		), "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("open large umbrella mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -362,7 +362,7 @@ func TestRenderGroupsBodyCarryingCalls(t *testing.T) {
 
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Ran 3 commands", glyphExpanded),
-		groupMemberLine("  ┕ Terminal (3) ⋯ exit 0"),
+		groupMemberLine("  ┕ Terminal (3) ╌ exit 0"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("collapsed body-carrying run mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -373,10 +373,10 @@ func TestRenderGroupsBodyCarryingCalls(t *testing.T) {
 	}
 	want = strings.Join([]string{
 		umbrellaHeaderRow("Ran 3 commands", glyphExpanded),
-		leaderEdgeRow("  ┕ Terminal (3) ⋯ exit 0", glyphExpanded),
-		groupMemberLine("  │ ┝ go build ./... ⋯ exit 0"),
-		groupMemberLine("  │ ┝ go vet ./... ⋯ exit 0"),
-		groupMemberLine("  │ ┕ go test ./... ⋯ exit 0"),
+		leaderEdgeRow("  ┕ Terminal (3) ╌ exit 0", glyphExpanded),
+		groupMemberLine("  │ ┝ go build ./... ╌ exit 0"),
+		groupMemberLine("  │ ┝ go vet ./... ╌ exit 0"),
+		groupMemberLine("  │ ┕ go test ./... ╌ exit 0"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("body-carrying group mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -508,14 +508,14 @@ func TestExpandedGroupMemberPaintsTheSketchShape(t *testing.T) {
 
 	want := strings.Join([]string{
 		umbrellaHeaderRow("Ran 3 commands", glyphExpanded),
-		leaderEdgeRow("  ┕ Terminal (3) ⋯ exit 0", glyphExpanded),
-		groupMemberLine("  │ ┝ go build ./... ⋯ exit 0"),
-		leaderEdgeRow("  │ ┝ go vet ./... ⋯ exit 0", glyphExpanded),
+		leaderEdgeRow("  ┕ Terminal (3) ╌ exit 0", glyphExpanded),
+		groupMemberLine("  │ ┝ go build ./... ╌ exit 0"),
+		leaderEdgeRow("  │ ┝ go vet ./... ╌ exit 0", glyphExpanded),
 		"  │ │ clean",
 		"  │ │ no findings",
 		"  │ │ done",
 		memberEdgeRow(t, "  │ │ ", promptSeeLess, width),
-		groupMemberLine("  │ ┕ go test ./... ⋯ exit 0"),
+		groupMemberLine("  │ ┕ go test ./... ╌ exit 0"),
 	}, "\n")
 	got := renderPlain(tr, width)
 	if got != want {
@@ -561,10 +561,10 @@ func TestGroupMemberWithABlankRunStillOpens(t *testing.T) {
 	}
 	wantCollapsed := strings.Join([]string{
 		umbrellaHeaderRow("Ran 3 commands · 1 failed", glyphExpanded),
-		leaderEdgeRow("  ┕ Terminal (3) ⋯ 1 error", glyphExpanded),
-		groupMemberLine("  │ ┝ go build ./... ⋯ exit 0"),
-		groupMemberLine("  │ ┝ false ⋯ error: exit 1"),
-		groupMemberLine("  │ ┕ true ⋯ exit 0"),
+		leaderEdgeRow("  ┕ Terminal (3) ╌ 1 error", glyphExpanded),
+		groupMemberLine("  │ ┝ go build ./... ╌ exit 0"),
+		groupMemberLine("  │ ┝ false ╌ error: exit 1"),
+		groupMemberLine("  │ ┕ true ╌ exit 0"),
 	}, "\n")
 	if got := renderPlain(tr, width); got != wantCollapsed {
 		t.Errorf("collapsed members mismatch — each blank run keeps its slot and a ▶:\n--- got ---\n%s\n--- want ---\n%s",
@@ -576,12 +576,12 @@ func TestGroupMemberWithABlankRunStillOpens(t *testing.T) {
 	}
 	wantExpanded := strings.Join([]string{
 		umbrellaHeaderRow("Ran 3 commands · 1 failed", glyphExpanded),
-		leaderEdgeRow("  ┕ Terminal (3) ⋯ 1 error", glyphExpanded),
-		groupMemberLine("  │ ┝ go build ./... ⋯ exit 0"),
-		leaderEdgeRow("  │ ┝ false ⋯ error: exit 1", glyphExpanded),
+		leaderEdgeRow("  ┕ Terminal (3) ╌ 1 error", glyphExpanded),
+		groupMemberLine("  │ ┝ go build ./... ╌ exit 0"),
+		leaderEdgeRow("  │ ┝ false ╌ error: exit 1", glyphExpanded),
 		"  │ │ [exit code 1]",
 		memberEdgeRow(t, "  │ │ ", promptSeeLess, width),
-		leaderEdgeRow("  │ ┕ true ⋯ exit 0", glyphExpanded),
+		leaderEdgeRow("  │ ┕ true ╌ exit 0", glyphExpanded),
 		"  │ │ (no output)",
 		memberEdgeRow(t, "  │ │ ", promptSeeLess, width),
 	}, "\n")
@@ -603,9 +603,9 @@ func TestLoneBlankRunCountsItsOneLine(t *testing.T) {
 		wantRow                string
 	}{
 		{"a clean run that printed nothing", "true", "cwd: /ws\n", false,
-			groupMemberLine("  ┕ true ⋯ exit 0 · +1 more line")},
+			groupMemberLine("  ┕ true ╌ exit 0 · +1 more line")},
 		{"a failed run that printed nothing", "false", "cwd: /ws\n[exit code 1]", true,
-			groupMemberLine("  ┕ false ⋯ error: exit 1 · +1 more line")},
+			groupMemberLine("  ┕ false ╌ error: exit 1 · +1 more line")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -791,7 +791,7 @@ func TestSplitDiffPaintsUnderAnOpenMembersGutter(t *testing.T) {
 		}
 	}
 	for _, frame := range []string{
-		groupMemberLine(memberGutter + glyphBranch + " main.go ⋯ +1 −1"), // the sibling is still closed
+		groupMemberLine(memberGutter + glyphBranch + " main.go ╌ +1 −1"), // the sibling is still closed
 		memberEdgeRow(t, gutters, promptSeeLess, 140),                    // and the open one still closes
 	} {
 		if !strings.Contains(strings.Join(wide, "\n"), frame) {
@@ -877,9 +877,9 @@ func TestGitStatusGroupsAndCounts(t *testing.T) {
 	}
 
 	header := umbrellaHeaderRow("Read 1 file, searched 1 pattern, checked git", glyphExpanded)
-	readRow := groupMemberLine("  ┝ Read ⋯ 5 lines")
-	grepRow := groupMemberLine("  ┝ Grep ⋯ a.go:3: // TODO")
-	logRow := groupMemberLine("  ┕ Git Log ⋯ 6fd6ff7 feat: x")
+	readRow := groupMemberLine("  ┝ Read ╌ 5 lines")
+	grepRow := groupMemberLine("  ┝ Grep ╌ a.go:3: // TODO")
+	logRow := groupMemberLine("  ┕ Git Log ╌ 6fd6ff7 feat: x")
 
 	t.Run("collapsed: one umbrella counting all four", func(t *testing.T) {
 		t.Parallel()
@@ -888,7 +888,7 @@ func TestGitStatusGroupsAndCounts(t *testing.T) {
 			header,
 			readRow,
 			grepRow,
-			groupMemberLine("  ┝ Git Status ⋯ 3 changed"),
+			groupMemberLine("  ┝ Git Status ╌ 3 changed"),
 			logRow,
 		}, "\n")
 		if got := renderPlain(build(t), width); got != want {
@@ -907,8 +907,8 @@ func TestGitStatusGroupsAndCounts(t *testing.T) {
 			header,
 			readRow,
 			grepRow,
-			leaderEdgeRow("  ┝ Git Status ⋯ 3 changed", glyphExpanded),
-			groupMemberLine("  │ ┕ working tree ⋯ 3 changed"),
+			leaderEdgeRow("  ┝ Git Status ╌ 3 changed", glyphExpanded),
+			groupMemberLine("  │ ┕ working tree ╌ 3 changed"),
 			logRow,
 		}, "\n")
 		if got := renderPlain(tr, width); got != want {
@@ -927,8 +927,8 @@ func TestGitStatusGroupsAndCounts(t *testing.T) {
 			header,
 			readRow,
 			grepRow,
-			leaderEdgeRow("  ┝ Git Status ⋯ 3 changed", glyphExpanded),
-			leaderEdgeRow("  │ ┕ working tree ⋯ 3 changed", glyphExpanded),
+			leaderEdgeRow("  ┝ Git Status ╌ 3 changed", glyphExpanded),
+			leaderEdgeRow("  │ ┕ working tree ╌ 3 changed", glyphExpanded),
 			"  │ │ On branch main",
 			"  │ │",
 			"  │ │ Staged (1):",

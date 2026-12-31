@@ -735,18 +735,18 @@ const (
 	stackedContextMarker  = "  "
 )
 
-// stackedRegionRuleCells is how wide the damped `⋯` rule between two regions is drawn. The rule
+// stackedRegionRuleCells is how wide the damped `╌` rule between two regions is drawn. The rule
 // stands for the lines elided between them, and it is a fixed short run rather than one spanning
 // the body: these are detail lines, built with no width in hand — the block's width is the
 // painter's, settled at paint time — and a run long enough to fill a wide block would wrap onto a
 // second row in a narrow one, which is a rule that reads as two.
 const stackedRegionRuleCells = 8
 
-// stackedRegionRuleGlyph is one cell of that rule — the leader's own `⋯` shape, spelled here as a
+// stackedRegionRuleGlyph is one cell of that rule — the leader's own `╌` shape, spelled here as a
 // constant rather than read off the theme's glyph set (glyphSet.leaderDot), because the stacked rows
 // are built into a block's Details at enrich time, which a session record persists: what was
 // recorded must not follow the display set a later session paints with.
-const stackedRegionRuleGlyph = "⋯"
+const stackedRegionRuleGlyph = "╌"
 
 // stackedDiffLines renders recorded Edit regions as the STACKED reading of a diff body: per region
 // its leading context, its removed lines behind `-` at their before-file numbers, its inserted
@@ -783,7 +783,7 @@ func stackedDiffLines(regions []domain.EditRegion) []detailLine {
 
 // stackedRow is one row of the stacked reading before the body's gutter width is known: the line
 // number it shows, the marker column it wears, the colour its kind gives it, and its text. A row
-// with number 0 shows no number and no marker — the `⋯` rule between two regions is the only such
+// with number 0 shows no number and no marker — the `╌` rule between two regions is the only such
 // row — which is what lets the sizing pass below ignore it without a second shape.
 type stackedRow struct {
 	number int
@@ -818,7 +818,7 @@ func (r stackedRow) line(gutter int) detailLine {
 	}
 }
 
-// stackedRows lays the regions out as unsized rows, in file order, with the `⋯` rule laid between
+// stackedRows lays the regions out as unsized rows, in file order, with the `╌` rule laid between
 // two regions that do NOT meet in the file's numbering (regionsMeet). Regions that DO meet are
 // painted end to end with nothing between them: a tool records neighbouring changes as separate
 // regions whose context tiles the lines between them without overlap (domain.EditRegion), so the

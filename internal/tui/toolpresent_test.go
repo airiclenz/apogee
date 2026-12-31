@@ -1873,7 +1873,7 @@ func regionsText(regions []domain.EditRegion) string {
 // whose context TILES the lines between them without overlap, and absolute numbers that drift apart
 // wherever an insertion has pushed the after file past the before one.
 //
-// The rows the block paints follow from that, and the elision rule is the reading of it: `⋯` stands
+// The rows the block paints follow from that, and the elision rule is the reading of it: `╌` stands
 // between two regions with lines of the file left uncovered between them, and never between two
 // that meet — regions cut apart only because each change gets its own record must paint exactly as
 // the one region they describe together (regionsMeet).
@@ -2379,7 +2379,7 @@ func TestRunTestsGroupsAndCounts(t *testing.T) {
 	}
 
 	header := umbrellaHeaderRow("Read 1 file, Tests ×1", glyphExpanded)
-	readRow := groupMemberLine("  ┝ Read ⋯ 5 lines")
+	readRow := groupMemberLine("  ┝ Read ╌ 5 lines")
 
 	t.Run("collapsed: one umbrella counting both", func(t *testing.T) {
 		t.Parallel()
@@ -2387,7 +2387,7 @@ func TestRunTestsGroupsAndCounts(t *testing.T) {
 		want := strings.Join([]string{
 			header,
 			readRow,
-			groupMemberLine("  ┕ Tests ⋯ PASS"),
+			groupMemberLine("  ┕ Tests ╌ PASS"),
 		}, "\n")
 		if got := renderPlain(build(t), width); got != want {
 			t.Errorf("collapsed umbrella mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -2404,8 +2404,8 @@ func TestRunTestsGroupsAndCounts(t *testing.T) {
 		want := strings.Join([]string{
 			header,
 			readRow,
-			leaderEdgeRow("  ┕ Tests ⋯ PASS", glyphExpanded),
-			"  │ ┕ whole project ⋯ PASS",
+			leaderEdgeRow("  ┕ Tests ╌ PASS", glyphExpanded),
+			"  │ ┕ whole project ╌ PASS",
 		}, "\n")
 		if got := renderPlain(tr, width); got != want {
 			t.Errorf("open type row mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -3261,7 +3261,7 @@ func TestRunAggregate(t *testing.T) {
 // docs/layout/split-diff-layout.md, which is the layout's authority: per region the leading
 // context, the removed lines behind `-` at their BEFORE numbers, the inserted lines behind `+` at
 // their AFTER numbers, then the trailing context — one right-aligned number gutter sized for the
-// whole body, and the damped `⋯` rule standing between two regions whose lines do not meet.
+// whole body, and the damped `╌` rule standing between two regions whose lines do not meet.
 //
 // The numbers drifting apart across the rule (before 204, after 205) is the fact the gutter exists
 // for: each side numbers its own file, and a body that renumbered them to agree would be showing a
@@ -3289,7 +3289,7 @@ func TestStackedDiffLinesRendersTheLayoutSketch(t *testing.T) {
 
 	// Every numbered row parts into a chrome gutter and a banded text — the number and its trailing
 	// space on one side of the style seam, the marker and the code on the other (detailLine.Gutter,
-	// ratified call 3 of docs/plans/archived/"2026-08-19 - 05"). The ⋯ rule shows neither and carries no
+	// ratified call 3 of docs/plans/archived/"2026-08-19 - 05"). The ╌ rule shows neither and carries no
 	// gutter at all.
 	want := []detailLine{
 		{Gutter: " 88 ", Text: "  func paint(w int) error {"},
@@ -3297,7 +3297,7 @@ func TestStackedDiffLinesRendersTheLayoutSketch(t *testing.T) {
 		{Kind: detailDiffRemoved, Gutter: " 90 ", Text: "-     return errNarrow"},
 		{Kind: detailDiffAdded, Gutter: " 90 ", Text: `+     return fmt.Errorf("width %d under %d", w, minWidth)`},
 		{Gutter: " 91 ", Text: "    }"},
-		{Text: strings.Repeat("⋯", stackedRegionRuleCells)},
+		{Text: strings.Repeat("╌", stackedRegionRuleCells)},
 		{Gutter: "204 ", Text: "    return nil"},
 		{Kind: detailDiffRemoved, Gutter: "205 ", Text: "- }"},
 		{Kind: detailDiffAdded, Gutter: "206 ", Text: "+   }"},
@@ -3324,7 +3324,7 @@ func TestStackedDiffLinesElidesOnlyBetweenRegionsThatDoNotMeet(t *testing.T) {
 		{BeforeStart: 15, AfterStart: 15, Leading: []string{"f", "g"}, Removed: []string{"h"}, Inserted: []string{"H"}},
 	}
 	for _, line := range stackedDiffLines(meeting) {
-		if strings.Contains(line.Text, "⋯") {
+		if strings.Contains(line.Text, "╌") {
 			t.Errorf("a rule was drawn between regions that meet: %q", line.Text)
 		}
 	}
@@ -3333,7 +3333,7 @@ func TestStackedDiffLinesElidesOnlyBetweenRegionsThatDoNotMeet(t *testing.T) {
 	parted[1].BeforeStart, parted[1].AfterStart = 16, 16
 	// Six rows for the first region — one leading, one removed, one inserted, three trailing — so
 	// the rule stands on the seventh, between the regions rather than inside either.
-	if got := stackedDiffLines(parted); !strings.Contains(got[6].Text, "⋯") {
+	if got := stackedDiffLines(parted); !strings.Contains(got[6].Text, "╌") {
 		t.Errorf("rows = %q, want the rule between two regions that do not meet", detailTexts(got))
 	}
 }
@@ -4323,7 +4323,7 @@ func TestFileContentBodiesAreNumbered(t *testing.T) {
 			diffLines := 0
 			for i, line := range body {
 				if line.Kind != detailDiffAdded && line.Kind != detailDiffRemoved {
-					continue // a file section's name row and the `⋯` elision rule sit on no line
+					continue // a file section's name row and the `╌` elision rule sit on no line
 				}
 				diffLines++
 				if line.Gutter == "" {

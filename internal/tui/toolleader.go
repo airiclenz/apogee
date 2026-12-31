@@ -6,7 +6,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 )
 
-// The room the dotted leader flexes in (docs/layout/tool-layout.md, "Width and overflow"). The dot
+// The room the dashed leader flexes in (docs/layout/tool-layout.md, "Width and overflow"). The dot
 // the run is built from is the theme's leaderDot, which rides its glyph set (glyphSet, theme.go).
 //
 // leaderGap is the blank held on each side of the run that carries the eye from a row's target to
@@ -98,7 +98,7 @@ func guardRefuses(th theme, tv toolView, room int, marker string) bool {
 }
 
 // leaderRow paints one call's branch row whole — the shape every single block and every group
-// member takes (docs/layout/tool-layout.md): the branch marker, the call's target, a dotted leader,
+// member takes (docs/layout/tool-layout.md): the branch marker, the call's target, a dashed leader,
 // and the outcome slot flush against the right of room.
 //
 // It returns a painted row rather than text-and-a-style because the row is no longer one voice: the

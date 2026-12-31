@@ -136,7 +136,7 @@ beats:
     duration: 3500ms
     notes: |
       `sort.go` followed by blanks and a diffstat is the side panel's changed-files row; a
-      transcript row has a dotted leader there. The idle prompt box marks the end of the run.
+      transcript row has a dashed leader there. The idle prompt box marks the end of the run.
 
   - id: 9
     title: the fix as a side-by-side diff, opened from the side panel

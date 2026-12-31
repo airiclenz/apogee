@@ -179,7 +179,7 @@ const (
 
 	// leaderDot is the glyph of the leader a row runs from its target to its outcome slot, which is
 	// how the verdict word is told from the same word inside a quoted report.
-	leaderDot = "⋯"
+	leaderDot = "╌"
 )
 
 // TestE2EParallelCollidingChildCallIDsTickNoRowEarly is the journey for a fan-out whose call ids

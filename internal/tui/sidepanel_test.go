@@ -562,9 +562,9 @@ func panelModel(t *testing.T, sections domain.SidePanelSections, height int, eve
 	return m
 }
 
-// panelHeaderTail is a header row's dotted leader and its fold indicator at the right edge, in
+// panelHeaderTail is a header row's dashed leader and its fold indicator at the right edge, in
 // either glyph set: what [stripHeaderTail] cuts off so a row reads as its pin, title and summary.
-var panelHeaderTail = regexp.MustCompile(` [⋯·]+ [▼▶►]$`)
+var panelHeaderTail = regexp.MustCompile(` [╌·]+ [▼▶►]$`)
 
 // stripHeaderTail is row with a header's leader and fold indicator cut off; any other row is
 // returned as it is. The header's own shape is pinned by TestSidePanelHeaderLeadsWithPin and
@@ -3018,7 +3018,7 @@ func TestSafePanelFrameDrawsOnlySafeGlyphs(t *testing.T) {
 
 // TestSidePanelHeaderLeadsWithPin pins the header's shape: its pin glyph leads it — ● pinned, ○
 // auto — on the cell a pin click lands on ([Model.panelPinX]), its summary sits in parentheses, and
-// a `tool-leader` dotted leader runs from it to the fold's ▼ at the column's right edge, painted in
+// a `tool-leader` dashed leader runs from it to the fold's ▼ at the column's right edge, painted in
 // the `tool-indicator` role, as a transcript header's does.
 func TestSidePanelHeaderLeadsWithPin(t *testing.T) {
 	t.Parallel()

@@ -330,7 +330,7 @@ func TestSafeGlyphsInTheModeMarkerAndTheAskPane(t *testing.T) {
 }
 
 // glyphFrameModel is a sized model under the glyph set and mode given, its transcript carrying a
-// prompt, a read with a dotted leader, a commit whose hidden output folds behind the collapsed
+// prompt, a read with a dashed leader, a commit whose hidden output folds behind the collapsed
 // indicator, and an answer.
 func glyphFrameModel(t *testing.T, set domain.GlyphSet, mode domain.Mode) Model {
 	t.Helper()
@@ -365,7 +365,7 @@ func TestSafeGlyphFrameDrawsNoUnicodeMarks(t *testing.T) {
 	m.settle()
 	frame := plain(m.View())
 
-	for _, mark := range []string{"⋯", "✦", "❯", "⧖", "▤", "✓", "▶", "⊞", "◐", "⏵", "⟳", "⑂", "✗"} {
+	for _, mark := range []string{"╌", "✦", "❯", "⧖", "▤", "✓", "▶", "⊞", "◐", "⏵", "⟳", "⑂", "✗"} {
 		if strings.Contains(frame, mark) {
 			t.Errorf("the safe frame draws %q:\n%s", mark, frame)
 		}
@@ -398,7 +398,7 @@ func TestUnicodeGlyphFrameIsTheDefaultLook(t *testing.T) {
 			unicode.Content, unset.Content)
 	}
 	frame := plain(unicode)
-	for _, want := range []string{"⋯", "✦ Read 1 file", "▶", "❯ read main.go", "✔ allow edits"} {
+	for _, want := range []string{"╌", "✦ Read 1 file", "▶", "❯ read main.go", "✔ allow edits"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("the unicode frame carries no %q:\n%s", want, frame)
 		}
@@ -606,7 +606,7 @@ func TestSpanPainterMatchesLipgloss(t *testing.T) {
 		"", "main.go", " leading and trailing ", "internal/tui/render.go:42",
 		"a\ttab", "\t", "two\nlines", "trailing newline\n", "crlf\r\nline", "lone\rreturn",
 		"\x1b[1mbold\x1b[m inside", "\x1b[38;2;1;2;3mcoloured",
-		"宽字符 wide", "❤️ vs16", "️ leading vs16", "✓ ⋯ ✦ ▶ ▼", "· middle dot",
+		"宽字符 wide", "❤️ vs16", "️ leading vs16", "✓ ╌ ✦ ▶ ▼", "· middle dot",
 	}
 
 	for _, name := range scheme.Discover("") {

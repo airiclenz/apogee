@@ -32,7 +32,7 @@ are untouched.
   alike — while the number gutter beside it stays chrome.
 - **Alignment.** Within a region the removed block and the inserted block start
   on the same row; the shorter side pads with blank rows. Discontiguous regions
-  are separated by one damped `⋯` rule row spanning both panes.
+  are separated by one damped `╌` rule row spanning both panes.
 - **Wrap, don't clip.** A line wider than its pane continues on further rows;
   continuation rows carry no number and no marker. Both panes stay row-aligned
   (the other side pads). Wrapping is computed at paint time against the width
@@ -77,13 +77,13 @@ block, which the width rule reads stacked.
 
 ```
 ✦ Edit
-  ┕ internal/tui/render.go ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ +3 −2 ▼
+  ┕ internal/tui/render.go ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ +3 −2 ▼
      88   func paint(w int) error {                  │  88   func paint(w int) error {
      89     if w < minWidth {                        │  89     if w < minWidth {
      90 -     return errNarrow                       │  90 +     return fmt.Errorf("width %d under %d",
                                                      │       w, minWidth)
      91     }                                        │  91     }
-    ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯
+    ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
     204     return nil                               │ 205     return nil
     205 - }                                          │ 206 +   }
                                                      │ 207 +
@@ -93,7 +93,7 @@ block, which the width rule reads stacked.
 - row 90: one removed line left (red band), its replacement right (turquoise
   band) wraps to a continuation row — no number, no marker — and the left pane
   pads.
-- the `⋯` rule row separates two regions whose context does not touch.
+- the `╌` rule row separates two regions whose context does not touch.
 - numbers drift apart across the rule (before 204 / after 205): each pane
   numbers its own file.
 
@@ -101,14 +101,14 @@ block, which the width rule reads stacked.
 
 ```
 ✦ Edit
-  ┕ internal/tui/render.go ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ +3 −2 ▼
+  ┕ internal/tui/render.go ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ +3 −2 ▼
      88   func paint(w int) error {
      89     if w < minWidth {
      90 -     return errNarrow
      90 +     return fmt.Errorf("width %d under
         %d", w, minWidth)
      91     }
-    ⋯⋯⋯⋯⋯⋯⋯⋯
+    ╌╌╌╌╌╌╌╌
     204     return nil
     205 - }
     206 +   }
@@ -117,7 +117,7 @@ block, which the width rule reads stacked.
 ```
 
 - per region: context, then `-` rows (before numbers), then `+` rows (after
-  numbers), then trailing context. Same wrap rule, same `⋯` separator — with
+  numbers), then trailing context. Same wrap rule, same `╌` separator — with
   one difference: it is the stacked reading that clips. A numbered body line is
   first clipped at `detailClipRunes` (160 runes) with `…` (`stackedRow.line` →
   `clipDetail`), then wrapped; the split reading wraps the whole line and never

@@ -673,13 +673,13 @@ func TestRenderSpacerRailsAtTheJoinDepth(t *testing.T) {
 			want: []string{
 				"│ " + umbrellaHeaderRow("Read 1 file", glyphExpanded),
 				"│ ✦ Read",
-				"│   ┕ a.go ⋯ 5 lines",
+				"│   ┕ a.go ╌ 5 lines",
 				"│", // both sides sit at depth 1: the rail runs straight through
 				"│ ✦ now the tests",
 				"│",
 				"│ " + umbrellaHeaderRow("Running 1 command", glyphExpanded),
 				"│ ✦ Terminal",
-				"│   ┕ go test ⋯",
+				"│   ┕ go test ╌",
 			},
 		},
 		{
@@ -751,8 +751,8 @@ func TestRenderConsecutiveSubAgentRunsAreNotConnected(t *testing.T) {
 
 	want := strings.Join([]string{
 		groupHeaderLine("Sub-agents", 2), // the two adjacent delegations are rows of one list (subAgentGroup)
-		groupMemberLine("  ┝ first ⋯ 0 tool calls"),
-		groupMemberLine("  ┕ second ⋯ 0 tool calls"),
+		groupMemberLine("  ┝ first ╌ 0 tool calls"),
+		groupMemberLine("  ┕ second ╌ 0 tool calls"),
 	}, "\n")
 	got := renderPlain(tr, 80)
 	if got != want {

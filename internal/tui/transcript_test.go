@@ -29,11 +29,11 @@ import (
 // text, not the styling (ansiPattern lives in model_test.go). plainRender is the width-80
 // default the substring assertions use.
 //
-// It also collapses a tool row's dotted leader to a SINGLE ⋯ (leaderRow, render.go). The run's
+// It also collapses a tool row's dashed leader to a SINGLE ╌ (leaderRow, render.go). The run's
 // length is pure geometry — it flexes to whatever the width less the target and the outcome leaves
 // — so a golden carrying it verbatim would assert the terminal's width in every line and break on
 // any change to a fixture's wording. The shape still shows: a golden reads
-// `┕ main.go ⋯ 12 lines ▶`, which says target, leader, outcome slot and indicator in the order
+// `┕ main.go ╌ 12 lines ▶`, which says target, leader, outcome slot and indicator in the order
 // the spec draws them. The geometry itself — the dot floor, the target's truncation, the outcome
 // printing whole — is pinned directly on the painter instead (TestLeaderRowSpendsItsRoomInOrder).
 func renderPlain(tr *transcript, width int) string {
@@ -45,10 +45,10 @@ func renderPlain(tr *transcript, width int) string {
 }
 
 // leaderRun matches a painted leader — two or more of its dots — so collapsing it cannot touch a
-// lone ⋯ a tool's own output happens to contain.
+// lone ╌ a tool's own output happens to contain.
 var leaderRun = regexp.MustCompile(defaultGlyphs.leaderDot + "{2,}")
 
-// collapseLeader reduces every dotted leader on a line to one dot. It is renderPlain's, and the
+// collapseLeader reduces every dashed leader on a line to one dot. It is renderPlain's, and the
 // paint-level tests deliberately do not use it: what they measure is the very geometry this drops.
 func collapseLeader(line string) string {
 	return leaderRun.ReplaceAllString(line, defaultGlyphs.leaderDot)
@@ -123,7 +123,7 @@ func TestTranscriptToolTurnGolden(t *testing.T) {
 		"",
 		umbrellaHeaderRow("Read 1 file", glyphExpanded),
 		"✦ Read",
-		"  ┕ main.go ⋯ 1 line",
+		"  ┕ main.go ╌ 1 line",
 		"",
 		"✦ It is a Go file.",
 	}, "\n")
@@ -384,7 +384,7 @@ func TestTranscriptTrimsNarrationBlankLines(t *testing.T) {
 		"",
 		umbrellaHeaderRow("Reading 1 file", glyphExpanded),
 		"✦ Read",
-		"  ┕ main.go ⋯",
+		"  ┕ main.go ╌",
 	}, "\n")
 	if got := plainRender(tr); got != want {
 		t.Errorf("narration mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -1467,7 +1467,7 @@ func TestSubAgentRunCollapsesToItsCallBlock(t *testing.T) {
 
 	collapsed := strings.Join([]string{
 		groupHeaderLine("Sub-agents", 1),
-		groupMemberLine("  ┕ survey the tests ✓ ⋯ 2 tool calls · 12k/32k · done"),
+		groupMemberLine("  ┕ survey the tests ✓ ╌ 2 tool calls · 12k/32k · done"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != collapsed {
 		t.Errorf("collapsed run mismatch (collapsed is the default):\n--- got ---\n%s\n--- want ---\n%s", got, collapsed)
@@ -1573,7 +1573,7 @@ func TestSubAgentSummaryTempi(t *testing.T) {
 				tr.apply(domain.ToolCallEvent{EventBase: domain.EventBase{Depth: 1},
 					Call: domain.ToolCall{ID: "c2", Tool: "grep", Arguments: []byte(`{"pattern":"TODO"}`)}})
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 2 tool calls"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 2 tool calls"),
 		},
 		{
 			name: "working, having delegated on: the one live word the line keeps",
@@ -1582,7 +1582,7 @@ func TestSubAgentSummaryTempi(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentCall(tr, "s2", "read the tests", 1) // open: the child is waiting on its own child
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 2 tool calls · delegating"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 2 tool calls · delegating"),
 		},
 		{
 			name: "the grandchild's own call is the newest: the word goes again",
@@ -1592,7 +1592,7 @@ func TestSubAgentSummaryTempi(t *testing.T) {
 				tr.apply(domain.ToolCallEvent{EventBase: domain.EventBase{Depth: 2},
 					Call: domain.ToolCall{ID: "c1", Tool: "grep", Arguments: []byte(`{"pattern":"TODO"}`)}})
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 2 tool calls"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 2 tool calls"),
 		},
 		{
 			name: "working with every call settled: the count alone",
@@ -1600,7 +1600,7 @@ func TestSubAgentSummaryTempi(t *testing.T) {
 				subAgentCall(tr, "s1", "survey the tests", 0)
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 1 tool call"),
 		},
 		{
 			name: "finished: the count plus a one-line report, which needs no body",
@@ -1609,7 +1609,7 @@ func TestSubAgentSummaryTempi(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentReport(tr, "s1", "Found 4 gaps", 0)
 			},
-			want: groupMemberLine("  ┕ survey the tests ✓ ⋯ 1 tool call · Found 4 gaps"),
+			want: groupMemberLine("  ┕ survey the tests ✓ ╌ 1 tool call · Found 4 gaps"),
 		},
 		{
 			name: "finished: the count plus the verdict, the report itself being a body",
@@ -1618,7 +1618,7 @@ func TestSubAgentSummaryTempi(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentReport(tr, "s1", "Found 4 gaps\nand here they are", 0)
 			},
-			want: groupMemberLine("  ┕ survey the tests ✓ ⋯ 1 tool call · done"),
+			want: groupMemberLine("  ┕ survey the tests ✓ ╌ 1 tool call · done"),
 		},
 		{
 			name: "working, having reported: the count and the fill close the line",
@@ -1629,7 +1629,7 @@ func TestSubAgentSummaryTempi(t *testing.T) {
 				tr.apply(domain.ToolCallEvent{EventBase: domain.EventBase{Depth: 1},
 					Call: domain.ToolCall{ID: "c2", Tool: "grep", Arguments: []byte(`{"pattern":"TODO"}`)}})
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 2 tool calls · 12k/32k"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 2 tool calls · 12k/32k"),
 		},
 		{
 			name: "working with every call settled: the count and the fill, and no empty separator after it",
@@ -1638,7 +1638,7 @@ func TestSubAgentSummaryTempi(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentUsage(tr, 1, 900, 32768)
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call · 900/32k"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 1 tool call · 900/32k"),
 		},
 		{
 			name: "finished: the reading the run ended on stands beside its report",
@@ -1649,7 +1649,7 @@ func TestSubAgentSummaryTempi(t *testing.T) {
 				subAgentUsage(tr, 1, 18432, 32768)
 				subAgentReport(tr, "s1", "Found 4 gaps", 0)
 			},
-			want: groupMemberLine("  ┕ survey the tests ✓ ⋯ 1 tool call · 18k/32k · Found 4 gaps"),
+			want: groupMemberLine("  ┕ survey the tests ✓ ╌ 1 tool call · 18k/32k · Found 4 gaps"),
 		},
 		{
 			name: "a reading with no window behind it is no cell at all",
@@ -1659,7 +1659,7 @@ func TestSubAgentSummaryTempi(t *testing.T) {
 				subAgentUsage(tr, 1, 12000, 0) // an unbound window: a fill with no scale says nothing
 				subAgentReport(tr, "s1", "Found 4 gaps", 0)
 			},
-			want: groupMemberLine("  ┕ survey the tests ✓ ⋯ 1 tool call · Found 4 gaps"),
+			want: groupMemberLine("  ┕ survey the tests ✓ ╌ 1 tool call · Found 4 gaps"),
 		},
 	}
 	for _, tc := range cases {
@@ -1700,7 +1700,7 @@ func TestSubAgentRunningRowWearsItsStepCap(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentUsage(tr, 1, 12000, 32768)
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call · 12k/32k · 80 steps (120 asked)"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 1 tool call · 12k/32k · 80 steps (120 asked)"),
 		},
 		{
 			name: "the cap alone where nothing was clamped",
@@ -1710,7 +1710,7 @@ func TestSubAgentRunningRowWearsItsStepCap(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentUsage(tr, 1, 12000, 32768)
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call · 12k/32k · 80 steps"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 1 tool call · 12k/32k · 80 steps"),
 		},
 		{
 			name: "one step is spelled singular",
@@ -1719,7 +1719,7 @@ func TestSubAgentRunningRowWearsItsStepCap(t *testing.T) {
 				subAgentStartedUnder(tr, "s1", 1, 1, 0)
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call · 1 step"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 1 tool call · 1 step"),
 		},
 		{
 			name: "an unbounded child paints today's reading unchanged",
@@ -1729,7 +1729,7 @@ func TestSubAgentRunningRowWearsItsStepCap(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentUsage(tr, 1, 12000, 32768)
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call · 12k/32k"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 1 tool call · 12k/32k"),
 		},
 		{
 			name: "the cap trails the one live word",
@@ -1739,7 +1739,7 @@ func TestSubAgentRunningRowWearsItsStepCap(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentCall(tr, "s2", "read the tests", 1) // open: the child is waiting on its own child
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 2 tool calls · delegating · 80 steps"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 2 tool calls · delegating · 80 steps"),
 		},
 		{
 			name: "a finished member wears no cap",
@@ -1750,7 +1750,7 @@ func TestSubAgentRunningRowWearsItsStepCap(t *testing.T) {
 				subAgentUsage(tr, 1, 12000, 32768)
 				subAgentPhaseFinished(tr, "s1", "Found 4 gaps")
 			},
-			want: groupMemberLine("  ┕ survey the tests ✓ ⋯ 1 tool call · 12k/32k · Found 4 gaps"),
+			want: groupMemberLine("  ┕ survey the tests ✓ ╌ 1 tool call · 12k/32k · Found 4 gaps"),
 		},
 	}
 	for _, tc := range cases {
@@ -1787,7 +1787,7 @@ func TestSubAgentRunningRowWearsItsStepCap(t *testing.T) {
 		resumed := &transcript{}
 		resumed.replay(entries)
 
-		want := groupMemberLine("  ┕ survey the tests ✓ ⋯ 1 tool call · 12k/32k · Found 4 gaps")
+		want := groupMemberLine("  ┕ survey the tests ✓ ╌ 1 tool call · 12k/32k · Found 4 gaps")
 		if branch := strings.Split(renderPlain(resumed, 80), "\n")[1]; branch != want {
 			t.Errorf("resumed summary line = %q; want %q", branch, want)
 		}
@@ -1820,7 +1820,7 @@ func TestSubAgentCountIsTransitive(t *testing.T) {
 	// One read at depth 1, the nested sub-agent call, and its two reads at depth 2 — against the
 	// outer run's OWN 12k, never the 19k the two windows would add up to.
 	painted := renderPlain(tr, 80)
-	want := groupMemberLine("  ┕ survey the repo ✓ ⋯ 4 tool calls · 12k/32k · survey complete")
+	want := groupMemberLine("  ┕ survey the repo ✓ ╌ 4 tool calls · 12k/32k · survey complete")
 	if branch := strings.Split(painted, "\n")[1]; branch != want {
 		t.Errorf("transitive summary = %q; want %q", branch, want)
 	}
@@ -1849,7 +1849,7 @@ func TestNestedSubAgentRunStaysCollapsedInsideItsParentsView(t *testing.T) {
 	tr.setRoot(runRef{depth: 1, spawn: "s1"})
 
 	got := renderPlain(tr, 80)
-	if !strings.Contains(got, groupMemberLine("  ┕ read the tests ✓ ⋯ 1 tool call · tests read")) {
+	if !strings.Contains(got, groupMemberLine("  ┕ read the tests ✓ ╌ 1 tool call · tests read")) {
 		t.Errorf("the nested run is not the collapsed row it wears everywhere else:\n%s", got)
 	}
 	for _, absent := range []string{
@@ -1989,7 +1989,7 @@ func TestSubAgentStreamStaysInsideItsCollapsedRun(t *testing.T) {
 	// about whether the head can be opened at all.
 	want := strings.Join([]string{
 		groupHeaderLine("Sub-agents", 1),
-		leaderEdgeRow("  ┕ survey the tests ⋯", defaultGlyphs.collapsed),
+		leaderEdgeRow("  ┕ survey the tests ╌", defaultGlyphs.collapsed),
 	}, "\n")
 	got := renderPlain(tr, 80)
 	if got != want {
@@ -2050,8 +2050,8 @@ func TestSubAgentStreamBelongsToTheChildThatIsTalking(t *testing.T) {
 
 	want := strings.Join([]string{
 		groupHeaderLine("Sub-agents", 2),
-		groupMemberLine("  ┝ survey the tests ⋯"),
-		groupMemberLine("  ┕ survey the docs ⋯"),
+		groupMemberLine("  ┝ survey the tests ╌"),
+		groupMemberLine("  ┕ survey the docs ╌"),
 	}, "\n")
 	if got := renderPlain(tr, 80); got != want {
 		t.Errorf("the fan-out leaked a child's live words:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -2315,7 +2315,7 @@ func TestSubAgentFillFoldsTheChildsOwnWindow(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentUsageIn(tr, 1, 7000, sessionWindow, 8192)
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call · 7k/8k"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 1 tool call · 7k/8k"),
 		},
 		{
 			name: "unrouted: the fill reads against the session's window",
@@ -2324,7 +2324,7 @@ func TestSubAgentFillFoldsTheChildsOwnWindow(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentUsageIn(tr, 1, 7000, sessionWindow, 0)
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call · 7k/128k"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 1 tool call · 7k/128k"),
 		},
 	}
 	for _, tc := range cases {
@@ -2460,7 +2460,7 @@ func TestSubAgentSummaryNamesADifferingModel(t *testing.T) {
 				subAgentUsageOn(tr, 1, 12000, window, "qwen3-4b", "gpt-oss-20b")
 				subAgentReport(tr, "s1", "Found 4 gaps", 0)
 			},
-			want: groupMemberLine("  ┕ survey the tests ✓ ⋯ 1 tool call · 12k/32k · Found 4 gaps · qwen3-4b"),
+			want: groupMemberLine("  ┕ survey the tests ✓ ╌ 1 tool call · 12k/32k · Found 4 gaps · qwen3-4b"),
 		},
 		{
 			name: "routed and still working: the model closes the count and the fill",
@@ -2469,7 +2469,7 @@ func TestSubAgentSummaryNamesADifferingModel(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentUsageOn(tr, 1, 900, window, "qwen3-4b", "gpt-oss-20b")
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call · 900/32k · qwen3-4b"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 1 tool call · 900/32k · qwen3-4b"),
 		},
 		{
 			name: "same model: the line this block always painted",
@@ -2479,7 +2479,7 @@ func TestSubAgentSummaryNamesADifferingModel(t *testing.T) {
 				subAgentUsageOn(tr, 1, 12000, window, "gpt-oss-20b", "gpt-oss-20b")
 				subAgentReport(tr, "s1", "Found 4 gaps", 0)
 			},
-			want: groupMemberLine("  ┕ survey the tests ✓ ⋯ 1 tool call · 12k/32k · Found 4 gaps"),
+			want: groupMemberLine("  ┕ survey the tests ✓ ╌ 1 tool call · 12k/32k · Found 4 gaps"),
 		},
 		{
 			name: "a weights path is spelled the way the footer spells one",
@@ -2488,7 +2488,7 @@ func TestSubAgentSummaryNamesADifferingModel(t *testing.T) {
 				readCall(tr, "c1", "a.go", 1, 5, 1)
 				subAgentUsageOn(tr, 1, 900, window, "/models/qwen2.5-coder-7b.gguf", "gpt-oss-20b")
 			},
-			want: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call · 900/32k · qwen2.5-coder-7b"),
+			want: groupMemberLine("  ┕ survey the tests ╌ 1 tool call · 900/32k · qwen2.5-coder-7b"),
 		},
 	}
 	for _, tc := range cases {
@@ -3669,7 +3669,7 @@ func TestChildInterjectionLandsInsideItsRun(t *testing.T) {
 		// on its delegate's first committed entry (subAgentScheduled).
 		want := strings.Join([]string{
 			groupHeaderLine("Sub-agents", 1),
-			leaderEdgeRow("  ┕ survey the tests ⋯ 0 tool calls", defaultGlyphs.collapsed),
+			leaderEdgeRow("  ┕ survey the tests ╌ 0 tool calls", defaultGlyphs.collapsed),
 		}, "\n")
 		if got := renderPlain(tr, 80); got != want {
 			t.Errorf("collapsed run leaked the message addressed to it:\n--- got ---\n%s\n--- want ---\n%s", got, want)
@@ -4797,7 +4797,7 @@ func TestFetchRowPaintsTheSizeAndEstimate(t *testing.T) {
 
 	got := renderPlain(tr, 80)
 
-	if want := "┕ https://go.dev ⋯ " + fetchRowSlot; !strings.Contains(got, want) {
+	if want := "┕ https://go.dev ╌ " + fetchRowSlot; !strings.Contains(got, want) {
 		t.Errorf("the fetch row does not read %q:\n%s", want, got)
 	}
 }

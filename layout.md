@@ -39,28 +39,28 @@
   the answer's own leading and trailing blank lines are trimmed off. Below there is
   the layout of a tool call.
 
-✦ Read 1 file ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+✦ Read 1 file ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
 ✦ Read
-  ┕ main.go ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ 154 lines
+  ┕ main.go ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ 154 lines
 
-✦ Read 3 files ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-  ┕ Read (3) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ 570 lines ▶
+✦ Read 3 files ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
+  ┕ Read (3) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ 570 lines ▶
 
-✦ Ran 1 command ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+✦ Ran 1 command ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
 ✦ Terminal
-  ┕ go test ./... ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ exit 0 · +3 more lines ▶
+  ┕ go test ./... ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ exit 0 · +3 more lines ▶
 
-✦ Diff Preview ×1 ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
+✦ Diff Preview ×1 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
 ✦ Diff Preview
-  ┕ main.go ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ +2 −2 ▼
+  ┕ main.go ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ +2 −2 ▼
     1 - a code line that has been removed
     2 - another code line that has been removed
     1 + a new code line
     2 + another new code line
                                                                             see less…
 
-✦ Sub-agents (1) ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ ▼
-  ┕ survey the tests ✓ ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ 2 tool calls · 12k/32k · Found 4 gaps ▶
+✦ Sub-agents (1) ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ▼
+  ┕ survey the tests ✓ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ 2 tool calls · 12k/32k · Found 4 gaps ▶
 
 ✦ This is the last message from the LLM. There must always be one empty line between
   chat content and the bottom prompt/information section like displayed here.
@@ -144,7 +144,7 @@ changes colour only: no segment's text, width or place moves with it.
 
 **The glyphs this document draws are the default set.** `ui.glyphs: safe` swaps them, cell for cell
 at the same width, for shapes nearly every terminal font carries (`♦` for `✦`, `›` for `❯`, a `·`
-leader for `⋯`, an ASCII spinner) — the full list is in `docs/manual/configuration.md` (`ui.glyphs`).
+leader for `╌`, an ASCII spinner) — the full list is in `docs/manual/configuration.md` (`ui.glyphs`).
 
 ---
 
@@ -818,7 +818,7 @@ so the shell returns to the screen it had.
 ## The rules behind the tool-call sketch
 
 **A tool block's shape is specced in [`docs/layout/tool-layout.md`](docs/layout/tool-layout.md),
-and that file is canon.** It draws every row of one — the target on the left, the dotted leader, the
+and that file is canon.** It draws every row of one — the target on the left, the dashed leader, the
 outcome slot flush against the row's right edge, the state indicator past it — and it rules on
 everything that follows from that shape: what groupable calls fold into — the **super-group** (the
 `✦ Tools` umbrella), one type row per run of a single tool, whether that is one run or several of
@@ -862,7 +862,7 @@ a write's written ones.
 A call may have either,
 both, or — while it is still in flight — neither. Anything that fits on one line is a summary,
 whatever produced it: a command whose whole output is one line rides the row like a read's stat
-does (`┕ git rev-parse --short HEAD ⋯⋯⋯ 9f2c1ab`), subject to the canon spec's promote-guard, and
+does (`┕ git rev-parse --short HEAD ╌╌╌ 9f2c1ab`), subject to the canon spec's promote-guard, and
 only output that needs a second line becomes a body — the thing the `+N more lines` remainder
 counts.
 
@@ -878,8 +878,8 @@ change — absent, malformed, or of the wrong shape, and an empty write, which p
 — carries no body at all and renders as it always did.
 
 **Paths print relative to the workspace.** The paths a block **names** are spelled relative to the
-workspace root: the target leading a branch (`┕ docs/plan.md ⋯⋯⋯ 154 lines`, never
-`┕ /home/me/proj/docs/plan.md ⋯⋯⋯ 154 lines`) and the summary beside it when that summary is the block's
+workspace root: the target leading a branch (`┕ docs/plan.md ╌╌╌ 154 lines`, never
+`┕ /home/me/proj/docs/plan.md ╌╌╌ 154 lines`) and the summary beside it when that summary is the block's
 own wording. There is no leading `./` and no leading separator, and the workspace root itself reads
 `.` — the ordinary spelling of "here", which is what `pwd` therefore shows. Two things keep their
 absolute form on purpose. A path **outside** the workspace stays absolute, because it genuinely is
@@ -905,7 +905,7 @@ unregistered tool's **target row** is not quoted: it is the first line of its fi
 while the same value in the body beneath stays verbatim (2026-11-12). A
 **summary that was promoted rather than worded** is quoted in the very same sense: a command whose
 whole output is a single line puts that line in the row's outcome slot
-(`┕ cat paths.txt ⋯⋯⋯ /home/me/proj/docs/plan.md`), and promotion changes where the text sits, never
+(`┕ cat paths.txt ╌╌╌ /home/me/proj/docs/plan.md`), and promotion changes where the text sits, never
 whose text it is — one row lower the identical line would have been a body. The answer to an
 `Ask User` question rides the row on the same footing: it is the human's own words, not a report
 the block wrote, so it prints exactly as they typed it. Only its **first line** rides there, and
@@ -971,7 +971,7 @@ the branch marker's own width.
 **What the block's own chrome is painted in.** The `│` gutter an expanded member's continuation
 rows carry takes the detail gray and deliberately **not** the `tool-header` gold the delegation
 rail wore while that rail existed, so an open member is read as one block's chrome and never as the
-frame of a run — the frame itself is gone (below; ADR 0063), and the gutter is the only `│` left. The dotted leader takes
+frame of a run — the frame itself is gone (below; ADR 0063), and the gutter is the only `│` left. The dashed leader takes
 the `tool-leader` role — `muted` damped a step further, so the dots recede behind the two things
 they join. And the `see less…` an open block closes on is the prompt block's own word for the same
 act: one vocabulary for "close this".
@@ -1058,7 +1058,7 @@ is folded whatever its size and whatever `ui.tools-open` says; a click on it ope
 and writes nothing, and touched is session-only view state, so a resumed session shows every
 umbrella collapsed. Every tool call is a tool group (2026-11-20, `adr-0035-amend-1120c`): a
 groupable call standing alone is a **group of one**, the umbrella of that one call, its header the
-Group summary that call earns (`✦ Read 1 file ⋯ ▼`) over the call's own block, with no type row;
+Group summary that call earns (`✦ Read 1 file ╌ ▼`) over the call's own block, with no type row;
 it folds to that header line, opens and re-folds from it by every rule an umbrella's fold follows, live or settled,
 auto-collapse on or off. The same rule folds a settled, untouched `✦ Sub-agents (N)` or
 `✦ Skill (N)` group to its header line, a delegation or fetch standing alone being such a group
@@ -1435,7 +1435,7 @@ runs. The header reads `✦ Workflow <name> — running` (`waiting for you` whil
 question is out, then `finished`, `stopped` or `failed`). Beneath it stands **one row per stage**
 of the Plan, in its order, from the moment the Workflow starts — every stage is shown, not only the
 ones that have begun. A stage row wears a delegation row's leader shape: the branch marker, the
-stage's name, the dotted leader, and its state in the outcome slot — `pending`, `running`
+stage's name, the dashed leader, and its state in the outcome slot — `pending`, `running`
 (`2/5 · running` for a stage of more than one item), `waiting for you`, and once it has ended the
 outcome the engine reports for it: `done`, `failed` (in the failure red — a merge that left no
 report, a script that blocked), `stopped`, or `skipped` (its `when:` was false, or the stage it
@@ -1504,7 +1504,7 @@ those rows is a collapsed run, and opening one opens its view.
 ❯ Take the second half of the survey
 
 ✦ Read
-  ┕ a.txt ⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯⋯ 2 lines
+  ┕ a.txt ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ 2 lines
 
 ❯ What have you found so far
 

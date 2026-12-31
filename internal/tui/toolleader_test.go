@@ -42,7 +42,7 @@ func TestToolHeaderLabelStyled(t *testing.T) {
 
 // TestLeaderRowSpendsItsRoomInOrder is design call 4 asked of the painter itself
 // (docs/layout/tool-layout.md, leaderRow): the outcome slot is reserved FIRST and prints whole, the
-// dotted leader flexes down to its floor of one, and only then is the target cut — dropped outright
+// dashed leader flexes down to its floor of one, and only then is the target cut — dropped outright
 // if a row that narrow leaves it nothing. Every case measures the row against the room it was given,
 // because the shape's whole promise is a row that fills its width exactly and so puts its outcome
 // flush against the block's edge whatever it is carrying.

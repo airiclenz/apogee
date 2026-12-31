@@ -94,7 +94,7 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 	}{
 		{
 			// ▄ | ❯ run the tests | ▀ (standing in for the spacer) | ✦ Terminal |
-			// ┕ go test ./... ⋯ exit 0 · +4 more lines ▶ —
+			// ┕ go test ./... ╌ exit 0 · +4 more lines ▶ —
 			// the header and the leader row beneath it are one surface, and the count of the body
 			// behind it rides that row's outcome slot rather than a line of its own.
 			name:  "a hidden body marks the block's rows",
@@ -107,7 +107,7 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 				{line: 3, kind: targetUmbrella, entry: 1, text: umbrellaHeaderRow("Ran 1 command", glyphExpanded)},
 				{line: 4, kind: targetHeader, entry: 1, text: "✦ Terminal"},
 				{line: 5, kind: targetHeader, entry: 1,
-					text: groupMemberLine("  ┕ go test ./... ⋯ exit 0 · +4 more lines")},
+					text: groupMemberLine("  ┕ go test ./... ╌ exit 0 · +4 more lines")},
 			},
 		},
 		{
@@ -128,7 +128,7 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 			want: []blockMark{
 				{line: 3, kind: targetUmbrella, entry: 1, text: umbrellaHeaderRow("Ran 1 command", glyphExpanded)},
 				{line: 4, kind: targetHeader, entry: 1, text: "✦ Terminal"},
-				{line: 5, kind: targetHeader, entry: 1, text: leaderEdgeRow("  ┕ go test ./... ⋯ exit 0", glyphExpanded)},
+				{line: 5, kind: targetHeader, entry: 1, text: leaderEdgeRow("  ┕ go test ./... ╌ exit 0", glyphExpanded)},
 				{line: 6, kind: targetHeader, entry: 1, text: "    ok   a"},
 				{line: 7, kind: targetHeader, entry: 1, text: "    ok   b"},
 				{line: 8, kind: targetHeader, entry: 1, text: "    ok   c"},
@@ -164,7 +164,7 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 			want: []blockMark{
 				{line: 0, kind: targetUmbrella, entry: 0, text: umbrellaHeaderRow("Read 2 files", glyphExpanded)},
 				{line: 1, kind: targetType, entry: 0,
-					text: groupMemberLine("  ┕ Read (2) ⋯ 196 lines")},
+					text: groupMemberLine("  ┕ Read (2) ╌ 196 lines")},
 			},
 		},
 		{
@@ -210,7 +210,7 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 			want: []blockMark{
 				{line: 0, kind: targetUmbrella, entry: 0, text: umbrellaHeaderRow("weird_tool ×1", glyphExpanded)},
 				{line: 1, kind: targetHeader, entry: 0, text: "✦ weird_tool"},
-				{line: 2, kind: targetHeader, entry: 0, text: groupMemberLine("  ┕ weird_tool ⋯ +1 more line")},
+				{line: 2, kind: targetHeader, entry: 0, text: groupMemberLine("  ┕ weird_tool ╌ +1 more line")},
 			},
 		},
 		{
@@ -226,7 +226,7 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 			want: []blockMark{
 				// The group of one's header spends detail down to its clipped count head at this
 				// width (buildGroupSummary's fallback) and stays one row: a leader row never wraps.
-				{line: 0, kind: targetUmbrella, entry: 0, text: leaderEdgeRow("✦ Too"+clipTail+" ⋯", glyphExpanded)},
+				{line: 0, kind: targetUmbrella, entry: 0, text: leaderEdgeRow("✦ Too"+clipTail+" ╌", glyphExpanded)},
 				{line: 1, kind: targetHeader, entry: 0, text: "✦ Git"},
 				{line: 2, kind: targetHeader, entry: 0, text: "  Commit"},
 				// One leader row whatever the width: at eleven columns the target is cut to a single
@@ -234,7 +234,7 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 				// one dot (design call 4). The hidden body is counted nowhere either: a row this
 				// narrow cannot seat the count without spending the target's own floor on it
 				// (affordableSlot).
-				{line: 3, kind: targetHeader, entry: 0, text: leaderEdgeRow("  ┕ a"+clipTail+" ⋯", defaultGlyphs.collapsed)},
+				{line: 3, kind: targetHeader, entry: 0, text: leaderEdgeRow("  ┕ a"+clipTail+" ╌", defaultGlyphs.collapsed)},
 			},
 		},
 		{
@@ -254,11 +254,11 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 				{line: 0, kind: targetUmbrella, entry: 0, text: umbrellaHeaderRow("Ran 1 command", glyphExpanded)},
 				{line: 1, kind: targetHeader, entry: 0, text: "✦ Terminal"},
 				{line: 2, kind: targetHeader, entry: 0,
-					text: groupMemberLine("  ┕ go build ./... ⋯ exit 0 · +3 more lines")},
+					text: groupMemberLine("  ┕ go build ./... ╌ exit 0 · +3 more lines")},
 				{line: 6, kind: targetUmbrella, entry: 2, text: umbrellaHeaderRow("Ran 1 command", glyphExpanded)},
 				{line: 7, kind: targetHeader, entry: 2, text: "✦ Terminal"},
 				{line: 8, kind: targetHeader, entry: 2,
-					text: groupMemberLine("  ┕ go vet ./... ⋯ exit 0 · +2 more lines")},
+					text: groupMemberLine("  ┕ go vet ./... ╌ exit 0 · +2 more lines")},
 			},
 		},
 		{
@@ -273,7 +273,7 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 			},
 			want: []blockMark{
 				{line: 0, kind: targetUmbrella, entry: 0, text: groupHeaderLine("Sub-agents", 1)},
-				{line: 1, kind: targetHeader, entry: 0, text: groupMemberLine("  ┕ survey the tests ⋯ 1 tool call")},
+				{line: 1, kind: targetHeader, entry: 0, text: groupMemberLine("  ┕ survey the tests ╌ 1 tool call")},
 			},
 		},
 		{
@@ -294,7 +294,7 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 			want: []blockMark{
 				{line: 0, kind: targetUmbrella, entry: 0, text: groupHeaderLine("Sub-agents", 1)},
 				{line: 1, kind: targetHeader, entry: 0,
-					text: groupMemberLine("  ┕ survey the tests ✓ ⋯ 1 tool call · survey complete")},
+					text: groupMemberLine("  ┕ survey the tests ✓ ╌ 1 tool call · survey complete")},
 			},
 		},
 		{
@@ -309,7 +309,7 @@ func TestRenderMarksTheWholeBlock(t *testing.T) {
 				{line: 0, kind: targetUmbrella, entry: 0, text: "│ " + umbrellaHeaderRow("Ran 1 command", glyphExpanded)},
 				{line: 1, kind: targetHeader, entry: 0, text: "│ ✦ Terminal"},
 				{line: 2, kind: targetHeader, entry: 0,
-					text: leaderEdgeRow("│   ┕ go test ⋯ exit 0 · +3 more lines", defaultGlyphs.collapsed)},
+					text: leaderEdgeRow("│   ┕ go test ╌ exit 0 · +3 more lines", defaultGlyphs.collapsed)},
 			},
 		},
 	}
