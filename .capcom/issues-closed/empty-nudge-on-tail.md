@@ -1,9 +1,11 @@
 ---
 title: "With stable-system-message on, runs give up after an empty reply: the retry nudge sits at the end of the tool result"
-status: active
+status: done
 type: bug
 priority: 1
 created: 2026-12-30T12:10:47Z
+closed: 2027-01-01T15:49:05Z
+reason: "Fixed in 922614902, and the hosted and the local check of the fix both passed their registered rules. Owner's decision of 2027-01-01: stable-system-message stays on by default for local servers and off for hosted ones (adr-0072-amend-1230)."
 ---
 
 With `stable-system-message` on, a run on Qwen4-35B-A3B often gives up after an empty reply (a reply of reasoning only: no text, no tool call), where the same run with the key off recovers. The key is on by default for local servers since `8d6d23a40`, which is not in a release yet.
@@ -58,3 +60,4 @@ Until the check is done, a release would turn on by default a key that did clear
 
 - 2026-12-30 Airic Lenz: Fix built: correctRetry puts an empty reply's nudge in the system message under the key too; deferred corrections stay on the tail (adr-0072-amend-1230). Open: the local workflow-dsl-engine check on the fixed build, which decides the local default before the next release.
 - 2026-12-31 Airic Lenz: 2026-12-31 hosted check of the fix, measured in apogee-sim (Note run-20261231-111616, issue nudge-fix-hosted): passed its registered rule. qwen/qwen4-35b-a3b at darkbloom/int4, workflow-dsl-engine, 45 minutes, apogee 85fe79cda093, 28 runs per arm. Ended on empty replies: 5 with the key, 6 in stock with the key off (one-sided 95% upper bound of the difference 0.140, bar 0.30; before the fix 40 of 66 against 6 of 60). Mean score 0.757 against 0.663 (p = 0.36; before the fix 0.320 against 0.684). The cache gain stayed: a median 0.851 of the previous prompt cached after a task_list call, 0.067 in stock. So most of the harm is gone; up to about a quarter of it is not ruled out. The nudge as the cause is well supported, not proven: no run had both builds side by side. Hosted default: stays off; this run was too small for the rule set for turning it on (60 runs per arm). LEFT: the local workflow-dsl-engine check on Qwen4-35B-A3B, which decides the local default before the next release.
+- 2027-01-01 Airic Lenz: 2027-01-01 local check of the fix, measured in apogee-sim (Note run-20261231-211258, issue nudge-fix-local): no gross harm seen, by the rule registered before the launch. Qwen4-35B-A3B on a local server, workflow-dsl-engine, 45 minutes, apogee 85fe79cda093, 6 runs per arm, all 12 valid. At the starter code's score: 1 of 6 with the key, 3 of 6 with it off. Mean score 0.549 against 0.481 (p = 0.61, so no gain shown). Cached after a task_list call: 0.99 or more of the previous prompt with the key, 0.06 to 0.34 without; waiting for first tokens 2.1 against 3.2 minutes per run. The run was small and could hardly have shown harm. The stronger evidence is a comparison against a scripted server: on the fixed build the requests are identical with the key on and off until the first task_list call, retries after empty replies included; on the build before the fix 3 of those 4 retries differ. Of the 40 hosted runs that gave up with the key before the fix, 38 had never called task_list. Not settled: whether an empty reply after a task_list call ends worse with the key; it happened once, and that run recovered (0.963).
